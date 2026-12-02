@@ -1,0 +1,210 @@
+import { $, el, isTempUrl, toast } from '../core/dom.js';
+import { openStageCtx } from '../core/menus.js';
+import { A1111_SAMPLER, A1111_SCHED, appState } from '../core/state.js';
+import { restoreAdParams } from './adetailer.js';
+import { applyForm, save } from './form.js';
+import { genMode, setI2iDenoise, setInpaintStageView, syncBeforeAfterUI, syncInpaintStageUI } from './i2i-canvas.js';
+import { browsers, markCkpt, rememberCkpt, switchProfile } from './models.js';
+
+// ---------- ステージ表示 & HUD ----------
+export function syncStageTempUI(){
+  const btn = $('saveTempBtn');
+  if(!btn) return;
+  const src = appState.shown?.src;
+  const isTemp = !!(src && isTempUrl(src) && !$('view').src.startsWith('blob:'));
+  btn.hidden = !isTemp;
+  btn.disabled = !isTemp;
+}
+export function showImage(src, params){
+  if(typeof setInpaintStageView === 'function' && genMode === 'inpaint' && appState.inpView === 'edit'){
+    appState.inpView = 'result';
+    syncInpaintStageUI();
+  }
+  $('stageEmpty').hidden = true; $('view').hidden = false; $('view').src = src;
+  if(params){ appState.shown = {src, params}; renderInfo(params); }
+  bGridOn = false; $('bGrid').hidden = true; updBatchBar();
+  syncStageTempUI();
+  if(typeof syncBeforeAfterUI === 'function') syncBeforeAfterUI();
+}
+// ---------- バッチ（バッチサイズ2以上）をまとめて見る ----------
+export let bGridOn = false;
+// 同じ1回の生成から出た画像。生成中に届いたものは job の id、読み込んだ履歴は「同じ設定・続けて保存」で判定
+const bKey = p => p ? [p.positive, p.negative, p.checkpoint || p.model, p.width, p.height, p.steps, p.cfg, p.sampler_name, p.batch_size, p.template].join('\u0001') : '';
+export function batchOf(src){
+  const i = appState.history.findIndex(h => h.url === src); if(i < 0) return [];
+  const h = appState.history[i]; if(!(h.params?.batch_size > 1)) return [];
+  let grp;
+  if(h.g) grp = appState.history.filter(x => x.g === h.g);
+  else {
+    const k = bKey(h.params), n = h.params.batch_size, near = x => !x.g && bKey(x.params) === k && Math.abs((x.t || 0) - (h.t || 0)) < 10 * 60 * 1000;
+    let a = i, b = i; while(a > 0 && near(appState.history[a - 1]) && b - a + 1 < n) a--; while(b < appState.history.length - 1 && near(appState.history[b + 1]) && b - a + 1 < n) b++;
+    grp = appState.history.slice(a, b + 1);
+  }
+  return grp.slice().reverse();   // 履歴は新しい順なので、生成した順に並べ直す
+}
+export function updBatchBar(){
+  const src = appState.shown?.src, grp = src && (bGridOn || !$('view').src.startsWith('blob:')) ? batchOf(src) : [];
+  $('bBar').hidden = grp.length < 2; if(grp.length < 2) return;
+  const T = $('bThumbs'); T.innerHTML = '';
+  grp.forEach((h, i) => { const im = el('img'); im.src = h.url; im.title = `${i + 1} / ${grp.length}`; if(!bGridOn && h.url === src) im.className = 'sel';
+    im.onclick = () => { showImage(h.url, h.params); renderHistory(); };
+    im.oncontextmenu = e => { e.preventDefault(); openStageCtx(e.clientX, e.clientY, h); };
+    T.append(im); });
+  $('bGridBtn').classList.toggle('on', bGridOn);
+}
+export function showBatchGrid(src){
+  const grp = batchOf(src || appState.shown?.src); if(grp.length < 2) return;
+  const total = Math.max(grp.length, grp[0].params?.batch_size || grp.length);
+  const cols = Math.ceil(Math.sqrt(total)), rows = Math.ceil(total / cols);
+  const G = $('bGrid'); G.innerHTML = ''; G.dataset.job = '';
+  G.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`; G.style.gridTemplateRows = `repeat(${rows}, minmax(0, 1fr))`;
+  const ar = grp[0].params?.width && grp[0].params?.height ? grp[0].params.width / grp[0].params.height : 1;
+  for(let i = 0; i < total; i++){
+    const cell = el('div', 'bt'), h = grp[i];
+    if(h){ const im = el('img'); im.src = h.url; im.title = 'クリックで1枚表示'; im.onclick = () => { showImage(h.url, h.params); renderHistory(); };
+      im.oncontextmenu = e => { e.preventDefault(); openStageCtx(e.clientX, e.clientY, h); };
+      cell.append(im, el('span', 'bn', `${i + 1}`));
+      if(h.temp) cell.append(el('span', 'bt-temp', 'TEMP')); }
+    else { const ph = el('div', 'bp', '生成中…'); ph.style.setProperty('--ar', ar); cell.append(ph); }
+    G.append(cell);
+  }
+  $('view').hidden = true; $('viewMaskOv').hidden = true; $('cmpView').hidden = true; G.hidden = false; bGridOn = true;
+  if(grp[0].params){ appState.shown = {src: grp[grp.length - 1].url, params: grp[grp.length - 1].params}; renderInfo(appState.shown.params); }
+  updBatchBar();
+  syncStageTempUI();
+  if(typeof syncBeforeAfterUI === 'function') syncBeforeAfterUI();
+}
+export function infoText(p){
+  const name = s => (s||'').replace(/\\/g,'/').split('/').pop().replace(/\.(safetensors|ckpt|pt)$/i,'');
+  const kv = [['Steps',p.steps],['Sampler',A1111_SAMPLER[p.sampler_name]||p.sampler_name],['Schedule type',A1111_SCHED[p.scheduler]||p.scheduler],['CFG scale',p.cfg],['Seed',p.seed],
+              ['Size',`${p.width}x${p.height}`],['Model',name(p.checkpoint || p.model)]];
+  if(p.denoise != null) kv.push(['Denoising strength', p.denoise]);
+  if(p.mask_blur != null) kv.push(['Mask blur', p.mask_blur]);
+  if(p.inpaint_only_masked) kv.push(['Inpaint area', 'Only masked']);
+  if(p.inpaint_padding != null) kv.push(['Masked area padding', p.inpaint_padding]);
+  if(p.batch_size > 1) kv.push(['Batch size', p.batch_size]);
+  if(Array.isArray(p.adetailer)){
+    p.adetailer.forEach((u, i) => {
+      if(!u?.model) return;
+      const suf = i === 0 ? '' : (i === 1 ? ' 2nd' : (i === 2 ? ' 3rd' : ` ${i + 1}th`));
+      kv.push([`ADetailer model${suf}`, u.model]);
+      if(u.prompt) kv.push([`ADetailer prompt${suf}`, JSON.stringify(u.prompt)]);
+      if(u.denoise != null) kv.push([`ADetailer denoising strength${suf}`, u.denoise]);
+      if(u.confidence != null) kv.push([`ADetailer confidence${suf}`, u.confidence]);
+    });
+  }
+  if(p.template) kv.push(['Template', JSON.stringify(p.template)]);
+  if(p.negative_template) kv.push(['Negative Template', JSON.stringify(p.negative_template)]);
+  const lines = [(p.positive || '').trim()];
+  if(p.negative?.trim()) lines.push('Negative prompt: ' + p.negative.trim());
+  lines.push(kv.filter(([,v]) => v!==undefined && v!=='' && v!==null).map(([k,v]) => `${k}: ${v}`).join(', '));
+  return lines.join('\n');
+}
+export function renderInfo(p){
+  $('infoText').textContent = infoText(p);
+  const sum = $('hudSummary'); sum.innerHTML = '';
+  if(appState.shown?.src && isTempUrl(appState.shown.src)) sum.append(el('span', 'hud-pill temp', '一時保存'));
+  const mname = (p.checkpoint || p.model || '').replace(/\\/g,'/').split('/').pop().replace(/\.(safetensors|ckpt|pt)$/i,'');
+  if(mname) sum.append(el('span', 'hud-pill model', mname));
+  if(p.width && p.height) sum.append(el('span', 'hud-pill', `${p.width}×${p.height}`));
+  if(p.steps != null) sum.append(el('span', 'hud-pill', `${p.steps} st`));
+  if(p.cfg != null) sum.append(el('span', 'hud-pill', `CFG ${p.cfg}`));
+  if(p.denoise != null) sum.append(el('span', 'hud-pill', `Den ${p.denoise}`));
+  if(Array.isArray(p.adetailer) && p.adetailer.length) sum.append(el('span', 'hud-pill', `AD×${p.adetailer.length}`));
+  if(p.seed != null) sum.append(el('span', 'hud-pill', `Seed ${p.seed}`));
+  for(const id of ['toggleInfo','useParams','copyInfo','openImg','sendI2iBtn','sendInpaintBtn','runAdOnlyBtn']) $(id).disabled = false;
+  syncStageTempUI();
+}
+let progErrTimer = null;
+export function clearProgressErr(){
+  if(progErrTimer){ clearTimeout(progErrTimer); progErrTimer = null; }
+  const c = $('counter');
+  if(c.classList.contains('err')){ c.textContent = ''; c.classList.remove('on', 'err'); }
+}
+export function setProgress(frac, text, err){
+  if(progErrTimer){ clearTimeout(progErrTimer); progErrTimer = null; }
+  $('bar').style.width = (frac*100).toFixed(1)+'%';
+  const c = $('counter'); c.textContent = text || ''; c.classList.toggle('on', !!text); c.classList.toggle('err', !!err);
+  if(err && text){ progErrTimer = setTimeout(clearProgressErr, 6000); }
+}
+export function renderHistory(){
+  const box = $('hist'); box.innerHTML = '';
+  $('histCnt').textContent = appState.history.length;
+  if(!appState.history.length){ box.innerHTML = '<span class="none">履歴はまだありません</span>'; return; }
+  for(const h of appState.history){
+    const wrap = el('div', 'hi' + (h.temp ? ' temp' : ''));
+    const im = document.createElement('img'); im.src = h.url; im.loading='lazy'; im.title = (h.temp ? '[一時保存] ' : '') + (h.params?.positive || '').slice(0,200);
+    if(appState.shown && appState.shown.src===h.url) im.className='sel';
+    im.onclick = () => { showImage(h.url, h.params); renderHistory(); };
+    im.oncontextmenu = e => { e.preventDefault(); openStageCtx(e.clientX, e.clientY, h); };
+    im.onerror = () => wrap.remove();
+    wrap.append(im);
+    if(h.isBefore) wrap.append(el('span', 'hi-badge before', '元'));
+    else if(h.adApplied || h.params?.adetailer?.length) wrap.append(el('span', 'hi-badge', 'AD'));
+    box.append(wrap);
+  }
+}
+
+export async function useParamsOf(p, promptOnly){
+  const f = {pos:p.template || p.positive, neg:p.negative_template || p.negative};
+  const notes = [];
+  if(!promptOnly){
+    if(p.profile && p.profile !== appState.curProfile && appState.profList.some(x => x.id === p.profile)){
+      await switchProfile(p.profile, true);
+      const lbl = appState.profList.find(x => x.id === p.profile)?.label || p.profile;
+      notes.push(`プロファイルを「${lbl}」へ切替`);
+    }
+    Object.assign(f, {w:p.width, h:p.height, steps:p.steps, cfg:p.cfg, seed:p.seed, sampler:p.sampler_name, scheduler:p.scheduler, bsize:p.batch_size});
+    if(p.checkpoint) f.ckpt = p.checkpoint; else if(p.model) notes.push(`モデル「${p.model}」は手元にないので、今のチェックポイントのまま`);
+    if(p.denoise != null && typeof setI2iDenoise === 'function') setI2iDenoise(p.denoise);
+    if(Array.isArray(p.adetailer) && p.adetailer.length && typeof restoreAdParams === 'function'){
+      restoreAdParams(p.adetailer);
+      notes.push('ADetailer設定も復元');
+    }
+  }
+  applyForm(f); rememberCkpt(); save(); markCkpt(); browsers.ckpt.mark(); browsers.lora.mark();
+  if(p.template) notes.unshift('元の書き方（コメント・辞書等）で');
+  toast((promptOnly ? 'プロンプトを戻しました' : '設定を戻しました') + (notes.length ? '（' + notes.join(' / ') + '）' : ''), notes.length > 1 ? 5000 : 2000);
+}
+
+// ---------- 拡大表示（ライトボックス） ----------
+let lbIdx = -1, lbCtx = null;
+export function lbShow(src){
+  const list = lbCtx.list();
+  lbIdx = list.findIndex(h => h.url === src);
+  $('lbImg').src = src; $('lb').classList.remove('full');
+  const h = list[lbIdx];
+  $('lbInfo').textContent = lbIdx >= 0 ? `${lbIdx + 1} / ${list.length}　` + (h?.params ? `${h.params.width}x${h.params.height} · Seed ${h.params.seed}` : '') + (h?.temp ? '　[一時保存]' : '') : '';
+  $('lbPrev').hidden = !(lbIdx > 0); $('lbNext').hidden = !(lbIdx >= 0 && lbIdx < list.length - 1);
+}
+export function openLb(src, ctx){ lbCtx = ctx; lbShow(src); if(!$('lb').open) $('lb').showModal(); }
+const histCtx = {list: () => appState.history, move: h => { showImage(h.url, h.params); renderHistory(); }};
+export function openLightbox(){ if(!appState.shown && $('view').hidden) return; openLb(appState.shown?.src || $('view').src, histCtx); }
+function lbMove(d){ const list = lbCtx.list(), i = lbIdx + d; if(i < 0 || i >= list.length) return; lbShow(list[i].url); lbCtx.move(list[i], i); }
+
+export function initStage() {
+  $('bGridBtn').onclick = () => bGridOn ? showImage(appState.shown.src, appState.shown.params) : showBatchGrid(appState.shown?.src);
+  $('counter').addEventListener('click', clearProgressErr);
+  renderHistory();
+  $('useParams').onclick = () => { if(appState.shown) useParamsOf(appState.shown.params); };
+  $('openImg').onclick = openLightbox;
+  $('view').addEventListener('click', openLightbox);
+  $('view').addEventListener('contextmenu', e => {
+    if($('view').hidden) return;
+    e.preventDefault();
+    const src = appState.shown?.src || $('view').src;
+    const h = appState.history.find(x => x.url === src) || {url: src, params: appState.shown?.params || null};
+    openStageCtx(e.clientX, e.clientY, h);
+  });
+  $('lbImg').onclick = e => { e.stopPropagation(); $('lb').classList.toggle('full'); };
+  $('lbFull').onclick = () => $('lb').classList.toggle('full');
+  $('lbW').onclick = e => { if(e.target === $('lbW')) $('lb').close(); };
+  $('lbClose').onclick = () => $('lb').close();
+  $('lbTab').onclick = () => window.open($('lbImg').src, '_blank');
+  $('lbPrev').onclick = () => lbMove(-1); $('lbNext').onclick = () => lbMove(1);
+  $('lb').addEventListener('keydown', e => { if(e.key === 'ArrowLeft'){ e.preventDefault(); lbMove(-1); } else if(e.key === 'ArrowRight'){ e.preventDefault(); lbMove(1); } else lbCtx?.key?.(e); });
+  $('copyInfo').onclick = async () => {
+    try{ await navigator.clipboard.writeText($('infoText').textContent); toast('コピーしました', 1500); }
+    catch{ $('infoSheet').hidden = false; const r = document.createRange(); r.selectNodeContents($('infoText')); getSelection().removeAllRanges(); getSelection().addRange(r); toast('選択しました（Ctrl+C）'); }
+  };
+}

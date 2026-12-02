@@ -1,0 +1,210 @@
+import { $, el, store, toast } from '../core/dom.js';
+import { syncMaskButtons, updatePipelineUI } from './i2i-canvas.js';
+
+function defaultAdUnit(idx){
+  return {
+    enabled: idx === 0,
+    model: '',
+    prompt: '',
+    negative_prompt: '',
+    prompt_mode: 'override',
+    denoise: 0.4,
+    steps: '',
+    cfg: '',
+    confidence: 0.3,
+    max_detections: 4,
+    sort_by: 'area',
+    mask_dilation: 4,
+    mask_blur: 8,
+    padding: 32,
+    resolution: 768,
+  };
+}
+export const adState = (() => {
+  const saved = store.get('adetailer', null);
+  const units = [0, 1, 2, 3].map(i => ({...defaultAdUnit(i), ...(saved?.units?.[i] || {})}));
+  return {
+    enabled: !!saved?.enabled,
+    keep_before: saved?.keep_before || 'temp',
+    activeUnit: 0,
+    units,
+    models: [],
+    runtime: {available: true, error: null},
+    dirs: [],
+  };
+})();
+function saveAdState(){
+  store.set('adetailer', {enabled: adState.enabled, keep_before: adState.keep_before, units: adState.units});
+}
+
+export function collectAd(){
+  const active = adState.units.filter(u => u.enabled && u.model);
+  if(!adState.enabled || !active.length) return null;
+  return {
+    enabled: true,
+    engine: 'hub',
+    keep_before: adState.keep_before,
+    units: adState.units.map(u => ({
+      ...u,
+      steps: u.steps === '' || u.steps == null ? null : +u.steps,
+      cfg: u.cfg === '' || u.cfg == null ? null : +u.cfg,
+    })),
+  };
+}
+
+// After Detailer サブタブ UI
+function renderAdModelsSelect(){
+  const sel = $('adUModel');
+  const u = adState.units[adState.activeUnit];
+  sel.innerHTML = '';
+  if(!adState.models.length){
+    sel.add(new Option('（検出モデルが見つかりません）', ''));
+  } else {
+    sel.add(new Option('— 選択してください —', ''));
+    for(const m of adState.models){
+      sel.add(new Option(`${m.name} (${m.kind}, ${m.size_mb}MB)`, m.name));
+    }
+  }
+  if(u.model && ![...sel.options].some(o => o.value === u.model)){
+    sel.add(new Option(`${u.model}（未検出）`, u.model));
+  }
+  sel.value = u.model || '';
+}
+
+export function renderAdUnit(){
+  $('adEnabled').checked = adState.enabled;
+  $('adKeepBefore').value = adState.keep_before;
+
+  for(const b of $('adUnitTabs').querySelectorAll('button')){
+    const i = +b.dataset.u;
+    const u = adState.units[i];
+    b.classList.toggle('on', i === adState.activeUnit);
+    b.classList.toggle('active', !!(u.enabled && u.model));
+  }
+
+  const idx = adState.activeUnit;
+  const u = adState.units[idx];
+  $('adUTitle').textContent = `Unit ${idx + 1} を有効にする`;
+  $('adUEn').checked = !!u.enabled;
+  renderAdModelsSelect();
+  $('adUPromptMode').value = u.prompt_mode || 'override';
+  $('adUPos').value = u.prompt || '';
+  $('adUNeg').value = u.negative_prompt || '';
+  $('adUDenoise').value = u.denoise ?? 0.4;
+  $('adUDenoiseNum').value = Number(u.denoise ?? 0.4).toFixed(2);
+  $('adUConf').value = u.confidence ?? 0.3;
+  $('adUConfNum').value = Number(u.confidence ?? 0.3).toFixed(2);
+  $('adURes').value = String(u.resolution ?? 768);
+  $('adUMax').value = u.max_detections ?? 4;
+  $('adUSort').value = u.sort_by || 'area';
+  $('adUDil').value = u.mask_dilation ?? 4;
+  $('adUBlur').value = u.mask_blur ?? 8;
+  $('adUPad').value = u.padding ?? 32;
+  $('adUSteps').value = u.steps ?? '';
+  $('adUCfg').value = u.cfg ?? '';
+
+  const warn = $('adWarn');
+  const msgs = [];
+  if(adState.runtime && !adState.runtime.available){
+    msgs.push(adState.runtime.error || '検出ライブラリ（ultralytics）が未導入です');
+  }
+  if(!adState.models.length){
+    msgs.push('検出モデル（.pt / .onnx）が見つかりません。⚙ 設定 → モデル・フォルダ の「After Detailer」欄を確認してください。');
+  }
+  warn.hidden = msgs.length === 0;
+  warn.textContent = msgs.join(' / ');
+
+  updatePipelineUI();
+  syncMaskButtons();
+}
+
+export async function loadAdModels(){
+  try{
+    const r = await fetch('/api/adetailer/models');
+    const j = await r.json();
+    adState.models = j.models || [];
+    adState.runtime = j.runtime || {available: true, error: null};
+    adState.dirs = j.dirs || [];
+    // 初回モデル未設定なら face / hand 系を自動プリセット
+    if(adState.models.length){
+      if(!adState.units[0].model){
+        const face = adState.models.find(m => /face/i.test(m.name)) || adState.models[0];
+        if(face) adState.units[0].model = face.name;
+      }
+      if(!adState.units[1].model){
+        const hand = adState.models.find(m => /hand/i.test(m.name));
+        if(hand) adState.units[1].model = hand.name;
+      }
+    }
+    renderAdUnit();
+  }catch{}
+}
+
+export function restoreAdParams(list){
+  if(!Array.isArray(list) || !list.length) return;
+  adState.enabled = true;
+  adState.units.forEach((u, i) => {
+    const src = list[i];
+    if(src && src.model){
+      u.enabled = true;
+      u.model = src.model;
+      if(src.prompt != null) u.prompt = src.prompt;
+      if(src.negative_prompt != null) u.negative_prompt = src.negative_prompt;
+      if(src.denoise != null) u.denoise = src.denoise;
+      if(src.confidence != null) u.confidence = src.confidence;
+      if(src.mask_dilation != null) u.mask_dilation = src.mask_dilation;
+      if(src.mask_blur != null) u.mask_blur = src.mask_blur;
+      if(src.padding != null) u.padding = src.padding;
+      if(src.resolution != null) u.resolution = src.resolution;
+    } else {
+      u.enabled = false;
+    }
+  });
+  saveAdState();
+  renderAdUnit();
+}
+
+function bindAdUnitField(id, key, parseFn, eventName = 'input'){
+  $(id).addEventListener(eventName, e => {
+    const u = adState.units[adState.activeUnit];
+    const val = parseFn ? parseFn(e.target) : e.target.value;
+    if(val === undefined) return;
+    u[key] = val;
+    saveAdState();
+    if(id === 'adUDenoise') $('adUDenoiseNum').value = Number(u[key]).toFixed(2);
+    if(id === 'adUDenoiseNum') $('adUDenoise').value = u[key];
+    if(id === 'adUConf') $('adUConfNum').value = Number(u[key]).toFixed(2);
+    if(id === 'adUConfNum') $('adUConf').value = u[key];
+    if(id === 'adUEn' || id === 'adUModel') renderAdUnit();
+    else updatePipelineUI();
+  });
+}
+
+export function initAdetailer() {
+
+  for(const b of $('adUnitTabs').querySelectorAll('button')){
+    b.onclick = () => { adState.activeUnit = +b.dataset.u; renderAdUnit(); };
+  }
+  $('adEnabled').onchange = e => { adState.enabled = e.target.checked; saveAdState(); renderAdUnit(); };
+  $('adKeepBefore').onchange = e => { adState.keep_before = e.target.value; saveAdState(); };
+  $('adRescan').onclick = () => loadAdModels().then(() => toast('検出モデルを再読み込みしました', 1500));
+  bindAdUnitField('adUEn', 'enabled', el => el.checked, 'change');
+  bindAdUnitField('adUModel', 'model', el => el.value, 'change');
+  bindAdUnitField('adUPromptMode', 'prompt_mode', el => el.value, 'change');
+  bindAdUnitField('adUPos', 'prompt');
+  bindAdUnitField('adUNeg', 'negative_prompt');
+  bindAdUnitField('adUDenoise', 'denoise', el => parseFloat(el.value) || 0.4);
+  bindAdUnitField('adUDenoiseNum', 'denoise', el => { const v = parseFloat(el.value); return Number.isNaN(v) ? undefined : Math.round(Math.max(0.01, Math.min(1, v)) * 100) / 100; });
+  $('adUDenoiseNum').addEventListener('change', () => { $('adUDenoiseNum').value = Number(adState.units[adState.activeUnit].denoise ?? 0.4).toFixed(2); });
+  bindAdUnitField('adUConf', 'confidence', el => parseFloat(el.value) || 0.3);
+  bindAdUnitField('adUConfNum', 'confidence', el => { const v = parseFloat(el.value); return Number.isNaN(v) ? undefined : Math.round(Math.max(0.01, Math.min(0.99, v)) * 100) / 100; });
+  $('adUConfNum').addEventListener('change', () => { $('adUConfNum').value = Number(adState.units[adState.activeUnit].confidence ?? 0.3).toFixed(2); });
+  bindAdUnitField('adURes', 'resolution', el => parseInt(el.value) || 768, 'change');
+  bindAdUnitField('adUMax', 'max_detections', el => Math.max(1, parseInt(el.value) || 4));
+  bindAdUnitField('adUSort', 'sort_by', el => el.value, 'change');
+  bindAdUnitField('adUDil', 'mask_dilation', el => parseInt(el.value) || 0);
+  bindAdUnitField('adUBlur', 'mask_blur', el => Math.max(0, parseInt(el.value) || 0));
+  bindAdUnitField('adUPad', 'padding', el => Math.max(0, parseInt(el.value) || 0));
+  bindAdUnitField('adUSteps', 'steps', el => el.value === '' ? '' : Math.max(1, parseInt(el.value) || 1));
+  bindAdUnitField('adUCfg', 'cfg', el => el.value === '' ? '' : parseFloat(el.value));
+}

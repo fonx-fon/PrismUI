@@ -1,0 +1,42 @@
+// エントリポイント：各モジュールの初期化と起動シーケンス
+import { initDom } from './core/dom.js';
+import { initLayoutUi } from './core/layout-ui.js';
+import { initMenus } from './core/menus.js';
+import { initAssist } from './prompt/assist.js';
+import { initHighlight, syncPromptHl } from './prompt/highlight.js';
+import { initPresets, loadPresets } from './prompt/presets.js';
+import { loadSozai } from './prompt/sozai-core.js';
+import { initAdetailer, loadAdModels, renderAdUnit } from './studio/adetailer.js';
+import { initDetail } from './studio/detail.js';
+import { initForm, updCanvasUI } from './studio/form.js';
+import { initI2iCanvas, syncMaskStyleUI } from './studio/i2i-canvas.js';
+import { initGenByProfile, initModels, loadCheckpoints, loadComponents, loadLoras, loadOptions } from './studio/models.js';
+import { initPngInfo } from './studio/png-info.js';
+import { connect, initQueue, poll } from './studio/queue.js';
+import { initStage } from './studio/stage.js';
+import { initDownloads } from './views/downloads.js';
+import { initGallery, loadHistory } from './views/gallery.js';
+import { initSettings } from './views/settings.js';
+import { initSozaiView } from './views/sozai.js';
+
+initDom();
+initHighlight();
+initForm();
+initModels();
+initStage();
+initQueue();
+initDetail();
+initPngInfo();
+initMenus();
+initAssist();
+initSozaiView();
+initPresets();
+initSettings();
+initGallery();
+initDownloads();
+initLayoutUi();
+initI2iCanvas();
+initAdetailer();
+
+syncPromptHl(); updCanvasUI(); renderAdUnit(); syncMaskStyleUI();
+connect(); poll().then(() => { initGenByProfile(); loadCheckpoints(); loadComponents(); loadLoras().then(loadSozai); loadOptions(); loadAdModels(); }); loadPresets(); loadHistory();

@@ -2,6 +2,7 @@
 import asyncio
 import base64
 import json
+import mimetypes
 import os
 import random
 import re
@@ -1850,7 +1851,20 @@ async def ws_clients(ws: WebSocket):
         hub.clients.discard(ws)
 
 
-app.mount("/", StaticFiles(directory=BASE / "static", html=True), name="static")
+# Windows 環境の一部で .js が text/plain と判定され ES Modules がブロックされるのを防ぐ
+mimetypes.add_type("text/javascript", ".js")
+mimetypes.add_type("text/css", ".css")
+
+
+class NoCacheStaticFiles(StaticFiles):
+    async def get_response(self, path: str, scope):
+        res = await super().get_response(path, scope)
+        if res.status_code == 200:
+            res.headers["Cache-Control"] = "no-cache"
+        return res
+
+
+app.mount("/", NoCacheStaticFiles(directory=BASE / "static", html=True), name="static")
 
 if __name__ == "__main__":
     host, port = CFG.get("host", "127.0.0.1"), CFG.get("port", 7861)

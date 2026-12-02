@@ -1,0 +1,298 @@
+import { $, el, isTempUrl, relFromUrl, store, toast } from '../core/dom.js';
+import { appState } from '../core/state.js';
+import { collect } from './form.js';
+import { ensureUploadedMask, genMode } from './i2i-canvas.js';
+import { LORA_RE, known, renderBackendProfileUI } from './models.js';
+import { bGridOn, renderHistory, renderInfo, setProgress, showBatchGrid, showImage } from './stage.js';
+import { dl, dlRender, dlUpdate } from '../views/downloads.js';
+import { HIST_MAX, glSoon } from '../views/gallery.js';
+
+let jobs = [], runningId = null, previewUrl = null;
+// ---------- システムポップオーバー & 履歴レール開閉 ----------
+export function setSysPop(open){
+  $('sysPop').hidden = !open;
+  $('sysBtn').setAttribute('aria-expanded', String(open));
+  $('vramBtn')?.setAttribute('aria-expanded', String(open));
+  if(open) poll(); else schedulePoll();
+}
+
+// ---------- WebSocket（進捗・プレビュー・キュー） ----------
+let ws;
+export function connect(){
+  ws = new WebSocket(`${location.protocol==='https:'?'wss':'ws'}://${location.host}/ws`);
+  ws.binaryType = 'arraybuffer';
+  ws.onmessage = e => typeof e.data === 'string' ? onMsg(JSON.parse(e.data)) : onBinary(e.data);
+  ws.onclose = () => setTimeout(connect, 2000);
+}
+function onBinary(buf){
+  if(!runningId) return;
+  if(previewUrl) URL.revokeObjectURL(previewUrl);
+  previewUrl = URL.createObjectURL(new Blob([buf]));
+  showImage(previewUrl, null);   // 生成中は途中経過を1枚で大きく（バッチは終わったら並べて表示）
+}
+function restTag(){ const n = jobs.length - 1; return n > 0 ? `[あと${n}件] ` : ''; }
+function onMsg(m){
+  const d = m.data || {};
+  if(m.type==='hub_queue') onQueue(d.jobs || []);
+  else if(m.type==='hub_saved') onSaved(d);
+  else if(m.type==='hub_done') onDone(d);
+  else if(m.type==='hub_notice' && d.message){ toast(d.message, 4500); pollSoon(700); }
+  else if(m.type==='dl') dlUpdate(d);
+  else if(m.type==='dl_removed'){ dl.tasks = dl.tasks.filter(t => t.id !== d.id); dlRender(); }
+  else if(m.type==='dl_list'){ dl.tasks = m.data || []; dlRender(); }
+  else if(m.type==='progress' && runningId && (!d.prompt_id || d.prompt_id===runningId)){
+    const st = d.stage ? `${d.stage} ` : '';
+    setProgress(d.value/d.max, restTag() + st + `${d.value} / ${d.max}`);
+  }
+}
+function onQueue(list){
+  const hadJobs = jobs.length > 0;
+  jobs = list;
+  const run = jobs.find(j => j.status === 'running');
+  const wait = jobs.find(j => j.status === 'waiting');
+  if(run && run.id !== runningId){ renderInfo(run.params); setProgress(0.02, restTag() + (run.stage_msg || '開始…')); }
+  else if(run && run.stage_msg && $('counter').classList.contains('on') === false){ setProgress(0.02, restTag() + run.stage_msg); }
+  runningId = run ? run.id : null;
+  document.body.classList.toggle('busy', !!runningId);
+  if(!run && wait) setProgress(0.01, restTag() + (wait.wait_msg || '待機中…'));
+  else if(!run && jobs.length) setProgress(0.01, restTag() + (jobs[0].wait_msg || '待機中…'));
+  $('stop').disabled = !runningId;
+  renderQueue();
+  if(hadJobs !== (jobs.length > 0)) schedulePoll();
+}
+function onSaved(d){
+  if(appState.history.some(h => h.url === d.url)) return;
+  const followed = !appState.shown || appState.shown.src === appState.history[0]?.url || $('view').src.startsWith('blob:') || (genMode === 'inpaint' && !d.is_before);
+  const temp = !!d.temp || isTempUrl(d.url);
+  const rel = d.rel || relFromUrl(d.url);
+  appState.history.unshift({
+    url:d.url, rel, temp, params:d.params, t:Date.now(),
+    g: d.params?.batch_size > 1 ? 'job:' + d.id : undefined,
+    beforeUrl: d.before_url || null,
+    maskUrl: d.mask_url || null,
+    isBefore: !!d.is_before,
+    adApplied: !!d.adetailer_applied,
+  });
+  appState.history = appState.history.slice(0, HIST_MAX);
+  if(!$('gallery').hidden) glSoon();
+  // バッチは届いた順に並べて表示（全部そろうまで残りは「生成中…」）
+  if(followed || bGridOn) (d.params?.batch_size > 1 && !d.is_before ? showBatchGrid(d.url) : showImage(d.url, d.params));
+  renderHistory();
+}
+function onDone(d){
+  const msg = d.error || (d.status === 'interrupted' ? '中断しました' : '');
+  if(msg){ setProgress(0, msg, true); if(d.status !== 'interrupted') toast(msg, 6000); }
+  else if(!jobs.some(j => j.id !== d.id)){ setProgress(1, ''); setTimeout(() => { if(!jobs.length) setProgress(0, ''); }, 400); }
+  pollSoon(500);
+}
+function renderQueue(){
+  $('queue').hidden = !jobs.length;
+  const waitJob = jobs.find(j => j.status === 'waiting');
+  $('qCount').textContent = waitJob ? `キュー ${jobs.length}件（待機中）` : `キュー ${jobs.length}件`;
+  const ol = $('qList'); ol.innerHTML = '';
+  for(const j of jobs){
+    const cls = j.status === 'running' ? 'run' : (j.status === 'waiting' ? 'wait' : '');
+    const li = el('li', cls);
+    const txt = el('span', 'qt', j.positive.replace(LORA_RE, '').replace(/\s*,\s*(,\s*)+/g, ', ').replace(/^[\s,]+|[\s,]+$/g, '') || '（空）');
+    txt.title = j.positive;
+    const btag = j.backend === 'forge' ? 'Forge · ' : (j.backend === 'comfy' ? 'Comfy · ' : '');
+    const modeTag = j.mode && j.mode !== 'txt2img' ? `${j.mode} · ` : '';
+    const mtag = j.save_mode === 'temp' ? '一時 · ' : '';
+    const stTag = j.status === 'running' ? ((j.stage_msg || '生成中') + ' · ') : (j.status === 'waiting' ? '' : (j.wait_msg ? `${j.wait_msg} · ` : '待機中 · '));
+    const meta = el('small', null, `${stTag}${modeTag}${mtag}${btag}${j.width}×${j.height}${j.batch_size > 1 ? ' ×' + j.batch_size : ''} · ${j.seed}`);
+    const x = el('button', 'ghost', '×'); x.type = 'button'; x.title = j.status === 'running' ? '中断' : '取り消し';
+    x.onclick = () => fetch('/api/queue/' + encodeURIComponent(j.id), {method:'DELETE'}).catch(() => {});
+    const body = el('div');
+    body.append(txt);
+    if(j.status === 'waiting' && j.wait_msg){
+      const w = el('span', 'qw', j.wait_msg);
+      w.title = j.wait_msg;
+      body.append(w);
+    }
+    body.append(meta);
+    li.append(body, x); ol.append(li);
+  }
+}
+
+// ---------- 生成・中断 ----------
+let sending = false;
+export async function generate(overridePayload){
+  if(sending) return;
+  if(!$('ckpt').value){ toast('チェックポイントを選んでください'); return; }
+  const count = overridePayload?.count ?? Math.max(1, +$('bcount').value || 1);
+  sending = true; $('gen').disabled = true;
+  if(!jobs.length) setProgress(0.01, '送信中…');
+  try{
+    const payload = overridePayload ? {...collect(), ...overridePayload, count} : {...collect(), count};
+    if(payload.mode === 'img2img' || payload.mode === 'inpaint'){
+      if(!payload.i2i?.image_id) throw new Error('入力画像を選んでください');
+    }
+    if(payload.mode === 'inpaint'){
+      const maskId = await ensureUploadedMask();
+      if(!maskId) throw new Error('マスクが描かれていません。キャンバス上で修正したい箇所を塗ってください');
+      payload.i2i.mask_id = maskId;
+    }
+    const r = await fetch('/api/generate', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)});
+    const j = await r.json().catch(()=>({}));
+    if(!r.ok) throw new Error(j.detail || r.statusText);
+    if(j.seed != null) store.set('lastSeed', j.seed);
+    const notes = [...(j.warnings || [])];
+    if(j.missing?.length) notes.push('見つからないLoRAはスキップしました: ' + j.missing.join(', '));
+    if(notes.length) toast(notes.join(' / '), 6000);
+    else if(jobs.length > j.jobs.length) toast(`キューに${j.jobs.length}件追加しました`, 1500);
+  }catch(e){
+    if(!jobs.length) setProgress(0, e.message, true);
+    toast(e.message, 6000);
+  }finally{ sending = false; $('gen').disabled = false; }
+}
+
+// ---------- ステータス・解放 ----------
+const gb = b => (b/1024**3).toFixed(1);
+const fmtSelf = b => (b != null && b >= 50 * 1024 * 1024) ? `${gb(b)}G` : '';
+function setStack(prefix, pcts){
+  $(prefix + 'C').style.width = pcts.c.toFixed(2) + '%';
+  $(prefix + 'F').style.width = pcts.f.toFixed(2) + '%';
+  $(prefix + 'O').style.width = pcts.o.toFixed(2) + '%';
+  $(prefix + 'X').style.width = pcts.x.toFixed(2) + '%';
+}
+function applySvcInfo(st, dot1, dot2, infoEl){
+  const cls = 'dot ' + (st?.ok ? 'ok' : 'ng');
+  dot1.className = dot2.className = cls;
+  if(!st?.ok){
+    infoEl.textContent = '未接続';
+    return;
+  }
+  const u = st.vram_used_self;
+  if(u != null){
+    if(u >= 512 * 1024 * 1024) infoEl.textContent = `確保中 ${gb(u)} GB`;
+    else if(u >= 50 * 1024 * 1024) infoEl.textContent = `待機中（${gb(u)} GB）`;
+    else infoEl.textContent = '接続中（モデル未ロード）';
+  } else {
+    infoEl.textContent = '接続中';
+  }
+}
+let pollTimer = null, pollBusy = false, pollSoonTimer = null;
+function schedulePoll(){
+  clearTimeout(pollTimer); pollTimer = null;
+  if(document.hidden) return;
+  const active = jobs.length > 0 || !$('sysPop').hidden;
+  pollTimer = setTimeout(poll, active ? 15000 : 60000);
+}
+function pollSoon(ms = 600){
+  clearTimeout(pollSoonTimer);
+  pollSoonTimer = setTimeout(() => { if(!document.hidden) poll(); }, ms);
+}
+export async function poll(){
+  if(pollBusy) return;
+  pollBusy = true;
+  clearTimeout(pollTimer); pollTimer = null;
+  try{
+    const s = await (await fetch('/api/status')).json();
+    if(s.backend) appState.curBackend = s.backend;
+    if(s.profile) appState.curProfile = s.profile;
+    if(s.profiles) appState.profList = s.profiles;
+    renderBackendProfileUI();
+
+    $('sbComfy').classList.toggle('active', appState.curBackend === 'comfy');
+    $('sbForge').classList.toggle('active', appState.curBackend === 'forge');
+    $('sysComfy').classList.toggle('active', appState.curBackend === 'comfy');
+    $('sysForge').classList.toggle('active', appState.curBackend === 'forge');
+
+    applySvcInfo(s.comfy, $('cDot'), $('cDot2'), $('cInfo2'));
+    applySvcInfo(s.forge, $('fDot'), $('fDot2'), $('fInfo2'));
+
+    const oCls = 'dot ' + (s.ollama.ok ? 'ok' : 'ng');
+    $('oDot').className = $('oDot2').className = oCls;
+    const uO = s.ollama?.ok ? (s.ollama.vram_used_self || 0) : 0;
+    $('oInfo2').textContent = s.ollama.ok
+      ? (s.ollama.models.length ? `${s.ollama.models.join(', ')}${uO >= 50*1024*1024 ? ` (${gb(uO)} GB)` : ''}` : '読み込みなし')
+      : '未接続';
+
+    // GPU VRAM 合算表示（Comfy + Forge + Ollama + その他）
+    const gpu = s.gpu || null;
+    const total = (gpu && gpu.total) || (s.comfy?.ok && s.comfy.vram_total) || (s.forge?.ok && s.forge.vram_total) || null;
+    let free = (gpu && gpu.free != null) ? gpu.free : null;
+    if(free == null){
+      const cFree = (s.comfy?.ok && s.comfy.vram_free != null) ? s.comfy.vram_free : null;
+      const fFree = (s.forge?.ok && s.forge.vram_free != null) ? s.forge.vram_free : null;
+      if(cFree != null && fFree != null) free = Math.min(cFree, fFree);
+      else free = cFree ?? fFree;
+    }
+    const uC = (s.comfy?.ok && s.comfy.vram_used_self) ? s.comfy.vram_used_self : 0;
+    const uF = (s.forge?.ok && s.forge.vram_used_self) ? s.forge.vram_used_self : 0;
+
+    if(total && free != null){
+      const used = (gpu && gpu.used != null) ? Math.max(0, gpu.used) : Math.max(0, total - free);
+      const pct = Math.min(100, Math.max(0, (used / total) * 100));
+      const known = uC + uF + uO;
+      const uX = Math.max(0, used - known);
+      const scale = known > used && known > 0 ? used / known : 1;
+      const pcts = {
+        c: (uC * scale / total) * 100,
+        f: (uF * scale / total) * 100,
+        o: (uO * scale / total) * 100,
+        x: (uX / total) * 100,
+      };
+      setStack('vSeg', pcts);
+      $('vSegC2').style.width = pcts.c.toFixed(2) + '%';
+      $('vSegF2').style.width = pcts.f.toFixed(2) + '%';
+      $('vSegO2').style.width = pcts.o.toFixed(2) + '%';
+      $('vSegX2').style.width = pcts.x.toFixed(2) + '%';
+      $('vramTotalTxt').textContent = `${gb(used)}/${gb(total)}G`;
+      $('vramFreeTxt').textContent = `空き${gb(free)}G`;
+      $('vramSumTxt').textContent = `${gb(used)} / ${gb(total)} GB (${pct.toFixed(0)}%) · 空き ${gb(free)}G`;
+      $('vLegC').textContent = `${gb(uC)}G`;
+      $('vLegF').textContent = `${gb(uF)}G`;
+      $('vLegO').textContent = `${gb(uO)}G`;
+      $('vLegX').textContent = `${gb(uX)}G`;
+    } else {
+      const zero = {c:0, f:0, o:0, x:0};
+      setStack('vSeg', zero);
+      $('vSegC2').style.width = $('vSegF2').style.width = $('vSegO2').style.width = $('vSegX2').style.width = '0%';
+      const anyOk = !!(s.comfy?.ok || s.forge?.ok || s.gpu);
+      $('vramTotalTxt').textContent = anyOk ? '取得不可' : '未接続';
+      $('vramFreeTxt').textContent = '';
+      $('vramSumTxt').textContent = anyOk ? 'VRAM情報を取得できません' : 'バックエンド未接続';
+      $('vLegC').textContent = $('vLegF').textContent = $('vLegO').textContent = $('vLegX').textContent = '—';
+    }
+
+    const on = !!s.auto_vram;
+    for(const id of ['sysAutoVram', 'sbAutoState']){
+      const el2 = $(id);
+      if(el2){ el2.textContent = on ? 'ON' : 'OFF'; el2.classList.toggle('on', on); }
+    }
+  }catch{
+    for(const id of ['cDot', 'fDot', 'oDot', 'cDot2', 'fDot2', 'oDot2']) $(id).className = 'dot ng';
+    $('vramTotalTxt').textContent = 'オフライン';
+    $('vramFreeTxt').textContent = '';
+    $('vramSumTxt').textContent = 'サーバー未接続';
+    $('cInfo2').textContent = $('fInfo2').textContent = $('oInfo2').textContent = 'サーバー未接続';
+  }finally{
+    pollBusy = false;
+    schedulePoll();
+  }
+}
+
+export function initQueue() {
+  $('sysBtn').onclick = $('vramBtn').onclick = e => {
+    e.stopPropagation();
+    setSysPop($('sysPop').hidden);
+  };
+  document.addEventListener('click', e => {
+    if(!$('sysPop').hidden && !$('sysWrap').contains(e.target)) setSysPop(false);
+  });
+  $('qClear').onclick = () => fetch('/api/queue', {method:'DELETE'}).catch(() => {});
+  $('gen').onclick = () => generate();
+  $('stop').onclick = async () => { if(runningId) await fetch('/api/queue/' + encodeURIComponent(runningId), {method:'DELETE'}).catch(()=>{}); };
+  document.addEventListener('keydown', e => { if(e.key==='Enter' && (e.ctrlKey||e.metaKey)){ e.preventDefault(); generate(); } });
+  document.addEventListener('visibilitychange', () => {
+    if(document.hidden){ clearTimeout(pollTimer); pollTimer = null; }
+    else poll();
+  });
+  $('freeC').onclick = async () => { await fetch('/api/free/comfy', {method:'POST'}).catch(()=>{}); toast('ComfyUIのモデルを解放しました'); pollSoon(800); };
+  $('freeF').onclick = async () => { await fetch('/api/free/forge', {method:'POST'}).catch(()=>{}); toast('Forge Neoのモデルを解放しました'); pollSoon(800); };
+  $('freeO').onclick = async () => {
+    try{ const j = await (await fetch('/api/free/ollama', {method:'POST'})).json(); toast(j.unloaded?.length ? '解放: '+j.unloaded.join(', ') : '読み込まれているLLMはありません'); }catch{ toast('Ollamaに接続できません'); }
+    pollSoon(800);
+  };
+}

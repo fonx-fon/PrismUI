@@ -1,0 +1,48 @@
+import { $, el, toast } from '../core/dom.js';
+import { attachPromptCtx } from '../core/menus.js';
+import { appState } from '../core/state.js';
+import { attachAutocomplete } from './assist.js';
+import { DICT_TOKEN, WILD_TOKEN, attachWeightKeys, highlight, maskComments, syncPromptHl } from './highlight.js';
+import { browsers, findLoraName, renderChips } from '../studio/models.js';
+import { renderSzEmpty, renderSzTree } from '../views/sozai.js';
+
+// ======================================================================
+// 辞書（$名前）・ワイルドカード（__名前__）
+// ======================================================================
+export const sz = {dict: [], wildcards: [], loaded: false};
+export const dictNames = () => new Set(sz.dict.map(e => e.name));
+export const wildNames = () => sz.wildcards.map(w => w.name);
+export const globRe = g => new RegExp('^' + g.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$');
+export const wildExists = n => /[*?]/.test(n) ? wildNames().some(x => globRe(n).test(x)) : wildNames().includes(n);
+export const refsOf = t => { const c = maskComments(t); return {dict: [...c.matchAll(DICT_TOKEN)].map(m => m[1]), wild: [...c.matchAll(WILD_TOKEN)].map(m => m[1])}; };
+export const loraByStem = stem => { const hit = findLoraName(stem); return hit ? browsers.lora.items().find(i => i.name === hit) : undefined; };
+export const thumbUrl = (kind, it) => it?.preview ? `/api/thumb/${kind}/` + it.preview.split('/').map(encodeURIComponent).join('/') + '?profile=' + encodeURIComponent(appState.curProfile) : null;
+
+export async function loadSozai(){
+  try{ const j = await (await fetch('/api/sozai')).json(); Object.assign(sz, j, {loaded: true}); }
+  catch{ toast('辞書・ワイルドカードを読み込めません'); }
+  const cats = [...new Set(['キャラ', '服装', '画風', '品質', 'ポーズ', '背景', ...sz.dict.map(e => e.category).filter(Boolean)])];
+  $('catList').innerHTML = ''; for(const c of cats) $('catList').append(new Option(c));
+  renderChips(); syncPromptHl();
+  if(!$('sozai').hidden){ renderSzTree(); if(!appState.szSel) renderSzEmpty(); }
+}
+
+export function makeEditor(small, opts = {}){
+  const w = el('div', 'hlw' + (small ? ' sm' : '')), pre = el('pre'), ta = el('textarea');
+  ta.spellcheck = false; w.append(pre, ta);
+  const syncScroll = () => { pre.scrollTop = ta.scrollTop; pre.scrollLeft = ta.scrollLeft; };
+  const sync = () => { pre.innerHTML = highlight(ta.value); syncScroll(); };
+  ta.addEventListener('input', sync); ta.addEventListener('scroll', syncScroll);
+  attachWeightKeys(ta);
+  attachPromptCtx(ta, {canExpand: false, sepComma: opts.sepComma !== false});
+  if(typeof attachAutocomplete === 'function') attachAutocomplete(ta);
+  new ResizeObserver(sync).observe(ta);
+  return {el: w, ta, get value(){ return ta.value; }, set value(v){ ta.value = v; sync(); }, sync};
+}
+export function insertAt(ta, text, sepComma = true){
+  const s = ta.selectionStart ?? ta.value.length, e = ta.selectionEnd ?? s;
+  const before = ta.value.slice(0, s), after = ta.value.slice(e);
+  const pre = sepComma && before.trim() && !/[,\n]\s*$/.test(before) ? ', ' : '';
+  ta.value = before + pre + text + after; const p = (before + pre + text).length;
+  ta.focus(); ta.setSelectionRange(p, p); ta.dispatchEvent(new Event('input'));
+}

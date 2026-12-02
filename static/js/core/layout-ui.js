@@ -1,0 +1,55 @@
+import { $, store, toast } from './dom.js';
+import { replaceRange, syncPromptHl } from '../prompt/highlight.js';
+
+
+export function initLayoutUi() {
+  // ---------- 右側ワークベンチのリサイズ（幅はブラウザに記憶） ----------
+  {
+    const app = $('app'), sp = $('split');
+    const clamp = w => Math.round(Math.max(380, Math.min(w, app.clientWidth - 420)));
+    const apply = w => { if(w) app.style.setProperty('--rw', clamp(w) + 'px'); else app.style.removeProperty('--rw'); };
+    apply(store.get('rightW', 0));
+    sp.addEventListener('pointerdown', e => {
+      e.preventDefault(); sp.setPointerCapture(e.pointerId); sp.classList.add('drag'); document.body.classList.add('resizing');
+      const xRight = app.getBoundingClientRect().right;
+      const mv = ev => apply(xRight - ev.clientX);
+      const up = () => { sp.removeEventListener('pointermove', mv); sp.classList.remove('drag'); document.body.classList.remove('resizing');
+        store.set('rightW', parseInt(app.style.getPropertyValue('--rw')) || 0); };
+      sp.addEventListener('pointermove', mv); sp.addEventListener('pointerup', up, {once:true}); sp.addEventListener('pointercancel', up, {once:true});
+    });
+    sp.addEventListener('dblclick', () => { apply(0); store.set('rightW', 0); });
+    addEventListener('resize', () => { const w = store.get('rightW', 0); if(w) apply(w); });
+  }
+
+  // field-sizing 非対応ブラウザ用：プロンプト欄を中身に合わせて伸ばす
+  if(!CSS.supports('field-sizing', 'content')){
+    const d = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value');
+    const fit = ta => { ta.style.height = 'auto'; ta.style.height = (ta.scrollHeight + 2) + 'px'; };
+    for(const id of ['pos', 'neg']){
+      const ta = $(id);
+      Object.defineProperty(ta, 'value', {configurable:true, get(){ return d.get.call(this); }, set(v){ d.set.call(this, v); fit(this); syncPromptHl(); }});
+      ta.addEventListener('input', () => fit(ta)); fit(ta);
+    }
+  }
+
+  // ポジティブ・ネガティブ欄の折りたたみ & クリア（Ctrl+Z で元に戻せる）
+  for(const [boxId, togId, clrId, taId, prevId, key, defOpen, label] of [
+    ['posBox', 'posTog', 'posClr', 'pos', 'posPrev', 'posOpen', true, 'ポジティブ'],
+    ['negBox', 'negTog', 'negClr', 'neg', 'negPrev', 'negOpen', false, 'ネガティブ'],
+  ]){
+    const box = $(boxId), tog = $(togId), clr = $(clrId), ta = $(taId), prev = $(prevId);
+    const upd = () => { const v = ta.value.replace(/\s+/g, ' ').trim(); prev.textContent = v || '（なし）'; prev.title = ta.value; clr.hidden = !ta.value; syncPromptHl(); };
+    const set = (open, focus) => { box.classList.toggle('closed', !open); tog.setAttribute('aria-expanded', open); store.set(key, open);
+      if(open && focus){ ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); } else upd(); };
+    const d = Object.getOwnPropertyDescriptor(ta, 'value') || Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value');
+    Object.defineProperty(ta, 'value', {configurable:true, get(){ return d.get.call(this); }, set(v){ d.set.call(this, v); upd(); }});
+    ta.addEventListener('input', upd);
+    tog.onclick = () => set(box.classList.contains('closed'), true);
+    clr.onclick = () => {
+      if(!ta.value) return;
+      replaceRange(ta, 0, ta.value.length, '', 0, 0);
+      toast(`${label}をクリアしました（Ctrl+Z で元に戻せます）`, 2200);
+    };
+    upd(); set(store.get(key, defOpen));
+  }
+}

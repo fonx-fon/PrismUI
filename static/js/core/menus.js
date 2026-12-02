@@ -1,0 +1,523 @@
+import { $, copyImageToClipboard, copyText, el, isTempUrl, postJSON, relFromUrl, toast } from './dom.js';
+import { appState } from './state.js';
+import { acClose, openToken, tokExists, tokenAt, tryExpand } from '../prompt/assist.js';
+import { adjustWeight, findCommentAt, findTagRangeAt, replaceRange, toggleBlockComment, toggleLineComment } from '../prompt/highlight.js';
+import { openPrSave } from '../prompt/presets.js';
+import { insertAt, loraByStem, sz, thumbUrl } from '../prompt/sozai-core.js';
+import { openDetail } from '../studio/detail.js';
+import { runAdOnlyOnItem, sendItemToI2I } from '../studio/i2i-canvas.js';
+import { LORA_RE, browsers, stemOf } from '../studio/models.js';
+import { bGridOn, batchOf, infoText, openLightbox, renderHistory, renderInfo, showBatchGrid, showImage, syncStageTempUI, updBatchBar, useParamsOf } from '../studio/stage.js';
+import { glDeleteTemp, glOpen, glPromote, glSoon, glTrash, glUse } from '../views/gallery.js';
+import { setMode, trySelect } from '../views/sozai.js';
+
+// ---------- 汎用ピッカー ----------
+export function closePop(){ appState.popEl?.remove(); appState.popEl = null; }
+export function pick(anchor, items, onPick, opts = {}){
+  closePop();
+  const pop = el('div', 'pop'), q = el('input'), list = el('div', 'pl'); q.placeholder = opts.placeholder || '絞り込み…';
+  pop.append(q, list); document.body.append(pop); appState.popEl = pop;
+  const r = typeof anchor.getBoundingClientRect === 'function' ? anchor.getBoundingClientRect() : anchor;
+  pop.style.left = Math.max(8, Math.min(r.left, innerWidth - 396)) + 'px';
+  const top = r.bottom + 6; pop.style.top = (top + 420 > innerHeight ? Math.max(8, r.top - 426) : top) + 'px';
+  let hl = 0, shownItems = [];
+  const draw = () => {
+    const w = q.value.trim().toLowerCase();
+    shownItems = items.filter(i => !w || (i.label + ' ' + (i.sub || '') + ' ' + (i.group || '')).toLowerCase().includes(w)).slice(0, 300);
+    hl = Math.min(hl, Math.max(0, shownItems.length - 1)); list.innerHTML = '';
+    if(!shownItems.length){ list.append(el('div', 'none', opts.empty || '該当なし')); return; }
+    let g = null;
+    shownItems.forEach((it, i) => {
+      if(it.group && it.group !== g){ g = it.group; list.append(el('div', 'grp', g)); }
+      const row = el('div', 'pi' + (i === hl ? ' hl' : ''));
+      if(it.thumb !== undefined){ if(it.thumb){ const im = el('img'); im.src = it.thumb; im.loading = 'lazy'; row.append(im); } else row.append(el('div', 'ph2')); }
+      const tx = el('div'); tx.append(el('b', null, it.label)); if(it.sub) tx.append(el('small', null, it.sub)); row.append(tx);
+      row.onmousedown = e => { e.preventDefault(); closePop(); onPick(it); };
+      list.append(row);
+    });
+    list.querySelector('.hl')?.scrollIntoView({block: 'nearest'});
+  };
+  q.oninput = () => { hl = 0; draw(); };
+  q.onkeydown = e => {
+    if(e.key === 'ArrowDown'){ e.preventDefault(); hl = Math.min(hl + 1, shownItems.length - 1); draw(); }
+    else if(e.key === 'ArrowUp'){ e.preventDefault(); hl = Math.max(hl - 1, 0); draw(); }
+    else if(e.key === 'Enter'){ e.preventDefault(); const it = shownItems[hl]; if(it){ closePop(); onPick(it); } }
+    else if(e.key === 'Escape'){ closePop(); }
+  };
+  draw(); q.focus();
+}
+export const dictItems = (filterCat) => sz.dict.filter(e => !filterCat || (e.category || '未分類') === filterCat).map(e => {
+  const lm = (e.content || '').match(/<lora:([^:>]+)/); const li = lm ? loraByStem(lm[1].split(/[\\/]/).pop()) : null;
+  return {label: '$' + e.name, value: '$' + e.name, sub: e.memo || e.content, group: filterCat ? null : (e.category || '未分類'), thumb: lm ? thumbUrl('lora', li) : undefined};
+});
+export const wildSampleText = (w, max = 3) => (w.samples || []).slice(0, max).join(' / ');
+export const wildItems = () => sz.wildcards.map(w => {
+  const smp = wildSampleText(w, 3);
+  return {label: `__${w.name}__`, value: `__${w.name}__`, sub: smp ? `${w.count}候補 · ${smp}` : `${w.count}候補`};
+});
+export const loraItems = () => browsers.lora.items().map(it => ({label: it.info?.model_name || stemOf(it.name), sub: it.name, thumb: thumbUrl('lora', it), it,
+  value: [`<lora:${stemOf(it.name)}:1>`, ...(it.info?.trained_words || [])].join(', ')}));
+
+// ---------- 汎用コンテキストメニュー（右クリック） ----------
+let ctxState = null;
+function closeCtxMenu(){
+  if(!ctxState) return;
+  ctxState.subEl?.remove();
+  ctxState.el.remove();
+  ctxState = null;
+}
+function _cleanCtxItems(items){
+  const out = [];
+  for(const it of items){
+    if(!it) continue;
+    if(it.sep){
+      if(!out.length || out[out.length - 1].sep) continue;
+    }
+    out.push(it);
+  }
+  while(out.length && out[out.length - 1].sep) out.pop();
+  return out;
+}
+function openCtxMenu(x, y, rawItems){
+  closeCtxMenu(); closePop();
+  if(typeof acClose === 'function') acClose();
+  const items = _cleanCtxItems(rawItems);
+  if(!items.length) return;
+  const menu = el('div', 'ctxm');
+  menu.setAttribute('role', 'menu');
+  menu.onmousedown = e => e.preventDefault();
+  const state = {el: menu, subEl: null, subParent: null, btns: [], hl: -1, subBtns: [], subHl: -1};
+  ctxState = state;
+
+  const closeSub = () => {
+    state.subEl?.remove();
+    state.subEl = null;
+    state.subParent?.classList.remove('hl');
+    state.subParent = null;
+    state.subBtns = [];
+    state.subHl = -1;
+  };
+  const setHl = (idx, inSub) => {
+    const arr = inSub ? state.subBtns : state.btns;
+    arr.forEach((b, i) => b.classList.toggle('hl', i === idx));
+    if(inSub) state.subHl = idx; else state.hl = idx;
+  };
+  const buildBtn = (it, inSub, idx) => {
+    const b = el('button', 'ctxm-item' + (it.cls ? ' ' + it.cls : ''));
+    b.type = 'button'; b.setAttribute('role', 'menuitem');
+    if(it.disabled) b.disabled = true;
+    b.append(el('span', 'ctxm-lbl', it.label));
+    if(it.sub) b.append(el('span', 'ctxm-sub', it.sub));
+    if(it.key) b.append(el('span', 'ctxm-key', it.key));
+    if(it.submenu) b.append(el('span', 'ctxm-arr', '▸'));
+    b.onmouseenter = () => {
+      if(b.disabled) return;
+      if(!inSub){
+        setHl(idx, false);
+        if(it.submenu) openSub(b, it.submenu);
+        else closeSub();
+      } else {
+        setHl(idx, true);
+      }
+    };
+    b.onclick = e => {
+      e.stopPropagation();
+      if(b.disabled) return;
+      if(it.submenu){ openSub(b, it.submenu); return; }
+      closeCtxMenu();
+      it.action?.();
+    };
+    return b;
+  };
+  const openSub = (parentBtn, subRaw) => {
+    if(state.subParent === parentBtn && state.subEl) return;
+    closeSub();
+    const subItems = _cleanCtxItems(subRaw);
+    if(!subItems.length) return;
+    const sub = el('div', 'ctxm subm');
+    sub.setAttribute('role', 'menu');
+    sub.onmousedown = e => e.preventDefault();
+    for(const sit of subItems){
+      if(sit.sep){ sub.append(el('div', 'ctxm-sep')); continue; }
+      const sb = buildBtn(sit, true, state.subBtns.length);
+      state.subBtns.push(sb);
+      sub.append(sb);
+    }
+    document.body.append(sub);
+    const pr = parentBtn.getBoundingClientRect(), sr = sub.getBoundingClientRect();
+    const left = pr.right + sr.width <= innerWidth - 8 ? pr.right - 2 : Math.max(8, pr.left - sr.width + 2);
+    const top = Math.max(8, Math.min(pr.top - 5, innerHeight - sr.height - 8));
+    sub.style.left = left + 'px';
+    sub.style.top = top + 'px';
+    state.subEl = sub;
+    state.subParent = parentBtn;
+    parentBtn.classList.add('hl');
+  };
+  state.openSub = openSub;
+  state.closeSub = closeSub;
+  state.setHl = setHl;
+
+  for(const it of items){
+    if(it.sep){ menu.append(el('div', 'ctxm-sep')); continue; }
+    const b = buildBtn(it, false, state.btns.length);
+    b._item = it;
+    state.btns.push(b);
+    menu.append(b);
+  }
+  document.body.append(menu);
+  const mr = menu.getBoundingClientRect();
+  menu.style.left = Math.max(8, Math.min(x, innerWidth - mr.width - 8)) + 'px';
+  menu.style.top = Math.max(8, Math.min(y, innerHeight - mr.height - 8)) + 'px';
+}
+
+
+async function cutSelection(ta){
+  const s = ta.selectionStart, e = ta.selectionEnd;
+  if(s === e) return;
+  await copyText(ta.value.slice(s, e), '選択テキスト');
+  replaceRange(ta, s, e, '', s, s);
+}
+async function pasteInto(ta){
+  try{
+    const text = await navigator.clipboard.readText();
+    if(!text) return;
+    const s = ta.selectionStart, e = ta.selectionEnd;
+    replaceRange(ta, s, e, text, s + text.length, s + text.length);
+  }catch{
+    toast('貼り付けは Ctrl+V を使ってください', 2200);
+  }
+}
+
+
+// ---------- プロンプト入力欄の右クリックメニュー ----------
+function isCursorInBlockComment(v, pos){
+  const c = findCommentAt(v, pos);
+  if(!c || c.type !== 'block') return false;
+  const closed = c.text.length >= 4 && c.text.endsWith('*/');
+  return pos > c.start && (closed ? pos < c.end : pos <= c.end);
+}
+function isSelectionBlockCommented(v, s, e){
+  if(s === e) return isCursorInBlockComment(v, s);
+  const sel = v.slice(s, e);
+  const mSelf = sel.match(/^(\s*)(\/\*[\s\S]*?\*\/)(\s*)$/);
+  if(mSelf && mSelf[2].indexOf('*/', 2) === mSelf[2].length - 2) return true;
+  if(/\/\* ?$/.test(v.slice(Math.max(0, s - 3), s)) && /^ ?\*\//.test(v.slice(e, Math.min(v.length, e + 3)))) return true;
+  const c = findCommentAt(v, s);
+  return !!(c && c.type === 'block' && s >= c.start && e <= c.end);
+}
+function isLinesCommented(v, s, e){
+  const lineStart = v.lastIndexOf('\n', s - 1) + 1;
+  const scanEnd = (e > s && v[e - 1] === '\n') ? e - 1 : e;
+  const nextNl = v.indexOf('\n', scanEnd);
+  const lineEnd = nextNl === -1 ? v.length : nextNl;
+  const nonEmpty = v.slice(lineStart, lineEnd).split('\n').filter(l => l.trim() !== '');
+  return nonEmpty.length > 0 && nonEmpty.every(l => /^\s*\/\//.test(l));
+}
+function findLoraAtPos(v, pos){
+  for(const m of v.matchAll(LORA_RE)){
+    if(pos >= m.index && pos <= m.index + m[0].length){
+      return {match: m, stem: m[1].split(/[\\/]/).pop()};
+    }
+  }
+  return null;
+}
+function wrapChoice(ta){
+  if(ta.readOnly) return;
+  const s = ta.selectionStart, e = ta.selectionEnd;
+  if(s === e){
+    replaceRange(ta, s, s, '{|}', s + 1, s + 1);
+  } else {
+    const sel = ta.value.slice(s, e);
+    replaceRange(ta, s, e, '{' + sel + '|}', s + 2 + sel.length, s + 2 + sel.length);
+  }
+}
+function buildPromptCtxItems(ta, x, y, opts = {}){
+  const v = ta.value, s = ta.selectionStart, e = ta.selectionEnd, hasSel = s !== e;
+  const ro = !!ta.readOnly;
+  const sel = hasSel ? v.slice(s, e) : '';
+  const anchor = {left: x, top: y, bottom: y};
+  const sepComma = opts.sepComma !== false;
+  const items = [];
+
+  // 1) カーソル下トークン専用アクション
+  const tok = tokenAt(ta);
+  if(tok){
+    const lbl = tok.type === 'dict' ? '$' + tok.name : `__${tok.name}__`;
+    items.push({label: tokExists(tok) ? `${lbl} をプロンプト管理で開く` : `${lbl} を新しく作成`, key: 'F12', action: () => openToken(tok)});
+  }
+  const loraHit = findLoraAtPos(v, s);
+  if(loraHit){
+    const it = loraByStem(loraHit.stem);
+    if(it) items.push({label: 'LoRA詳細を開く', sub: loraHit.stem, action: () => openDetail('lora', it)});
+  }
+  if(items.length) items.push({sep: true});
+
+  // 2) 一時無効・コメント & 重み調整
+  if(!ro){
+    const blockOn = isSelectionBlockCommented(v, s, e);
+    if(hasSel){
+      const lineStart = v.lastIndexOf('\n', s - 1) + 1;
+      const nextNl = v.indexOf('\n', e);
+      const lineEnd = nextNl === -1 ? v.length : nextNl;
+      const isInline = !sel.includes('\n') && (v.slice(lineStart, s).trim() !== '' || v.slice(e, lineEnd).trim() !== '');
+      if(isInline){
+        items.push({label: blockOn ? '範囲無効を解除 /* */' : '選択範囲を無効化 /* */', key: 'Ctrl+/', action: () => toggleBlockComment(ta)});
+      } else {
+        const lineOn = isLinesCommented(v, s, e);
+        items.push({label: lineOn ? '選択行の無効を解除 //' : '選択行を無効化 //', key: 'Ctrl+/', action: () => toggleLineComment(ta)});
+        items.push({label: blockOn ? '範囲無効を解除 /* */' : '選択範囲を無効化 /* */', key: 'Ctrl+Shift+/', action: () => toggleBlockComment(ta)});
+      }
+    } else if(blockOn){
+      items.push({label: '範囲無効を解除 /* */', key: 'Ctrl+/', action: () => toggleBlockComment(ta)});
+    } else {
+      const lineOn = isLinesCommented(v, s, s);
+      items.push({label: lineOn ? 'この行の無効を解除 //' : 'この行を無効化 //', key: 'Ctrl+/', action: () => toggleLineComment(ta)});
+      const [ts, te] = findTagRangeAt(v, s);
+      if(!lineOn && ts < te){
+        const rawTag = v.slice(ts, te).trim();
+        const prev = rawTag.length > 20 ? rawTag.slice(0, 19) + '…' : rawTag;
+        items.push({label: 'タグを無効化 /* */', sub: prev, key: 'Ctrl+Shift+/', action: () => toggleBlockComment(ta)});
+      } else if(!lineOn){
+        items.push({label: '範囲コメントを挿入 /* */', key: 'Ctrl+Shift+/', action: () => toggleBlockComment(ta)});
+      }
+    }
+    items.push({label: loraHit ? 'LoRA重み +0.05' : '強調 (+0.1)', key: 'Ctrl+↑', action: () => adjustWeight(ta, 1, false)});
+    items.push({label: loraHit ? 'LoRA重み -0.05' : '弱める (-0.1)', key: 'Ctrl+↓', action: () => adjustWeight(ta, -1, false)});
+    items.push({sep: true});
+
+    // 3) 挿入（右クリック座標のすぐ横にピッカーを開く）
+    if(sz.dict.length){
+      const counts = new Map();
+      for(const d of sz.dict){ const c = d.category || '未分類'; counts.set(c, (counts.get(c) || 0) + 1); }
+      const cats = [...counts.keys()].sort((a, b) => a.localeCompare(b, 'ja'));
+      const sub = [
+        {label: 'すべてから検索…', action: () => pick(anchor, dictItems(), it => insertAt(ta, it.value, sepComma), {placeholder: '辞書から選ぶ'})},
+        {sep: true},
+        ...cats.map(c => ({
+          label: c, sub: `${counts.get(c)}件`,
+          action: () => pick(anchor, dictItems(c), it => insertAt(ta, it.value, sepComma), {placeholder: `${c} から選ぶ`}),
+        })),
+      ];
+      items.push({label: '辞書を挿入', submenu: sub});
+    }
+    if(sz.wildcards.length){
+      items.push({label: 'ワイルドカードを挿入…', action: () => pick(anchor, wildItems(), it => insertAt(ta, it.value, sepComma), {placeholder: 'ワイルドカードから選ぶ'})});
+    }
+    items.push({label: 'LoRAを挿入…', action: () => pick(anchor, loraItems(), it => insertAt(ta, it.value, sepComma), {placeholder: 'LoRAを選ぶ（タグとトリガーワードが入ります）', empty: 'LoRAがありません'})});
+    items.push({label: hasSel ? '選択肢 { | } で囲む' : '選択肢 { | } を挿入', action: () => wrapChoice(ta)});
+    if(hasSel && sel.trim()){
+      items.push({label: '選択範囲を辞書に登録…', action: () => {
+        setMode('sozai');
+        trySelect({type: 'dict', name: '', isNew: true, seed: {name: '', category: '', content: sel.trim(), memo: ''}});
+      }});
+    }
+    if(opts.canExpand || opts.canSavePreset){
+      items.push({sep: true});
+      if(opts.canExpand) items.push({label: '展開を試す', action: () => tryExpand()});
+      if(opts.canSavePreset) items.push({label: 'プリセットを保存…', key: 'Ctrl+S', action: () => openPrSave(anchor)});
+    }
+    items.push({sep: true});
+  }
+
+  // 4) 基本編集
+  if(!ro) items.push({label: '切り取り', key: 'Ctrl+X', disabled: !hasSel, action: () => cutSelection(ta)});
+  items.push({label: 'コピー', key: 'Ctrl+C', disabled: !hasSel, action: () => copyText(sel, '選択テキスト')});
+  if(!ro) items.push({label: '貼り付け', key: 'Ctrl+V', action: () => pasteInto(ta)});
+  items.push({label: 'すべて選択', key: 'Ctrl+A', disabled: !v.length, action: () => { ta.focus(); ta.setSelectionRange(0, v.length); }});
+  return items;
+}
+export function attachPromptCtx(ta, opts = {}){
+  ta.addEventListener('contextmenu', e => {
+    e.preventDefault();
+    if(ta === $('pos') || ta === $('neg')) appState.lastPromptTa = ta;
+    openCtxMenu(e.clientX, e.clientY, buildPromptCtxItems(ta, e.clientX, e.clientY, opts));
+  });
+}
+
+// ---------- ギャラリー・スタジオ画像の操作・右クリックメニュー ----------
+export function removeFromStageHistory(url){
+  const wasShown = appState.shown?.src === url;
+  appState.history = appState.history.filter(x => x.url !== url);
+  renderHistory();
+  if(wasShown){
+    if(appState.history.length){
+      showImage(appState.history[0].url, appState.history[0].params);
+      renderHistory();
+    } else {
+      appState.shown = null;
+      $('view').hidden = true; $('bGrid').hidden = true; $('bBar').hidden = true; $('stageEmpty').hidden = false;
+      $('hudSummary').innerHTML = ''; $('infoText').textContent = ''; $('infoSheet').hidden = true; $('toggleInfo').classList.remove('on');
+      for(const id of ['toggleInfo','useParams','copyInfo','openImg','sendI2iBtn','sendInpaintBtn','runAdOnlyBtn']) $(id).disabled = true;
+      syncStageTempUI();
+    }
+  } else if(bGridOn){
+    const grp = batchOf(appState.shown?.src);
+    if(grp.length >= 2) showBatchGrid(appState.shown?.src);
+    else if(appState.shown) showImage(appState.shown.src, appState.shown.params);
+  }
+}
+export function applyPromotedToHistory(oldUrl, newItem){
+  if(!newItem || !newItem.url) return;
+  const hh = appState.history.find(x => x.url === oldUrl);
+  if(hh){
+    hh.url = newItem.url;
+    hh.rel = newItem.rel;
+    hh.temp = false;
+  }
+  if(appState.shown && appState.shown.src === oldUrl){
+    appState.shown.src = newItem.url;
+    if(!bGridOn && !$('view').hidden) $('view').src = newItem.url;
+    renderInfo(appState.shown.params);
+    if(bGridOn) showBatchGrid(newItem.url);
+    else updBatchBar();
+  }
+  renderHistory();
+}
+async function promoteStageItem(h, rel){
+  const btn = $('saveTempBtn');
+  if(btn) btn.disabled = true;
+  try{
+    const r = await (await postJSON('/api/gallery/promote', {rels: [rel]})).json();
+    if(r.errors?.length){ toast(r.errors.join(' / '), 5000); syncStageTempUI(); return; }
+    const newItem = r.promoted?.[rel];
+    if(newItem) applyPromotedToHistory(h.url, newItem);
+    if(!$('gallery').hidden) glSoon();
+    toast('通常フォルダへ保存しました', 1600);
+  }catch{
+    toast('通常フォルダへ保存できませんでした', 2500);
+    syncStageTempUI();
+  }
+}
+async function deleteStageTempItem(h, rel){
+  try{
+    const r = await (await postJSON('/api/gallery/temp/delete', {rels: [rel]})).json();
+    if(r.errors?.length){ toast(r.errors.join(' / '), 5000); return; }
+    removeFromStageHistory(h.url);
+    if(!$('gallery').hidden) glSoon();
+    toast('一時画像を削除しました', 1300);
+  }catch{
+    toast('一時画像を削除できませんでした', 2500);
+  }
+}
+async function trashStageItem(h, rel){
+  try{
+    const r = await (await postJSON('/api/gallery/trash', {rels: [rel], trash: true})).json();
+    if(r.errors?.length){ toast(r.errors.join(' / '), 5000); return; }
+    removeFromStageHistory(h.url);
+    if(!$('gallery').hidden) glSoon();
+    toast('ボツ箱へ移しました', 1300);
+  }catch{
+    toast('ボツ箱へ移せませんでした', 2500);
+  }
+}
+export function openGalleryCtx(x, y, it){
+  if(!it) return;
+  const p = it.params || {}, has = !!(p.positive || p.steps);
+  openCtxMenu(x, y, [
+    has && {label: 'この設定を使う', key: 'Enter', action: () => glUse(false)},
+    has && {label: 'プロンプトだけ使う', action: () => glUse(true)},
+    {label: 'img2img へ送る', action: () => sendItemToI2I(it, 'img2img', true)},
+    {label: 'inpaint へ送る', action: () => sendItemToI2I(it, 'inpaint', true)},
+    {label: 'ADetailer だけ掛ける', action: () => runAdOnlyOnItem(it, true)},
+    {label: '拡大表示', key: 'Space', action: () => glOpen()},
+    {sep: true},
+    it.temp && {label: '通常フォルダへ保存', key: 'S', cls: 'save', action: () => glPromote()},
+    it.temp && {label: '削除', key: 'X', cls: 'danger', action: () => glDeleteTemp()},
+    it.trash && {label: 'ボツ箱から戻す', key: 'X', action: () => glTrash()},
+    (!it.temp && !it.trash) && {label: 'ボツ箱へ移す', key: 'X', cls: 'danger', action: () => glTrash()},
+    {sep: true},
+    {label: '画像をコピー', action: () => copyImageToClipboard(it.url)},
+    has && {label: 'パラメータをコピー', action: () => copyText(infoText(p), 'パラメータ')},
+    (p.template || p.positive) && {label: 'プロンプトをコピー', action: () => copyText(p.template || p.positive, 'プロンプト')},
+    p.seed != null && {label: 'Seed をコピー', sub: String(p.seed), action: () => copyText(String(p.seed), 'Seed')},
+    {sep: true},
+    {label: 'エクスプローラーで開く', action: () => postJSON('/api/gallery/reveal', {rel: it.rel, temp: !!it.temp})},
+    {label: '新しいタブで開く', action: () => window.open(it.url, '_blank')},
+  ]);
+}
+export function openStageCtx(x, y, h){
+  if(!h || !h.url) return;
+  const p = h.params || {}, has = !!(p.positive || p.steps);
+  const temp = !!h.temp || isTempUrl(h.url);
+  const rel = h.rel || relFromUrl(h.url);
+  openCtxMenu(x, y, [
+    has && {label: 'この設定を使う', action: () => useParamsOf(p, false)},
+    has && {label: 'プロンプトだけ使う', action: () => useParamsOf(p, true)},
+    rel && {label: 'img2img へ送る', action: () => sendItemToI2I({rel, temp, url: h.url, params: p}, 'img2img', false)},
+    rel && {label: 'inpaint へ送る', action: () => sendItemToI2I({rel, temp, url: h.url, params: p}, 'inpaint', false)},
+    rel && {label: 'ADetailer だけ掛ける', action: () => runAdOnlyOnItem({rel, temp, url: h.url, params: p}, false)},
+    {label: '拡大表示', action: () => { if(h.params){ showImage(h.url, h.params); renderHistory(); } openLightbox(); }},
+    rel && {sep: true},
+    (rel && temp) && {label: '通常フォルダへ保存', cls: 'save', action: () => promoteStageItem(h, rel)},
+    (rel && temp) && {label: '一時画像を削除', cls: 'danger', action: () => deleteStageTempItem(h, rel)},
+    (rel && !temp) && {label: 'ボツ箱へ移す', cls: 'danger', action: () => trashStageItem(h, rel)},
+    {sep: true},
+    {label: '画像をコピー', action: () => copyImageToClipboard(h.url)},
+    has && {label: 'パラメータをコピー', action: () => copyText(infoText(p), 'パラメータ')},
+    (p.template || p.positive) && {label: 'プロンプトをコピー', action: () => copyText(p.template || p.positive, 'プロンプト')},
+    p.seed != null && {label: 'Seed をコピー', sub: String(p.seed), action: () => copyText(String(p.seed), 'Seed')},
+    rel && {sep: true},
+    rel && {label: 'エクスプローラーで開く', action: () => postJSON('/api/gallery/reveal', {rel, temp})},
+    !h.url.startsWith('blob:') && {label: '新しいタブで開く', action: () => window.open(h.url, '_blank')},
+  ]);
+}
+
+export function initMenus() {
+  document.addEventListener('mousedown', e => { if(appState.popEl && !appState.popEl.contains(e.target) && !e.target.closest('[data-popbtn]')) closePop(); });
+  document.addEventListener('mousedown', e => {
+    if(!ctxState) return;
+    if(ctxState.el.contains(e.target) || ctxState.subEl?.contains(e.target)) return;
+    closeCtxMenu();
+  });
+  document.addEventListener('scroll', e => {
+    if(!ctxState) return;
+    if(ctxState.el.contains(e.target) || ctxState.subEl?.contains(e.target)) return;
+    closeCtxMenu();
+  }, true);
+  window.addEventListener('resize', closeCtxMenu);
+  window.addEventListener('blur', closeCtxMenu);
+  document.addEventListener('keydown', e => {
+    if(!ctxState) return;
+    const inSub = !!(ctxState.subEl && ctxState.subHl >= 0);
+    const list = inSub ? ctxState.subBtns : ctxState.btns;
+    const move = dir => {
+      const enabled = list.map((b, i) => [b, i]).filter(([b]) => !b.disabled);
+      if(!enabled.length) return;
+      const cur = inSub ? ctxState.subHl : ctxState.hl;
+      let pos = enabled.findIndex(([, i]) => i === cur);
+      pos = pos < 0 ? (dir > 0 ? 0 : enabled.length - 1) : (pos + dir + enabled.length) % enabled.length;
+      ctxState.setHl(enabled[pos][1], inSub);
+      enabled[pos][0].scrollIntoView({block: 'nearest'});
+    };
+    if(e.key === 'Escape'){
+      e.preventDefault(); e.stopPropagation();
+      if(ctxState.subEl) ctxState.closeSub();
+      else closeCtxMenu();
+    } else if(e.key === 'ArrowDown'){
+      e.preventDefault(); e.stopPropagation(); move(1);
+    } else if(e.key === 'ArrowUp'){
+      e.preventDefault(); e.stopPropagation(); move(-1);
+    } else if(e.key === 'ArrowRight' && !inSub && ctxState.hl >= 0){
+      const b = ctxState.btns[ctxState.hl];
+      if(b?._item?.submenu){
+        e.preventDefault(); e.stopPropagation();
+        ctxState.openSub(b, b._item.submenu);
+        const first = ctxState.subBtns.findIndex(x => !x.disabled);
+        if(first >= 0) ctxState.setHl(first, true);
+      }
+    } else if(e.key === 'ArrowLeft' && ctxState.subEl){
+      e.preventDefault(); e.stopPropagation(); ctxState.closeSub();
+    } else if(e.key === 'Enter'){
+      const cur = inSub ? ctxState.subBtns[ctxState.subHl] : ctxState.btns[ctxState.hl];
+      if(cur && !cur.disabled){ e.preventDefault(); e.stopPropagation(); cur.click(); }
+    }
+  }, true);
+  attachPromptCtx($('pos'), {canExpand: true, canSavePreset: true, sepComma: true});
+  attachPromptCtx($('neg'), {canExpand: false, canSavePreset: true, sepComma: true});
+  $('saveTempBtn').onclick = () => {
+    if(!appState.shown?.src || !isTempUrl(appState.shown.src)) return;
+    const h = appState.history.find(x => x.url === appState.shown.src) || {url: appState.shown.src, rel: relFromUrl(appState.shown.src), temp: true, params: appState.shown.params};
+    const rel = h.rel || relFromUrl(h.url);
+    if(rel) promoteStageItem(h, rel);
+  };
+}
