@@ -1,0 +1,41 @@
+{
+  "comfy": "http://127.0.0.1:8188",
+  "forge": "http://127.0.0.1:7860",
+  "ollama": "http://127.0.0.1:11434",
+  "host": "127.0.0.1",
+  "port": 7861,
+  "backend": "comfy",
+  "profile": "sdxl",
+  "output_dir": "",
+  "temp_dir": "",
+  "wildcards_dir": "",
+  "adetailer_dir": "",
+  "profiles": {
+    "sdxl": {
+      "label": "SDXL",
+      "checkpoint_dir": "",
+      "lora_dir": "",
+      "vae_dir": "",
+      "text_encoder_dir": "",
+      "vae": "",
+      "text_encoder": "",
+      "comfy_workflow": "txt2img",
+      "forge_preset": "xl"
+    },
+    "anima": {
+      "label": "Anima",
+      "checkpoint_dir": "",
+      "lora_dir": "",
+      "vae_dir": "",
+      "text_encoder_dir": "",
+      "vae": "qwen_image_vae.safetensors",
+      "text_encoder": "qwen_3_06b_base.safetensors",
+      "comfy_workflow": "anima",
+      "forge_preset": "anima"
+    }
+  },
+  "civitai_api_key": "",
+  "auto_vram": false,
+  "auto_vram_ollama": true,
+  "auto_vram_margin_gb": 2.0
+}

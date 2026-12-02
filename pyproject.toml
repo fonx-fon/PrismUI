@@ -1,0 +1,25 @@
+[project]
+name = "customui-hub"
+version = "0.1.0"
+description = "ComfyUI と Ollama をまとめて扱う自作の生成画面"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi",
+    "uvicorn",
+    "httpx",
+    "websockets",
+    "pillow",
+    "pyyaml",
+    "torch",
+    "torchvision",
+    "ultralytics",
+]
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu" }]
+torchvision = [{ index = "pytorch-cpu" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
