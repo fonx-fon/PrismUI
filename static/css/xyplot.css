@@ -1,0 +1,584 @@
+/* X/Y/Z Plot（右ペイン設定 & 中央ステージ ライブマトリクス表） */
+
+/* ---------- 右ペイン #pane-xy ---------- */
+#pane-xy {
+  overflow-y: auto;
+  padding-right: 2px;
+  padding-bottom: 14px;
+}
+#pane-xy input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+  flex: none;
+  border-radius: 4px;
+  accent-color: var(--acc);
+  cursor: pointer;
+}
+.xy-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  font-size: 12px;
+  flex: none;
+}
+.xy-master {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+.xy-master label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+  cursor: pointer;
+  white-space: nowrap;
+  flex: none;
+}
+.xy-master-r {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+}
+.xy-count {
+  font-size: 11px;
+  font-family: var(--mono);
+  padding: 2px 7px;
+  border-radius: 99px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.xy-count.on {
+  background: var(--acc-soft);
+  border-color: var(--acc-ring);
+  color: var(--acc);
+  font-weight: 600;
+}
+.xy-count.over {
+  background: var(--neg-soft);
+  border-color: var(--neg);
+  color: var(--neg);
+}
+
+.xy-axes {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.xy-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 9px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.xy-card.inactive {
+  opacity: .72;
+}
+.xy-card-h {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.xy-axis-tag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  font-weight: 700;
+  background: var(--surface-2);
+  color: var(--mute);
+  flex: none;
+}
+.xy-card:not(.inactive) .xy-axis-tag {
+  background: var(--acc-soft);
+  color: var(--acc);
+}
+.xy-type {
+  flex: 1;
+  min-width: 0;
+  min-height: 28px;
+  font-size: 12px;
+  padding: 3px 8px;
+  background: var(--surface-2);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.xy-card-cnt {
+  font-size: 11px;
+  font-family: var(--mono);
+  color: var(--mute);
+  flex: none;
+}
+
+.xy-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.xy-target-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.xy-target-row label {
+  font-size: 11px;
+  color: var(--mute);
+  white-space: nowrap;
+  flex: none;
+}
+.xy-target-row select {
+  flex: 1;
+  min-width: 0;
+  min-height: 26px;
+  font-size: 11.5px;
+  padding: 2px 7px;
+  background: var(--surface-2);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.xy-val-row {
+  display: flex;
+  gap: 5px;
+  align-items: stretch;
+}
+.xy-val-input,
+.xy-val-ta {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--mono);
+  font-size: 12px;
+  padding: 5px 8px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--ink);
+  box-sizing: border-box;
+}
+.xy-val-input {
+  min-height: 30px;
+}
+.xy-val-ta {
+  min-height: 54px;
+  resize: vertical;
+  line-height: 1.45;
+}
+.xy-mini-btn {
+  min-height: 26px;
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  color: var(--ink-2);
+  cursor: pointer;
+  white-space: nowrap;
+  flex: none;
+}
+.xy-mini-btn:hover {
+  color: var(--ink);
+  border-color: var(--line-strong);
+}
+
+.xy-hint {
+  font-size: 10.5px;
+  color: var(--mute);
+  line-height: 1.35;
+}
+
+/* 選択系（Sampler / Checkpoint / VAE / Backend）のチップUI */
+.xy-pick-row {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+}
+.xy-pick-sel {
+  flex: 1;
+  min-width: 0;
+  min-height: 28px;
+  font-size: 11.5px;
+  padding: 3px 7px;
+  background: var(--surface-2);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.xy-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-height: 26px;
+  padding: 5px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.xy-chips .xy-empty {
+  font-size: 11px;
+  color: var(--mute);
+  padding: 1px 4px;
+}
+.xy-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  font-size: 11px;
+  color: var(--ink);
+  max-width: 100%;
+}
+.xy-chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 190px;
+}
+.xy-chip button {
+  min-height: 0;
+  background: none;
+  border: none;
+  color: var(--mute);
+  cursor: pointer;
+  padding: 0 2px;
+  font-size: 12px;
+  line-height: 1;
+}
+.xy-chip button:hover {
+  color: var(--neg);
+}
+.xy-backend-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.xy-backend-pair {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.xy-vs {
+  font-size: 11px;
+  font-family: var(--mono);
+  color: var(--mute);
+}
+
+.xy-opts {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 9px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.xy-opt-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--ink-2);
+}
+.xy-opt-row select {
+  width: auto;
+  min-height: 26px;
+  font-size: 11.5px;
+  padding: 2px 8px;
+  background: var(--surface-2);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.xy-chk-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.xy-chk-row label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--ink);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+/* ---------- 中央ステージ #xyStage（ライブマトリクス表） ---------- */
+.xy-stage {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--canvas);
+  z-index: 4;
+}
+.xy-stage[hidden] {
+  display: none;
+}
+.xy-stage-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 12px;
+  background: var(--hud-bg);
+  border-bottom: 1px solid var(--hud-line);
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+.xy-stage-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.xy-stage-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--hud-ink);
+  white-space: nowrap;
+}
+.xy-stage-prog {
+  font-size: 11px;
+  font-family: var(--mono);
+  color: var(--hud-mute);
+}
+.xy-ztabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.xy-ztabs button {
+  min-height: 24px;
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 5px;
+  background: rgb(255 255 255 / .06);
+  border: 1px solid var(--hud-line);
+  color: var(--hud-mute);
+  cursor: pointer;
+}
+.xy-ztabs button.on {
+  background: var(--acc-soft);
+  border-color: var(--acc);
+  color: var(--hud-ink);
+  font-weight: 600;
+}
+.xy-stage-right {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.xy-stage-right button {
+  min-height: 26px;
+  font-size: 11.5px;
+  padding: 2px 9px;
+  border-radius: 6px;
+  background: rgb(255 255 255 / .06);
+  border: 1px solid var(--hud-line);
+  color: var(--hud-mute);
+  cursor: pointer;
+}
+.xy-stage-right button:hover {
+  color: var(--hud-ink);
+}
+.xy-stage-right button.on {
+  background: var(--acc);
+  border-color: var(--acc);
+  color: var(--acc-ink);
+  font-weight: 600;
+}
+
+.xy-scroll {
+  flex: 1;
+  overflow: auto;
+  padding: 14px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+}
+.xy-table {
+  border-collapse: separate;
+  border-spacing: 6px;
+}
+.xy-table th {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--hud-ink);
+  padding: 4px 8px;
+  text-align: center;
+  max-width: 220px;
+  word-break: break-word;
+  line-height: 1.3;
+}
+.xy-table th.xy-corner {
+  font-size: 10.5px;
+  color: var(--hud-mute);
+  font-weight: 500;
+}
+.xy-table th.xy-row-h {
+  text-align: right;
+  vertical-align: middle;
+  max-width: 160px;
+  padding-right: 8px;
+}
+.xy-table td {
+  padding: 0;
+  vertical-align: middle;
+}
+.xy-cell {
+  position: relative;
+  width: clamp(140px, 20vw, 280px);
+  aspect-ratio: var(--xy-ar, 1);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.xy-cell.done {
+  cursor: pointer;
+  transition: border-color .12s;
+}
+.xy-cell.done:hover {
+  border-color: var(--acc);
+}
+.xy-cell img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+.xy-cell .xy-ph {
+  font-size: 11px;
+  color: var(--mute);
+  font-family: var(--mono);
+}
+.xy-cell .xy-cbadge {
+  position: absolute;
+  top: 5px;
+  left: 5px;
+  font-size: 10px;
+  font-family: var(--mono);
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(15, 18, 24, .78);
+  color: #e8edf5;
+  pointer-events: none;
+}
+.xy-grid-img-wrap {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.xy-grid-img-wrap img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  cursor: zoom-in;
+}
+
+/* 1枚拡大中からXYZ表へ戻る・上下左右切替フローティングバー */
+.xy-nav {
+  position: absolute;
+  top: 10px;
+  left: 12px;
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: rgba(18, 22, 30, .86);
+  color: #eef2f8;
+  border: 1px solid rgba(255, 255, 255, .16);
+  backdrop-filter: blur(8px);
+  max-width: calc(100% - 24px);
+}
+.xy-nav[hidden] {
+  display: none;
+}
+.xy-nav-back {
+  min-height: 24px;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, .08);
+  color: #eef2f8;
+  border: 1px solid rgba(255, 255, 255, .14);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.xy-nav-back:hover {
+  background: var(--acc);
+  border-color: var(--acc);
+  color: var(--acc-ink);
+}
+.xy-nav-lbl {
+  font-size: 11.5px;
+  font-family: var(--mono);
+  color: #dce4f0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 280px;
+}
+.xy-nav-arrows {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.xy-nav-arrows button {
+  min-height: 24px;
+  min-width: 24px;
+  padding: 0 5px;
+  font-size: 12px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, .08);
+  color: #eef2f8;
+  border: 1px solid rgba(255, 255, 255, .14);
+  cursor: pointer;
+}
+.xy-nav-arrows button:hover:not(:disabled) {
+  background: var(--acc);
+  border-color: var(--acc);
+  color: var(--acc-ink);
+}
+.xy-nav-arrows button:disabled {
+  opacity: .3;
+  cursor: default;
+}

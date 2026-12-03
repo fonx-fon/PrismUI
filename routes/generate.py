@@ -7,6 +7,7 @@ from pydantic import BaseModel
 
 import detector
 import promptexpand as pexp
+import xyplot as xy_mod
 from backends import BackendError
 from jobs import model_sig
 from modelscan import estimate_model_bytes
@@ -36,6 +37,7 @@ class GenReq(BaseModel):
     checkpoint: str | None = None
     i2i: dict | None = None
     adetailer: dict | None = None
+    xyplot: dict | None = None
 
 
 @router.post("/api/generate")
@@ -50,6 +52,8 @@ async def generate(req: GenReq):
         raise HTTPException(400, f"不明な生成モードです: {gen_mode}")
     i2i_req = dict(base.pop("i2i", None) or {})
     ad_req = dict(base.pop("adetailer", None) or {})
+    xy_req = dict(base.pop("xyplot", None) or {})
+    xy_active = bool(xy_req.get("enabled"))
     base.pop("backend", None)
     base.pop("profile", None)
     if not base.get("workflow"):
@@ -59,7 +63,7 @@ async def generate(req: GenReq):
     ad_active = bool(ad_req.get("enabled") or gen_mode == "adetailer") and any(
         u.get("enabled") and (u.get("model") or "").strip() for u in ad_units_in
     )
-    use_pipeline = (gen_mode != "txt2img") or ad_active
+    use_pipeline = (gen_mode != "txt2img") or ad_active or xy_active
 
     # 入力画像・マスク・ADetailer モデルの事前チェック（キューに積む前に即時エラー返却）
     if gen_mode in ("img2img", "inpaint", "adetailer"):
@@ -83,6 +87,146 @@ async def generate(req: GenReq):
                         f"After Detailer の検出モデル「{u['model']}」が見つかりません。"
                         "設定の「モデル・フォルダ」を確認してください",
                     )
+
+    # ---------- X/Y/Z Plot 専用パス ----------
+    if xy_active:
+        s0 = base.get("seed")
+        first_seed = s0 if (s0 is not None and s0 >= 0) else random.randint(0, 2**32 - 1)
+        try:
+            xy_plan = xy_mod.build_plan(xy_req, base_seed=first_seed)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+
+        # 計画内で使われるバックエンド・チェックポイント・VAE の集合を抽出
+        used_bids: list[str] = []
+        used_ckpts: set[str] = set()
+        has_vae_axis = any(xy_plan["axes"][k]["type"] == "vae" for k in ("x", "y", "z"))
+        if req.checkpoint:
+            used_ckpts.add(req.checkpoint)
+        for ax in xy_plan["axes"].values():
+            if ax["type"] == "backend":
+                for v in ax["values"]:
+                    if v not in used_bids:
+                        used_bids.append(v)
+            elif ax["type"] == "checkpoint":
+                for v in ax["values"]:
+                    if v:
+                        used_ckpts.add(v)
+        if not used_bids:
+            used_bids = [b.id]
+
+        # 対象バックエンドすべての接続・モデル・LoRA・モジュールを事前検証＆取得
+        backend_resources: dict[str, dict] = {}
+        for bid in used_bids:
+            tb = get_backend(bid)
+            t_models = await tb.list_models(prof) if used_ckpts else None
+            if used_ckpts:
+                if t_models is None:
+                    raise HTTPException(502, f"{tb.label}に接続できません（起動状態やURLを確認してください）")
+                for ck in used_ckpts:
+                    if not tb.resolve_model(ck, t_models):
+                        raise HTTPException(
+                            400,
+                            f"{tb.label}から「{ck}」が見えません。モデルフォルダ設定を確認してください",
+                        )
+            t_loras = await tb.list_loras()
+            need_mods = tb.id == "forge" and (bool(prof.get("vae") or prof.get("text_encoder")) or has_vae_axis)
+            t_mods = await tb.list_modules() if need_mods else None
+            backend_resources[bid] = {"models": t_models, "loras": t_loras, "modules": t_mods}
+
+        # 最初のセルのバックエンド・モデルを初期ジョブメタに設定
+        first_cell = xy_plan["cells"][0]
+        first_sp, _, _, first_prof, first_bid = xy_mod.apply_cell(base, base, i2i_req, prof, b.id, first_cell)
+        sig = model_sig(pid, first_sp, first_prof)
+        m_bytes = await run_in_threadpool(estimate_model_bytes, pid, first_sp, first_prof)
+
+        st, warnings = pstore(), []
+        p = dict(base)
+        p["seed"] = first_seed
+        p["batch_size"] = 1
+        expand_per_cell = bool(xy_req.get("expand_per_cell", False))
+        templates = {}
+        for key in ("positive", "negative"):
+            if pexp.has_dynamic(p[key]):
+                templates[key] = p[key]
+                if not expand_per_cell:
+                    p[key], w = pexp.expand(p[key], st)
+                    warnings += [x for x in w if x not in warnings]
+
+        ad_for_job = None
+        if ad_active:
+            exp_units = []
+            for u in ad_units_in:
+                u2 = dict(u)
+                if u2.get("enabled"):
+                    upos = str(u2.get("prompt") or "")
+                    uneg = str(u2.get("negative_prompt") or "")
+                    if pexp.has_dynamic(upos):
+                        upos, w = pexp.expand(upos, st)
+                        warnings += [x for x in w if x not in warnings]
+                    if pexp.has_dynamic(uneg):
+                        uneg, w = pexp.expand(uneg, st)
+                        warnings += [x for x in w if x not in warnings]
+                    u2["expanded_prompt"] = upos
+                    u2["expanded_negative"] = uneg
+                exp_units.append(u2)
+            ad_for_job = {**ad_req, "enabled": True, "units": exp_units}
+
+        saved_params = {
+            k: p.get(k)
+            for k in (
+                "positive", "negative", "width", "height", "steps", "cfg",
+                "sampler_name", "scheduler", "batch_size", "checkpoint", "seed",
+            )
+        }
+        saved_params.update(
+            mode=gen_mode,
+            backend=first_bid,
+            profile=pid,
+            template=templates.get("positive"),
+            negative_template=templates.get("negative"),
+            xy_plot=xy_mod.xy_summary_text(xy_plan),
+        )
+        pipe_spec = {
+            "mode": gen_mode,
+            "submit_params": dict(p),
+            "saved_params": dict(saved_params),
+            "i2i": dict(i2i_req),
+            "adetailer": ad_for_job or {"enabled": False, "units": []},
+            "xy_plan": xy_plan,
+            "xy_opts": {
+                "save_grid": bool(xy_req.get("save_grid", True)),
+                "draw_legend": bool(xy_req.get("draw_legend", True)),
+                "cell_save_mode": xy_req.get("cell_save_mode", "temp"),
+                "expand_per_cell": expand_per_cell,
+            },
+            "backend_resources": backend_resources,
+        }
+        first_res = backend_resources.get(first_bid) or {}
+        jid = hub.enqueue_pipeline(
+            first_bid,
+            pid,
+            pipe_spec,
+            prof,
+            saved_params,
+            sig=sig,
+            model_bytes=m_bytes,
+            save_mode=save_mode,
+            available_models=first_res.get("models"),
+            available_loras=first_res.get("loras"),
+            available_modules=first_res.get("modules"),
+        )
+        await hub.send_queue()
+        return {
+            "jobs": [{"id": jid, "seed": first_seed}],
+            "seed": first_seed,
+            "missing": [],
+            "warnings": warnings,
+            "backend": first_bid,
+            "profile": pid,
+            "mode": gen_mode,
+            "xy_total": xy_plan["total"],
+        }
 
     # バッチ回数ぶんのループ前にバックエンド側のモデル・LoRA・追加モジュール一覧をまとめて取得
     avail_models = await b.list_models(prof) if req.checkpoint else None

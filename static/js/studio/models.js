@@ -177,6 +177,7 @@ export function markCkpt(){ const o = $('ckpt').selectedOptions[0]; $('ckpt').cl
 
 // ---------- VAE / Text Encoder（プロファイルのフォルダから候補を読み、モデルの横で選ぶ） ----------
 let comps = {vaes: [], text_encoders: []};
+export function getVaeList(){ return comps.vaes || []; }
 const compStem = s => (s || '').replace(/\\/g, '/').split('/').pop().replace(/\.(safetensors|ckpt|pt|gguf)$/i, '');
 export async function loadComponents(){
   try{ comps = await (await fetch('/api/components')).json(); }catch{ comps = {vaes: [], text_encoders: []}; }

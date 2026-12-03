@@ -5,7 +5,7 @@ export const $ = id => document.getElementById(id);
 // 消えると困るもの（SYNC_KEYS）はサーバーの userdata/ui_state.json にも保存し、どのブラウザで開いても同じ状態にする。
 // パネル幅・開閉・一覧の絞り込みなど、ブラウザごとに違っても困らない表示の好みは localStorage だけに置く。
 const SYNC_KEYS = new Set([
-  'form', 'genByProfile', 'ckptByProfile', 'adetailer', 'saveMode', 'theme', 'lastSeed', 'tagAc', 'civNsfw',
+  'form', 'genByProfile', 'ckptByProfile', 'adetailer', 'xyplot', 'saveMode', 'theme', 'lastSeed', 'tagAc', 'civNsfw',
   'llmConvStyle', 'llmOrgMode', 'llmJaMode', 'llmJaLast',
   'maskColor', 'maskOpacity', 'autoMaskMode', 'autoMaskConf', 'autoMaskModel', 'autoMaskSam', 'autoMaskSamModel', 'autoMaskSamThr',
 ]);

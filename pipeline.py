@@ -9,6 +9,8 @@ import asyncio
 from pathlib import Path
 
 import detector
+import promptexpand as pexp
+import xyplot as xy_mod
 from backends.base import BackendError, StepInterrupted
 from cropstitch import (
     bytes_to_image,
@@ -475,3 +477,245 @@ async def execute_pipeline(
         saved_count += 1
 
     return {"saved": saved_count, "warnings": warnings}
+
+
+async def execute_xyplot(
+    *,
+    job_id: str,
+    backends: dict,
+    default_backend_id: str,
+    profile_id: str | None,
+    profile: dict,
+    spec: dict,
+    input_store,
+    adetailer_dirs: list[Path],
+    backend_resources: dict,
+    prepare_backend,
+    record_loaded,
+    estimate_bytes_fn,
+    model_sig_fn,
+    prompt_store_fn,
+    set_stage,
+    on_progress,
+    on_preview,
+    save_image,
+    emit_event,
+    cancel_event: asyncio.Event,
+) -> dict:
+    """X/Y/Z Plot 全体を 1 つのパイプラインジョブとして実行し、グリッド画像を合成保存する。"""
+    plan = spec["xy_plan"]
+    xy_opts = spec.get("xy_opts") or {}
+    save_grid = bool(xy_opts.get("save_grid", True))
+    draw_legend = bool(xy_opts.get("draw_legend", True))
+    cell_save_mode = str(xy_opts.get("cell_save_mode") or "temp").lower()
+    if cell_save_mode not in ("none", "temp", "save"):
+        cell_save_mode = "temp"
+    expand_per_cell = bool(xy_opts.get("expand_per_cell", False))
+
+    axes = plan["axes"]
+    nx, ny, nz = plan["dims"]
+    total = plan["total"]
+    cells = plan["cells"]
+
+    await emit_event("xy_start", {
+        "job_id": job_id,
+        "dims": [nx, ny, nz],
+        "total": total,
+        "axes": {
+            k: {
+                "type": axes[k]["type"],
+                "title": axes[k]["title"],
+                "labels": axes[k]["labels"],
+            }
+            for k in ("x", "y", "z")
+        },
+    })
+
+    # grids[z][y][x] = PIL.Image | None
+    grids: list[list[list[Image.Image | None]]] = [
+        [[None for _ in range(nx)] for _ in range(ny)] for _ in range(nz)
+    ]
+    warnings: list[str] = []
+    saved_total = 0
+    done_count = 0
+    interrupted = False
+
+    base_submit = dict(spec["submit_params"])
+    base_saved = dict(spec["saved_params"])
+    base_i2i = dict(spec.get("i2i") or {})
+    base_ad = dict(spec.get("adetailer") or {"enabled": False, "units": []})
+    base_mode = spec.get("mode") or "txt2img"
+
+    pstore_data = prompt_store_fn() if (expand_per_cell and prompt_store_fn) else None
+    last_bid: str | None = None
+    last_sig: tuple | None = None
+
+    for idx, cell in enumerate(cells):
+        if cancel_event.is_set():
+            interrupted = True
+            break
+
+        sp, sv, c_i2i, c_prof, bid = xy_mod.apply_cell(
+            base_submit, base_saved, base_i2i, profile, default_backend_id, cell
+        )
+        sp["batch_size"] = 1
+        sv["batch_size"] = 1
+
+        # セルごとの動的プロンプト展開（オプションON時）
+        if expand_per_cell and pstore_data is not None:
+            for pkey, tkey in (("positive", "template"), ("negative", "negative_template")):
+                raw_t = sv.get(tkey) or sp.get(pkey) or ""
+                if pexp.has_dynamic(raw_t):
+                    sv[tkey] = raw_t
+                    expanded, w = pexp.expand(raw_t, pstore_data)
+                    sp[pkey] = expanded
+                    sv[pkey] = expanded
+                    warnings += [x for x in w if x not in warnings]
+
+        backend = backends.get(bid)
+        if not backend:
+            raise BackendError(f"不明なバックエンドです: {bid}", 400)
+
+        sig = model_sig_fn(profile_id, sp, c_prof)
+        if (bid != last_bid or sig != last_sig) and prepare_backend is not None:
+            m_bytes = await asyncio.to_thread(estimate_bytes_fn, profile_id, sp, c_prof)
+            ok = await prepare_backend(bid, sig, m_bytes)
+            if not ok:
+                interrupted = True
+                break
+        else:
+            m_bytes = 0
+
+        res_map = backend_resources.get(bid) or {}
+        cell_tag = f"[XY {idx + 1}/{total} · {backend.label}]"
+
+        async def _cell_stage(msg: str):
+            await set_stage(f"{cell_tag} {msg}" if msg else cell_tag)
+
+        captured: list[tuple[bytes, dict, str | None]] = []
+
+        async def _cell_save(raw: bytes, params: dict, *, save_mode_override: str | None = None, extra: dict | None = None):
+            # ADetailer の元画像は xyplot のセル本体とは分けて扱う
+            if extra and extra.get("is_before"):
+                if cell_save_mode == "none":
+                    return None
+                return await save_image(raw, params, save_mode_override=save_mode_override or "temp", extra=extra)
+            url = None
+            if cell_save_mode != "none":
+                url = await save_image(
+                    raw,
+                    params,
+                    save_mode_override=cell_save_mode,
+                    extra={**(extra or {}), "xy_cell": True, "xy_job_id": job_id},
+                )
+            captured.append((raw, params, url))
+            return url
+
+        cell_spec = {
+            "mode": base_mode,
+            "submit_params": sp,
+            "saved_params": sv,
+            "i2i": c_i2i,
+            "adetailer": base_ad,
+        }
+
+        await _cell_stage("生成中…")
+        try:
+            res = await execute_pipeline(
+                backend=backend,
+                profile=c_prof,
+                spec=cell_spec,
+                input_store=input_store,
+                adetailer_dirs=adetailer_dirs,
+                available_models=res_map.get("models"),
+                available_loras=res_map.get("loras"),
+                available_modules=res_map.get("modules"),
+                set_stage=_cell_stage,
+                on_progress=on_progress,
+                on_preview=on_preview,
+                save_image=_cell_save,
+                cancel_event=cancel_event,
+            )
+        except StepInterrupted:
+            interrupted = True
+            break
+
+        for w in res.get("warnings") or []:
+            if w not in warnings:
+                warnings.append(w)
+
+        if record_loaded is not None:
+            record_loaded(bid, sig, m_bytes, sp.get("checkpoint", ""))
+        last_bid, last_sig = bid, sig
+
+        if captured:
+            raw_bytes, c_params, c_url = captured[-1]
+            pil_im = await asyncio.to_thread(bytes_to_image, raw_bytes)
+            grids[cell["z_idx"]][cell["y_idx"]][cell["x_idx"]] = pil_im
+            done_count += 1
+            if cell_save_mode != "none":
+                saved_total += 1
+            # ライブ表表示用にセル画像 URL が無い（残さない設定の）場合は input_store に一時保存して表示可能にする
+            view_url = c_url
+            if not view_url:
+                info = await asyncio.to_thread(input_store.save_image, pil_im, prefix="xycell")
+                view_url = info["url"]
+            await emit_event("xy_cell", {
+                "job_id": job_id,
+                "x_idx": cell["x_idx"],
+                "y_idx": cell["y_idx"],
+                "z_idx": cell["z_idx"],
+                "url": view_url,
+                "temp": cell_save_mode == "temp",
+                "ephemeral": cell_save_mode == "none",
+                "params": c_params,
+                "done": done_count,
+                "total": total,
+            })
+
+    # 結合グリッド画像の合成・保存（途中中断でも1枚以上できていれば合成）
+    if save_grid and done_count > 0:
+        await set_stage("グリッド画像を合成中…")
+        x_ax, y_ax, z_ax = axes["x"], axes["y"], axes["z"]
+        for zi in range(nz):
+            has_any = any(grids[zi][yi][xi] is not None for yi in range(ny) for xi in range(nx))
+            if not has_any:
+                continue
+            z_banner = ""
+            if z_ax["type"] != "none" and zi < len(z_ax["labels"]):
+                z_banner = f"{z_ax['title']}: {z_ax['labels'][zi]}"
+            grid_im = await asyncio.to_thread(
+                xy_mod.render_grid_image,
+                grids[zi],
+                x_labels=x_ax["labels"],
+                y_labels=y_ax["labels"],
+                x_title=x_ax["title"] if x_ax["type"] != "none" else "",
+                y_title=y_ax["title"] if y_ax["type"] != "none" else "",
+                z_banner=z_banner,
+                draw_legend=draw_legend,
+            )
+            grid_bytes = await asyncio.to_thread(image_to_png_bytes, grid_im)
+            grid_params = {
+                **base_saved,
+                "width": grid_im.width,
+                "height": grid_im.height,
+                "batch_size": 1,
+                "xy_plot": xy_mod.xy_summary_text(plan, z_idx=zi if z_ax["type"] != "none" else None),
+            }
+            grid_url = await save_image(
+                grid_bytes,
+                grid_params,
+                extra={"xy_grid": True, "xy_job_id": job_id, "z_idx": zi},
+            )
+            saved_total += 1
+            await emit_event("xy_grid", {
+                "job_id": job_id,
+                "z_idx": zi,
+                "url": grid_url,
+                "params": grid_params,
+            })
+
+    if interrupted:
+        raise StepInterrupted()
+
+    return {"saved": saved_total, "warnings": warnings}

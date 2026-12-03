@@ -4,6 +4,7 @@ import { syncPromptHl } from '../prompt/highlight.js';
 import { collectAd } from './adetailer.js';
 import { collectI2I, effectiveGenMode, genMode } from './i2i-canvas.js';
 import { renderChips } from './models.js';
+import { collectXy, isXyActive, syncXySummaryUI } from './xyplot.js';
 
 // ---------- 入力の保存・復元 ----------
 export function collect(){
@@ -25,6 +26,8 @@ export function collect(){
     const adPayload = collectAd(false);
     if(adPayload) base.adetailer = adPayload;
   }
+  const xyPayload = collectXy();
+  if(xyPayload) base.xyplot = xyPayload;
   return base;
 }
 export function save(){ store.set('form', Object.fromEntries(FIELDS.map(f=>[f, $(f).value]))); }
@@ -45,8 +48,12 @@ export function updCanvasUI(){
   for(const b of $('sizePresets').querySelectorAll('button[data-w]')){
     b.classList.toggle('on', +b.dataset.w === w && +b.dataset.h === h);
   }
-  const bc = Math.max(1, +$('bcount').value || 1), bs = Math.max(1, +$('bsize').value || 1);
-  $('genMeta').textContent = bc * bs > 1 ? `(${bc * bs}枚)` : '';
+  if(isXyActive()){
+    syncXySummaryUI();
+  } else {
+    const bc = Math.max(1, +$('bcount').value || 1), bs = Math.max(1, +$('bsize').value || 1);
+    $('genMeta').textContent = bc * bs > 1 ? `(${bc * bs}枚)` : '';
+  }
 }
 export function applyForm(s){
   for(const f of FIELDS) if(s[f]!==undefined && s[f]!==null){
@@ -83,4 +90,5 @@ export function initForm() {
   for(const b of $('sizePresets').querySelectorAll('button[data-w]')){
     b.onclick = () => { $('w').value = b.dataset.w; $('h').value = b.dataset.h; updCanvasUI(); save(); };
   }
+  window.addEventListener('xychange', updCanvasUI);
 }

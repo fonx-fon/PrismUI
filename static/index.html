@@ -15,6 +15,7 @@
 <link rel="stylesheet" href="/css/models-mgr.css">
 <link rel="stylesheet" href="/css/dialogs.css">
 <link rel="stylesheet" href="/css/i2i-ad.css">
+<link rel="stylesheet" href="/css/xyplot.css">
 <link rel="stylesheet" href="/css/llm.css">
 </head>
 <body>
@@ -153,6 +154,31 @@
         </div>
       </div>
       <div class="bgrid" id="bGrid" hidden></div>
+      <div class="xy-stage" id="xyStage" hidden>
+        <div class="xy-stage-bar">
+          <div class="xy-stage-left">
+            <span class="xy-stage-title" id="xyStageTitle">XYZ Plot</span>
+            <span class="xy-stage-prog" id="xyStageProg"></span>
+            <div class="xy-ztabs" id="xyZTabs" hidden></div>
+          </div>
+          <div class="xy-stage-right">
+            <button type="button" id="xyModeTable" class="on">ライブ表</button>
+            <button type="button" id="xyModeGrid" hidden>結合画像</button>
+            <button type="button" id="xyStageClose" title="XYZ表を閉じる">×</button>
+          </div>
+        </div>
+        <div class="xy-scroll" id="xyScroll"></div>
+      </div>
+      <div class="xy-nav" id="xyNav" hidden>
+        <button type="button" class="xy-nav-back" id="xyBackBtn">← XYZ表</button>
+        <span class="xy-nav-lbl" id="xyNavLbl"></span>
+        <div class="xy-nav-arrows" id="xyNavArrows">
+          <button type="button" id="xyNavL" title="左のセル (←)">←</button>
+          <button type="button" id="xyNavR" title="右のセル (→)">→</button>
+          <button type="button" id="xyNavU" title="上のセル (↑)">↑</button>
+          <button type="button" id="xyNavD" title="下のセル (↓)">↓</button>
+        </div>
+      </div>
       <div class="bbar" id="bBar" hidden><button type="button" id="bGridBtn" title="バッチの画像を並べて見る">▦ 並べる</button><div class="bthumbs" id="bThumbs"></div></div>
       <div class="counter" id="counter"></div>
       <div class="queue" id="queue" hidden>
@@ -291,6 +317,7 @@
           <button type="button" data-pane="ckpt" aria-pressed="false">モデル</button>
           <button type="button" data-pane="lora" aria-pressed="false">LoRA <span class="badge" id="loraBadge" hidden>0</span></button>
           <button type="button" data-pane="ad" aria-pressed="false">ADetailer <span class="badge" id="adBadge" hidden>0</span></button>
+          <button type="button" data-pane="xy" aria-pressed="false">XYZ Plot <span class="badge" id="xyBadge" hidden>0</span></button>
           <button type="button" data-pane="info" aria-pressed="false">PNG Info</button>
         </div>
       </div>
@@ -387,6 +414,46 @@
 
       <div class="pane" id="pane-ckpt"></div>
       <div class="pane" id="pane-lora"></div>
+      <div class="pane" id="pane-xy">
+        <div class="xy-pane">
+          <div class="xy-master">
+            <label><input type="checkbox" id="xyEnabled"> XYZ Plot を有効にする</label>
+            <div class="xy-master-r">
+              <span class="xy-count" id="xyCount">0枚</span>
+              <button type="button" class="xy-mini-btn" id="xySwap" title="X軸とY軸を入れ替え">X⇄Y</button>
+              <button type="button" class="xy-mini-btn" id="xyClear" title="軸設定をリセット">クリア</button>
+            </div>
+          </div>
+
+          <div class="xy-axes" id="xyAxes"></div>
+
+          <div class="xy-opts">
+            <div class="xy-chk-row">
+              <label style="display:flex;align-items:center;gap:6px;font-size:11.5px;cursor:pointer">
+                <input type="checkbox" id="xySaveGrid" checked> 結合グリッドを保存
+              </label>
+              <label style="display:flex;align-items:center;gap:6px;font-size:11.5px;cursor:pointer">
+                <input type="checkbox" id="xyDrawLegend" checked> ラベルを描画
+              </label>
+            </div>
+            <div class="xy-opt-row">
+              <span>個別セルの保存</span>
+              <select id="xyCellSave">
+                <option value="temp">一時保存（おすすめ）</option>
+                <option value="save">通常フォルダにも保存</option>
+                <option value="none">残さない（結合画像のみ）</option>
+              </select>
+            </div>
+            <div class="xy-opt-row">
+              <span>辞書・ワイルドカード展開</span>
+              <select id="xyExpandMode">
+                <option value="shared">全セル共通で1回展開</option>
+                <option value="per_cell">セルごとに再展開</option>
+              </select>
+            </div>
+          </div>
+        </div>
+      </div>
 
       <div class="pane" id="pane-ad">
         <div class="ad-pane">

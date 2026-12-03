@@ -15,6 +15,7 @@ import { initGenByProfile, initModels, loadCheckpoints, loadComponents, loadLora
 import { initPngInfo } from './studio/png-info.js';
 import { connect, initQueue, poll } from './studio/queue.js';
 import { initStage } from './studio/stage.js';
+import { initXyPlot } from './studio/xyplot.js';
 import { initDownloads } from './views/downloads.js';
 import { initGallery, loadHistory } from './views/gallery.js';
 import { initLlmView } from './views/llm.js';
@@ -43,6 +44,7 @@ initLlmView();
 initLayoutUi();
 initI2iCanvas();
 initAdetailer();
+initXyPlot();
 
 syncPromptHl(); updCanvasUI(); renderAdUnit(); syncMaskStyleUI();
 connect(); poll().then(() => { initGenByProfile(); loadCheckpoints(); loadComponents(); loadLoras().then(loadSozai); loadOptions(); loadAdModels(); }); loadPresets(); loadHistory();

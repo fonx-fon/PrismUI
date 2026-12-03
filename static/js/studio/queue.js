@@ -1,9 +1,10 @@
-import { $, el, isTempUrl, relFromUrl, store, toast } from '../core/dom.js';
+import { $, askConfirm, el, isTempUrl, relFromUrl, store, toast } from '../core/dom.js';
 import { appState } from '../core/state.js';
 import { collect } from './form.js';
 import { ensureUploadedMask, isInpaintActive } from './i2i-canvas.js';
 import { LORA_RE, known, renderBackendProfileUI } from './models.js';
 import { bGridOn, renderHistory, renderInfo, setProgress, showBatchGrid, showImage } from './stage.js';
+import { isXyActive, onXyCell, onXyGrid, onXyStart, xyTotalCount } from './xyplot.js';
 import { dl, dlRender, dlUpdate } from '../views/downloads.js';
 import { HIST_MAX, glSoon } from '../views/gallery.js';
 
@@ -26,6 +27,7 @@ export function connect(){
 }
 function onBinary(buf){
   if(!runningId) return;
+  if(!$('xyStage')?.hidden) return;  // XYZ ライブ表を表示中はプレビューで上書きしない
   if(previewUrl) URL.revokeObjectURL(previewUrl);
   previewUrl = URL.createObjectURL(new Blob([buf]));
   showImage(previewUrl, null);   // 生成中は途中経過を1枚で大きく（バッチは終わったら並べて表示）
@@ -37,6 +39,9 @@ function onMsg(m){
   else if(m.type==='hub_saved') onSaved(d);
   else if(m.type==='hub_done') onDone(d);
   else if(m.type==='hub_notice' && d.message){ toast(d.message, 4500); pollSoon(700); }
+  else if(m.type==='xy_start') onXyStart(d);
+  else if(m.type==='xy_cell') onXyCell(d);
+  else if(m.type==='xy_grid') onXyGrid(d);
   else if(m.type==='dl') dlUpdate(d);
   else if(m.type==='dl_removed'){ dl.tasks = dl.tasks.filter(t => t.id !== d.id); dlRender(); }
   else if(m.type==='dl_list'){ dl.tasks = m.data || []; dlRender(); }
@@ -77,7 +82,11 @@ function onSaved(d){
   appState.history = appState.history.slice(0, HIST_MAX);
   if(!$('gallery').hidden) glSoon();
   // バッチは届いた順に並べて表示（全部そろうまで残りは「生成中…」）
-  if(followed || bGridOn) (d.params?.batch_size > 1 && !d.is_before ? showBatchGrid(d.url) : showImage(d.url, d.params));
+  // XYZ ライブ表を表示中はセル／グリッド保存で勝手に1枚表示へ切り替えない
+  const xyOpen = !$('xyStage')?.hidden;
+  if((followed || bGridOn) && !(xyOpen && (d.xy_cell || d.xy_grid))){
+    (d.params?.batch_size > 1 && !d.is_before ? showBatchGrid(d.url) : showImage(d.url, d.params));
+  }
   renderHistory();
 }
 function onDone(d){
@@ -120,6 +129,18 @@ let sending = false;
 export async function generate(overridePayload){
   if(sending) return;
   if(!$('ckpt').value){ toast('チェックポイントを選んでください'); return; }
+  if(isXyActive()){
+    const total = xyTotalCount();
+    if(total <= 0){ toast('XYZ Plot の軸に値を設定してください'); return; }
+    if(total > 25){
+      const ok = await askConfirm({
+        title: `XYZ Plot を実行（${total}枚）`,
+        message: `合計 ${total} 枚の画像を連続生成します。実行してよろしいですか？`,
+        okLabel: '生成を開始',
+      });
+      if(!ok) return;
+    }
+  }
   const count = overridePayload?.count ?? Math.max(1, +$('bcount').value || 1);
   sending = true; $('gen').disabled = true;
   if(!jobs.length) setProgress(0.01, '送信中…');

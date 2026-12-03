@@ -1,0 +1,869 @@
+import { $, askConfirm, el, saveMode, store, toast } from '../core/dom.js';
+import { openStageCtx } from '../core/menus.js';
+import { A1111_SAMPLER, A1111_SCHED, appState } from '../core/state.js';
+import { LORA_RE, browsers, getVaeList, loras } from './models.js';
+import { showImage } from './stage.js';
+
+const MAX_CELLS = 100;
+
+const AXIS_OPTIONS = [
+  ['none', 'なし'],
+  ['prompt_sr', 'Prompt S/R（文字置換）'],
+  ['prompt_add', 'Prompt 追記'],
+  ['cfg', 'CFG'],
+  ['steps', 'Steps'],
+  ['seed', 'Seed'],
+  ['sampler', 'Sampler'],
+  ['scheduler', 'Scheduler'],
+  ['checkpoint', 'Checkpoint（モデル）'],
+  ['vae', 'VAE'],
+  ['denoise', 'Denoising（i2i / Inpaint）'],
+  ['lora_weight', 'LoRA 重み'],
+  ['backend', 'バックエンド（Comfy / Forge）'],
+];
+
+const PICK_TYPES = new Set(['sampler', 'scheduler', 'checkpoint', 'vae']);
+const NUM_TYPES = new Set(['cfg', 'steps', 'seed', 'denoise', 'lora_weight']);
+const TEXT_TYPES = new Set(['prompt_sr', 'prompt_add']);
+
+const HINTS = {
+  cfg: '例: 4, 6, 8  /  範囲: 4-8 (+1) や 4-10 [4]',
+  steps: '例: 15, 20, 25, 30  /  範囲: 15-30 (+5)',
+  seed: '例: 100, 101, 102  /  連番: +4（基準シードから4枚）',
+  denoise: '例: 0.3, 0.5, 0.7  /  img2img・Inpaint 時に有効',
+  lora_weight: '例: 0.4, 0.6, 0.8, 1.0  /  範囲: 0.2-1.0 (+0.2)',
+  prompt_sr: '1つ目が検索語、2つ目以降が置換語（カンマ区切り・改行区切り両対応）',
+  prompt_add: 'ポジティブ末尾に追記する語句（カンマ区切り・改行区切り両対応）',
+};
+
+const PLACEHOLDERS = {
+  cfg: '4, 6, 8',
+  steps: '15, 20, 25, 30',
+  seed: '+4',
+  denoise: '0.3, 0.5, 0.7',
+  lora_weight: '0.4, 0.6, 0.8, 1.0',
+  prompt_sr: 'red hair, blue hair, silver hair',
+  prompt_add: 'sunset, night, morning light',
+};
+
+const defAxis = (type = 'none', values = '', target = '') => ({ type, values, target });
+
+function loadInitialState() {
+  const saved = store.get('xyplot', null);
+  const base = {
+    enabled: false, // リロード時は誤爆防止で常に OFF から開始（軸設定は保持）
+    x: defAxis('cfg', '4, 6, 8'),
+    y: defAxis('steps', '15, 20, 30'),
+    z: defAxis('none', ''),
+    save_grid: true,
+    draw_legend: true,
+    cell_save_mode: 'temp',
+    expand_per_cell: false,
+  };
+  if (saved && typeof saved === 'object') {
+    for (const k of ['x', 'y', 'z']) {
+      if (saved[k] && typeof saved[k] === 'object') {
+        base[k] = {
+          type: String(saved[k].type || 'none'),
+          values: saved[k].values ?? '',
+          target: String(saved[k].target || ''),
+        };
+      }
+    }
+    if (saved.save_grid !== undefined) base.save_grid = !!saved.save_grid;
+    if (saved.draw_legend !== undefined) base.draw_legend = !!saved.draw_legend;
+    if (saved.cell_save_mode) base.cell_save_mode = String(saved.cell_save_mode);
+    if (saved.expand_per_cell !== undefined) base.expand_per_cell = !!saved.expand_per_cell;
+  }
+  return base;
+}
+
+const xyState = loadInitialState();
+
+function persistXy() {
+  store.set('xyplot', {
+    x: xyState.x,
+    y: xyState.y,
+    z: xyState.z,
+    save_grid: xyState.save_grid,
+    draw_legend: xyState.draw_legend,
+    cell_save_mode: xyState.cell_save_mode,
+    expand_per_cell: xyState.expand_per_cell,
+  });
+}
+
+// ---------- 値の展開数見積もり（フロント表示用） ----------
+const RE_STEP = /^\s*([+-]?\d+(?:\.\d+)?)\s*-\s*([+-]?\d+(?:\.\d+)?)\s*\(\s*\+?([0-9]+(?:\.[0-9]+)?)\s*\)\s*$/;
+const RE_CNT = /^\s*([+-]?\d+(?:\.\d+)?)\s*-\s*([+-]?\d+(?:\.\d+)?)\s*\[\s*(\d+)\s*\]\s*$/;
+const RE_PLUS = /^\s*\+(\d+)\s*$/;
+
+function splitRawTokens(type, values) {
+  if (Array.isArray(values)) return values.map(v => String(v).trim()).filter(v => v !== '' || type === 'vae');
+  const text = String(values || '').trim();
+  if (!text) return [];
+  const raw = text.includes('\n') ? text.split(/\r?\n/) : text.split(',');
+  return raw.map(s => s.trim()).filter(s => s !== '' || TEXT_TYPES.has(type));
+}
+
+function countAxisValues(ax) {
+  if (!ax || ax.type === 'none') return 0;
+  if (ax.type === 'backend') return 2;
+  const toks = splitRawTokens(ax.type, ax.values);
+  if (!toks.length) return 0;
+  if (!NUM_TYPES.has(ax.type)) return toks.length;
+  let cnt = 0;
+  for (const tok of toks) {
+    if (!tok) continue;
+    if (ax.type === 'seed') {
+      const mp = tok.match(RE_PLUS);
+      if (mp) { cnt += Math.max(1, Math.min(MAX_CELLS, parseInt(mp[1], 10) || 1)); continue; }
+    }
+    const ms = tok.match(RE_STEP);
+    if (ms) {
+      const a = parseFloat(ms[1]), b = parseFloat(ms[2]), step = parseFloat(ms[3]);
+      if (step > 0) cnt += Math.min(MAX_CELLS + 1, Math.floor(Math.abs(b - a) / step + 1e-9) + 1);
+      continue;
+    }
+    const mc = tok.match(RE_CNT);
+    if (mc) { cnt += Math.max(1, Math.min(MAX_CELLS, parseInt(mc[3], 10) || 1)); continue; }
+    cnt += 1;
+  }
+  return cnt;
+}
+
+export function isXyActive() {
+  return !!xyState.enabled;
+}
+
+export function xyTotalCount() {
+  const counts = ['x', 'y', 'z'].map(k => countAxisValues(xyState[k]));
+  const active = counts.filter(n => n > 0);
+  if (!active.length) return 0;
+  return active.reduce((a, b) => a * b, 1);
+}
+
+export function collectXy() {
+  if (!xyState.enabled) return null;
+  const pack = ax => ({
+    type: ax.type,
+    values: ax.type === 'backend'
+      ? (Array.isArray(ax.values) && ax.values.length === 2 ? ax.values : ['comfy', 'forge'])
+      : (PICK_TYPES.has(ax.type) ? (Array.isArray(ax.values) ? ax.values : splitRawTokens(ax.type, ax.values)) : String(ax.values || '')),
+    target: ax.target || '',
+  });
+  return {
+    enabled: true,
+    x: pack(xyState.x),
+    y: pack(xyState.y),
+    z: pack(xyState.z),
+    save_grid: xyState.save_grid,
+    draw_legend: xyState.draw_legend,
+    cell_save_mode: xyState.cell_save_mode,
+    expand_per_cell: xyState.expand_per_cell,
+  };
+}
+
+// ---------- 選択肢の取得 ----------
+const shortStem = s => (s || '').replace(/\\/g, '/').split('/').pop().replace(/\.(safetensors|ckpt|pt|bin|gguf)$/i, '');
+
+function labelOfPick(type, val) {
+  if (type === 'backend') return val === 'forge' ? 'Forge Neo' : (val === 'comfy' ? 'ComfyUI' : val);
+  if (type === 'sampler') return A1111_SAMPLER[val] || val;
+  if (type === 'scheduler') return A1111_SCHED[val] || val;
+  if (type === 'checkpoint') return shortStem(val);
+  if (type === 'vae') return val ? shortStem(val) : '自動';
+  return val;
+}
+
+function getPickCandidates(type) {
+  if (type === 'backend') {
+    return [
+      { value: 'comfy', label: 'ComfyUI' },
+      { value: 'forge', label: 'Forge Neo' },
+    ];
+  }
+  if (type === 'sampler') {
+    return [...($('sampler')?.options || [])].map(o => ({ value: o.value, label: A1111_SAMPLER[o.value] || o.textContent }));
+  }
+  if (type === 'scheduler') {
+    return [...($('scheduler')?.options || [])].map(o => ({ value: o.value, label: A1111_SCHED[o.value] || o.textContent }));
+  }
+  if (type === 'checkpoint') {
+    const items = browsers.ckpt?.items?.() || [];
+    if (items.length) return items.map(it => ({ value: it.name, label: shortStem(it.name) }));
+    return [...($('ckpt')?.options || [])].filter(o => o.value).map(o => ({ value: o.value, label: shortStem(o.value) }));
+  }
+  if (type === 'vae') {
+    const list = getVaeList ? getVaeList() : [];
+    return [{ value: '', label: '自動 / 標準' }, ...list.map(v => ({ value: v, label: shortStem(v) }))];
+  }
+  return [];
+}
+
+function getLoraCandidates() {
+  const inPos = [];
+  const seen = new Set();
+  const pos = $('pos')?.value || '';
+  for (const m of pos.matchAll(new RegExp(LORA_RE.source, 'gi'))) {
+    const nm = m[1].trim();
+    if (nm && !seen.has(nm.toLowerCase())) {
+      seen.add(nm.toLowerCase());
+      inPos.push({ value: nm, label: `★ ${shortStem(nm)}（使用中）` });
+    }
+  }
+  const rest = (loras || [])
+    .filter(l => !seen.has(shortStem(l).toLowerCase()) && !seen.has(l.toLowerCase()))
+    .map(l => ({ value: l, label: shortStem(l) }));
+  return [...inPos, ...rest];
+}
+
+function currentValOf(type) {
+  if (type === 'cfg') return $('cfg')?.value || '6';
+  if (type === 'steps') return $('steps')?.value || '25';
+  if (type === 'seed') {
+    const s = $('seed')?.value;
+    return s && +s >= 0 ? s : String(store.get('lastSeed', 0) || Math.floor(Math.random() * 100000));
+  }
+  if (type === 'denoise') return $('i2iDenoiseNum')?.value || '0.55';
+  if (type === 'lora_weight') return '0.8';
+  return '';
+}
+
+// ---------- 右ペイン UI 描画 ----------
+export function syncXySummaryUI() {
+  const total = xyTotalCount();
+  const over = total > MAX_CELLS;
+  const cntEl = $('xyCount');
+  if (cntEl) {
+    cntEl.textContent = total > 0 ? `${total}枚` : '0枚';
+    cntEl.classList.toggle('on', xyState.enabled && total > 0 && !over);
+    cntEl.classList.toggle('over', over);
+  }
+  const badge = $('xyBadge');
+  if (badge) {
+    badge.hidden = !xyState.enabled;
+    badge.textContent = total > 0 ? String(total) : 'ON';
+  }
+  // 生成ボタンのラベル＆枚数表示を更新
+  const glbl = $('genLbl');
+  const gmeta = $('genMeta');
+  if (glbl) {
+    if (xyState.enabled) glbl.textContent = saveMode === 'temp' ? 'XYZ一時生成' : 'XYZ生成';
+    else glbl.textContent = saveMode === 'temp' ? '一時生成' : '生成';
+  }
+  if (gmeta && xyState.enabled) {
+    gmeta.textContent = total > 0 ? `(${total}枚)` : '(軸未設定)';
+  }
+  // 各軸カードの件数ラベル更新
+  for (const k of ['x', 'y', 'z']) {
+    const cEl = document.getElementById(`xyCnt_${k}`);
+    if (cEl) {
+      const n = countAxisValues(xyState[k]);
+      cEl.textContent = xyState[k].type === 'none' ? '' : `${n}件`;
+    }
+  }
+}
+
+function renderAxisCard(axisKey) {
+  const ax = xyState[axisKey];
+  const card = el('div', 'xy-card' + (ax.type === 'none' ? ' inactive' : ''));
+  const head = el('div', 'xy-card-h');
+  head.append(el('span', 'xy-axis-tag', axisKey.toUpperCase()));
+
+  const sel = el('select', 'xy-type');
+  for (const [val, lbl] of AXIS_OPTIONS) sel.add(new Option(lbl, val));
+  sel.value = ax.type;
+  sel.onchange = () => {
+    const prevType = ax.type;
+    const nextType = sel.value;
+    ax.type = nextType;
+    ax.target = '';
+    if (nextType === 'backend') {
+      ax.values = ['comfy', 'forge'];
+    } else if (PICK_TYPES.has(nextType)) {
+      ax.values = [];
+    } else if (PICK_TYPES.has(prevType) || prevType === 'backend' || prevType === 'none') {
+      ax.values = PLACEHOLDERS[nextType] || '';
+    }
+    if (nextType === 'lora_weight') {
+      const cands = getLoraCandidates();
+      if (cands.length) ax.target = cands[0].value;
+    } else if (nextType === 'prompt_sr') {
+      ax.target = 'positive';
+    }
+    persistXy();
+    renderAxes();
+    syncXySummaryUI();
+  };
+  head.append(sel);
+
+  const cnt = el('span', 'xy-card-cnt', ax.type === 'none' ? '' : `${countAxisValues(ax)}件`);
+  cnt.id = `xyCnt_${axisKey}`;
+  head.append(cnt);
+  card.append(head);
+
+  if (ax.type === 'none') return card;
+
+  const body = el('div', 'xy-body');
+
+  // 対象セレクタ（LoRA 重み / Prompt S/R）
+  if (ax.type === 'lora_weight') {
+    const row = el('div', 'xy-target-row');
+    row.append(el('label', null, '対象LoRA'));
+    const tsel = el('select');
+    const cands = getLoraCandidates();
+    if (!cands.length) tsel.add(new Option('（LoRAがありません）', ''));
+    for (const c of cands) tsel.add(new Option(c.label, c.value));
+    if (ax.target && ![...tsel.options].some(o => o.value === ax.target)) {
+      tsel.add(new Option(shortStem(ax.target), ax.target));
+    }
+    tsel.value = ax.target || (cands[0]?.value || '');
+    ax.target = tsel.value;
+    tsel.onchange = () => { ax.target = tsel.value; persistXy(); };
+    row.append(tsel);
+    body.append(row);
+  } else if (ax.type === 'prompt_sr') {
+    const row = el('div', 'xy-target-row');
+    row.append(el('label', null, '置換対象'));
+    const tsel = el('select');
+    tsel.add(new Option('ポジティブ', 'positive'));
+    tsel.add(new Option('ネガティブ', 'negative'));
+    tsel.add(new Option('両方', 'both'));
+    tsel.value = ax.target || 'positive';
+    ax.target = tsel.value;
+    tsel.onchange = () => { ax.target = tsel.value; persistXy(); };
+    row.append(tsel);
+    body.append(row);
+  }
+
+  // バックエンド軸（ComfyUI / Forge Neo の2択固定・並び順のみ入替可）
+  if (ax.type === 'backend') {
+    if (!Array.isArray(ax.values) || ax.values.length !== 2) {
+      ax.values = ['comfy', 'forge'];
+    }
+    const row = el('div', 'xy-backend-row');
+    const chips = el('div', 'xy-backend-pair');
+    chips.append(
+      el('span', 'xy-chip', labelOfPick('backend', ax.values[0])),
+      el('span', 'xy-vs', 'vs'),
+      el('span', 'xy-chip', labelOfPick('backend', ax.values[1])),
+    );
+    const revBtn = el('button', 'xy-mini-btn', '⇄ 順序入替');
+    revBtn.type = 'button';
+    revBtn.title = 'ComfyUI と Forge Neo の並び順を入れ替え';
+    revBtn.onclick = () => {
+      ax.values = [ax.values[1], ax.values[0]];
+      persistXy();
+      renderAxes();
+      syncXySummaryUI();
+    };
+    row.append(chips, revBtn);
+    body.append(row);
+    card.append(body);
+    return card;
+  }
+
+  // 選択系（チップ追加UI）
+  if (PICK_TYPES.has(ax.type)) {
+    const list = Array.isArray(ax.values) ? ax.values : splitRawTokens(ax.type, ax.values);
+    ax.values = list;
+    const cands = getPickCandidates(ax.type);
+
+    const pickRow = el('div', 'xy-pick-row');
+    const psel = el('select', 'xy-pick-sel');
+    if (!cands.length) psel.add(new Option('（候補なし）', ''));
+    for (const c of cands) psel.add(new Option(c.label, c.value));
+
+    const addBtn = el('button', 'xy-mini-btn', '＋追加');
+    addBtn.type = 'button';
+    addBtn.onclick = () => {
+      if (!cands.length) return;
+      const v = psel.value;
+      if (list.includes(v)) { toast('すでに追加されています', 1500); return; }
+      list.push(v);
+      persistXy();
+      renderAxes();
+      syncXySummaryUI();
+    };
+    pickRow.append(psel, addBtn);
+    body.append(pickRow);
+
+    const chips = el('div', 'xy-chips');
+    if (!list.length) {
+      chips.append(el('span', 'xy-empty', '上から候補を選んで「＋追加」してください'));
+    } else {
+      list.forEach((v, i) => {
+        const ch = el('span', 'xy-chip');
+        const sp = el('span', null, labelOfPick(ax.type, v));
+        sp.title = v || '自動';
+        const rm = el('button', null, '×');
+        rm.type = 'button';
+        rm.title = '削除';
+        rm.onclick = () => {
+          list.splice(i, 1);
+          persistXy();
+          renderAxes();
+          syncXySummaryUI();
+        };
+        ch.append(sp, rm);
+        chips.append(ch);
+      });
+    }
+    body.append(chips);
+  } else if (TEXT_TYPES.has(ax.type)) {
+    const row = el('div', 'xy-val-row');
+    const ta = el('textarea', 'xy-val-ta');
+    ta.spellcheck = false;
+    ta.placeholder = PLACEHOLDERS[ax.type] || '';
+    ta.value = typeof ax.values === 'string' ? ax.values : (ax.values || []).join('\n');
+    ta.addEventListener('input', () => {
+      ax.values = ta.value;
+      persistXy();
+      syncXySummaryUI();
+    });
+    row.append(ta);
+    body.append(row);
+  } else {
+    // 数値系
+    const row = el('div', 'xy-val-row');
+    const inp = el('input', 'xy-val-input');
+    inp.type = 'text';
+    inp.placeholder = PLACEHOLDERS[ax.type] || '';
+    inp.value = typeof ax.values === 'string' ? ax.values : (ax.values || []).join(', ');
+    inp.addEventListener('input', () => {
+      ax.values = inp.value;
+      persistXy();
+      syncXySummaryUI();
+    });
+    const curBtn = el('button', 'xy-mini-btn', '現在値');
+    curBtn.type = 'button';
+    curBtn.title = 'フォームの現在値を末尾に追加';
+    curBtn.onclick = () => {
+      const cv = currentValOf(ax.type);
+      if (!cv) return;
+      const cur = inp.value.trim();
+      inp.value = cur ? `${cur}, ${cv}` : cv;
+      ax.values = inp.value;
+      persistXy();
+      syncXySummaryUI();
+    };
+    row.append(inp, curBtn);
+    body.append(row);
+  }
+
+  if (HINTS[ax.type]) body.append(el('div', 'xy-hint', HINTS[ax.type]));
+  card.append(body);
+  return card;
+}
+
+export function renderAxes() {
+  const box = $('xyAxes');
+  if (!box) return;
+  box.innerHTML = '';
+  for (const k of ['x', 'y', 'z']) box.append(renderAxisCard(k));
+}
+
+// ---------- 中央ステージ ライブマトリクス表 ----------
+let liveSession = null;
+// liveSession = { jobId, dims:[nx,ny,nz], total, done, axes, cells: Map("z:y:x" -> data), grids: Map(z -> data), curZ: 0, viewMode: 'table'|'grid', open: false, activeCell: {x,y,z}|null }
+
+function formatCellCoord(s, x, y, z) {
+  const parts = [];
+  if (s.axes.x?.type && s.axes.x.type !== 'none') parts.push(`${s.axes.x.title}: ${s.axes.x.labels[x] ?? x + 1}`);
+  if (s.axes.y?.type && s.axes.y.type !== 'none') parts.push(`${s.axes.y.title}: ${s.axes.y.labels[y] ?? y + 1}`);
+  if (s.axes.z?.type && s.axes.z.type !== 'none') parts.push(`${s.axes.z.title}: ${s.axes.z.labels[z] ?? z + 1}`);
+  return parts.join(' · ');
+}
+
+function findNextCell(s, x, y, z, dx, dy, dz) {
+  const [nx, ny, nz] = s.dims;
+  let cx = x + dx, cy = y + dy, cz = z + dz;
+  while (cx >= 0 && cx < nx && cy >= 0 && cy < ny && cz >= 0 && cz < nz) {
+    const c = s.cells.get(`${cz}:${cy}:${cx}`);
+    if (c) return { x: cx, y: cy, z: cz, cell: c };
+    cx += dx; cy += dy; cz += dz;
+  }
+  return null;
+}
+
+function updateXyNav() {
+  const nav = $('xyNav');
+  if (!nav) return;
+  const s = liveSession;
+  if (!s || s.open) { nav.hidden = true; return; }
+  const ac = s.activeCell;
+  const lbl = $('xyNavLbl');
+  const arrows = $('xyNavArrows');
+  if (ac) {
+    lbl.textContent = formatCellCoord(s, ac.x, ac.y, ac.z);
+    lbl.title = lbl.textContent;
+    arrows.hidden = false;
+    $('xyNavL').disabled = !findNextCell(s, ac.x, ac.y, ac.z, -1, 0, 0);
+    $('xyNavR').disabled = !findNextCell(s, ac.x, ac.y, ac.z, 1, 0, 0);
+    $('xyNavU').disabled = !findNextCell(s, ac.x, ac.y, ac.z, 0, -1, 0);
+    $('xyNavD').disabled = !findNextCell(s, ac.x, ac.y, ac.z, 0, 1, 0);
+  } else {
+    lbl.textContent = '';
+    arrows.hidden = true;
+  }
+  nav.hidden = false;
+}
+
+export function openXyCellView(x, y, z) {
+  const s = liveSession;
+  if (!s) return null;
+  const c = s.cells.get(`${z}:${y}:${x}`);
+  if (!c) return null;
+  s.curZ = z;
+  s.activeCell = { x, y, z };
+  hideXyStage(true);
+  showImage(c.url, c.params);
+  updateXyNav();
+  return c;
+}
+
+export function stepXyCell(dx, dy, dz = 0) {
+  const s = liveSession;
+  if (!s || !s.activeCell) return null;
+  const hit = findNextCell(s, s.activeCell.x, s.activeCell.y, s.activeCell.z, dx, dy, dz);
+  if (!hit) return null;
+  return openXyCellView(hit.x, hit.y, hit.z);
+}
+
+export function syncXyActiveUrl(src) {
+  const s = liveSession;
+  if (!s || s.open) return;
+  if (s.activeCell) {
+    const c = s.cells.get(`${s.activeCell.z}:${s.activeCell.y}:${s.activeCell.x}`);
+    if (c && c.url === src) { updateXyNav(); return; }
+  }
+  // 履歴クリック等で別画像を開いたとき：同じセッションのセルなら座標を追従、そうでなければ座標解除
+  for (const [k, c] of s.cells.entries()) {
+    if (c.url === src) {
+      const [z, y, x] = k.split(':').map(Number);
+      s.activeCell = { x, y, z };
+      updateXyNav();
+      return;
+    }
+  }
+  s.activeCell = null;
+  updateXyNav();
+}
+
+export function getXyLbContext() {
+  const s = liveSession;
+  if (!s || s.open || !s.activeCell) return null;
+  const moveDir = (dx, dy, dz = 0) => {
+    const c = stepXyCell(dx, dy, dz);
+    if (!c) return false;
+    $('lbImg').src = c.url;
+    $('lb').classList.remove('full');
+    const ac = s.activeCell;
+    const coord = formatCellCoord(s, ac.x, ac.y, ac.z);
+    const meta = c.params ? `${c.params.width}x${c.params.height} · Seed ${c.params.seed}` : '';
+    $('lbInfo').textContent = `${coord}${meta ? '　' + meta : ''}${c.temp ? '　[一時保存]' : ''}`;
+    $('lbPrev').hidden = !findNextCell(s, ac.x, ac.y, ac.z, -1, 0, 0);
+    $('lbNext').hidden = !findNextCell(s, ac.x, ac.y, ac.z, 1, 0, 0);
+    return true;
+  };
+  return {
+    list: () => {
+      const ac = s.activeCell;
+      const cur = ac ? s.cells.get(`${ac.z}:${ac.y}:${ac.x}`) : null;
+      return cur ? [cur] : [];
+    },
+    onOpen: () => {
+      const ac = s.activeCell;
+      if (!ac) return;
+      const c = s.cells.get(`${ac.z}:${ac.y}:${ac.x}`);
+      if (!c) return;
+      const coord = formatCellCoord(s, ac.x, ac.y, ac.z);
+      const meta = c.params ? `${c.params.width}x${c.params.height} · Seed ${c.params.seed}` : '';
+      $('lbInfo').textContent = `${coord}${meta ? '　' + meta : ''}${c.temp ? '　[一時保存]' : ''}`;
+      $('lbPrev').hidden = !findNextCell(s, ac.x, ac.y, ac.z, -1, 0, 0);
+      $('lbNext').hidden = !findNextCell(s, ac.x, ac.y, ac.z, 1, 0, 0);
+    },
+    step: d => moveDir(d, 0, 0),
+    move: () => {},
+    key: e => {
+      if (e.key === 'ArrowLeft') { e.preventDefault(); moveDir(-1, 0, 0); return true; }
+      if (e.key === 'ArrowRight') { e.preventDefault(); moveDir(1, 0, 0); return true; }
+      if (e.key === 'ArrowUp') { e.preventDefault(); moveDir(0, -1, 0); return true; }
+      if (e.key === 'ArrowDown') { e.preventDefault(); moveDir(0, 1, 0); return true; }
+      if (e.key === '[') { e.preventDefault(); moveDir(0, 0, -1); return true; }
+      if (e.key === ']') { e.preventDefault(); moveDir(0, 0, 1); return true; }
+      return false;
+    },
+  };
+}
+
+export function hideXyStage(keepBackBtn = false) {
+  const st = $('xyStage');
+  if (st) st.hidden = true;
+  if (liveSession) liveSession.open = false;
+  if (keepBackBtn && liveSession) updateXyNav();
+  else if ($('xyNav')) $('xyNav').hidden = true;
+}
+
+export function openXyStage() {
+  if (!liveSession) return;
+  liveSession.open = true;
+  $('stageEmpty').hidden = true;
+  $('view').hidden = true;
+  $('viewMaskOv').hidden = true;
+  $('cmpView').hidden = true;
+  $('bGrid').hidden = true;
+  $('xyStage').hidden = false;
+  if ($('xyNav')) $('xyNav').hidden = true;
+  renderXyStage();
+}
+
+export function onXyStart(d) {
+  liveSession = {
+    jobId: d.job_id,
+    dims: d.dims || [1, 1, 1],
+    total: d.total || 0,
+    done: 0,
+    axes: d.axes || {},
+    cells: new Map(),
+    grids: new Map(),
+    curZ: 0,
+    viewMode: 'table',
+    open: true,
+    activeCell: null,
+  };
+  openXyStage();
+}
+
+export function onXyCell(d) {
+  if (!liveSession || liveSession.jobId !== d.job_id) return;
+  const key = `${d.z_idx}:${d.y_idx}:${d.x_idx}`;
+  liveSession.cells.set(key, d);
+  liveSession.done = d.done ?? liveSession.cells.size;
+  if (liveSession.open) renderXyStage();
+}
+
+export function onXyGrid(d) {
+  if (!liveSession || liveSession.jobId !== d.job_id) return;
+  liveSession.grids.set(d.z_idx ?? 0, d);
+  if (liveSession.open) renderXyStage();
+}
+
+function renderXyStage() {
+  const s = liveSession;
+  if (!s) return;
+  const [nx, ny, nz] = s.dims;
+  const axX = s.axes.x || { type: 'none', title: '', labels: [] };
+  const axY = s.axes.y || { type: 'none', title: '', labels: [] };
+  const axZ = s.axes.z || { type: 'none', title: '', labels: [] };
+
+  const titleParts = [];
+  if (axX.type !== 'none') titleParts.push(`X:${axX.title}`);
+  if (axY.type !== 'none') titleParts.push(`Y:${axY.title}`);
+  if (axZ.type !== 'none') titleParts.push(`Z:${axZ.title}`);
+  $('xyStageTitle').textContent = titleParts.length ? `XYZ Plot (${titleParts.join(' × ')})` : 'XYZ Plot';
+  $('xyStageProg').textContent = `${s.done} / ${s.total}`;
+
+  // Z 軸切替タブ
+  const zTabs = $('xyZTabs');
+  zTabs.innerHTML = '';
+  if (nz > 1 && axZ.type !== 'none') {
+    zTabs.hidden = false;
+    for (let zi = 0; zi < nz; zi++) {
+      const b = el('button', zi === s.curZ ? 'on' : '', `${axZ.title}: ${axZ.labels[zi] ?? zi + 1}`);
+      b.type = 'button';
+      b.onclick = () => { s.curZ = zi; renderXyStage(); };
+      zTabs.append(b);
+    }
+  } else {
+    zTabs.hidden = true;
+  }
+
+  const hasGrid = s.grids.has(s.curZ);
+  $('xyModeGrid').hidden = !hasGrid;
+  if (!hasGrid && s.viewMode === 'grid') s.viewMode = 'table';
+  $('xyModeTable').classList.toggle('on', s.viewMode === 'table');
+  $('xyModeGrid').classList.toggle('on', s.viewMode === 'grid');
+
+  const scroll = $('xyScroll');
+  scroll.innerHTML = '';
+
+  if (s.viewMode === 'grid' && hasGrid) {
+    const g = s.grids.get(s.curZ);
+    const wrap = el('div', 'xy-grid-img-wrap');
+    const im = document.createElement('img');
+    im.src = g.url;
+    im.title = 'クリックで1枚表示';
+    im.onclick = () => {
+      hideXyStage(true);
+      showImage(g.url, g.params);
+    };
+    wrap.append(im);
+    scroll.append(wrap);
+    return;
+  }
+
+  // アスペクト比見積もり
+  const wVal = +$('w')?.value || 1024, hVal = +$('h')?.value || 1024;
+  const ar = (wVal / hVal).toFixed(3);
+
+  const table = el('table', 'xy-table');
+  table.style.setProperty('--xy-ar', ar);
+
+  // ヘッダ行（X軸）
+  if (axX.type !== 'none') {
+    const thead = document.createElement('thead');
+    const tr = document.createElement('tr');
+    if (axY.type !== 'none') {
+      tr.append(el('th', 'xy-corner', `${axY.title} \\ ${axX.title}`));
+    }
+    for (let xi = 0; xi < nx; xi++) {
+      const th = el('th', null, axX.labels[xi] ?? String(xi + 1));
+      th.title = `${axX.title}: ${axX.labels[xi] ?? ''}`;
+      tr.append(th);
+    }
+    thead.append(tr);
+    table.append(thead);
+  }
+
+  const tbody = document.createElement('tbody');
+  for (let yi = 0; yi < ny; yi++) {
+    const tr = document.createElement('tr');
+    if (axY.type !== 'none') {
+      const th = el('th', 'xy-row-h', axY.labels[yi] ?? String(yi + 1));
+      th.title = `${axY.title}: ${axY.labels[yi] ?? ''}`;
+      tr.append(th);
+    }
+    for (let xi = 0; xi < nx; xi++) {
+      const td = document.createElement('td');
+      const c = s.cells.get(`${s.curZ}:${yi}:${xi}`);
+      const box = el('div', 'xy-cell' + (c ? ' done' : ''));
+      if (c) {
+        const im = document.createElement('img');
+        im.src = c.url;
+        im.alt = '';
+        im.title = 'クリックで拡大 / 右クリックでメニュー';
+        box.onclick = () => {
+          openXyCellView(xi, yi, s.curZ);
+        };
+        box.oncontextmenu = e => {
+          e.preventDefault();
+          openStageCtx(e.clientX, e.clientY, {
+            url: c.url,
+            temp: !!c.temp,
+            params: c.params,
+          });
+        };
+        box.append(im);
+        if (c.params?.backend && (axX.type === 'backend' || axY.type === 'backend' || axZ.type === 'backend')) {
+          box.append(el('span', 'xy-cbadge', c.params.backend === 'forge' ? 'Forge' : 'Comfy'));
+        }
+      } else {
+        box.append(el('span', 'xy-ph', '待機中…'));
+      }
+      td.append(box);
+      tr.append(td);
+    }
+    tbody.append(tr);
+  }
+  table.append(tbody);
+  scroll.append(table);
+}
+
+// ---------- 初期化 ----------
+export function initXyPlot() {
+  const en = $('xyEnabled');
+  const sg = $('xySaveGrid');
+  const dl = $('xyDrawLegend');
+  const cs = $('xyCellSave');
+  const ex = $('xyExpandMode');
+
+  en.checked = xyState.enabled;
+  sg.checked = xyState.save_grid;
+  dl.checked = xyState.draw_legend;
+  cs.value = xyState.cell_save_mode;
+  ex.value = xyState.expand_per_cell ? 'per_cell' : 'shared';
+
+  en.onchange = () => {
+    xyState.enabled = en.checked;
+    syncXySummaryUI();
+    window.dispatchEvent(new Event('xychange'));
+  };
+  sg.onchange = () => { xyState.save_grid = sg.checked; persistXy(); };
+  dl.onchange = () => { xyState.draw_legend = dl.checked; persistXy(); };
+  cs.onchange = () => { xyState.cell_save_mode = cs.value; persistXy(); };
+  ex.onchange = () => { xyState.expand_per_cell = ex.value === 'per_cell'; persistXy(); };
+
+  $('xySwap').onclick = () => {
+    [xyState.x, xyState.y] = [xyState.y, xyState.x];
+    persistXy();
+    renderAxes();
+    syncXySummaryUI();
+  };
+
+  $('xyClear').onclick = async () => {
+    const ok = await askConfirm({
+      title: 'XYZ Plot の軸設定をクリア',
+      message: 'X / Y / Z 軸の設定をすべてリセットしますか？',
+      okLabel: 'クリアする',
+    });
+    if (!ok) return;
+    xyState.x = defAxis('none', '');
+    xyState.y = defAxis('none', '');
+    xyState.z = defAxis('none', '');
+    persistXy();
+    renderAxes();
+    syncXySummaryUI();
+  };
+
+  $('xyModeTable').onclick = () => { if (liveSession) { liveSession.viewMode = 'table'; renderXyStage(); } };
+  $('xyModeGrid').onclick = () => { if (liveSession) { liveSession.viewMode = 'grid'; renderXyStage(); } };
+  $('xyStageClose').onclick = () => {
+    const s = liveSession;
+    const fallbackGrid = s?.grids.get(s.curZ) || [...(s?.grids.values() || [])][0];
+    liveSession = null;
+    hideXyStage(false);
+    if (fallbackGrid) {
+      showImage(fallbackGrid.url, fallbackGrid.params);
+    } else if (appState.history.length) {
+      showImage(appState.history[0].url, appState.history[0].params);
+    } else {
+      $('stageEmpty').hidden = false;
+    }
+  };
+  $('xyBackBtn').onclick = () => openXyStage();
+  $('xyNavL').onclick = () => stepXyCell(-1, 0, 0);
+  $('xyNavR').onclick = () => stepXyCell(1, 0, 0);
+  $('xyNavU').onclick = () => stepXyCell(0, -1, 0);
+  $('xyNavD').onclick = () => stepXyCell(0, 1, 0);
+
+  // 中央ステージの1枚表示中に矢印キー（上下左右）で隣セルへ移動、Escで表へ戻る
+  document.addEventListener('keydown', e => {
+    if (!liveSession || liveSession.open || !liveSession.activeCell) return;
+    if ($('lb')?.open || document.querySelector('dialog[open]')) return;
+    if (document.body.classList.contains('mode-sozai') || document.body.classList.contains('mode-gallery')) return;
+    const tag = document.activeElement?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || document.activeElement?.isContentEditable) return;
+    if ($('view')?.hidden) return;
+    if (e.key === 'ArrowLeft') { e.preventDefault(); stepXyCell(-1, 0, 0); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); stepXyCell(1, 0, 0); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); stepXyCell(0, -1, 0); }
+    else if (e.key === 'ArrowDown') { e.preventDefault(); stepXyCell(0, 1, 0); }
+    else if (e.key === '[') { e.preventDefault(); stepXyCell(0, 0, -1); }
+    else if (e.key === ']') { e.preventDefault(); stepXyCell(0, 0, 1); }
+    else if (e.key === 'Escape') { e.preventDefault(); openXyStage(); }
+  });
+
+  // サブタブで XYZ Plot を開いたときに最新のモデル・サンプラー・LoRA候補を反映
+  $('subtabs')?.addEventListener('click', e => {
+    const btn = e.target.closest('button[data-pane]');
+    if (btn?.dataset.pane === 'xy') {
+      renderAxes();
+      syncXySummaryUI();
+    }
+  });
+  window.addEventListener('savemodechange', syncXySummaryUI);
+
+  renderAxes();
+  syncXySummaryUI();
+}

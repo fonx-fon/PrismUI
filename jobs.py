@@ -114,6 +114,8 @@ def info_text(p: dict) -> str:
         kv.append(("Template", json.dumps(p["template"], ensure_ascii=False)))
     if p.get("negative_template"):
         kv.append(("Negative Template", json.dumps(p["negative_template"], ensure_ascii=False)))
+    if p.get("xy_plot"):
+        kv.append(("XYZ Plot", p["xy_plot"]))
     lines = [(p.get("positive") or "").strip()]
     if (p.get("negative") or "").strip():
         lines.append("Negative prompt: " + p["negative"].strip())
@@ -180,9 +182,11 @@ class Hub:
         # VRAM自動管理用フック（server.py から差し込む）
         self.vram_cfg_fn = None       # () -> {"enabled": bool, "ollama": bool, "margin_gb": float}
         self.free_ollama_fn = None    # async () -> list[str]
-        # パイプライン実行用フック（server.py から差し込む）
+        # パイプライン実行用フック（services.py から差し込む）
         self.input_store = None
         self.adetailer_dirs_fn = None
+        self.estimate_bytes_fn = None
+        self.prompt_store_fn = None
         self._pipeline_cancels: dict[str, asyncio.Event] = {}
         # バックエンドごとの直近ロード済みモデル構成
         self.loaded_models: dict[str, dict] = {}
@@ -825,21 +829,80 @@ class Hub:
 
         try:
             ad_dirs = self.adetailer_dirs_fn() if self.adetailer_dirs_fn else []
-            res = await pipe_mod.execute_pipeline(
-                backend=backend,
-                profile=item["profile"],
-                spec=item["pipe_spec"],
-                input_store=self.input_store,
-                adetailer_dirs=ad_dirs,
-                available_models=item.get("available_models"),
-                available_loras=item.get("available_loras"),
-                available_modules=item.get("available_modules"),
-                set_stage=_set_stage,
-                on_progress=_on_prog,
-                on_preview=_on_prev,
-                save_image=_save,
-                cancel_event=cancel_event,
-            )
+            spec = item["pipe_spec"]
+            if spec.get("xy_plan"):
+                async def _emit(ev_type: str, data: dict):
+                    await self.broadcast({"type": ev_type, "data": data})
+
+                async def _prep_backend(bid: str, sig: tuple, m_bytes: int) -> bool:
+                    vram_cfg = self._vram_cfg()
+                    if not vram_cfg.get("enabled"):
+                        return not cancel_event.is_set()
+                    if cancel_event.is_set():
+                        return False
+                    sub_item = {
+                        "backend_id": bid,
+                        "model_sig": sig,
+                        "model_bytes": int(m_bytes or 0),
+                    }
+                    ok = await self._prepare_vram(job_id, sub_item, vram_cfg)
+                    if ok:
+                        cur = self.jobs.get(job_id)
+                        if cur:
+                            cur["status"] = "running"
+                            cur["wait_msg"] = ""
+                            await self.send_queue()
+                    return ok and not cancel_event.is_set()
+
+                def _est_bytes(pid, p, prof):
+                    if self.estimate_bytes_fn:
+                        return self.estimate_bytes_fn(pid, p, prof)
+                    return 0
+
+                res = await pipe_mod.execute_xyplot(
+                    job_id=job_id,
+                    backends=self.backends,
+                    default_backend_id=backend.id,
+                    profile_id=item.get("profile_id"),
+                    profile=item["profile"],
+                    spec=spec,
+                    input_store=self.input_store,
+                    adetailer_dirs=ad_dirs,
+                    backend_resources=spec.get("backend_resources") or {
+                        backend.id: {
+                            "models": item.get("available_models"),
+                            "loras": item.get("available_loras"),
+                            "modules": item.get("available_modules"),
+                        }
+                    },
+                    prepare_backend=_prep_backend,
+                    record_loaded=self.record_loaded_model,
+                    estimate_bytes_fn=_est_bytes,
+                    model_sig_fn=model_sig,
+                    prompt_store_fn=self.prompt_store_fn,
+                    set_stage=_set_stage,
+                    on_progress=_on_prog,
+                    on_preview=_on_prev,
+                    save_image=_save,
+                    emit_event=_emit,
+                    cancel_event=cancel_event,
+                )
+            else:
+                res = await pipe_mod.execute_pipeline(
+                    backend=backend,
+                    profile=item["profile"],
+                    spec=spec,
+                    input_store=self.input_store,
+                    adetailer_dirs=ad_dirs,
+                    available_models=item.get("available_models"),
+                    available_loras=item.get("available_loras"),
+                    available_modules=item.get("available_modules"),
+                    set_stage=_set_stage,
+                    on_progress=_on_prog,
+                    on_preview=_on_prev,
+                    save_image=_save,
+                    cancel_event=cancel_event,
+                )
             for w in res.get("warnings") or []:
                 await self.notify(w)
             await self.on_job_done(job_id, "done", None)

@@ -17,7 +17,7 @@ from backends import ComfyBackend, ForgeBackend
 from gallery import Gallery
 from inputs import InputStore
 from jobs import Hub
-from modelscan import scan_items
+from modelscan import estimate_model_bytes, scan_items
 from settings import (
     BASE,
     CFG,
@@ -67,6 +67,8 @@ input_store = InputStore(BASE / ".cache" / "inputs")
 
 hub.input_store = input_store
 hub.adetailer_dirs_fn = adetailer_dirs
+hub.estimate_bytes_fn = estimate_model_bytes
+hub.prompt_store_fn = pstore
 
 gallery = Gallery(output_root, temp_root, BASE / ".cache" / "gallery.json")
 hub.on_saved = gallery.invalidate

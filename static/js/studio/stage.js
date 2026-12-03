@@ -5,6 +5,7 @@ import { restoreAdParams } from './adetailer.js';
 import { applyForm, save } from './form.js';
 import { isInpaintActive, setI2iDenoise, setInpaintStageView, syncBeforeAfterUI, syncInpaintStageUI } from './i2i-canvas.js';
 import { browsers, markCkpt, rememberCkpt, switchProfile } from './models.js';
+import { getXyLbContext, syncXyActiveUrl } from './xyplot.js';
 
 // ---------- ステージ表示 & HUD ----------
 export function syncStageTempUI(){
@@ -21,10 +22,12 @@ export function showImage(src, params){
     syncInpaintStageUI();
   }
   $('stageEmpty').hidden = true; $('view').hidden = false; $('view').src = src;
+  if($('xyStage')) $('xyStage').hidden = true;
   if(params){ appState.shown = {src, params}; renderInfo(params); }
   bGridOn = false; $('bGrid').hidden = true; updBatchBar();
   syncStageTempUI();
   if(typeof syncBeforeAfterUI === 'function') syncBeforeAfterUI();
+  if(typeof syncXyActiveUrl === 'function') syncXyActiveUrl(src);
 }
 // ---------- バッチ（バッチサイズ2以上）をまとめて見る ----------
 export let bGridOn = false;
@@ -68,11 +71,12 @@ export function showBatchGrid(src){
     else { const ph = el('div', 'bp', '生成中…'); ph.style.setProperty('--ar', ar); cell.append(ph); }
     G.append(cell);
   }
-  $('view').hidden = true; $('viewMaskOv').hidden = true; $('cmpView').hidden = true; G.hidden = false; bGridOn = true;
+  $('view').hidden = true; $('viewMaskOv').hidden = true; $('cmpView').hidden = true; if($('xyStage')) $('xyStage').hidden = true; G.hidden = false; bGridOn = true;
   if(grp[0].params){ appState.shown = {src: grp[grp.length - 1].url, params: grp[grp.length - 1].params}; renderInfo(appState.shown.params); }
   updBatchBar();
   syncStageTempUI();
   if(typeof syncBeforeAfterUI === 'function') syncBeforeAfterUI();
+  if(typeof syncXyActiveUrl === 'function') syncXyActiveUrl(null);
 }
 export function infoText(p){
   const name = s => (s||'').replace(/\\/g,'/').split('/').pop().replace(/\.(safetensors|ckpt|pt)$/i,'');
@@ -99,6 +103,7 @@ export function infoText(p){
   }
   if(p.template) kv.push(['Template', JSON.stringify(p.template)]);
   if(p.negative_template) kv.push(['Negative Template', JSON.stringify(p.negative_template)]);
+  if(p.xy_plot) kv.push(['XYZ Plot', p.xy_plot]);
   const lines = [(p.positive || '').trim()];
   if(p.negative?.trim()) lines.push('Negative prompt: ' + p.negative.trim());
   lines.push(kv.filter(([,v]) => v!==undefined && v!=='' && v!==null).map(([k,v]) => `${k}: ${v}`).join(', '));
@@ -190,10 +195,17 @@ export function lbShow(src){
   $('lbInfo').textContent = lbIdx >= 0 ? `${lbIdx + 1} / ${list.length}　` + (h?.params ? `${h.params.width}x${h.params.height} · Seed ${h.params.seed}` : '') + (h?.temp ? '　[一時保存]' : '') : '';
   $('lbPrev').hidden = !(lbIdx > 0); $('lbNext').hidden = !(lbIdx >= 0 && lbIdx < list.length - 1);
 }
-export function openLb(src, ctx){ lbCtx = ctx; lbShow(src); if(!$('lb').open) $('lb').showModal(); }
+export function openLb(src, ctx){ lbCtx = ctx; lbShow(src); lbCtx?.onOpen?.(); if(!$('lb').open) $('lb').showModal(); }
 const histCtx = {list: () => appState.history, move: h => { showImage(h.url, h.params); renderHistory(); }};
-export function openLightbox(){ if(!appState.shown && $('view').hidden) return; openLb(appState.shown?.src || $('view').src, histCtx); }
-function lbMove(d){ const list = lbCtx.list(), i = lbIdx + d; if(i < 0 || i >= list.length) return; lbShow(list[i].url); lbCtx.move(list[i], i); }
+export function openLightbox(){
+  if(!appState.shown && $('view').hidden) return;
+  const xyCtx = typeof getXyLbContext === 'function' ? getXyLbContext() : null;
+  openLb(appState.shown?.src || $('view').src, xyCtx || histCtx);
+}
+function lbMove(d){
+  if(lbCtx?.step){ lbCtx.step(d); return; }
+  const list = lbCtx.list(), i = lbIdx + d; if(i < 0 || i >= list.length) return; lbShow(list[i].url); lbCtx.move(list[i], i);
+}
 
 export function initStage() {
   $('bGridBtn').onclick = () => bGridOn ? showImage(appState.shown.src, appState.shown.params) : showBatchGrid(appState.shown?.src);
@@ -213,5 +225,9 @@ export function initStage() {
   $('lbClose').onclick = () => $('lb').close();
   $('lbTab').onclick = () => window.open($('lbImg').src, '_blank');
   $('lbPrev').onclick = () => lbMove(-1); $('lbNext').onclick = () => lbMove(1);
-  $('lb').addEventListener('keydown', e => { if(e.key === 'ArrowLeft'){ e.preventDefault(); lbMove(-1); } else if(e.key === 'ArrowRight'){ e.preventDefault(); lbMove(1); } else lbCtx?.key?.(e); });
+  $('lb').addEventListener('keydown', e => {
+    if(lbCtx?.key?.(e)) return;
+    if(e.key === 'ArrowLeft'){ e.preventDefault(); lbMove(-1); }
+    else if(e.key === 'ArrowRight'){ e.preventDefault(); lbMove(1); }
+  });
 }
