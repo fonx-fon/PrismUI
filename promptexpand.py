@@ -17,6 +17,8 @@ import random
 import re
 from pathlib import Path
 
+from util import atomic_write_json
+
 NAME_CH = r"\w\-぀-ヿ㐀-鿿＀-￯"
 COMMENT_RE = re.compile(r"/\*[\s\S]*?(?:\*/|$)|//[^\r\n]*")
 DICT_RE = re.compile(rf"(?<![\$\w])\$([{NAME_CH}]+)")
@@ -81,7 +83,7 @@ class Store:
 
     def save_dict(self, entries: list[dict]):
         entries = sorted(entries, key=lambda e: (e.get("category") or "~", e["name"].lower()))
-        self.dict_path.write_text(json.dumps({"entries": entries}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        atomic_write_json(self.dict_path, {"entries": entries})
 
     def dict_map(self):
         return {e["name"]: e for e in self.load_dict()}

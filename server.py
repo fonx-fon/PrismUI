@@ -7,9 +7,7 @@ import os
 import random
 import re
 import shutil
-import subprocess
 import time
-import zlib
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -22,6 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 import civdl
+import civitai
 import llm
 import detector
 import modelinfo
@@ -34,6 +33,7 @@ from backends import BackendError, ComfyBackend, ForgeBackend
 from gallery import Gallery, is_safe_temp_dir
 from inputs import InputStore
 from jobs import Hub, model_sig
+from util import IMG_EXT, atomic_write_json, atomic_write_text, reveal_in_explorer, safe_image, safe_join, serve_thumb
 
 BASE = Path(__file__).parent
 USERDATA_DIR = BASE / "userdata"
@@ -44,7 +44,6 @@ DICT_PATH = USERDATA_DIR / "prompt_dict.json"
 PRESET_PATH = USERDATA_DIR / "presets.json"
 MODEL_REG_PATH = USERDATA_DIR / "models_registry.json"
 MODEL_EXT = (".safetensors", ".ckpt", ".pt")
-IMG_EXT = (".png", ".jpg", ".jpeg", ".webp", ".gif")
 KIND_DIR = {"ckpt": "checkpoint_dir", "lora": "lora_dir", "vae": "vae_dir", "te": "text_encoder_dir"}
 THUMB_DIR = BASE / ".cache" / "thumbs"
 TEMP_THUMB_DIR = BASE / ".cache" / "thumbs_temp"
@@ -166,7 +165,7 @@ def _load_cfg() -> dict:
         return _normalize_cfg(json.loads(CFG_PATH.read_text(encoding="utf-8")))
     base = json.loads(CFG_EXAMPLE_PATH.read_text(encoding="utf-8")) if CFG_EXAMPLE_PATH.is_file() else {}
     cfg = _normalize_cfg(base)
-    CFG_PATH.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    atomic_write_json(CFG_PATH, cfg)
     return cfg
 
 
@@ -174,10 +173,9 @@ CFG = _load_cfg()
 
 
 def save_cfg():
-    USERDATA_DIR.mkdir(parents=True, exist_ok=True)
     cur = CFG["profiles"][CFG["profile"]]
     CFG["models"] = {"checkpoint_dir": cur.get("checkpoint_dir", ""), "lora_dir": cur.get("lora_dir", "")}
-    CFG_PATH.write_text(json.dumps(CFG, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    atomic_write_json(CFG_PATH, CFG)
 
 
 # 設定は画面から書き換えられるので、毎回 CFG から読む
@@ -634,8 +632,8 @@ def model_path(kind: str, rel: str, profile: str | None = None):
     if not d:
         return None, None
     root = Path(d).resolve()
-    f = (root / rel).resolve()
-    if root not in f.parents or not f.is_file():
+    f = safe_join(root, rel)
+    if not f or not f.is_file():
         return root, None
     return root, f
 
@@ -719,19 +717,21 @@ async def model_detail(kind: str, rel: str, profile: str | None = None):
 
 # ---------- Civitai ----------
 _civ_cache: dict[str, dict] = {}
-CIVITAI_API = os.environ.get("HUB_CIVITAI_API", "https://civitai.com/api/v1")
+
+
+async def civ_fetch(path: str, params: dict | None = None):
+    """Civitai API を取る（エラーは画面に出せる文の HTTPException に）"""
+    try:
+        return await civitai.get_json(http, path, api_key=civitai_api_key(), params=params)
+    except civitai.CivitaiError as e:
+        raise HTTPException(e.status_code, str(e))
 
 
 async def civitai_get(path, params=None):
+    """キャッシュ付き（モデル詳細のサンプル・ギャラリー用）"""
     key = path + json.dumps(params or {}, sort_keys=True)
-    if key in _civ_cache:
-        return _civ_cache[key]
-    api_key = civitai_api_key()
-    headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
-    r = await http.get(f"{CIVITAI_API}/{path}", params=params, headers=headers, timeout=30)
-    if r.status_code != 200:
-        raise HTTPException(502, f"Civitaiから取得できません（{r.status_code}）")
-    _civ_cache[key] = r.json()
+    if key not in _civ_cache:
+        _civ_cache[key] = await civ_fetch(path, params)
     return _civ_cache[key]
 
 
@@ -776,25 +776,6 @@ FILE_KIND = {"vae": "vae", "textencoder": "te"}
 
 def file_kind(f: dict, model_kind: str | None) -> str | None:
     return FILE_KIND.get(re.sub(r"[^a-z]", "", (f.get("type") or "").lower())) or model_kind
-
-
-async def civ_fetch(path: str):
-    """キャッシュせずに取る（ダウンロード画面用。エラーは画面に出せる文に）"""
-    api_key = civitai_api_key()
-    headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
-    try:
-        r = await http.get(f"{CIVITAI_API}/{path}", headers=headers, timeout=30)
-    except httpx.HTTPError as e:
-        raise HTTPException(502, f"Civitai に接続できません: {e.__class__.__name__}")
-    if r.status_code == 404:
-        raise HTTPException(404, "モデルが見つかりません（削除されたか、非公開です）")
-    if r.status_code in (401, 403):
-        raise HTTPException(403, "Civitai の APIキーが無効か、権限がありません")
-    if r.status_code == 429:
-        raise HTTPException(429, "Civitai の回数制限にかかりました。少し待ってから試してください")
-    if r.status_code != 200:
-        raise HTTPException(502, f"Civitai から取得できません（{r.status_code}）")
-    return r.json()
 
 
 def _civ_thumb(url: str, w: int = 450) -> str:
@@ -963,8 +944,8 @@ async def add_download(req: DownloadReq):
     except civdl.DownloadError as e:
         raise HTTPException(400, str(e))
     base = Path(root).resolve()
-    dest = (base / sub / name).resolve() if sub else (base / name).resolve()
-    if base not in dest.parents:
+    dest = safe_join(base, f"{sub}/{name}" if sub else name)
+    if not dest:
         raise HTTPException(400, "保存先が正しくありません")
     if dest.exists() and not req.overwrite:
         raise HTTPException(409, f"同じ名前のファイルがもうあります: {dest.relative_to(base).as_posix()}")
@@ -1010,24 +991,9 @@ async def reveal_download(tid: str):
     t = downloader.tasks.get(tid)
     if not t:
         raise HTTPException(404, "見つかりません")
-    f = Path(t["dest"])
-    if f.is_file():
-        subprocess.Popen(["explorer", f"/select,{f}"])
-    elif f.parent.is_dir():
-        subprocess.Popen(["explorer", str(f.parent)])
-    else:
+    if not reveal_in_explorer(t["dest"]):
         raise HTTPException(404, "フォルダが見つかりません")
     return {"ok": True}
-
-
-def make_thumb(src: Path, dst: Path):
-    from PIL import Image
-
-    with Image.open(src) as im:
-        im = im.convert("RGB")
-        im.thumbnail((360, 540))
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        im.save(dst, "JPEG", quality=85)
 
 
 @app.get("/api/thumb/{kind}/{rel:path}")
@@ -1037,18 +1003,10 @@ async def thumb(kind: str, rel: str, profile: str | None = None):
     d = (prof.get(KIND_DIR.get(kind, "")) or "").strip()
     if not d:
         raise HTTPException(404)
-    root = Path(d).resolve()
-    src = (root / rel).resolve()
-    if root not in src.parents or not src.is_file() or src.suffix.lower() not in IMG_EXT:
+    src = safe_image(d, rel)
+    if not src:
         raise HTTPException(404)
-    key = f"{pid}/{kind}/{rel}".replace(":", "_")
-    dst = THUMB_DIR / f"{zlib.crc32(key.encode()):08x}-{int(src.stat().st_mtime)}.jpg"
-    if not dst.exists():
-        try:
-            await run_in_threadpool(make_thumb, src, dst)
-        except Exception:
-            return FileResponse(src)
-    return FileResponse(dst, headers={"Cache-Control": "max-age=604800"})
+    return await serve_thumb(src, f"{pid}/{kind}/{rel}", THUMB_DIR)
 
 
 @app.get("/api/checkpoints")
@@ -1178,18 +1136,10 @@ async def models_manage_thumb(id: str):
     e = model_registry.get(id)
     if not e or not e.get("preview"):
         raise HTTPException(404)
-    root = Path(e["root"]).resolve()
-    src = (root / e["preview"]).resolve()
-    if root not in src.parents or not src.is_file() or src.suffix.lower() not in IMG_EXT:
+    src = safe_image(e["root"], e["preview"])
+    if not src:
         raise HTTPException(404)
-    key = f"reg/{id}/{e['preview']}".replace(":", "_")
-    dst = THUMB_DIR / f"{zlib.crc32(key.encode()):08x}-{int(src.stat().st_mtime)}.jpg"
-    if not dst.exists():
-        try:
-            await run_in_threadpool(make_thumb, src, dst)
-        except Exception:
-            return FileResponse(src)
-    return FileResponse(dst, headers={"Cache-Control": "max-age=604800"})
+    return await serve_thumb(src, f"reg/{id}/{e['preview']}", THUMB_DIR)
 
 
 @app.get("/api/models/manage/detail")
@@ -1198,9 +1148,8 @@ async def models_manage_detail(id: str):
     e = model_registry.get(id)
     if not e:
         raise HTTPException(404, "台帳にモデルが見つかりません")
-    root = Path(e["root"]).resolve()
-    f = (root / e["name"]).resolve()
-    if root not in f.parents or not f.is_file():
+    f = safe_join(e["root"], e["name"])
+    if not f or not f.is_file():
         raise HTTPException(404, "モデルファイルが見つかりません（同期をお試しください）")
     stem = str(f.with_suffix(""))
     sides = {sc: Path(stem + sc) for sc in modelinfo.SIDECARS if Path(stem + sc).is_file()}
@@ -1299,15 +1248,10 @@ async def models_manage_reveal(req: ModelIdReq):
     e = model_registry.get(req.id)
     if not e:
         raise HTTPException(404, "台帳にモデルが見つかりません")
-    root = Path(e["root"]).resolve()
-    f = (root / e["name"]).resolve()
-    if root not in f.parents:
+    f = safe_join(e["root"], e["name"])
+    if not f:
         raise HTTPException(400, "場所が不正です")
-    if f.is_file():
-        subprocess.Popen(["explorer", f"/select,{f}"])
-    elif f.parent.is_dir():
-        subprocess.Popen(["explorer", str(f.parent)])
-    else:
+    if not reveal_in_explorer(f):
         raise HTTPException(404, "ファイルが見つかりません")
     return {"ok": True}
 
@@ -1330,7 +1274,6 @@ async def models_manage_enrich(req: ModelEnrichReq):
     try:
         res = await modelmgr.enrich_model(
             http,
-            CIVITAI_API,
             civitai_api_key(),
             root,
             e["name"],
@@ -1400,9 +1343,8 @@ class InputFromGalleryReq(BaseModel):
 @app.post("/api/inputs/from-gallery")
 async def input_from_gallery(req: InputFromGalleryReq):
     """保存済み画像・一時保存画像を直接入力キャッシュへ登録する"""
-    root = (temp_root() if req.temp else output_root()).resolve()
-    src = (root / req.rel).resolve()
-    if root not in src.parents or not src.is_file():
+    src = safe_join(temp_root() if req.temp else output_root(), req.rel)
+    if not src or not src.is_file():
         raise HTTPException(404, "画像が見つかりません")
     try:
         info = await run_in_threadpool(input_store.save_from_path, src, prefix="inp")
@@ -1849,9 +1791,8 @@ async def put_wildcard(name: str, w: WildText):
         old = st.wildcard_path(w.old_name)
         if old.exists():
             old.unlink()
-    path.parent.mkdir(parents=True, exist_ok=True)
     lines = [ln.rstrip() for ln in w.text.splitlines()]
-    path.write_text("\n".join(lines).strip() + "\n", encoding="utf-8")
+    atomic_write_text(path, "\n".join(lines).strip() + "\n")
     return {"ok": True}
 
 
@@ -1875,9 +1816,8 @@ def load_presets():
 
 
 def save_presets(items):
-    USERDATA_DIR.mkdir(parents=True, exist_ok=True)
     items = sorted(items, key=lambda x: x["name"].lower())
-    PRESET_PATH.write_text(json.dumps({"presets": items}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    atomic_write_json(PRESET_PATH, {"presets": items})
 
 
 @app.get("/api/presets")
@@ -2061,38 +2001,28 @@ class RevealReq(BaseModel):
 @app.post("/api/gallery/reveal")
 async def gallery_reveal(req: RevealReq):
     """エクスプローラーで開く（画像を選んだ状態で）"""
-    root = (temp_root() if req.temp else output_root()).resolve()
-    f = (root / req.rel).resolve() if req.rel else root
-    if f != root and root not in f.parents:
+    f = safe_join(temp_root() if req.temp else output_root(), req.rel, allow_root=True)
+    if not f:
         raise HTTPException(400, "場所が不正です")
     if not f.exists():
         raise HTTPException(404, "見つかりません")
-    subprocess.Popen(["explorer", f"/select,{f}"] if f.is_file() else ["explorer", str(f)])
+    reveal_in_explorer(f)
     return {"ok": True}
 
 
 @app.get("/api/othumb/{rel:path}")
 async def out_thumb(rel: str):
     """保存した画像の縮小版（.cache/thumbs にキャッシュ）"""
-    root = output_root().resolve()
-    src = (root / rel).resolve()
-    if root not in src.parents or not src.is_file() or src.suffix.lower() not in IMG_EXT:
+    src = safe_image(output_root(), rel)
+    if not src:
         raise HTTPException(404)
-    key = f"out/{rel}".replace(":", "_")
-    dst = THUMB_DIR / f"{zlib.crc32(key.encode()):08x}-{int(src.stat().st_mtime)}.jpg"
-    if not dst.exists():
-        try:
-            await run_in_threadpool(make_thumb, src, dst)
-        except Exception:
-            return FileResponse(src)
-    return FileResponse(dst, headers={"Cache-Control": "max-age=604800"})
+    return await serve_thumb(src, f"out/{rel}", THUMB_DIR)
 
 
 @app.get("/api/out/{rel:path}")
 async def out_file(rel: str):
-    root = output_root().resolve()
-    f = (root / rel).resolve()
-    if root not in f.parents or not f.is_file():
+    f = safe_join(output_root(), rel)
+    if not f or not f.is_file():
         raise HTTPException(404, "画像が見つかりません")
     return FileResponse(f)
 
@@ -2100,25 +2030,16 @@ async def out_file(rel: str):
 @app.get("/api/tthumb/{rel:path}")
 async def temp_thumb(rel: str):
     """一時保存画像の縮小版（.cache/thumbs_temp にキャッシュ）"""
-    root = temp_root().resolve()
-    src = (root / rel).resolve()
-    if root not in src.parents or not src.is_file() or src.suffix.lower() not in IMG_EXT:
+    src = safe_image(temp_root(), rel)
+    if not src:
         raise HTTPException(404)
-    key = f"temp/{rel}".replace(":", "_")
-    dst = TEMP_THUMB_DIR / f"{zlib.crc32(key.encode()):08x}-{int(src.stat().st_mtime)}.jpg"
-    if not dst.exists():
-        try:
-            await run_in_threadpool(make_thumb, src, dst)
-        except Exception:
-            return FileResponse(src)
-    return FileResponse(dst, headers={"Cache-Control": "no-cache"})
+    return await serve_thumb(src, f"temp/{rel}", TEMP_THUMB_DIR, cache_control="no-cache")
 
 
 @app.get("/api/temp/{rel:path}")
 async def temp_file(rel: str):
-    root = temp_root().resolve()
-    f = (root / rel).resolve()
-    if root not in f.parents or not f.is_file():
+    f = safe_join(temp_root(), rel)
+    if not f or not f.is_file():
         raise HTTPException(404, "一時画像が見つかりません")
     return FileResponse(f, headers={"Cache-Control": "no-cache"})
 
@@ -2202,7 +2123,7 @@ async def tags_user_put(req: TagUserReq):
                 seen.add((a, t)); out.append({"alias": a, "tag": t})
         return out
     data = {"hidden": clean(req.hidden), "added": clean(req.added)}
-    TAG_USER_PATH.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    atomic_write_json(TAG_USER_PATH, data)
     return data
 
 

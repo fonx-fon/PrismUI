@@ -19,6 +19,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 import promptexpand as pexp
+from util import atomic_write_json
 
 router = APIRouter()
 
@@ -98,11 +99,7 @@ def load_cfg() -> dict:
 
 
 def save_cfg(d: dict):
-    p: Path = _ctx["cfg_path"]
-    p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_suffix(".tmp")
-    tmp.write_text(json.dumps(d, ensure_ascii=False, indent=2), encoding="utf-8")
-    tmp.replace(p)
+    atomic_write_json(_ctx["cfg_path"], d)
 
 
 def _load_hist() -> list:
@@ -115,8 +112,7 @@ def _load_hist() -> list:
 
 def _push_hist(item: dict):
     h = [item] + _load_hist()
-    p: Path = _ctx["hist_path"]
-    p.write_text(json.dumps(h[:HIST_MAX], ensure_ascii=False, indent=1), encoding="utf-8")
+    atomic_write_json(_ctx["hist_path"], h[:HIST_MAX], indent=1)
 
 
 # ---------- 守るトークン（LoRA・辞書・ワイルドカード・選択肢・コメント） ----------

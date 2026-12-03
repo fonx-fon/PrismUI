@@ -22,7 +22,9 @@ from typing import Any
 import httpx
 
 import civdl
+import civitai
 import modelinfo
+from util import atomic_write_json
 
 MODEL_EXTS_BY_KIND: dict[str, tuple[str, ...]] = {
     "ckpt": (".safetensors", ".ckpt", ".pt"),
@@ -528,15 +530,12 @@ class ModelRegistry:
 
     def _save(self):
         with self._lock:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
             payload = {
                 "version": 1,
                 "synced_at": self.synced_at,
                 "entries": self.entries,
             }
-            tmp = self.path.with_suffix(".json.tmp")
-            tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-            tmp.replace(self.path)
+            atomic_write_json(self.path, payload)
 
     def is_empty(self) -> bool:
         with self._lock:
@@ -1031,7 +1030,6 @@ async def _download_preview_image(
 
 async def enrich_model(
     client: httpx.AsyncClient,
-    civitai_api: str,
     api_key: str,
     root: Path,
     rel: str,
@@ -1048,7 +1046,7 @@ async def enrich_model(
 
     fs = collect_fileset(root, rel, kind)
     cm_path = fs["model"].parent / f"{fs['stem']}.cm-info.json"
-    headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+    headers = civitai.auth_headers(api_key)
 
     if mode == "preview_only":
         if fs["preview_files"] and not overwrite:
@@ -1059,18 +1057,12 @@ async def enrich_model(
 
     async def _civ_get(path: str) -> dict[str, Any]:
         try:
-            r = await client.get(f"{civitai_api.rstrip('/')}/{path}", headers=headers, timeout=30)
-        except httpx.HTTPError as e:
-            raise ModelManagerError(f"Civitai に接続できません: {e.__class__.__name__}", 502)
-        if r.status_code == 404:
-            raise NotFoundError("Civitai に登録が見つかりませんでした（404）")
-        if r.status_code in (401, 403):
-            raise ModelManagerError("Civitai の APIキーが無効か、アクセス権限がありません", 403)
-        if r.status_code == 429:
-            raise ModelManagerError("Civitai の回数制限にかかりました。少し待ってから再試行してください", 429)
-        if r.status_code != 200:
-            raise ModelManagerError(f"Civitai から取得できません（HTTP {r.status_code}）", 502)
-        return r.json()
+            return await civitai.get_json(client, path, api_key=api_key,
+                                          not_found="Civitai に登録が見つかりませんでした（404）")
+        except civitai.CivitaiError as e:
+            if e.status_code == 404:
+                raise NotFoundError(str(e))  # 呼び出し側は 404 を CivArchive へのフォールバックに使う
+            raise ModelManagerError(str(e), e.status_code)
 
     async def _resolve_sha() -> str:
         s = (known_sha256 or "").strip().lower()
