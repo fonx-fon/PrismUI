@@ -1,0 +1,269 @@
+"""生成リクエストの受け付けとキュー操作"""
+import random
+
+from fastapi import APIRouter, HTTPException
+from fastapi.concurrency import run_in_threadpool
+from pydantic import BaseModel
+
+import detector
+import promptexpand as pexp
+from backends import BackendError
+from jobs import model_sig
+from modelscan import estimate_model_bytes
+from services import get_backend, hub, input_store
+from settings import CFG, adetailer_dirs, get_profile, pstore
+
+router = APIRouter()
+
+# ---------- 生成 ----------
+class GenReq(BaseModel):
+    count: int = 1  # バッチ回数（この数だけキューに積む。シードは1ずつずらす）
+    save_mode: str = "save"  # "save"（通常保存） / "temp"（一時保存）
+    mode: str = "txt2img"  # "txt2img" | "img2img" | "inpaint" | "adetailer"
+    backend: str | None = None
+    profile: str | None = None
+    workflow: str | None = None
+    positive: str = ""
+    negative: str = ""
+    width: int | None = None
+    height: int | None = None
+    steps: int | None = None
+    cfg: float | None = None
+    seed: int | None = None
+    sampler_name: str | None = None
+    scheduler: str | None = None
+    batch_size: int | None = None
+    checkpoint: str | None = None
+    i2i: dict | None = None
+    adetailer: dict | None = None
+
+
+@router.post("/api/generate")
+async def generate(req: GenReq):
+    b = get_backend(req.backend)
+    pid, prof = get_profile(req.profile)
+    base = req.model_dump()
+    count = max(1, min(base.pop("count") or 1, 100))
+    save_mode = "temp" if base.pop("save_mode", "save") == "temp" else "save"
+    gen_mode = (base.pop("mode", "txt2img") or "txt2img").lower()
+    if gen_mode not in ("txt2img", "img2img", "inpaint", "adetailer"):
+        raise HTTPException(400, f"不明な生成モードです: {gen_mode}")
+    i2i_req = dict(base.pop("i2i", None) or {})
+    ad_req = dict(base.pop("adetailer", None) or {})
+    base.pop("backend", None)
+    base.pop("profile", None)
+    if not base.get("workflow"):
+        base["workflow"] = prof.get("comfy_workflow") or "txt2img"
+
+    ad_units_in = [dict(u) for u in (ad_req.get("units") or []) if isinstance(u, dict)]
+    ad_active = bool(ad_req.get("enabled") or gen_mode == "adetailer") and any(
+        u.get("enabled") and (u.get("model") or "").strip() for u in ad_units_in
+    )
+    use_pipeline = (gen_mode != "txt2img") or ad_active
+
+    # 入力画像・マスク・ADetailer モデルの事前チェック（キューに積む前に即時エラー返却）
+    if gen_mode in ("img2img", "inpaint", "adetailer"):
+        if not i2i_req.get("image_id") or not input_store.get_path(i2i_req.get("image_id")):
+            raise HTTPException(400, "入力画像が設定されていません")
+    if gen_mode == "inpaint":
+        if not i2i_req.get("mask_id") or not input_store.get_path(i2i_req.get("mask_id")):
+            raise HTTPException(400, "マスクが描かれていません。キャンバス上で修正したい箇所を塗ってください")
+    if gen_mode == "adetailer" and not ad_active:
+        raise HTTPException(400, "After Detailer の有効なユニット（検出モデル）がありません")
+    if ad_active:
+        rt = detector.runtime_status()
+        if not rt["available"]:
+            raise HTTPException(400, rt["error"] or "After Detailer の検出ランタイムが利用できません")
+        dirs = adetailer_dirs()
+        for u in ad_units_in:
+            if u.get("enabled") and (u.get("model") or "").strip():
+                if not detector.find_model_path(u["model"], dirs):
+                    raise HTTPException(
+                        400,
+                        f"After Detailer の検出モデル「{u['model']}」が見つかりません。"
+                        "設定の「モデル・フォルダ」を確認してください",
+                    )
+
+    # バッチ回数ぶんのループ前にバックエンド側のモデル・LoRA・追加モジュール一覧をまとめて取得
+    avail_models = await b.list_models(prof) if req.checkpoint else None
+    avail_loras = await b.list_loras()
+    has_forge_mods = bool(prof.get("vae") or prof.get("text_encoder"))
+    avail_modules = await b.list_modules() if (b.id == "forge" and has_forge_mods) else None
+
+    managed = bool(CFG.get("auto_vram", False))
+    if (managed or use_pipeline) and req.checkpoint:
+        if avail_models is None:
+            raise HTTPException(502, f"{b.label}に接続できません（起動状態やURLを確認してください）")
+        if not b.resolve_model(req.checkpoint, avail_models):
+            raise HTTPException(
+                400,
+                f"{b.label}から「{req.checkpoint}」が見えません。モデルフォルダ設定を確認してください",
+            )
+
+    sig = model_sig(pid, base, prof)
+    m_bytes = await run_in_threadpool(estimate_model_bytes, pid, base, prof)
+
+    st, warnings, missing, jobs_out = pstore(), [], [], []
+    first_seed = None
+    if managed or use_pipeline:
+        s0 = base.get("seed")
+        first_seed = s0 if (s0 is not None and s0 >= 0) else random.randint(0, 2**32 - 1)
+
+    for i in range(count):
+        p = dict(base)
+        if first_seed is not None:
+            p["seed"] = first_seed + i  # A1111と同じく1ずつずらす
+
+        # 辞書・ワイルドカード・{a|b} を展開（1件ずつ別々に。バックエンド変換より前）
+        templates = {}
+        for key in ("positive", "negative"):
+            if pexp.has_dynamic(p[key]):
+                templates[key] = p[key]
+                p[key], w = pexp.expand(p[key], st)
+                warnings += [x for x in w if x not in warnings]
+
+        # ADetailer 各ユニットの専用プロンプトも展開
+        ad_for_job = None
+        if ad_active:
+            exp_units = []
+            for u in ad_units_in:
+                u2 = dict(u)
+                if u2.get("enabled"):
+                    upos = str(u2.get("prompt") or "")
+                    uneg = str(u2.get("negative_prompt") or "")
+                    if pexp.has_dynamic(upos):
+                        upos, w = pexp.expand(upos, st)
+                        warnings += [x for x in w if x not in warnings]
+                    if pexp.has_dynamic(uneg):
+                        uneg, w = pexp.expand(uneg, st)
+                        warnings += [x for x in w if x not in warnings]
+                    u2["expanded_prompt"] = upos
+                    u2["expanded_negative"] = uneg
+                exp_units.append(u2)
+            ad_for_job = {**ad_req, "enabled": True, "units": exp_units}
+
+        def _build_saved(saved_p):
+            params = {
+                k: saved_p.get(k)
+                for k in (
+                    "positive",
+                    "negative",
+                    "width",
+                    "height",
+                    "steps",
+                    "cfg",
+                    "sampler_name",
+                    "scheduler",
+                    "batch_size",
+                    "checkpoint",
+                    "seed",
+                )
+            }
+            params.update(
+                mode=gen_mode,
+                backend=b.id,
+                profile=pid,
+                template=templates.get("positive"),
+                negative_template=templates.get("negative"),
+            )
+            return params
+
+        if use_pipeline:
+            saved_params = _build_saved(p)
+            pipe_spec = {
+                "mode": gen_mode,
+                "submit_params": dict(p),
+                "saved_params": dict(saved_params),
+                "i2i": dict(i2i_req),
+                "adetailer": ad_for_job or {"enabled": False, "units": []},
+            }
+            jid = hub.enqueue_pipeline(
+                b.id,
+                pid,
+                pipe_spec,
+                prof,
+                saved_params,
+                sig=sig,
+                model_bytes=m_bytes,
+                save_mode=save_mode,
+                available_models=avail_models,
+                available_loras=avail_loras,
+                available_modules=avail_modules,
+            )
+            jobs_out.append({"id": jid, "seed": p["seed"]})
+            continue
+
+        if managed:
+            saved_params = _build_saved(p)
+            jid = hub.enqueue_managed(
+                b.id,
+                pid,
+                p,
+                prof,
+                saved_params,
+                sig=sig,
+                model_bytes=m_bytes,
+                save_mode=save_mode,
+                available_models=avail_models,
+                available_loras=avail_loras,
+                available_modules=avail_modules,
+            )
+            jobs_out.append({"id": jid, "seed": p["seed"]})
+            continue
+
+        def _register(job_id, number, saved_p, meta):
+            merged_meta = dict(meta or {})
+            merged_meta["model_sig"] = list(sig)
+            merged_meta["model_bytes"] = m_bytes
+            merged_meta["save_mode"] = save_mode
+            hub.add(job_id, b.id, pid, number, _build_saved(saved_p), merged_meta)
+
+        try:
+            res = await b.submit(
+                p,
+                prof,
+                _register,
+                available_models=avail_models,
+                available_loras=avail_loras,
+                available_modules=avail_modules,
+            )
+        except BackendError as e:
+            if not jobs_out:
+                raise HTTPException(e.status_code, str(e))
+            warnings.append(f"{i + 1}件目以降を積めませんでした: {e}")
+            break
+
+        if first_seed is None:
+            first_seed = res["seed"]
+        missing += [x for x in res.get("missing", []) if x not in missing]
+        jobs_out.append({"id": res["id"], "seed": res["seed"]})
+
+    await hub.send_queue()
+    return {
+        "jobs": jobs_out,
+        "seed": first_seed,
+        "missing": missing,
+        "warnings": warnings,
+        "backend": b.id,
+        "profile": pid,
+        "mode": gen_mode,
+    }
+
+
+# ---------- キュー ----------
+@router.get("/api/queue")
+async def get_queue():
+    return hub.summary()
+
+
+@router.delete("/api/queue/{prompt_id}")
+async def cancel_job(prompt_id: str):
+    if not await hub.cancel(prompt_id):
+        raise HTTPException(404, "もう終わっています")
+    return {"ok": True}
+
+
+@router.delete("/api/queue")
+async def cancel_all():
+    await hub.cancel_all()
+    return {"ok": True}

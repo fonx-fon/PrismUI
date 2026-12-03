@@ -1,0 +1,186 @@
+"""状態・バックエンド／プロファイル切替・画像の中継・中断・VRAM 解放・WebSocket"""
+import asyncio
+import json
+
+from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi.responses import Response
+from pydantic import BaseModel
+
+import tagdb
+import vram
+from services import (
+    active_backend_id,
+    comfy_backend,
+    forge_backend,
+    get_backend,
+    http,
+    hub,
+    invalidate_ckpt_map,
+    unload_ollama_models,
+)
+from settings import (
+    BASE,
+    CFG,
+    PROFILE_DEFS,
+    active_profile_id,
+    comfy_url,
+    forge_url,
+    ollama,
+    save_cfg,
+)
+
+router = APIRouter()
+
+# ---------- 状態・バックエンド／プロファイル切替 ----------
+async def _ollama_status():
+    if not ollama():
+        return {"ok": False, "models": [], "vram_used_self": 0, "error": "URL未設定"}
+    try:
+        r = await http.get(f"{ollama()}/api/ps", timeout=5)
+        r.raise_for_status()
+        models = r.json().get("models", []) or []
+        api_vram = sum(int(m.get("size_vram") or 0) for m in models if isinstance(m, dict))
+        proc_used = await asyncio.to_thread(vram.process_vram, ollama())
+        used_vram = max(api_vram, proc_used) if proc_used is not None else api_vram
+        return {"ok": True, "models": [m["name"] for m in models if isinstance(m, dict) and m.get("name")], "vram_used_self": used_vram}
+    except Exception as e:
+        return {"ok": False, "models": [], "vram_used_self": 0, "error": str(e)}
+
+
+def _meta_payload():
+    bid = active_backend_id()
+    pid = active_profile_id()
+    return {
+        "backend": bid,
+        "profile": pid,
+        "auto_vram": bool(CFG.get("auto_vram", False)),
+        "auto_vram_ollama": bool(CFG.get("auto_vram_ollama", True)),
+        "auto_vram_margin_gb": float(CFG.get("auto_vram_margin_gb", 2.0)),
+        "backends": [{"id": b.id, "label": b.label, "capabilities": b.capabilities()} for b in hub.backends.values()],
+        "profiles": [
+            {
+                "id": k,
+                "label": v.get("label") or k,
+                "vae": v.get("vae") or "",
+                "text_encoder": v.get("text_encoder") or "",
+                "comfy_workflow": v.get("comfy_workflow") or "txt2img",
+                "gen_defaults": PROFILE_DEFS.get(k, {}).get("gen_defaults", {}),
+                "tag_style": v.get("tag_style") or {"underscore": False, "escape": True},
+            }
+            for k, v in CFG["profiles"].items()
+        ],
+        "tag_categories": CFG.get("tag_categories") or list(tagdb.CATEGORIES),
+    }
+
+
+@router.get("/api/status")
+async def status():
+    has_local = any(vram.is_local_url(u) for u in (comfy_url(), forge_url(), ollama()))
+    async def _gpu_mem():
+        return await asyncio.to_thread(vram.gpu_memory) if has_local else None
+    st_comfy, st_forge, st_ollama, gpu = await asyncio.gather(
+        comfy_backend.status(),
+        forge_backend.status(),
+        _ollama_status(),
+        _gpu_mem(),
+    )
+    meta = _meta_payload()
+    st_active = st_forge if meta["backend"] == "forge" else st_comfy
+    return {**meta, "gpu": gpu, "active": st_active, "comfy": st_comfy, "forge": st_forge, "ollama": st_ollama}
+
+
+class BackendSwitchReq(BaseModel):
+    backend: str
+
+
+@router.put("/api/backend")
+async def switch_backend(req: BackendSwitchReq):
+    if req.backend not in hub.backends:
+        raise HTTPException(400, f"不明なバックエンドです: {req.backend}")
+    CFG["backend"] = req.backend
+    save_cfg()
+    return {"ok": True, **_meta_payload()}
+
+
+class ProfileSwitchReq(BaseModel):
+    profile: str
+
+
+@router.put("/api/profile")
+async def switch_profile(req: ProfileSwitchReq):
+    if req.profile not in CFG["profiles"]:
+        raise HTTPException(400, f"不明なプロファイルです: {req.profile}")
+    CFG["profile"] = req.profile
+    invalidate_ckpt_map()
+    save_cfg()
+    return {"ok": True, **_meta_payload()}
+
+
+@router.get("/api/workflows")
+async def list_workflows():
+    wf_dir = BASE / "workflows"
+    names = sorted(p.stem for p in wf_dir.glob("*.json") if p.is_file()) if wf_dir.is_dir() else []
+    return {"workflows": names}
+
+
+@router.get("/api/backend/modules")
+async def backend_modules(backend: str | None = None):
+    b = get_backend(backend or "forge")
+    return {"modules": await b.list_modules(), "backend": b.id}
+
+
+@router.get("/api/view")
+async def view(filename: str, subfolder: str = "", type: str = "output"):
+    r = await comfy_backend.view(filename, subfolder, type)
+    if r.status_code != 200:
+        raise HTTPException(r.status_code, "画像が見つかりません")
+    return Response(
+        r.content,
+        media_type=r.headers.get("content-type", "image/png"),
+        headers={"Cache-Control": "max-age=86400"},
+    )
+
+
+@router.post("/api/interrupt")
+async def interrupt():
+    await get_backend().interrupt_active()
+    return {"ok": True}
+
+
+# ---------- 解放 ----------
+@router.post("/api/free/backend")
+async def free_active_backend():
+    b = get_backend()
+    return await b.free_memory()
+
+
+@router.post("/api/free/comfy")
+async def free_comfy():
+    return await comfy_backend.free_memory()
+
+
+@router.post("/api/free/forge")
+async def free_forge():
+    return await forge_backend.free_memory()
+
+
+@router.post("/api/free/ollama")
+async def free_ollama():
+    names = await unload_ollama_models()
+    vram.invalidate()
+    return {"ok": True, "unloaded": names}
+
+
+# ---------- 進捗・プレビュー・キューの配信（共通 WebSocket） ----------
+@router.websocket("/ws")
+async def ws_clients(ws: WebSocket):
+    await ws.accept()
+    hub.clients.add(ws)
+    try:
+        await ws.send_text(json.dumps({"type": "hub_queue", "data": hub.summary()}, ensure_ascii=False))
+        while True:
+            await ws.receive_text()
+    except (WebSocketDisconnect, RuntimeError):
+        pass
+    finally:
+        hub.clients.discard(ws)

@@ -1,0 +1,167 @@
+"""設定画面の読み書き"""
+from pathlib import Path
+
+from fastapi import APIRouter, HTTPException
+from fastapi.concurrency import run_in_threadpool
+from pydantic import BaseModel
+
+import tagdb
+from gallery import is_safe_temp_dir
+from services import gallery, hub, invalidate_ckpt_map, purge_trash
+from settings import (
+    BASE,
+    CFG,
+    DEFAULT_FORGE,
+    PROFILE_DEFS,
+    active_profile_id,
+    adetailer_dirs,
+    civitai_api_key,
+    clamp_int,
+    output_root,
+    save_cfg,
+    tag_profile_cfg,
+    wildcard_root,
+)
+
+router = APIRouter()
+
+# ---------- 設定 ----------
+@router.get("/api/config")
+async def get_config():
+    c = {k: v for k, v in CFG.items() if k != "civitai_api_key"}  # キーそのものは画面に返さない
+    return {
+        **c,
+        "output_dir": str(output_root()),
+        "temp_dir": CFG.get("temp_dir") or "",
+        "temp_dir_default": str(output_root() / "_temp"),
+        "wildcards_dir": str(wildcard_root()),
+        "adetailer_dir": CFG.get("adetailer_dir") or "",
+        "adetailer_dirs_auto": [str(d) for d in adetailer_dirs()],
+        "civitai_key_set": bool(civitai_api_key()),
+    }
+
+
+class ProfileCfg(BaseModel):
+    checkpoint_dir: str = ""
+    lora_dir: str = ""
+    vae_dir: str = ""
+    text_encoder_dir: str = ""
+    vae: str | None = None            # None のときは今の選択のまま（生成画面で選ぶ）
+    text_encoder: str | None = None
+    comfy_workflow: str = "txt2img"
+    tag_style: dict | None = None     # None のときは今の設定のまま
+
+
+class ConfigReq(BaseModel):
+    backend: str | None = None
+    profile: str | None = None
+    comfy: str
+    forge: str = DEFAULT_FORGE
+    ollama: str
+    profiles: dict[str, ProfileCfg] | None = None
+    checkpoint_dir: str = ""
+    lora_dir: str = ""
+    output_dir: str = ""
+    temp_dir: str = ""
+    wildcards_dir: str = ""
+    adetailer_dir: str | None = None
+    civitai_api_key: str | None = None  # None のときは変更しない
+    auto_vram: bool | None = None
+    auto_vram_ollama: bool | None = None
+    auto_vram_margin_gb: float | None = None
+    trash_keep_days: int | None = None
+    temp_on_start: str | None = None
+    tag_min_count: int | None = None
+    tag_categories: list[int] | None = None
+
+
+@router.put("/api/config")
+async def put_config(req: ConfigReq):
+    out_candidate = Path(req.output_dir.strip() or (BASE.parent / "outputs"))
+    temp_str = req.temp_dir.strip()
+    if temp_str:
+        if not is_safe_temp_dir(Path(temp_str), out_candidate):
+            raise HTTPException(
+                400,
+                "一時保存フォルダには、画像の保存先と同じ場所・親フォルダ・ドライブ直下・ボツ箱（_trash）は指定できません",
+            )
+
+    comfy_changed = CFG.get("comfy", "") != req.comfy.strip()
+    CFG["comfy"] = req.comfy.strip()
+    CFG["forge"] = req.forge.strip()
+    CFG["ollama"] = req.ollama.strip()
+    if req.backend in hub.backends:
+        CFG["backend"] = req.backend
+    if req.auto_vram is not None:
+        CFG["auto_vram"] = bool(req.auto_vram)
+    if req.auto_vram_ollama is not None:
+        CFG["auto_vram_ollama"] = bool(req.auto_vram_ollama)
+    if req.auto_vram_margin_gb is not None:
+        CFG["auto_vram_margin_gb"] = round(max(0.0, min(float(req.auto_vram_margin_gb), 32.0)), 2)
+    purge_now = False
+    if req.trash_keep_days is not None:
+        new_days = clamp_int(req.trash_keep_days, 0, 0, 3650)
+        purge_now = new_days != CFG.get("trash_keep_days")
+        CFG["trash_keep_days"] = new_days
+    if req.temp_on_start in ("delete", "trash"):
+        CFG["temp_on_start"] = req.temp_on_start
+
+    if req.profiles is not None:
+        for pid, meta in PROFILE_DEFS.items():
+            pc = req.profiles.get(pid)
+            if not pc:
+                continue
+            old = CFG["profiles"].get(pid, {})
+            CFG["profiles"][pid] = {
+                "label": meta["label"],
+                "checkpoint_dir": pc.checkpoint_dir.strip(),
+                "lora_dir": pc.lora_dir.strip(),
+                "vae_dir": pc.vae_dir.strip(),
+                "text_encoder_dir": pc.text_encoder_dir.strip() if meta["needs_components"] else "",
+                "vae": (pc.vae if pc.vae is not None else old.get("vae", meta["default_vae"])).strip(),
+                "text_encoder": (pc.text_encoder if pc.text_encoder is not None else old.get("text_encoder", meta["default_text_encoder"])).strip()
+                if meta["needs_components"] else "",
+                "comfy_workflow": pc.comfy_workflow.strip() or meta["comfy_workflow"],
+                "forge_preset": meta["forge_preset"],
+                # 送られてこなかった項目（タグ補完の設定など）は今の値を引き継ぐ
+                **tag_profile_cfg({"tag_style": pc.tag_style if pc.tag_style is not None else old.get("tag_style")}),
+            }
+    else:
+        # 旧形式のリクエスト互換
+        pid = active_profile_id()
+        CFG["profiles"][pid]["checkpoint_dir"] = req.checkpoint_dir.strip()
+        CFG["profiles"][pid]["lora_dir"] = req.lora_dir.strip()
+
+    if req.profile and req.profile in CFG["profiles"]:
+        CFG["profile"] = req.profile
+    elif CFG.get("profile") not in CFG["profiles"]:
+        CFG["profile"] = next(iter(CFG["profiles"]))
+
+    CFG["output_dir"] = req.output_dir.strip()
+    CFG["temp_dir"] = temp_str
+    CFG["wildcards_dir"] = req.wildcards_dir.strip()
+    if req.adetailer_dir is not None:
+        CFG["adetailer_dir"] = req.adetailer_dir.strip()
+    if req.civitai_api_key is not None:
+        CFG["civitai_api_key"] = req.civitai_api_key.strip()
+    if req.tag_min_count is not None:
+        CFG["tag_min_count"] = clamp_int(req.tag_min_count, tagdb.DEFAULT_MIN_COUNT, 1, 100000)
+    if req.tag_categories is not None:
+        CFG["tag_categories"] = [c for c in tagdb.CATEGORIES if c in req.tag_categories]
+
+    invalidate_ckpt_map()
+    gallery.invalidate()
+    save_cfg()
+    purged = await run_in_threadpool(purge_trash) if purge_now else 0
+
+    warn = []
+    for pid, prof in CFG["profiles"].items():
+        lbl = prof.get("label") or pid
+        for flabel, key in (("チェックポイントのフォルダ", "checkpoint_dir"), ("LoRAのフォルダ", "lora_dir")):
+            d = (prof.get(key) or "").strip()
+            if d and not Path(d).is_dir():
+                warn.append(f"[{lbl}] {flabel}が見つかりません: {d}")
+
+    if comfy_changed:
+        await hub.reconnect("comfy")
+    return {"ok": True, "warnings": warn, "purged": purged}

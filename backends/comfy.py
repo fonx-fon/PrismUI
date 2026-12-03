@@ -17,7 +17,7 @@ import websockets
 import vram
 from backends.base import Backend, BackendError, StepInterrupted
 from backends.mapping import match_backend_model
-from workflow import WorkflowError, build_workflow, clip_loader_info, model_loader_info, vae_loader_info
+from workflow import WorkflowError, build_workflow, clip_loader_info, model_loader_info
 
 POLL_SEC = 2.0
 LOST_AFTER = 3

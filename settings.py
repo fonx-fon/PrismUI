@@ -1,0 +1,224 @@
+"""設定（userdata/config.json）・パス・プロファイルの読み書き。ハブ全体の土台で、サービスやルートには依存しない"""
+import json
+import os
+from pathlib import Path
+
+from fastapi import HTTPException
+
+import detector
+import promptexpand as pexp
+import tagdb
+from util import atomic_write_json
+
+BASE = Path(__file__).parent
+USERDATA_DIR = BASE / "userdata"
+USERDATA_DIR.mkdir(parents=True, exist_ok=True)
+CFG_PATH = USERDATA_DIR / "config.json"
+CFG_EXAMPLE_PATH = BASE / "config.example.json"
+DICT_PATH = USERDATA_DIR / "prompt_dict.json"
+PRESET_PATH = USERDATA_DIR / "presets.json"
+MODEL_REG_PATH = USERDATA_DIR / "models_registry.json"
+MODEL_EXT = (".safetensors", ".ckpt", ".pt")
+KIND_DIR = {"ckpt": "checkpoint_dir", "lora": "lora_dir", "vae": "vae_dir", "te": "text_encoder_dir"}
+THUMB_DIR = BASE / ".cache" / "thumbs"
+TEMP_THUMB_DIR = BASE / ".cache" / "thumbs_temp"
+DEFAULT_FORGE = "http://127.0.0.1:7860"
+KIND_LABEL = {"ckpt": "チェックポイント", "lora": "LoRA", "vae": "VAE", "te": "Text Encoder"}
+PROFILE_DEFS = {
+    "sdxl": {
+        "label": "SDXL",
+        "comfy_workflow": "txt2img",
+        "forge_preset": "xl",
+        "needs_components": False,
+        "default_vae": "",
+        "default_text_encoder": "",
+        # プロファイルを初めて使うときの生成設定（以後は最後に使った値を画面側で覚える）
+        "gen_defaults": {"sampler": "euler_ancestral", "scheduler": "normal", "cfg": 6, "steps": 25},
+    },
+    "anima": {
+        "label": "Anima",
+        "comfy_workflow": "anima",
+        "forge_preset": "anima",
+        "needs_components": True,
+        "default_vae": "qwen_image_vae.safetensors",
+        "default_text_encoder": "qwen_3_06b_base.safetensors",
+        "gen_defaults": {"sampler": "er_sde", "scheduler": "simple", "cfg": 4, "steps": 28},
+    },
+}
+
+
+def _models_sibling(path: str, name: str) -> str:
+    """…\\Models\\StableDiffusion\\SDXL のようなパスから、同じ Models の下の <name> フォルダを推測する（StabilityMatrix の並び）"""
+    p = Path(path) if path else None
+    while p is not None and p.name and p.name.lower() != "models":
+        p = p.parent if p.parent != p else None
+    return str(p / name) if p is not None and p.name else ""
+
+
+def clamp_int(v, default: int, lo: int, hi: int) -> int:
+    try:
+        return max(lo, min(int(v), hi))
+    except (TypeError, ValueError):
+        return default
+
+
+def tag_profile_cfg(src: dict) -> dict:
+    """プロファイルごとのタグ補完の設定（確定時の書き方）。ON/OFF は画面側のボタン"""
+    st = src.get("tag_style") if isinstance(src.get("tag_style"), dict) else {}
+    return {
+        "tag_style": {"underscore": bool(st.get("underscore", False)), "escape": bool(st.get("escape", True))},
+    }
+
+
+def _normalize_cfg(cfg: dict) -> dict:
+    """旧形式 config.json との後方互換を保ちつつ、バックエンド・固定プロファイル（SDXL / Anima）を整える"""
+    cfg.setdefault("comfy", "http://127.0.0.1:8188")
+    cfg.setdefault("forge", DEFAULT_FORGE)
+    cfg.setdefault("ollama", "http://127.0.0.1:11434")
+    cfg.setdefault("host", "127.0.0.1")
+    cfg.setdefault("port", 7861)
+    cfg.setdefault("output_dir", "")
+    cfg.setdefault("temp_dir", "")
+    cfg.setdefault("wildcards_dir", "")
+    cfg.setdefault("adetailer_dir", "")
+    cfg.setdefault("civitai_api_key", "")
+    if cfg.get("backend") not in ("comfy", "forge"):
+        cfg["backend"] = "comfy"
+    cfg["auto_vram"] = bool(cfg.get("auto_vram", False))
+    cfg["trash_keep_days"] = clamp_int(cfg.get("trash_keep_days"), 0, 0, 3650)
+    if cfg.get("temp_on_start") not in ("delete", "trash"):
+        cfg["temp_on_start"] = "delete"
+    cfg["auto_vram_ollama"] = bool(cfg.get("auto_vram_ollama", True))
+    try:
+        margin = float(cfg.get("auto_vram_margin_gb", 2.0))
+    except (TypeError, ValueError):
+        margin = 2.0
+    cfg["auto_vram_margin_gb"] = round(max(0.0, min(margin, 32.0)), 2)
+    # Danbooru タグ補完（全体の設定）
+    cfg.pop("tag_db", None)  # 旧設定（DB のパス）。今は使わない
+    cfg["tag_min_count"] = clamp_int(cfg.get("tag_min_count"), tagdb.DEFAULT_MIN_COUNT, 1, 100000)
+    cats = cfg.get("tag_categories")
+    cfg["tag_categories"] = [c for c in tagdb.CATEGORIES if c in cats] if isinstance(cats, list) else list(tagdb.CATEGORIES)
+
+    legacy = cfg.get("models") or {}
+    raw_profiles = cfg.get("profiles") if isinstance(cfg.get("profiles"), dict) else {}
+    profiles = {}
+    for pid, meta in PROFILE_DEFS.items():
+        src = raw_profiles.get(pid) if isinstance(raw_profiles.get(pid), dict) else {}
+        ck_default = legacy.get("checkpoint_dir", "") if pid == "sdxl" else ""
+        lo_default = legacy.get("lora_dir", "") if pid == "sdxl" else ""
+        ck_dir = str(src.get("checkpoint_dir", ck_default) or "").strip()
+        profiles[pid] = {
+            "label": meta["label"],
+            "checkpoint_dir": ck_dir,
+            "lora_dir": str(src.get("lora_dir", lo_default) or "").strip(),
+            # VAE・Text Encoder の候補はフォルダから読む（未設定なら Models\VAE / Models\TextEncoders を推測）
+            "vae_dir": str(src.get("vae_dir") or _models_sibling(ck_dir, "VAE")).strip(),
+            "text_encoder_dir": str(src.get("text_encoder_dir") or _models_sibling(ck_dir, "TextEncoders")).strip()
+            if meta["needs_components"] else "",
+            # VAE はどのプロファイルでも選べる（空 = 自動・雛形の標準）。Text Encoder は Anima などだけ
+            "vae": str(src.get("vae", meta["default_vae"]) or "").strip(),
+            "text_encoder": str(src.get("text_encoder", meta["default_text_encoder"]) or "").strip()
+            if meta["needs_components"]
+            else "",
+            "comfy_workflow": str(src.get("comfy_workflow") or meta["comfy_workflow"]).strip(),
+            "forge_preset": meta["forge_preset"],
+            **tag_profile_cfg(src),
+        }
+    cfg["profiles"] = profiles
+
+    if cfg.get("profile") not in cfg["profiles"]:
+        cfg["profile"] = "sdxl"
+    cur = cfg["profiles"][cfg["profile"]]
+    cfg["models"] = {"checkpoint_dir": cur.get("checkpoint_dir", ""), "lora_dir": cur.get("lora_dir", "")}
+    return cfg
+
+
+def _load_cfg() -> dict:
+    """userdata/config.json を読み込む。無ければ config.example.json（または既定値）から自動作成する"""
+    USERDATA_DIR.mkdir(parents=True, exist_ok=True)
+    if CFG_PATH.is_file():
+        return _normalize_cfg(json.loads(CFG_PATH.read_text(encoding="utf-8")))
+    base = json.loads(CFG_EXAMPLE_PATH.read_text(encoding="utf-8")) if CFG_EXAMPLE_PATH.is_file() else {}
+    cfg = _normalize_cfg(base)
+    atomic_write_json(CFG_PATH, cfg)
+    return cfg
+
+
+CFG = _load_cfg()
+
+
+def save_cfg():
+    cur = CFG["profiles"][CFG["profile"]]
+    CFG["models"] = {"checkpoint_dir": cur.get("checkpoint_dir", ""), "lora_dir": cur.get("lora_dir", "")}
+    atomic_write_json(CFG_PATH, CFG)
+
+
+# 設定は画面から書き換えられるので、毎回 CFG から読む
+def civitai_api_key() -> str:
+    return (os.environ.get("CIVITAI_API_KEY") or CFG.get("civitai_api_key") or "").strip()
+def comfy_url():
+    return (CFG.get("comfy") or "").rstrip("/")
+
+
+def forge_url():
+    return (CFG.get("forge") or "").rstrip("/")
+
+
+def ollama():
+    return (CFG.get("ollama") or "").rstrip("/")
+
+
+def active_profile_id() -> str:
+    pid = CFG.get("profile")
+    if pid in CFG["profiles"]:
+        return pid
+    return next(iter(CFG["profiles"]))
+
+
+def get_profile(pid: str | None = None) -> tuple[str, dict]:
+    key = pid or active_profile_id()
+    if key not in CFG["profiles"]:
+        raise HTTPException(400, f"不明なプロファイルです: {key}")
+    return key, CFG["profiles"][key]
+
+
+def output_root():
+    return Path(CFG.get("output_dir") or (BASE.parent / "outputs"))
+
+
+def temp_root():
+    d = (CFG.get("temp_dir") or "").strip()
+    return Path(d) if d else (output_root() / "_temp")
+
+
+def wildcard_root():
+    return Path(CFG.get("wildcards_dir") or (BASE.parent / "wildcards"))
+
+
+def pstore():
+    USERDATA_DIR.mkdir(parents=True, exist_ok=True)
+    return pexp.Store(DICT_PATH, wildcard_root())
+
+
+def adetailer_dirs() -> list[Path]:
+    ck_dirs = [p.get("checkpoint_dir", "") for p in CFG.get("profiles", {}).values() if p.get("checkpoint_dir")]
+    return detector.resolve_dirs(CFG.get("adetailer_dir", ""), ck_dirs)
+
+
+def sam_dirs() -> list[Path]:
+    ck_dirs = [p.get("checkpoint_dir", "") for p in CFG.get("profiles", {}).values() if p.get("checkpoint_dir")]
+    return detector.resolve_sam_dirs(CFG.get("adetailer_dir", ""), ck_dirs)
+
+
+# ---------- プリセット（プロンプト全体を名前で保存。呼び出すと置き換え） ----------
+def load_presets():
+    try:
+        return json.loads(PRESET_PATH.read_text(encoding="utf-8")).get("presets", [])
+    except Exception:
+        return []
+
+
+def save_presets(items):
+    items = sorted(items, key=lambda x: x["name"].lower())
+    atomic_write_json(PRESET_PATH, {"presets": items})
