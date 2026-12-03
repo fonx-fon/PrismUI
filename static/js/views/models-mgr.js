@@ -6,7 +6,7 @@ import { openLb } from '../studio/stage.js';
 import { cv, cvRender } from './downloads.js';
 
 const KIND_SHORT = { ckpt: 'CKPT', lora: 'LoRA', vae: 'VAE', te: 'TE' };
-const KIND_FULL = { ckpt: 'Checkpoint / モデル本体', lora: 'LoRA', vae: 'VAE', te: 'Text Encoder' };
+const KIND_FULL = { ckpt: 'Checkpoint', lora: 'LoRA', vae: 'VAE', te: 'Text Encoder' };
 const SOURCE_META = {
   manual: ['手動確定', 'acc'],
   civitai: ['Civitai', 'ok'],
@@ -501,7 +501,6 @@ function renderSide() {
   if (!it) {
     const empty = el('div', 'mmr-empty');
     empty.append(el('b', null, 'モデル管理台帳'));
-    empty.append(el('p', null, '台帳（userdata/models_registry.json）に登録されたモデルを表示しています。選ぶとベースモデルの確定・メモ・Civitai情報補完・削除ができます。'));
     const stats = el('div', 'mmr-stats');
     const totalB = mm.items.reduce((a, b) => a + (b.total_size || 0), 0);
     const uncls = mm.items.filter(x => !x.base_model && (x.kind === 'ckpt' || x.kind === 'lora')).length;
@@ -509,8 +508,8 @@ function renderSide() {
     for (const [val, lbl] of [
       [String(mm.items.length), '台帳登録モデル数'],
       [fmtBytes(totalB), '合計ディスク容量'],
-      [String(uncls), 'ベース未分類（CKPT/LoRA）'],
-      [String(noInfo), '情報なし（CKPT/LoRA）'],
+      [String(uncls), 'ベース未分類'],
+      [String(noInfo), '情報なし'],
     ]) {
       const st = el('div', 'mmr-stat');
       st.append(el('b', null, val), el('small', null, lbl));
@@ -606,11 +605,10 @@ function renderSide() {
 
   // 台帳・分類カード（ベースモデル手動確定＆メモ）
   const regCard = el('div', 'mmr-card');
-  const regH = el('h3', null, '台帳・分類（再同期でも保持）');
+  const regH = el('h3', null, '分類');
   if (it.base_source === 'manual') {
     const resetBtn = el('button', 'ghost', '自動判定に戻す');
     resetBtn.type = 'button';
-    resetBtn.title = '手動確定を解除してサイドカー／ヘッダ判定へ戻します';
     resetBtn.onclick = () => saveEntryPatch(it, { reset_base: true });
     regH.append(resetBtn);
   }
@@ -625,7 +623,7 @@ function renderSide() {
   const bmSave = el('button', 'go', '保存');
   bmSave.type = 'button';
   const memoTa = el('textarea', 'mmr-memo');
-  memoTa.placeholder = 'メモ（用途・推奨設定・入手元など自由に記録）';
+  memoTa.placeholder = 'メモ';
   memoTa.value = it.memo || '';
 
   const doSaveMeta = () => saveEntryPatch(it, { base_model: bmIn.value, memo: memoTa.value });
@@ -633,9 +631,6 @@ function renderSide() {
   bmIn.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); doSaveMeta(); } });
   bmRow.append(bmIn, bmSave);
   regCard.append(bmRow, memoTa);
-  regCard.append(el('div', 'hint', it.base_source === 'manual'
-    ? 'このベースモデルは手動確定済みです（差分同期や補完で上書きされません）。'
-    : 'ベースモデルを変更して保存すると「手動確定」になり、再同期しても上書きされません。'));
   S.append(regCard);
 
   // 辞書・プリセット参照警告（LoRA）
@@ -657,13 +652,11 @@ function renderSide() {
   const autoBtn = el('button', it.has_info ? '' : 'go', busy && mm.enrichBusy === it.id ? '照会中…' : (it.has_cm_info ? 'ハッシュで再取得' : 'ハッシュで自動補完'));
   autoBtn.type = 'button';
   autoBtn.disabled = busy;
-  autoBtn.title = 'SHA256 で Civitai API（未登録なら CivArchive）から .cm-info.json とプレビュー画像を取得します（計算済みハッシュは台帳から再利用）';
   autoBtn.onclick = () => runEnrich(it, 'auto');
 
   const pvBtn = el('button', null, it.has_preview ? 'プレビュー再取得' : 'プレビューのみ取得');
   pvBtn.type = 'button';
   pvBtn.disabled = busy;
-  pvBtn.title = 'プレビュー画像（.preview.*）のみ Civitai / CivArchive から取得します';
   pvBtn.onclick = () => runEnrich(it, 'preview_only');
 
   ebtns.append(autoBtn, pvBtn);
@@ -689,7 +682,6 @@ function renderSide() {
 
   const stMsg = mm.lastStatus.get(it.id);
   if (stMsg) ec.append(el('div', 'mmr-status ' + stMsg.cls, stMsg.text));
-  else ec.append(el('div', 'hint', 'Civitai で見つからない削除済みモデルは自動で CivArchive から復元を試みます。'));
   S.append(ec);
 
   // トリガーワード
@@ -752,7 +744,7 @@ function renderSide() {
   delBtn.type = 'button';
   delBtn.disabled = busy;
   delBtn.onclick = () => confirmAndDelete([it]);
-  dc.append(delBtn, el('div', 'hint', 'モデル本体と同一フォルダ内の付随ファイル（.cm-info.json / プレビュー等）をまとめて削除し、台帳からも外します。'));
+  dc.append(delBtn);
   S.append(dc);
 }
 
@@ -826,7 +818,7 @@ async function loadSideDetail(it, slot) {
   ].filter(([, v]) => v);
   if (kv.length) {
     const c = el('div', 'mmr-card');
-    c.append(el('h3', null, '学習情報（safetensors ヘッダ）'));
+    c.append(el('h3', null, '学習情報'));
     const dl = el('dl', 'kv');
     for (const [k, v] of kv) dl.append(el('dt', null, k), el('dd', null, String(v)));
     c.append(dl);

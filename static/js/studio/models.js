@@ -187,7 +187,7 @@ function updCompChips(){
   const vae = comps.vae || '', te = comps.text_encoder || '';
   v.classList.toggle('auto', !vae);
   $('cmpVaeV').textContent = vae ? compStem(vae) : (comps.default_vae ? '標準' : '自動');
-  v.title = vae ? `VAE: ${vae}` : (comps.default_vae ? `VAE: ワークフローの標準（${comps.default_vae}）` : 'VAE: 自動（チェックポイントに内蔵のもの）');
+  v.title = vae ? `VAE: ${vae}` : (comps.default_vae ? `VAE: ワークフローの標準（${comps.default_vae}）` : 'VAE: 自動');
   v.classList.toggle('bad', !!vae && comps.vaes?.length > 0 && !comps.vaes.some(x => compStem(x).toLowerCase() === compStem(vae).toLowerCase()));
   t.hidden = !comps.needs_text_encoder;
   $('cmpTeV').textContent = te ? compStem(te) : '標準';
@@ -206,8 +206,7 @@ function openCompPicker(kind){
   const isVae = kind === 'vae', btn = isVae ? $('cmpVae') : $('cmpTe');
   const list = (isVae ? comps.vaes : comps.text_encoders) || [], cur = (isVae ? comps.vae : comps.text_encoder) || '';
   const def = isVae ? comps.default_vae : comps.default_text_encoder;
-  const items = [{label: def ? `標準（${compStem(def)}）` : '自動（チェックポイントに内蔵のもの）',
-                  sub: def ? 'ワークフロー / プリセットの標準を使う' : 'VAEを変えないときはこれ', value: '', on: !cur}]
+  const items = [{label: def ? `標準（${compStem(def)}）` : '自動', value: '', on: !cur}]
     .concat(list.map(f => ({label: compStem(f), sub: f, value: f, on: compStem(f).toLowerCase() === compStem(cur).toLowerCase()})));
   pick(btn, items, it => setComponent(kind, it.value), {placeholder: isVae ? 'VAE を検索' : 'Text Encoder を検索',
     empty: (comps.errors || []).join(' / ') || 'フォルダに見つかりません'});

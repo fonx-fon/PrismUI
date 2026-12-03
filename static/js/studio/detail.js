@@ -18,7 +18,7 @@ export function addToPrompt(text){
 function tagList(words, withCount){
   const box = el('div', 'tags');
   for(const w of words){ const [t, n] = withCount ? w : [w];
-    const b = el('span', 'tag', t); if(n) b.append(el('small', null, n)); b.title = 'クリックでプロンプトに追加（辞書の登録欄を開いているときは登録欄に追加）';
+    const b = el('span', 'tag', t); if(n) b.append(el('small', null, n));
     b.onclick = () => { if(reg){ insertAt(reg.ed.ta, t); markRegTags(); } else addToPrompt(t); }; box.append(b); }
   return box;
 }
@@ -53,7 +53,7 @@ export async function openDetail(kind, it){
   if(tr.tags?.length){
     let n = 60; const body = el('div'); const draw = () => { body.innerHTML = ''; body.append(tagList(tr.tags.slice(0, n), true));
       if(tr.tags.length > n){ const m = el('button', 'ghost', `ほか ${tr.tags.length - n} 件を表示`); m.type = 'button'; m.onclick = () => { n = tr.tags.length; draw(); }; body.append(m); } };
-    draw(); L.append(section('Training dataset tags（学習タグ・回数順）', body));
+    draw(); L.append(section('学習タグ', body));
   }
   const kv = [['ベースモデル', det.info.base_model], ['学習時のモデル', tr.sd_model_name], ['ベース系統', tr.base_model_version], ['解像度', tr.resolution],
               ['エポック数', tr.epochs], ['学習画像数', tr.images], ['dim / alpha', tr.network_dim ? `${tr.network_dim} / ${tr.network_alpha ?? '-'}` : null]].filter(([, v]) => v);
@@ -189,7 +189,6 @@ function openReg(){
   const cat = el('input'); cat.value = guessCategory(it); cat.placeholder = '分類'; cat.style.width = '120px'; cat.setAttribute('list', 'catList'); r1.append(nm, cat);
   const ed = makeEditor(true); ed.value = [`<lora:${stemOf(it.name)}:1>`, ...(det.info?.trained_words || [])].join(', ');
   ed.ta.addEventListener('input', markRegTags);
-  const hint = el('div', 'hint', '下のトリガーワードやタグをクリックすると、ここに足されます');
   const r2 = el('div', 'row2'); const cn = el('span', 'hint'); cn.textContent = cands.length ? '候補名: ' + cands.map(c => '$' + c).join(' / ') : '';
   const go = el('button', 'go', '登録'); go.type = 'button'; r2.append(cn, go);
   go.onclick = async () => {
@@ -199,7 +198,7 @@ function openReg(){
       await loadSozai(); closeReg(); toast(`$${j.name} を登録しました`, 2000);
     }catch(e){ toast('登録できません: ' + e.message, 5000); }
   };
-  p.append(h, r1, ed.el, hint, r2);
+  p.append(h, r1, ed.el, r2);
   L.querySelector('.pv')?.setAttribute('hidden', ''); L.prepend(p);
   reg = {ed, it, el: p}; updRegBtn(); markRegTags(); nm.focus(); nm.setSelectionRange(nm.value.length, nm.value.length);
 }

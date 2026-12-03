@@ -7,9 +7,9 @@ import { renderChips } from '../studio/models.js';
 import { setMode, trySelect } from '../views/sozai.js';
 
 export const LLM_FUNCS = [
-  {id: 'convert', icon: '文', label: '自然文に変換', desc: 'タグから説明文を作って足す'},
-  {id: 'ja', icon: 'あ', label: '日本語から作る', desc: '「夕暮れの湖畔に立つ少女」→ プロンプト'},
-  {id: 'organize', icon: '≡', label: '整理する', desc: '分類ごとに // コメントを付けて並べる'},
+  {id: 'convert', icon: '文', label: '自然文に変換'},
+  {id: 'ja', icon: 'あ', label: '日本語から作る'},
+  {id: 'organize', icon: '≡', label: '整理する'},
 ];
 const LABEL = Object.fromEntries(LLM_FUNCS.map(f => [f.id, f.label]));
 
@@ -125,7 +125,7 @@ function render(){
   if(last.err){
     p.append(el('div', 'lr-err', last.err));
   } else if(busy && func !== 'ja'){
-    p.append(el('div', 'lr-wait', 'LLM が考えています…（初回はモデルの読み込みに時間がかかります）'));
+    p.append(el('div', 'lr-wait', '考え中…'));
   }
 
   if(last.res){
@@ -137,7 +137,7 @@ function render(){
     }
     const b = el('div', 'lr-col after');
     const bt = func === 'organize' ? (orgMode() === 'regroup' ? '整理後（まとめ直す）' : '整理後（順番はそのまま）')
-      : func === 'ja' ? `結果（${last.res.style === 'tags_nat' ? 'Anima 向け：タグ＋自然文' : 'タグ'}）` : '変換後';
+      : func === 'ja' ? '結果' : '変換後';
     b.append(el('div', 'lr-t', bt));
     const bb = el('div', 'lr-body'); bb.innerHTML = hl(after, func); b.append(bb);
     cols.append(b);
@@ -174,9 +174,7 @@ function render(){
     })), {width: 340});
     ft.append(dr);
   }
-  const sp = el('span', 'lr-sp',
-    func === 'convert' ? 'LoRA・$辞書・__ワイルドカード__ はそのまま残します'
-    : func === 'organize' ? 'タグそのものは書き換えません（分類と並びだけ）' : 'Ctrl+Enter で作る');
+  const sp = el('span', 'lr-sp');
   ft.append(sp);
   p.append(ft);
 }

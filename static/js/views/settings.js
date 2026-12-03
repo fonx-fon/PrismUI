@@ -73,8 +73,8 @@ function showTagSource(j){
       ? `取得済み（${cur.fetched_at || '?'} 取得・データは ${cur.data_date || '?'} 時点）`
       : `同梱版（英字のみ・データは ${cur.data_date || '?'} 時点）`;
     now.replaceChildren(head + ` ／ ${cur.count.toLocaleString()} タグ`,
-      el('br'), el('span', 'warn', cur.has_alias ? '日本語の別名：あり' : '日本語の別名：なし（右のボタンで取得できます）'));
-    if(cur.min_count_note) now.append(el('br'), el('span', 'warn', cur.min_count_note + '（それより少ないタグは右のボタンで取得できます）'));
+      el('br'), el('span', 'warn', cur.has_alias ? '日本語の別名：あり' : '日本語の別名：なし'));
+    if(cur.min_count_note) now.append(el('br'), el('span', 'warn', cur.min_count_note));
   }
   const links = $('c_tagSrcLinks');
   if(j.sources && !links.childElementCount){
@@ -186,9 +186,6 @@ export function initSettings() {
         $(`t_${pid}_esc`).checked = st.escape !== false;
       }
       $('c_adDir').value = c.adetailer_dir || '';
-      $('c_adDirHint').textContent = c.adetailer_dirs_auto?.length
-        ? `空欄時の自動検出先: ${c.adetailer_dirs_auto.join(' / ')}`
-        : 'StabilityMatrix の Models\\AfterDetailer や Ultralytics フォルダを自動認識します。任意のフォルダを指定することもできます。';
 
       const wfList = wfs.workflows?.length ? wfs.workflows : ['txt2img', 'anima'];
       for(const [selId, val] of [['p_sdxl_wf', sdxl.comfy_workflow || 'txt2img'], ['p_anima_wf', anima.comfy_workflow || 'anima']]){

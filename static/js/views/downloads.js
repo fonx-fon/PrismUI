@@ -47,8 +47,7 @@ export function cvRender(){
   const B = $('cvBody'); B.innerHTML = ''; $('cvClear').hidden = !cv.model;
   if(!cv.model){
     const e = el('div', 'cvempty');
-    e.innerHTML = '<div class="icon"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg></div>'
-      + 'Civitai のモデルのページの URL を上に貼り付けて「取得」。<br><small>例: <code>https://civitai.com/models/12345?modelVersionId=67890</code>（バージョン付きのURLならそのバージョンを選びます。civitai.red / civitai.green にも対応）</small>';
+    e.innerHTML = '<div class="icon"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg></div>';
     B.append(e); return;
   }
   const m = cv.model, v = cvVer();
@@ -124,7 +123,7 @@ export function cvRender(){
     pf.append(seg); dc.append(pf);
     const fk = cvKind(f), d = m.dirs[cv.profile]?.[fk] || {};
     if(fk === 'vae' || fk === 'te') dc.append(el('div', 'hint', `この${KIND_LBL[fk]}はモデルに同梱されているものです。同じものを持っていればダウンロードは要りません`));
-    const sf = el('div', 'f'); sf.append(el('label', null, 'フォルダ（保存先からの相対・空欄で直下）'));
+    const sf = el('div', 'f'); sf.append(el('label', null, 'フォルダ'));
     const si = el('input'); si.value = cv.sub; si.placeholder = '例: Illustrious/Characters'; si.spellcheck = false; si.setAttribute('list', 'cvSubs');
     const dlst = el('datalist'); dlst.id = 'cvSubs'; for(const s of d.subdirs || []) dlst.append(new Option(s, s));
     sf.append(si, dlst); dc.append(sf);
@@ -214,7 +213,7 @@ export function dlRender(){
   $('cvqCnt').textContent = dl.tasks.length ? `${n ? n + '件進行中 · ' : ''}${dl.tasks.length}件` : '';
   $('cvqClear').hidden = !dl.tasks.some(t => !dlActive(t));
   const L = $('cvqList'); L.innerHTML = '';
-  if(!dl.tasks.length){ L.append(el('div', 'none', 'ダウンロードしたものがここに並びます。\n同時に落とすのは1件ずつで、残りは順番待ちになります。')); L.firstChild.style.whiteSpace = 'pre-line'; return; }
+  if(!dl.tasks.length){ return; }
   for(const t of dl.tasks){
     const [stTxt, stCls] = DL_ST[t.status] || [t.status, ''];
     const row = el('div', 'dli' + (t.status === 'downloading' ? ' run' : t.status === 'completed' ? ' done' : stCls === 'ng' ? ' fail' : '') + (t.status === 'verifying' ? ' verifying' : ''));

@@ -13,9 +13,9 @@ let dirty = false;
 let test = {input: '', res: null, err: '', busy: null};
 
 const VARS = {
-  convert: '{{profile}} が使えます。入力のタグはユーザーメッセージで渡します',
-  ja: '{{profile}} {{format}} が使えます（{{format}} は SDXL ならタグだけ、Anima ならタグ＋自然文の指示に置き換わります）',
-  organize: '{{categories}} {{profile}} が使えます。返事は JSON（番号→分類）に固定しています',
+  convert: '{{profile}}',
+  ja: '{{profile}} {{format}}',
+  organize: '{{categories}} {{profile}}',
 };
 const fc = () => cfg.funcs[curFunc];
 const cur = () => fc().presets.find(p => p.id === fc().active) || fc().presets[0];
@@ -73,7 +73,6 @@ function renderLeft(){
     }
   }
   const sp = el('div', 'lv-grow'); l.append(sp);
-  l.append(el('div', 'lv-hint', '● の付いたプリセットをスタジオで使います'));
   const dup = el('button', 'ghost', '＋ このプリセットを複製'); dup.type = 'button';
   dup.onclick = () => {
     const p = cur(), id = Math.random().toString(36).slice(2, 10);
@@ -120,19 +119,18 @@ function renderCenter(){
   tmp.oninput = () => { p.temperature = parseFloat(tmp.value) || 0; markDirty(); };
   const trow = el('div', 'lv-inl'); trow.append(el('label', '', '温度'), tmp);
   const krow = el('div', 'lv-inl'); krow.append(el('label', '', '考えさせる'), chipRow([[false, 'しない'], [true, 'する']], !!p.think, v => { p.think = v; markDirty(); }));
-  krow.title = 'Qwen3 などの考えるモデルで、答える前に考えさせるか（する＝遅いが丁寧）';
   row.append(mrow, trow, krow);
   c.append(row);
   if(modelErr) c.append(el('div', 'lv-err', modelErr));
 
   if(curFunc === 'convert'){
-    c.append(fld('出力の形（スタジオでの最初の表示）', chipRow([['tags_nat', 'タグ＋自然文'], ['nat', '自然文だけ']], p.style || 'tags_nat', v => { p.style = v; markDirty(); })));
+    c.append(fld('出力の形', chipRow([['tags_nat', 'タグ＋自然文'], ['nat', '自然文だけ']], p.style || 'tags_nat', v => { p.style = v; markDirty(); })));
   }
   if(curFunc === 'organize'){
     const ci = el('input'); ci.className = 'lv-cats'; ci.value = cfg.categories.join('、');
-    ci.placeholder = '品質、キャラ・外見、服装 …';
+    ci.placeholder = '、区切り';
     ci.oninput = () => { cfg.categories = ci.value.split(/[、,，\n]/).map(s => s.trim()).filter(Boolean); markDirty(); };
-    c.append(fld('分類（この順に並べます。「、」区切り。LoRA と その他 は自動で付きます）', ci));
+    c.append(fld('分類', ci));
   }
   const ta = el('textarea', 'lv-sys'); ta.value = p.system; ta.spellcheck = false;
   ta.oninput = () => { p.system = ta.value; markDirty(); };
@@ -149,10 +147,10 @@ function testOutputText(){
 }
 function renderRight(){
   const r = el('div', 'lv-r');
-  const h = el('div', 'lv-row'); h.append(el('b', '', '試す'), el('span', 'lv-grow'), el('span', 'lv-mute sm', '保存前の内容で試せます'));
+  const h = el('div', 'lv-row'); h.append(el('b', '', '試す'), el('span', 'lv-grow'));
   r.append(h);
   const inp = el('textarea', 'lv-box lv-in'); inp.spellcheck = false;
-  inp.placeholder = curFunc === 'ja' ? '日本語で場面を書く' : 'プロンプト（空なら生成画面のポジティブを使います）';
+  inp.placeholder = curFunc === 'ja' ? '日本語で場面を書く' : 'プロンプト';
   inp.value = test.input;
   inp.oninput = () => { test.input = inp.value; };
   inp.onkeydown = e => { if(e.key === 'Enter' && (e.ctrlKey || e.metaKey)){ e.preventDefault(); e.stopPropagation(); run(); } };

@@ -158,7 +158,7 @@ function setMaskEnabled(enabled){
   if(chk) chk.checked = i2iState.maskEnabled;
   const isInp = isInpaintActive();
   $('i2iInpaintOpts').hidden = !isInp;
-  $('i2iTitle').textContent = isInp ? '入力画像・マスク（inpaint）' : '入力画像（img2img）';
+  $('i2iTitle').textContent = '入力画像';
   if(isInp){
     appState.inpView = 'edit';
   }
@@ -185,7 +185,6 @@ function setGenMode(mode){
   $('deck').classList.toggle('ad-mode', isAd);
   $('i2iCard').hidden = !(isI2I || isAd);
   $('i2iFields').hidden = isAd;
-  $('i2iAdHint').hidden = !isAd;
   $('i2iMaskHead').hidden = isAd;
 
   const chk = $('i2iMaskEnabled');
@@ -193,8 +192,8 @@ function setGenMode(mode){
   const isInp = isInpaintActive();
   $('i2iInpaintOpts').hidden = !isInp;
   $('i2iTitle').textContent = isAd
-    ? '対象画像（ADetailer）'
-    : (isInp ? '入力画像・マスク（inpaint）' : '入力画像（img2img）');
+    ? '対象画像'
+    : ('入力画像');
   if(isInp){
     appState.inpView = 'edit';
   }
@@ -1019,15 +1018,14 @@ export function initI2iCanvas() {
     samChk.type = 'checkbox';
     samChk.checked = autoMaskOpt.useSam;
     samLbl.append(samChk, 'SAM で輪郭を仕上げる');
-    samLbl.title = 'YOLO で検出した枠を SAM 2.1 へ渡して高精度な輪郭マスクを生成します';
 
     const samSel = el('select');
     const samOpts = adState.samModels?.length
       ? adState.samModels
       : [
-          {name: 'sam2.1_t.pt', label: 'SAM 2.1 Tiny（軽量）', downloaded: false},
-          {name: 'sam2.1_s.pt', label: 'SAM 2.1 Small（標準）', downloaded: false},
-          {name: 'sam2.1_b.pt', label: 'SAM 2.1 Base（高精度）', downloaded: false},
+          {name: 'sam2.1_t.pt', label: 'SAM 2.1 Tiny', downloaded: false},
+          {name: 'sam2.1_s.pt', label: 'SAM 2.1 Small', downloaded: false},
+          {name: 'sam2.1_b.pt', label: 'SAM 2.1 Base', downloaded: false},
         ];
     for(const sm of samOpts){
       samSel.add(new Option(sm.downloaded ? sm.label : `${sm.label} · 初回DL`, sm.name));
@@ -1043,7 +1041,7 @@ export function initI2iCanvas() {
     const samThrRow = el('div', 'am-sam-thr');
     samThrRow.hidden = !autoMaskOpt.useSam;
     const thrLbl = el('span', 'am-sam-thr-lbl', 'mask_threshold');
-    thrLbl.title = 'SAM の logit 二値化閾値（0.0 = 確率50%）。上げるほどノイズが減り輪郭が締まり、下げるほど細い毛先まで拾います（ダブルクリックで 0.0 にリセット）';
+    thrLbl.title = '高: ノイズ減 / 低: 細部まで（ダブルクリックでリセット）';
     const thrRng = el('input');
     thrRng.type = 'range'; thrRng.min = '-4'; thrRng.max = '4'; thrRng.step = '0.1';
     thrRng.value = Math.max(-4, Math.min(4, autoMaskOpt.samThreshold));

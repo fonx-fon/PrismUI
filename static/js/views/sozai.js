@@ -77,15 +77,15 @@ function openSzNewMenu(anchor){
   const menu = el('div', 'sz-newmenu');
   menu.setAttribute('role', 'menu');
   const items = [
-    {type: 'preset', ico: 'P', cls: 'p', title: 'プリセット', desc: 'ポジティブ／ネガティブをセットで保存（現在のスタジオ内容を初期入力）'},
-    {type: 'dict', ico: '$', cls: 'd', title: '辞書の項目（$名前）', desc: 'よく使うキャラや品質タグを短い名前で呼び出し'},
-    {type: 'wild', ico: '__', cls: 'w', title: 'ワイルドカード（__名前__）', desc: '1行1候補。生成のたびにランダムで1つ選ばれる'},
+    {type: 'preset', ico: 'P', cls: 'p', title: 'プリセット'},
+    {type: 'dict', ico: '$', cls: 'd', title: '辞書'},
+    {type: 'wild', ico: '__', cls: 'w', title: 'ワイルドカード'},
   ];
   for(const it of items){
     const btn = el('button', 'sz-nm-item'); btn.type = 'button'; btn.setAttribute('role', 'menuitem');
     const ico = el('span', 'sz-nm-ico ' + it.cls, it.ico);
     const tx = el('span', 'sz-nm-txt');
-    tx.append(el('b', null, it.title), el('small', null, it.desc));
+    tx.append(el('b', null, it.title));
     btn.append(ico, tx);
     btn.onclick = () => { closePop(); trySelect({type: it.type, name: '', isNew: true}); };
     menu.append(btn);
@@ -113,9 +113,6 @@ export function renderSzEmpty(){
   const head = el('div', 'sz-dash-head');
   const hLeft = el('div');
   hLeft.append(el('h2', null, 'プロンプト管理'));
-  const sub = el('p');
-  sub.innerHTML = '左のリストから選ぶか、下のカードから新しく作成します。辞書は <code class="tk-d">$名前</code>、ワイルドカードは <code class="tk-w">__名前__</code> で展開されます。';
-  hLeft.append(sub);
   const stats = el('div', 'sz-dash-stats');
   for(const [lbl, cnt] of [['プリセット', presets.length], ['辞書', sz.dict.length], ['ワイルドカード', sz.wildcards.length]]){
     const p = el('div', 'sz-stat-pill');
@@ -129,15 +126,15 @@ export function renderSzEmpty(){
   secNew.append(el('h3', null, '新しく作る'));
   const cg = el('div', 'sz-create-grid');
   const cards = [
-    {type: 'preset', ico: 'P', cls: 'p', title: 'プリセットを作成', desc: '今のスタジオのプロンプトを丸ごと保存して、いつでも1クリックで呼び出せます。'},
-    {type: 'dict', ico: '$', cls: 'd', title: '辞書を追加', desc: 'キャラ・服装・画風・品質タグなどを $名前 にまとめて使い回せます。'},
-    {type: 'wild', ico: '__', cls: 'w', title: 'ワイルドカードを追加', desc: '1行1候補のリストを作り、__名前__ で毎回ランダムにバリエーションを出せます。'},
+    {type: 'preset', ico: 'P', cls: 'p', title: 'プリセットを作成'},
+    {type: 'dict', ico: '$', cls: 'd', title: '辞書を追加'},
+    {type: 'wild', ico: '__', cls: 'w', title: 'ワイルドカードを追加'},
   ];
   for(const c of cards){
     const btn = el('button', 'sz-ccard ' + c.cls); btn.type = 'button';
     const top = el('div', 'sz-ccard-top');
     top.append(el('span', 'sz-nm-ico ' + c.cls, c.ico), el('b', null, c.title));
-    btn.append(top, el('p', null, c.desc));
+    btn.append(top);
     btn.onclick = () => trySelect({type: c.type, name: '', isNew: true});
     cg.append(btn);
   }
@@ -451,7 +448,7 @@ export async function renderSzEditor(){
     cat = el('input'); cat.value = data.category || ''; cat.placeholder = 'キャラ・服装…'; cat.setAttribute('list', 'catList');
     fCat.append(el('label', null, '分類'), cat);
     const fMemo = el('div', 'sz-field');
-    memo = el('input'); memo.value = data.memo || ''; memo.placeholder = '使い方のメモ（任意）';
+    memo = el('input'); memo.value = data.memo || ''; memo.placeholder = 'メモ';
     fMemo.append(el('label', null, 'メモ'), memo);
     mbar.append(fCat, fMemo);
     M.append(mbar);

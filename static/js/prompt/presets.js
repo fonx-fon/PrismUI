@@ -165,8 +165,7 @@ export async function renderPresetEditor(){
     }
     const info = el('div', 'sz-pr-bar-info');
     info.append(
-      el('b', null, thumb ? 'サムネイル設定済み' : 'サムネイル（任意）'),
-      el('small', null, '片方を空にして保存すると、呼び出し時にその欄は上書きせず元のまま残ります。')
+      el('b', null, thumb ? 'サムネイル設定済み' : 'サムネイル')
     );
     const btns = el('div', 'sz-pr-bar-btns');
     const ch = el('button', null, thumb ? '画像を変更' : '履歴から選ぶ'); ch.type = 'button'; ch.dataset.popbtn = '1';
@@ -190,7 +189,6 @@ export async function renderPresetEditor(){
 
   posEd.value = data.positive || ''; negEd.value = data.negative || '';
   posEd.ta.placeholder = '1girl, $quality, __hair_color__, {smile|grin}, <lora:name:0.8>';
-  negEd.ta.placeholder = '除外したい要素を入力（空のままなら呼出時にネガティブを上書きしません）';
   posCard.updStat(); negCard.updStat();
 
   const markDirty = () => { appState.szDirty = true; dirtyPill.hidden = false; };

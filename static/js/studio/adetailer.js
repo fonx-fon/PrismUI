@@ -85,7 +85,7 @@ export function renderAdUnit(){
 
   const idx = adState.activeUnit;
   const u = adState.units[idx];
-  $('adUTitle').textContent = `Unit ${idx + 1} を有効にする`;
+  $('adUTitle').textContent = '有効';
   $('adUEn').checked = !!u.enabled;
   renderAdModelsSelect();
   $('adUPromptMode').value = u.prompt_mode || 'override';

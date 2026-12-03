@@ -168,9 +168,8 @@ function acUpdate(ta){
     row.onmousedown = e => { e.preventDefault(); acAccept(i); }; list.append(row);
   });
   if(t.kind === 'tag'){
-    const foot = el('div', 'ac-foot', '数字は Danbooru での投稿数（多いほどモデルがよく知っている）');
+    const foot = el('div', 'ac-foot');
     if(t.jp){
-      foot.textContent = '日本語の別名から検索。× で今後出さない　';
       const a = el('a', null, '別名を登録・管理');
       a.onmousedown = e => { e.preventDefault(); acClose(); window.dispatchEvent(new CustomEvent('hub:open-settings', {detail: {tab: 'tags', alias: t.q.trim()}})); };
       foot.append(a);
@@ -298,7 +297,7 @@ export function initAssist() {
     const on = !tagAutoOn();
     store.set('tagAc', on); syncTagAcBtn();
     if(on) loadTagIndex(); else if(acState?.tok?.kind === 'tag') acClose();
-    toast(on ? 'タグ補完：オン' : 'タグ補完：オフ（Ctrl+Space で出せます）', 1800);
+    toast(on ? 'タグ補完：オン' : 'タグ補完：オフ', 1800);
   };
   ['pos', 'neg'].forEach(id => attachTokenNav($(id), null));
 }
