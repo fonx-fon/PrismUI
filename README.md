@@ -38,7 +38,7 @@ cd PrismUI
 1. 使う生成エンジンを先に起動しておきます（使う方だけで構いません）
    - ComfyUI：生成中のプレビューを出すため `--preview-method auto` を付けて起動
    - Forge Neo：`--api` を付けて起動
-2. `start.bat` を実行し、ブラウザで **http://localhost:7861** を開きます
+2. `start.bat` を実行し、ブラウザで **http://localhost:7870** を開きます
 
 初回は必要なものをダウンロードするので、少し時間がかかります。
 

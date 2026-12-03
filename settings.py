@@ -77,7 +77,7 @@ def _normalize_cfg(cfg: dict) -> dict:
     cfg.setdefault("forge", DEFAULT_FORGE)
     cfg.setdefault("ollama", "http://127.0.0.1:11434")
     cfg.setdefault("host", "127.0.0.1")
-    cfg.setdefault("port", 7861)
+    cfg.setdefault("port", 7870)
     cfg.setdefault("output_dir", "")
     cfg.setdefault("temp_dir", "")
     cfg.setdefault("wildcards_dir", "")

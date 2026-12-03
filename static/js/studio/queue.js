@@ -163,8 +163,17 @@ function setStack(prefix, pcts){
 function applySvcInfo(st, dot1, dot2, infoEl){
   const cls = 'dot ' + (st?.ok ? 'ok' : 'ng');
   dot1.className = dot2.className = cls;
+  infoEl.title = st?.ok ? '' : (st?.error || '');
+  // ステータスバー側（常に見えている所）にも原因の手がかりを出す
+  const sb = dot1.parentElement, label = sb?.lastElementChild;
+  if(sb && label){
+    sb.dataset.name ??= sb.title;
+    sb.dataset.label ??= label.textContent;
+    label.textContent = st?.hint ? `${sb.dataset.label}（${st.hint}）` : sb.dataset.label;
+    sb.title = st?.ok || !st?.error ? sb.dataset.name : `${sb.dataset.name}: ${st.error}`;
+  }
   if(!st?.ok){
-    infoEl.textContent = '未接続';
+    infoEl.textContent = st?.hint ? `未接続（${st.hint}）` : '未接続';
     return;
   }
   const u = st.vram_used_self;

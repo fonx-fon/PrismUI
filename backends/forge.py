@@ -109,6 +109,13 @@ class ForgeBackend(Backend):
                 r = await self.http.get(
                     f"{self.url()}/sdapi/v1/progress", params={"skip_current_image": "true"}, timeout=5
                 )
+                if r.status_code == 404:
+                    # サーバーは応答するが /sdapi が無い ＝ --api / --nowebui なしで起動している
+                    return {
+                        "ok": False,
+                        "error": "Forge Neo は起動していますが API が無効です。起動引数に --api を付けてください",
+                        "hint": "--api が必要",
+                    }
                 r.raise_for_status()
             except Exception as e:
                 return {"ok": False, "error": str(e)}
