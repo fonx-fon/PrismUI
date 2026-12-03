@@ -1,4 +1,4 @@
-# customUI hub v0.4
+# PrismUI v0.4
 
 ComfyUI / Forge Neo と Ollama を裏に置いた、自作の生成画面。
 画面のデザインは「Atelier Slate」（左に履歴、中央にキャンバス、右に作業台）。
@@ -164,3 +164,16 @@ static/index.html  画面（v0.3「Atelier Slate」。旧デザインは static/
 - 素材：分類ごとの入れ替え（「1つだけ」の分類）、組み合わせ全部（総当たり）、LLMでワイルドカードの中身を作る
 - リージョナルプロンプト（Regional Prompter と同じ書き方）
 - チェックポイントごとに使う VAE を覚える
+
+## ライセンス
+
+このソフトウェアは [GNU Affero General Public License v3.0](LICENSE)（AGPL-3.0）で公開しています。全文はリポジトリ直下の `LICENSE` を見てください。
+
+- 使う・改変する・再配布するのは自由です。改変したものを配布するときは、そのソースコードも AGPL-3.0 で公開してください。
+- 改変したものをサーバーで動かして、ネットワーク越しに他の人に使わせる場合も、利用者がそのソースコードを入手できるようにする必要があります（AGPL が GPL と違う点です）。
+
+### 同梱データ・外部データ
+
+- `data/tags_ac.json.gz`（タグ補完の同梱版）は [qdlabs/danbooru-tags](https://huggingface.co/datasets/qdlabs/danbooru-tags)（Apache License 2.0）から作成しています。出典と変更点は `data/NOTICE.md`、ライセンス全文は `data/LICENSE-Apache-2.0.txt` にあります。
+- 設定の「タグ一覧を更新」で取得するデータ（qdlabs/danbooru-tags、[newtextdoc1111/danbooru-tag-csv](https://huggingface.co/datasets/newtextdoc1111/danbooru-tag-csv)）は同梱していません。各自の PC が Hugging Face から直接ダウンロードするもので、それぞれのデータセットのライセンスに従います。
+- 依存ライブラリ（`pyproject.toml`）は、それぞれのライセンスに従います。

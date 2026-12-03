@@ -1,4 +1,4 @@
-"""customUI hub — ComfyUI / Forge Neo と Ollama をまとめて扱う自作画面のサーバー
+"""PrismUI — ComfyUI / Forge Neo と Ollama をまとめて扱う自作画面のサーバー
 
 アプリの組み立て（起動・終了処理、ルートの登録、静的ファイル配信）だけを持つ。
 設定は settings.py、共有オブジェクトは services.py、API は routes/ 以下。
@@ -63,7 +63,7 @@ async def lifespan(_app):
     await hub.stop()
 
 
-app = FastAPI(title="customUI hub", lifespan=lifespan)
+app = FastAPI(title="PrismUI", lifespan=lifespan)
 
 # 画面の状態（テーマ・入力中のプロンプトなど）はブラウザの localStorage に保存され、
 # localStorage は「localhost」と「127.0.0.1」で別物になる。どちらで開いても同じ状態になるよう、
@@ -109,5 +109,5 @@ if __name__ == "__main__":
     host, port = CFG.get("host", "127.0.0.1"), CFG.get("port", 7861)
     # この PC だけで使う設定なら localhost で案内する（上の転送と同じ理由。下に出る uvicorn の 127.0.0.1 も転送される）
     shown = "localhost" if host in ("127.0.0.1", "localhost") else host
-    print(f"customUI hub: http://{shown}:{port}  ← ここを開いてください")
+    print(f"PrismUI: http://{shown}:{port}  ← ここを開いてください")
     uvicorn.run(app, host=host, port=port)

@@ -102,7 +102,7 @@ def cm_info(model: dict, version: dict, file: dict, host: str | None = None) -> 
         "TrainedWords": version.get("trainedWords") or [],
         "Stats": model.get("stats") or {},
         "Source": 0,
-        "_fetched_by": "customUI hub",
+        "_fetched_by": "PrismUI",
     }
     if h := normalize_host(host):
         info["_host"] = h

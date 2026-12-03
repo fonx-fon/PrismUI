@@ -57,7 +57,7 @@ KNOWN_BASE_MODELS: tuple[str, ...] = (
 
 _NEXT_DATA_RE = re.compile(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', re.S)
 _LORA_TAG_RE = re.compile(r"<lora:([^:>]+)(?::\s*[-\d.]+)?(?::\s*[-\d.]+)?\s*>", re.I)
-_CIVARCHIVE_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) customUI-hub/0.4"
+_CIVARCHIVE_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) PrismUI/0.4"
 _MAX_SAFETENSORS_HEADER = 32 * 1024 * 1024  # 32MB 上限（本体は一切読まない）
 
 
@@ -903,7 +903,7 @@ def _build_cm_info_from_version(version: dict[str, Any], model: dict[str, Any] |
         "TrainedWords": version.get("trainedWords") or [],
         "Stats": (model or {}).get("stats") or version.get("stats") or {},
         "Source": 0,
-        "_fetched_by": f"customUI hub ({fetched_by})",
+        "_fetched_by": f"PrismUI ({fetched_by})",
     }
     if h := civdl.normalize_host(host):
         info["_host"] = h
@@ -953,7 +953,7 @@ def _build_cm_info_from_civarchive(props: dict[str, Any], sha256: str) -> tuple[
         "Stats": {"downloadCount": m.get("download_count"), "rating": m.get("rating")},
         "Source": 0,
         "_origin": "civarchive",
-        "_fetched_by": "customUI hub (civarchive)",
+        "_fetched_by": "PrismUI (civarchive)",
         "_deleted_from_civitai": bool(m.get("deleted_at") or v.get("deleted_at")),
     }
     urls: list[str] = []
