@@ -168,6 +168,7 @@ static/        画面（ビルド不要の HTML / CSS / JS）
 
 - 依存ライブラリの追加・削除は `uv add` / `uv remove` で行います
 - Python を変更したら `uv run ruff check --select F .` で確認してください
+- アクセスログは標準では出しません。出したいときは `userdata/config.json` に `"access_log": true` を書いて再起動してください
 
 ## ライセンス
 
