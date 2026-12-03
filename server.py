@@ -37,8 +37,20 @@ from services import (
 from settings import BASE, CFG, USERDATA_DIR, active_profile_id, ollama
 
 
+def quiet_connection_reset(loop, context):
+    """Windows（Proactor）で、ブラウザが先に切った接続を後片付けするときの ConnectionResetError だけを黙らせる。
+    リクエストの処理は終わっていて害はないが、再読み込みやタブを閉じるたびに長いトレースバックが出るため。
+    それ以外の例外はこれまでどおり表示する"""
+    exc = context.get("exception")
+    where = f"{context.get('handle', '')} {context.get('message', '')}"
+    if isinstance(exc, ConnectionResetError) and "_call_connection_lost" in where:
+        return
+    loop.default_exception_handler(context)
+
+
 @asynccontextmanager
 async def lifespan(_app):
+    asyncio.get_running_loop().set_exception_handler(quiet_connection_reset)
     # 起動時に前回の一時保存画像と一時サムネイルキャッシュ・古い入力画像を掃除する
     startup_cleanup()
     input_store.cleanup(keep_ids=hub.active_input_ids())
