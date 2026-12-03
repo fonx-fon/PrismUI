@@ -8,7 +8,8 @@ import mimetypes
 from contextlib import asynccontextmanager
 
 import uvicorn
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 import llm
@@ -51,6 +52,20 @@ async def lifespan(_app):
 
 app = FastAPI(title="customUI hub", lifespan=lifespan)
 
+# 画面の状態（テーマ・入力中のプロンプトなど）はブラウザの localStorage に保存され、
+# localStorage は「localhost」と「127.0.0.1」で別物になる。どちらで開いても同じ状態になるよう、
+# 127.0.0.1 で画面を開いたときは localhost へ転送する（API・WebSocket は転送しない）
+PAGE_PATHS = ("/", "/index.html")
+
+
+@app.middleware("http")
+async def redirect_loopback_ip(request: Request, call_next):
+    if request.method in ("GET", "HEAD") and request.url.hostname == "127.0.0.1" and request.url.path in PAGE_PATHS:
+        # 307：一時的な転送（ブラウザに覚えさせない。設定を変えたときに困らないように）
+        return RedirectResponse(str(request.url.replace(hostname="localhost")), status_code=307)
+    return await call_next(request)
+
+
 # API ルート（パスの重なりはないので順不同。静的ファイルの mount より前に登録すること）
 for r in (system, models, downloads, models_manage, inputs_ad, generate, sozai, images, tags, config):
     app.include_router(r.router)
@@ -79,5 +94,7 @@ app.mount("/", NoCacheStaticFiles(directory=BASE / "static", html=True), name="s
 
 if __name__ == "__main__":
     host, port = CFG.get("host", "127.0.0.1"), CFG.get("port", 7861)
-    print(f"customUI hub: http://{host}:{port}")
+    # この PC だけで使う設定なら localhost で案内する（上の転送と同じ理由。下に出る uvicorn の 127.0.0.1 も転送される）
+    shown = "localhost" if host in ("127.0.0.1", "localhost") else host
+    print(f"customUI hub: http://{shown}:{port}  ← ここを開いてください")
     uvicorn.run(app, host=host, port=port)
