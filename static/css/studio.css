@@ -104,6 +104,7 @@ body.mode-sozai .app, body.mode-gallery .app { display: none !important; }
 /* 中央：フルハイト・カンバスステージ */
 .stage-col {
   position: relative;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -300,12 +301,14 @@ body.mode-sozai .app, body.mode-gallery .app { display: none !important; }
   border-radius: 12px;
   box-shadow: var(--shadow-md);
   min-height: 44px;
+  min-width: 0;
+  flex-wrap: wrap;
 }
 .hud-summary {
   display: flex;
   align-items: center;
   gap: 6px;
-  flex: 1;
+  flex: 1 1 140px;
   min-width: 0;
   overflow-x: auto;
   scrollbar-width: none;
@@ -313,6 +316,9 @@ body.mode-sozai .app, body.mode-gallery .app { display: none !important; }
   color: var(--hud-mute);
 }
 .hud-summary::-webkit-scrollbar { display: none; }
+.hud-summary:not(:empty) { cursor: pointer; }
+/* 画像が選ばれていない（生成情報が空）ときはバーごと隠す */
+.hud-bar:has(#hudSummary:empty) { display: none; }
 .hud-pill {
   font: 500 11.5px var(--mono);
   font-variant-numeric: tabular-nums;
@@ -325,7 +331,9 @@ body.mode-sozai .app, body.mode-gallery .app { display: none !important; }
 }
 .hud-pill.model { overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; min-width: 56px; max-width: 240px; font-family: var(--sans); }
 .hud-pill.temp { background: rgb(240 179 90 / .18); color: var(--warn); border: 1px solid rgb(240 179 90 / .38); font-family: var(--sans); font-weight: 600; }
-.hud-actions { display: flex; align-items: center; gap: 4px; flex: none; }
+/* ステージが狭いときはボタンを折り返して、右パネルへはみ出さないようにする */
+.hud-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 4px; flex: 0 1 auto; min-width: 0; margin-left: auto; }
+.hud-actions button { white-space: nowrap; }
 .hud-actions button {
   min-height: 30px;
   padding: 0 10px;

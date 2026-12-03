@@ -160,7 +160,5 @@ input.sl-num { width:72px !important; min-height:24px !important; height:24px; p
 .ad-grid3 { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:7px; }
 .pipe-tag { font-size:11px; color:var(--acc); background:var(--acc-soft); border:1px solid var(--acc-ring); border-radius:6px; padding:2px 7px; max-width:210px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .pipe-tag[hidden] { display:none; }
-.hud-actions .i2i-act { border-color:var(--acc-ring); color:var(--acc); }
-.hud-actions .i2i-act:hover:not(:disabled) { background:var(--acc-soft); }
 .hi .hi-badge { position:absolute; top:3px; right:3px; font-size:9px; padding:1px 4px; border-radius:4px; background:var(--acc); color:var(--acc-ink); font-weight:600; pointer-events:none; }
 .hi .hi-badge.before { background:rgb(20 23 30 / .82); color:var(--hud-mute); border:1px solid var(--hud-line); }

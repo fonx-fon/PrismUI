@@ -171,14 +171,14 @@ export function initDom() {
   setFilmstrip(store.get('fsCollapsed', false));
   $('fsTog').onclick = () => setFilmstrip(!$('filmstrip').classList.contains('collapsed'));
 
-  // パラメータ詳細シートの開閉
-  $('toggleInfo').onclick = () => {
+  // パラメータ詳細シートの開閉（HUDの生成情報をクリック）
+  const toggleSheet = () => {
+    if(!$('infoText').textContent) return;
     const open = $('infoSheet').hidden;
     $('infoSheet').hidden = !open;
     $('toggleInfo').classList.toggle('on', open);
   };
-  $('infoClose').onclick = () => {
-    $('infoSheet').hidden = true;
-    $('toggleInfo').classList.remove('on');
-  };
+  $('hudSummary').onclick = toggleSheet;
+  $('toggleInfo').onclick = toggleSheet;
+  $('infoClose').onclick = () => { $('infoSheet').hidden = true; $('toggleInfo').classList.remove('on'); };
 }

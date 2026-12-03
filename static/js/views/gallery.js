@@ -235,8 +235,8 @@ export function initGallery() {
             else {
               appState.shown = null;
               $('view').hidden = true; $('bGrid').hidden = true; $('bBar').hidden = true; $('stageEmpty').hidden = false;
-              $('hudSummary').innerHTML = ''; $('infoText').textContent = ''; $('infoSheet').hidden = true; $('toggleInfo').classList.remove('on');
-              for(const id of ['toggleInfo','useParams','copyInfo','openImg','sendI2iBtn','runAdOnlyBtn']) $(id).disabled = true;
+              $('hudSummary').innerHTML = ''; $('infoText').textContent = ''; $('infoSheet').hidden = true;
+              $('toggleInfo').classList.remove('on'); $('toggleInfo').disabled = true;
               syncStageTempUI();
             }
           }

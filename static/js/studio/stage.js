@@ -125,7 +125,7 @@ export function renderInfo(p){
     sum.append(pill);
   }
   if(p.seed != null) sum.append(el('span', 'hud-pill', `Seed ${p.seed}`));
-  for(const id of ['toggleInfo','useParams','copyInfo','openImg','sendI2iBtn','runAdOnlyBtn']) $(id).disabled = false;
+  $('toggleInfo').disabled = false;
   syncStageTempUI();
 }
 let progErrTimer = null;
@@ -199,8 +199,6 @@ export function initStage() {
   $('bGridBtn').onclick = () => bGridOn ? showImage(appState.shown.src, appState.shown.params) : showBatchGrid(appState.shown?.src);
   $('counter').addEventListener('click', clearProgressErr);
   renderHistory();
-  $('useParams').onclick = () => { if(appState.shown) useParamsOf(appState.shown.params); };
-  $('openImg').onclick = openLightbox;
   $('view').addEventListener('click', openLightbox);
   $('view').addEventListener('contextmenu', e => {
     if($('view').hidden) return;
@@ -216,8 +214,4 @@ export function initStage() {
   $('lbTab').onclick = () => window.open($('lbImg').src, '_blank');
   $('lbPrev').onclick = () => lbMove(-1); $('lbNext').onclick = () => lbMove(1);
   $('lb').addEventListener('keydown', e => { if(e.key === 'ArrowLeft'){ e.preventDefault(); lbMove(-1); } else if(e.key === 'ArrowRight'){ e.preventDefault(); lbMove(1); } else lbCtx?.key?.(e); });
-  $('copyInfo').onclick = async () => {
-    try{ await navigator.clipboard.writeText($('infoText').textContent); toast('コピーしました', 1500); }
-    catch{ $('infoSheet').hidden = false; const r = document.createRange(); r.selectNodeContents($('infoText')); getSelection().removeAllRanges(); getSelection().addRange(r); toast('選択しました（Ctrl+C）'); }
-  };
 }

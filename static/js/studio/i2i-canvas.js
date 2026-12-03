@@ -1185,17 +1185,6 @@ export function initI2iCanvas() {
   $('inpPad').oninput = e => { i2iState.padding = Math.max(0, parseInt(e.target.value) || 0); };
   $('inpRes').onchange = e => { i2iState.resolution = parseInt(e.target.value) || 0; };
 
-  // キャンバス下 HUD からの送り込み
-  $('sendI2iBtn').onclick = () => {
-    if(!appState.shown?.src) return;
-    const h = appState.history.find(x => x.url === appState.shown.src) || {url: appState.shown.src, rel: relFromUrl(appState.shown.src), temp: isTempUrl(appState.shown.src), params: appState.shown.params};
-    sendItemToI2I(h, false);
-  };
-  $('runAdOnlyBtn').onclick = () => {
-    if(!appState.shown?.src) return;
-    const h = appState.history.find(x => x.url === appState.shown.src) || {url: appState.shown.src, rel: relFromUrl(appState.shown.src), temp: isTempUrl(appState.shown.src), params: appState.shown.params};
-    runAdOnlyOnItem(h, false);
-  };
   $('view').addEventListener('load', syncViewMaskRect);
   $('inpImg').addEventListener('load', fitInpCanvasWrap);
   if(typeof ResizeObserver !== 'undefined'){
