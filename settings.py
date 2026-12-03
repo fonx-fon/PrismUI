@@ -18,6 +18,7 @@ CFG_EXAMPLE_PATH = BASE / "config.example.json"
 DICT_PATH = USERDATA_DIR / "prompt_dict.json"
 PRESET_PATH = USERDATA_DIR / "presets.json"
 MODEL_REG_PATH = USERDATA_DIR / "models_registry.json"
+UI_STATE_PATH = USERDATA_DIR / "ui_state.json"  # 画面の状態（入力中のプロンプト・生成設定・テーマなど）
 MODEL_EXT = (".safetensors", ".ckpt", ".pt")
 KIND_DIR = {"ckpt": "checkpoint_dir", "lora": "lora_dir", "vae": "vae_dir", "te": "text_encoder_dir"}
 THUMB_DIR = BASE / ".cache" / "thumbs"

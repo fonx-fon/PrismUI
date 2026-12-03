@@ -1,7 +1,64 @@
 export const $ = id => document.getElementById(id);
+
+// ---------- 画面の状態の保存（store） ----------
+// localStorage はブラウザ・URL（localhost / 127.0.0.1・ポート）ごとに別物なので、開き方が変わると「消えた」ように見える。
+// 消えると困るもの（SYNC_KEYS）はサーバーの userdata/ui_state.json にも保存し、どのブラウザで開いても同じ状態にする。
+// パネル幅・開閉・一覧の絞り込みなど、ブラウザごとに違っても困らない表示の好みは localStorage だけに置く。
+const SYNC_KEYS = new Set([
+  'form', 'genByProfile', 'ckptByProfile', 'adetailer', 'saveMode', 'theme', 'lastSeed', 'tagAc', 'civNsfw',
+  'llmConvStyle', 'llmOrgMode', 'llmJaMode', 'llmJaLast',
+  'maskColor', 'maskOpacity', 'autoMaskMode', 'autoMaskConf', 'autoMaskModel', 'autoMaskSam', 'autoMaskSamModel', 'autoMaskSamThr',
+]);
+const UI_STATE_URL = '/api/ui-state';
+const lsGet = k => { try{ const v = localStorage.getItem('hub:'+k); return v==null ? undefined : JSON.parse(v); }catch{ return undefined; } };
+const lsSet = (k, v) => { try{ localStorage.setItem('hub:'+k, JSON.stringify(v)); }catch{} };
+const clone = v => v === undefined ? undefined : JSON.parse(JSON.stringify(v));
+
+// サーバーに保存済みの状態（null = サーバーに繋がらない → 従来どおり localStorage だけで動く）。
+// どのモジュールも読み込み直後に store.get するので、ここ（トップレベル await）で先に取ってくる
+let synced = null;
+const pending = new Map();
+let flushTimer = null;
+function flushState(beacon = false){
+  clearTimeout(flushTimer); flushTimer = null;
+  if(!pending.size) return;
+  const body = JSON.stringify({set: Object.fromEntries(pending), delete: []});
+  pending.clear();
+  // 画面を閉じる直前は fetch が途中で切られることがあるので sendBeacon で送る
+  if(beacon && navigator.sendBeacon && navigator.sendBeacon(UI_STATE_URL, new Blob([body], {type: 'application/json'}))) return;
+  fetch(UI_STATE_URL, {method: 'POST', headers: {'Content-Type': 'application/json'}, body, keepalive: body.length < 60000}).catch(() => {});
+}
+try{
+  const r = await fetch(UI_STATE_URL, {cache: 'no-store'});
+  if(r.ok){
+    const j = await r.json();
+    synced = j.state || {};
+    if(!j.exists){
+      // 初回だけ：このブラウザに残っている状態をサーバーへ引き継ぐ
+      for(const k of SYNC_KEYS){ const v = lsGet(k); if(v !== undefined) synced[k] = v; }
+      await fetch(UI_STATE_URL, {method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({set: synced, delete: []})}).catch(() => {});
+    }
+    // 次にサーバーへ繋がらなかったときのため、ブラウザ側の控えも揃えておく
+    for(const k of SYNC_KEYS) if(k in synced) lsSet(k, synced[k]);
+  }
+}catch{ synced = null; }
+addEventListener('pagehide', () => flushState(true));
+document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'hidden') flushState(true); });
+
 export const store = {
-  get(k, d){ try{ const v = localStorage.getItem('hub:'+k); return v==null ? d : JSON.parse(v); }catch{ return d; } },
-  set(k, v){ try{ localStorage.setItem('hub:'+k, JSON.stringify(v)); }catch{} },
+  get(k, d){
+    if(synced && SYNC_KEYS.has(k)) return k in synced ? clone(synced[k]) : d;
+    const v = lsGet(k); return v === undefined ? d : v;
+  },
+  set(k, v){
+    lsSet(k, v);  // サーバーに繋がらないとき・次に繋がらなかったときの控え
+    if(synced && SYNC_KEYS.has(k) && v !== undefined){
+      synced[k] = clone(v);
+      pending.set(k, synced[k]);
+      clearTimeout(flushTimer); flushTimer = setTimeout(flushState, 800);  // 入力のたびには送らずまとめる
+    }
+  },
 };
 export function toast(msg, ms=3000){ const t=$('toast'); t.textContent=msg; t.classList.add('on'); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove('on'), ms); }
 export function el(tag, cls, text){ const e = document.createElement(tag); if(cls) e.className = cls; if(text != null) e.textContent = text; return e; }
