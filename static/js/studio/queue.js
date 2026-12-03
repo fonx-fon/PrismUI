@@ -12,7 +12,6 @@ let jobs = [], runningId = null, previewUrl = null;
 // ---------- システムポップオーバー & 履歴レール開閉 ----------
 export function setSysPop(open){
   $('sysPop').hidden = !open;
-  $('sysBtn').setAttribute('aria-expanded', String(open));
   $('vramBtn')?.setAttribute('aria-expanded', String(open));
   if(open) poll(); else schedulePoll();
 }
@@ -310,7 +309,7 @@ export async function poll(){
 }
 
 export function initQueue() {
-  $('sysBtn').onclick = $('vramBtn').onclick = e => {
+  $('vramBtn').onclick = e => {
     e.stopPropagation();
     setSysPop($('sysPop').hidden);
   };

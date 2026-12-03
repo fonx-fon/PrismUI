@@ -214,22 +214,6 @@ body.mode-sozai .seg-group, body.mode-gallery .seg-group { display: none; }
 }
 .sb-vram-btn code { font: 500 11px var(--mono); color: var(--ink); font-variant-numeric: tabular-nums; }
 .sb-vram-btn .sb-free { color: var(--mute); }
-.sb-free-btn {
-  min-height: 22px;
-  padding: 0 8px;
-  border-radius: 6px;
-  border: 1px solid var(--line);
-  background: var(--surface-2);
-  color: var(--ink);
-  font-size: 11px;
-  font-weight: 500;
-  gap: 4px;
-}
-.sb-free-btn:hover, .sb-free-btn[aria-expanded="true"] {
-  border-color: var(--line-strong);
-  background: var(--surface-hover);
-}
-.sb-free-btn .car { font-size: 9.5px; color: var(--mute); }
 .sb-auto {
   min-height: 22px;
   padding: 0 8px;
