@@ -6,12 +6,13 @@ __pycache__/
 # Cache & runtime
 .cache/
 
-# Local config & secrets (copy from config.example.json or auto-created on first run)
+# Local user data & secrets (auto-created on first run)
+userdata/
 config.json
 .env
 .env.*
 
-# Personal user data
+# Legacy root-level personal user data
 presets.json
 prompt_dict.json
 gallery_marks.json
@@ -19,3 +20,5 @@ gallery_marks.json
 # OS / Editor
 .DS_Store
 Thumbs.db
+/GEMINI.md
+/docs

@@ -13,6 +13,7 @@ dependencies = [
     "torch",
     "torchvision",
     "ultralytics",
+    "pyarrow>=26.0.1",
 ]
 
 [tool.uv.sources]

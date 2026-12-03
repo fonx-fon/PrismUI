@@ -116,7 +116,12 @@ def parse_params(text: str) -> dict:
         m_name = settings.get(f"ADetailer model{suf}")
         if not m_name:
             continue
+        st_val = str(settings.get(f"ADetailer status{suf}") or "").strip()
+        det_val = _num(settings.get(f"ADetailer detected{suf}"), int)
+        if det_val is None and st_val in ("未検出", "not detected"):
+            det_val = 0
         ad_units.append({
+            "unit": idx + 1,
             "enabled": True,
             "model": str(m_name),
             "prompt": str(settings.get(f"ADetailer prompt{suf}") or ""),
@@ -127,6 +132,7 @@ def parse_params(text: str) -> dict:
             "denoise": _num(settings.get(f"ADetailer denoising strength{suf}"), float),
             "padding": _num(settings.get(f"ADetailer inpaint padding{suf}"), int),
             "resolution": _num(settings.get(f"ADetailer inpaint width{suf}"), int),
+            "detected": det_val,
         })
     if ad_units:
         p["adetailer"] = ad_units
@@ -449,6 +455,59 @@ class Gallery:
         self.temp_items.clear()
         self.invalidate()
         return deleted
+
+    def purge_trash(self, days: int) -> int:
+        """ボツ箱の画像のうち、ファイルの日付（生成日）から days 日を過ぎたものを完全削除する"""
+        if days <= 0:
+            return 0
+        root = Path(self.root_fn()).resolve()
+        trash_dir = root / TRASH
+        if not trash_dir.is_dir():
+            return 0
+        limit = time.time() - days * 86400
+        deleted = 0
+        for p in list(trash_dir.rglob("*")):
+            if not (p.is_file() and p.suffix.lower() in IMG_EXT):
+                continue
+            try:
+                if p.stat().st_mtime < limit:
+                    p.unlink()
+                    deleted += 1
+                    self.items.pop(p.relative_to(root).as_posix(), None)
+            except OSError:
+                pass
+        if deleted:
+            _remove_empty_dirs(trash_dir)
+            self._save_cache()
+            self.invalidate()
+        return deleted
+
+    def temp_to_trash(self) -> int:
+        """一時保存の画像をボツ箱（output_dir/_trash）へ移す。ファイルの日付は生成日のまま"""
+        troot = Path(self.temp_root_fn()).resolve()
+        oroot = Path(self.root_fn()).resolve()
+        if not is_safe_temp_dir(troot, oroot) or not troot.is_dir():
+            return 0
+        moved = 0
+        for p in list(troot.rglob("*")):
+            if not (p.is_file() and p.suffix.lower() in IMG_EXT):
+                continue
+            rel = p.relative_to(troot)
+            dst = oroot / TRASH / rel
+            n = 1
+            while dst.exists():
+                dst = dst.with_name(f"{rel.stem}_{n}{dst.suffix}")
+                n += 1
+            try:
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(p), str(dst))
+                moved += 1
+            except OSError:
+                pass
+        _remove_empty_dirs(troot)
+        self.temp_items.clear()
+        self.invalidate()
+        return moved
 
     def clear_trash(self) -> int:
         """ボツ箱（output_dir/_trash）内の画像ファイルをすべて完全削除する"""

@@ -82,8 +82,15 @@ def info_text(p: dict) -> str:
         for idx, u in enumerate(ad_list):
             if not isinstance(u, dict) or not u.get("model"):
                 continue
-            suf = _ord_suffix(idx)
+            slot_idx = max(0, int(u["unit"]) - 1) if u.get("unit") else idx
+            suf = _ord_suffix(slot_idx)
             kv.append((f"ADetailer model{suf}", u["model"]))
+            if u.get("detected") is not None:
+                det_n = int(u["detected"])
+                if det_n == 0:
+                    kv.append((f"ADetailer status{suf}", "未検出"))
+                else:
+                    kv.append((f"ADetailer detected{suf}", det_n))
             if u.get("prompt"):
                 kv.append((f"ADetailer prompt{suf}", json.dumps(u["prompt"], ensure_ascii=False)))
             if u.get("negative_prompt"):

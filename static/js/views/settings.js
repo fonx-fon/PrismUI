@@ -1,6 +1,8 @@
-import { $, store, toast } from '../core/dom.js';
+import { $, el, store, toast } from '../core/dom.js';
 import { appState } from '../core/state.js';
 import { loadSozai } from '../prompt/sozai-core.js';
+import { addAlias, findTag, hasJp, loadTagIndex, removeAlias, resetTagIndex, tagIndexOff, tagIndexReady, unhideAlias, userAliases } from '../prompt/tagindex.js';
+import { attachAutocomplete } from '../prompt/assist.js';
 import { loadAdModels } from '../studio/adetailer.js';
 import { applyNsfw, nsfwOk } from '../studio/detail.js';
 import { ensureOpt } from '../studio/form.js';
@@ -21,7 +23,120 @@ function syncAutoVramUI(){
   $('autoVramSub')?.classList.toggle('off', !$('c_autoVram')?.checked);
 }
 
+// ---------- タグ補完：日本語の別名（登録・出さない一覧）。変更はすぐ保存 ----------
+function aliasRow(alias, tag, btnLabel, onClick){
+  const r = el('div', 'alias-row');
+  const b = el('button', 'ghost', btnLabel); b.type = 'button'; b.onclick = onClick;
+  r.append(el('span', 'a', alias), el('span', 'arrow', '→'), el('span', 't', tag), b);
+  return r;
+}
+async function renderAliasLists(){
+  let u;
+  try{ u = await userAliases(); }catch{ return; }
+  const added = $('c_aliasAdded'), hidden = $('c_aliasHidden');
+  added.innerHTML = ''; hidden.innerHTML = '';
+  for(const p of u.added) added.append(aliasRow(p.alias, p.tag, '消す', async () => {
+    try{ await removeAlias(p.alias, p.tag); renderAliasLists(); }catch{ toast('保存できませんでした'); }
+  }));
+  for(const p of u.hidden) hidden.append(aliasRow(p.alias, p.tag, '戻す', async () => {
+    try{ await unhideAlias(p.alias, p.tag); renderAliasLists(); }catch{ toast('保存できませんでした'); }
+  }));
+  $('c_aliasHiddenN').textContent = u.hidden.length ? `（${u.hidden.length}件）` : '（なし）';
+}
+async function submitAlias(){
+  const alias = $('c_aliasJp').value.trim();
+  let tag = $('c_aliasTag').value.trim().replace(/,\s*$/, '');
+  if(!alias){ $('c_aliasJp').focus(); return; }
+  if(!tag){ $('c_aliasTag').focus(); return; }
+  // 一覧が未読込なら読み終わるのを待つ（読み込み済み・使えないときはすぐ進む）
+  if(!tagIndexReady() && !tagIndexOff()) await new Promise(r => { loadTagIndex(r); setTimeout(r, 5000); });
+  const hit = findTag(tag);
+  if(hit) tag = hit.name;
+  else if(tagIndexReady()){ toast(`タグ「${tag}」が見つかりません（Danbooru のタグ名で入力してください）`, 3500); $('c_aliasTag').focus(); return; }
+  try{
+    await addAlias(alias, tag);
+    $('c_aliasJp').value = ''; $('c_aliasTag').value = '';
+    toast(`「${alias} → ${tag}」を登録しました`, 2000);
+    renderAliasLists();
+  }catch{ toast('保存できませんでした'); }
+}
+
+// ---------- タグ補完：タグ一覧（同梱版／取得済み）と更新 ----------
+let tagSrcTimer = null;
+const fmtMB = n => (n / 1048576).toFixed(1) + 'MB';
+function showTagSource(j){
+  const cur = j.current;
+  const now = $('c_tagSrc');
+  if(!cur){ now.textContent = j.error || 'タグ一覧がありません'; }
+  else{
+    const head = cur.src === 'download'
+      ? `取得済み（${cur.fetched_at || '?'} 取得・データは ${cur.data_date || '?'} 時点）`
+      : `同梱版（英字のみ・データは ${cur.data_date || '?'} 時点）`;
+    now.replaceChildren(head + ` ／ ${cur.count.toLocaleString()} タグ`,
+      el('br'), el('span', 'warn', cur.has_alias ? '日本語の別名：あり' : '日本語の別名：なし（右のボタンで取得できます）'));
+    if(cur.min_count_note) now.append(el('br'), el('span', 'warn', cur.min_count_note + '（それより少ないタグは右のボタンで取得できます）'));
+  }
+  const links = $('c_tagSrcLinks');
+  if(j.sources && !links.childElementCount){
+    j.sources.forEach((s, i) => {
+      const a = el('a', '', s.name); a.href = s.url; a.target = '_blank'; a.rel = 'noopener';
+      links.append(...(i ? [' / ', a] : [a]));
+    });
+  }
+  const u = j.update || {};
+  const prog = $('c_tagProg'), btn = $('c_tagUpd');
+  btn.disabled = !!u.running;
+  btn.textContent = cur?.src === 'download' ? 'タグ一覧を更新' : 'タグ一覧を取得';
+  prog.hidden = !u.running;
+  if(u.running){
+    const pct = u.total ? Math.min(100, u.done / u.total * 100) : 0;
+    prog.classList.toggle('busy', !u.total);
+    prog.querySelector('i').style.width = pct + '%';
+    prog.querySelector('span').textContent = u.step + (u.total ? `　${fmtMB(u.done)} / ${fmtMB(u.total)}` : '');
+  }
+}
+async function refreshTagSource(){
+  clearTimeout(tagSrcTimer);
+  let j;
+  try{ j = await fetch('/api/tags/source').then(r => r.json()); }catch{ return; }
+  showTagSource(j);
+  if(j.update?.running){ tagSrcTimer = setTimeout(refreshTagSource, 700); return; }
+  return j;
+}
+async function startTagUpdate(){
+  const btn = $('c_tagUpd');
+  btn.disabled = true;
+  let st;
+  try{ st = await fetch('/api/tags/update', {method: 'POST'}).then(r => r.json()); }
+  catch{ btn.disabled = false; toast('更新を始められませんでした'); return; }
+  if(!st.running && st.error){ btn.disabled = false; toast(st.error, 5000); return; }
+  // 終わるまで進み具合を出す
+  let j;
+  do{
+    await new Promise(r => setTimeout(r, 700));
+    try{ j = await fetch('/api/tags/source').then(r => r.json()); }catch{ continue; }
+    showTagSource(j);
+  }while(j?.update?.running);
+  if(j?.update?.error){ toast('タグ一覧を更新できませんでした: ' + j.update.error, 6000); return; }
+  resetTagIndex(); loadTagIndex();
+  toast('タグ一覧を更新しました', 2500);
+}
+
 export function initSettings() {
+  $('c_tagUpd').onclick = startTagUpdate;
+  $('c_aliasAdd').onclick = submitAlias;
+  for(const id of ['c_aliasJp', 'c_aliasTag']) $(id).addEventListener('keydown', e => {
+    if(e.key === 'Enter' && !e.isComposing && e.keyCode !== 229 && !document.querySelector('.ac-pop')){ e.preventDefault(); submitAlias(); }
+  });
+  attachAutocomplete($('c_aliasTag'), {sepComma: false});
+  // 補完ポップアップの「別名を登録・管理」から開く
+  window.addEventListener('hub:open-settings', e => {
+    const d = e.detail || {};
+    if(d.alias && hasJp(d.alias)) $('c_aliasJp').value = d.alias;
+    cfgTab = d.tab || 'common';
+    $('openCfg').click();
+    setTimeout(() => (d.alias ? $('c_aliasTag') : $('c_aliasJp')).focus(), 400);
+  });
   for(const b of $('cfgNav').querySelectorAll('button[data-ctab]')) b.onclick = () => setCfgTab(b.dataset.ctab);
   $('c_autoVram')?.addEventListener('change', syncAutoVramUI);
   for(const btnId of ['sysAutoCfg', 'sbAutoBtn']){
@@ -44,6 +159,8 @@ export function initSettings() {
       $('c_temp').placeholder = c.temp_dir_default ? `空欄のときは ${c.temp_dir_default} を使用` : '空欄のときは保存先フォルダ内の _temp を使用';
       $('c_nsfw').checked = nsfwOk();
       $('c_autoVram').checked = !!c.auto_vram;
+      $('c_tempOnStart').value = c.temp_on_start === 'trash' ? 'trash' : 'delete';
+      $('c_trashDays').value = c.trash_keep_days ?? 0;
       $('c_autoVramOllama').checked = c.auto_vram_ollama !== false;
       $('c_autoVramMargin').value = c.auto_vram_margin_gb ?? 2.0;
       syncAutoVramUI();
@@ -60,10 +177,18 @@ export function initSettings() {
       $('p_sdxl_vae').value = sdxl.vae_dir || '';
       $('p_anima_vae').value = anima.vae_dir || '';
       $('p_anima_te').value = anima.text_encoder_dir || '';
+      $('c_tagMin').value = c.tag_min_count ?? 50;
+      const cats = c.tag_categories || [0, 3, 4, 5];
+      for(const cb of document.querySelectorAll('.c_tagCat')) cb.checked = cats.includes(+cb.value);
+      for(const [pid, p] of [['sdxl', sdxl], ['anima', anima]]){
+        const st = p.tag_style || {};
+        $(`t_${pid}_sp`).checked = !st.underscore;
+        $(`t_${pid}_esc`).checked = st.escape !== false;
+      }
       $('c_adDir').value = c.adetailer_dir || '';
       $('c_adDirHint').textContent = c.adetailer_dirs_auto?.length
         ? `空欄時の自動検出先: ${c.adetailer_dirs_auto.join(' / ')}`
-        : 'StabilityMatrix の Models\\Adetailer や Ultralytics フォルダを自動認識します。任意のフォルダを指定することもできます。';
+        : 'StabilityMatrix の Models\\AfterDetailer や Ultralytics フォルダを自動認識します。任意のフォルダを指定することもできます。';
 
       const wfList = wfs.workflows?.length ? wfs.workflows : ['txt2img', 'anima'];
       for(const [selId, val] of [['p_sdxl_wf', sdxl.comfy_workflow || 'txt2img'], ['p_anima_wf', anima.comfy_workflow || 'anima']]){
@@ -73,6 +198,8 @@ export function initSettings() {
       }
 
       setCfgTab(cfgTab || 'common');
+      renderAliasLists();
+      refreshTagSource();
       $('cfgDlg').showModal();
     }catch{ toast('設定を読み込めません'); }
   };
@@ -81,12 +208,16 @@ export function initSettings() {
     e.preventDefault();
     if(!$('c_comfy').value.trim()){ setCfgTab('comfy'); $('c_comfy').focus(); toast('ComfyUI のURLを入力してください', 3000); return; }
     if(!$('c_ollama').value.trim()){ setCfgTab('common'); $('c_ollama').focus(); toast('Ollama のURLを入力してください', 3000); return; }
+    const tagCfg = pid => ({
+      tag_style: {underscore: !$(`t_${pid}_sp`).checked, escape: $(`t_${pid}_esc`).checked},
+    });
     const profiles = {
       sdxl: {
         checkpoint_dir: $('p_sdxl_ckpt').value.trim(),
         lora_dir: $('p_sdxl_lora').value.trim(),
         vae_dir: $('p_sdxl_vae').value.trim(),
         comfy_workflow: $('p_sdxl_wf').value || 'txt2img',
+        ...tagCfg('sdxl'),
       },
       anima: {
         checkpoint_dir: $('p_anima_ckpt').value.trim(),
@@ -94,6 +225,7 @@ export function initSettings() {
         vae_dir: $('p_anima_vae').value.trim(),
         text_encoder_dir: $('p_anima_te').value.trim(),
         comfy_workflow: $('p_anima_wf').value || 'anima',
+        ...tagCfg('anima'),
       },
     };
     try{
@@ -102,16 +234,23 @@ export function initSettings() {
         profiles, output_dir:$('c_out').value, temp_dir:$('c_temp').value, wildcards_dir:$('c_wc').value,
         adetailer_dir: $('c_adDir').value.trim(),
         auto_vram: $('c_autoVram').checked,
+        temp_on_start: $('c_tempOnStart').value,
+        trash_keep_days: Math.max(0, parseInt($('c_trashDays').value, 10) || 0),
         auto_vram_ollama: $('c_autoVramOllama').checked,
         auto_vram_margin_gb: Math.max(0, parseFloat($('c_autoVramMargin').value) || 0),
+        tag_min_count: Math.max(1, parseInt($('c_tagMin').value, 10) || 50),
+        tag_categories: [...document.querySelectorAll('.c_tagCat')].filter(cb => cb.checked).map(cb => +cb.value),
         civitai_api_key: $('c_civ').value.trim() === '' ? null : ($('c_civ').value.trim() === '-' ? '' : $('c_civ').value.trim())})});
       const j = await r.json();
       if(!r.ok) throw new Error(j.detail || r.statusText);
       if($('c_nsfw').checked !== nsfwOk()){ store.set('civNsfw', $('c_nsfw').checked); applyNsfw(); }
       $('cfgDlg').close();
-      toast(j.warnings?.length ? '保存しました（' + j.warnings.join(' / ') + '）' : '保存しました', j.warnings?.length ? 6000 : 2000);
+      const purgedMsg = j.purged ? `・期限を過ぎたボツ ${j.purged}枚を削除` : '';
+      toast(j.warnings?.length ? '保存しました' + purgedMsg + '（' + j.warnings.join(' / ') + '）' : '保存しました' + purgedMsg, j.warnings?.length ? 6000 : 2400);
+      resetTagIndex();
       await poll();
       loadCheckpoints(); loadComponents(); loadLoras().then(loadSozai); loadOptions(); loadAdModels();
+      window.dispatchEvent(new CustomEvent('hub:models-changed', { detail: { sync: true } }));
       appState.history = []; loadHistory();
       if(!$('gallery').hidden) glLoad();
     }catch(err){ toast('保存できません: ' + err.message, 5000); }

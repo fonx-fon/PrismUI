@@ -10,6 +10,8 @@
   "temp_dir": "",
   "wildcards_dir": "",
   "adetailer_dir": "",
+  "tag_min_count": 50,
+  "tag_categories": [0, 3, 4, 5],
   "profiles": {
     "sdxl": {
       "label": "SDXL",

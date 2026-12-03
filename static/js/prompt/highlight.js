@@ -1,5 +1,4 @@
 import { $ } from '../core/dom.js';
-import { acState } from './assist.js';
 import { dictNames, sz, wildExists } from './sozai-core.js';
 import { LORA_RE, known, loras } from '../studio/models.js';
 
@@ -119,7 +118,8 @@ export function adjustWeight(ta, dir, shift){
   }
   // 2) 通常タグ / 選択範囲の重み調整（±0.1、Shiftで ±0.05、1.0 で括弧解除）
   const step = shift ? 0.05 : 0.1;
-  const weightedRe = /\(([^()<>]+?):([-\d.]+)\)/g;
+  // 中身に \( \) を含んでもよい（yuuki \(sao\) など）
+  const weightedRe = /\(((?:\\.|[^()<>\\])+?):([-\d.]+)\)/g;
   for(const m of v.matchAll(weightedRe)){
     const ms = m.index, me = ms + m[0].length;
     if(ms > 0 && v[ms - 1] === '\\') continue;
@@ -134,8 +134,9 @@ export function adjustWeight(ta, dir, shift){
   // 選択範囲が空なら、カーソル位置のカンマ区切りタグを自動選択
   if(s === e){
     const stop = /[,\n<>{}\[\]()]/;
-    while(s > 0 && !stop.test(v[s - 1])) s--;
-    while(e < v.length && !stop.test(v[e])) e++;
+    const isStop = i => stop.test(v[i]) && !((v[i] === '(' || v[i] === ')') && v[i - 1] === '\\');
+    while(s > 0 && !isStop(s - 1)) s--;
+    while(e < v.length && !isStop(e)) e++;
   }
   const raw = v.slice(s, e);
   const lead = raw.match(/^\s*/)[0].length, trail = raw.match(/\s*$/)[0].length;
@@ -313,7 +314,7 @@ export function attachWeightKeys(ta){
     }
     if(!(e.ctrlKey || e.metaKey) || e.altKey) return;
     if(e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
-    if(typeof acState !== 'undefined' && acState) return;
+    // 補完ポップアップが出ていても重み調整を優先する（ポップアップは assist.js 側で閉じる）
     e.preventDefault();
     adjustWeight(ta, e.key === 'ArrowUp' ? 1 : -1, e.shiftKey);
   });

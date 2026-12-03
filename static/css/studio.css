@@ -613,6 +613,27 @@ body.resizing .stage img { pointer-events: none; }
   stroke-linejoin: round;
   display: block;
 }
+/* タグ補完の ON/OFF（ポジティブの見出し） */
+.prompt-ac {
+  flex: none;
+  height: 22px;
+  min-height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--mute);
+  font-size: 11px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.prompt-ac::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: .45; }
+.prompt-ac[aria-pressed="true"] { color: var(--acc); border-color: var(--acc-ring); background: var(--acc-soft); }
+.prompt-ac[aria-pressed="true"]::before { opacity: 1; }
+.prompt-ac:hover { border-color: var(--acc-ring); }
+.posbox.closed .prompt-ac { display: none; }
 .posbox:not(.closed) .postog small { display: none; }
 .posbox.closed { padding: 7px 12px; }
 .posbox.closed .prompt-clr,

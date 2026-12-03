@@ -2,6 +2,7 @@ import { $, copyImageToClipboard, copyText, el, isTempUrl, postJSON, relFromUrl,
 import { appState } from './state.js';
 import { acClose, openToken, tokExists, tokenAt, tryExpand } from '../prompt/assist.js';
 import { adjustWeight, findCommentAt, findTagRangeAt, replaceRange, toggleBlockComment, toggleLineComment } from '../prompt/highlight.js';
+import { llmCtxItems } from '../prompt/llm-assist.js';
 import { openPrSave } from '../prompt/presets.js';
 import { insertAt, loraByStem, sz, thumbUrl } from '../prompt/sozai-core.js';
 import { openDetail } from '../studio/detail.js';
@@ -311,9 +312,10 @@ function buildPromptCtxItems(ta, x, y, opts = {}){
         trySelect({type: 'dict', name: '', isNew: true, seed: {name: '', category: '', content: sel.trim(), memo: ''}});
       }});
     }
-    if(opts.canExpand || opts.canSavePreset){
+    if(opts.canExpand || opts.canSavePreset || opts.canLlm){
       items.push({sep: true});
       if(opts.canExpand) items.push({label: '展開を試す', action: () => tryExpand()});
+      if(opts.canLlm) items.push(llmCtxItems());
       if(opts.canSavePreset) items.push({label: 'プリセットを保存…', key: 'Ctrl+S', action: () => openPrSave(anchor)});
     }
     items.push({sep: true});
@@ -347,7 +349,7 @@ export function removeFromStageHistory(url){
       appState.shown = null;
       $('view').hidden = true; $('bGrid').hidden = true; $('bBar').hidden = true; $('stageEmpty').hidden = false;
       $('hudSummary').innerHTML = ''; $('infoText').textContent = ''; $('infoSheet').hidden = true; $('toggleInfo').classList.remove('on');
-      for(const id of ['toggleInfo','useParams','copyInfo','openImg','sendI2iBtn','sendInpaintBtn','runAdOnlyBtn']) $(id).disabled = true;
+      for(const id of ['toggleInfo','useParams','copyInfo','openImg','sendI2iBtn','runAdOnlyBtn']) $(id).disabled = true;
       syncStageTempUI();
     }
   } else if(bGridOn){
@@ -416,9 +418,8 @@ export function openGalleryCtx(x, y, it){
   openCtxMenu(x, y, [
     has && {label: 'この設定を使う', key: 'Enter', action: () => glUse(false)},
     has && {label: 'プロンプトだけ使う', action: () => glUse(true)},
-    {label: 'img2img へ送る', action: () => sendItemToI2I(it, 'img2img', true)},
-    {label: 'inpaint へ送る', action: () => sendItemToI2I(it, 'inpaint', true)},
-    {label: 'ADetailer だけ掛ける', action: () => runAdOnlyOnItem(it, true)},
+    {label: 'img2img へ送る', action: () => sendItemToI2I(it, true)},
+    {label: 'ADetailer へ送る', action: () => runAdOnlyOnItem(it, true)},
     {label: '拡大表示', key: 'Space', action: () => glOpen()},
     {sep: true},
     it.temp && {label: '通常フォルダへ保存', key: 'S', cls: 'save', action: () => glPromote()},
@@ -443,9 +444,8 @@ export function openStageCtx(x, y, h){
   openCtxMenu(x, y, [
     has && {label: 'この設定を使う', action: () => useParamsOf(p, false)},
     has && {label: 'プロンプトだけ使う', action: () => useParamsOf(p, true)},
-    rel && {label: 'img2img へ送る', action: () => sendItemToI2I({rel, temp, url: h.url, params: p}, 'img2img', false)},
-    rel && {label: 'inpaint へ送る', action: () => sendItemToI2I({rel, temp, url: h.url, params: p}, 'inpaint', false)},
-    rel && {label: 'ADetailer だけ掛ける', action: () => runAdOnlyOnItem({rel, temp, url: h.url, params: p}, false)},
+    rel && {label: 'img2img へ送る', action: () => sendItemToI2I({rel, temp, url: h.url, params: p}, false)},
+    rel && {label: 'ADetailer へ送る', action: () => runAdOnlyOnItem({rel, temp, url: h.url, params: p}, false)},
     {label: '拡大表示', action: () => { if(h.params){ showImage(h.url, h.params); renderHistory(); } openLightbox(); }},
     rel && {sep: true},
     (rel && temp) && {label: '通常フォルダへ保存', cls: 'save', action: () => promoteStageItem(h, rel)},
@@ -512,7 +512,7 @@ export function initMenus() {
       if(cur && !cur.disabled){ e.preventDefault(); e.stopPropagation(); cur.click(); }
     }
   }, true);
-  attachPromptCtx($('pos'), {canExpand: true, canSavePreset: true, sepComma: true});
+  attachPromptCtx($('pos'), {canExpand: true, canSavePreset: true, canLlm: true, sepComma: true});
   attachPromptCtx($('neg'), {canExpand: false, canSavePreset: true, sepComma: true});
   $('saveTempBtn').onclick = () => {
     if(!appState.shown?.src || !isTempUrl(appState.shown.src)) return;

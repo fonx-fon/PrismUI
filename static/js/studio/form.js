@@ -2,22 +2,29 @@ import { $, saveMode, store } from '../core/dom.js';
 import { FIELDS } from '../core/state.js';
 import { syncPromptHl } from '../prompt/highlight.js';
 import { collectAd } from './adetailer.js';
-import { collectI2I, genMode } from './i2i-canvas.js';
+import { collectI2I, effectiveGenMode, genMode } from './i2i-canvas.js';
 import { renderChips } from './models.js';
 
 // ---------- 入力の保存・復元 ----------
 export function collect(){
+  const effMode = effectiveGenMode();
   const base = {
     positive:$('pos').value, negative:$('neg').value, width:+$('w').value, height:+$('h').value,
     steps:+$('steps').value, cfg:+$('cfg').value, seed:+$('seed').value,
     sampler_name:$('sampler').value, scheduler:$('scheduler').value, batch_size:+$('bsize').value||1,
-    checkpoint:$('ckpt').value, save_mode:saveMode, mode: genMode,
+    checkpoint:$('ckpt').value, save_mode:saveMode, mode: effMode,
   };
-  if(genMode === 'img2img' || genMode === 'inpaint'){
+  if(genMode === 'img2img' || genMode === 'adetailer'){
     base.i2i = collectI2I();
   }
-  const adPayload = collectAd();
-  if(adPayload) base.adetailer = adPayload;
+  if(genMode === 'adetailer'){
+    base.batch_size = 1;
+    const adPayload = collectAd(true);
+    if(adPayload) base.adetailer = adPayload;
+  } else {
+    const adPayload = collectAd(false);
+    if(adPayload) base.adetailer = adPayload;
+  }
   return base;
 }
 export function save(){ store.set('form', Object.fromEntries(FIELDS.map(f=>[f, $(f).value]))); }

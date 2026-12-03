@@ -54,6 +54,7 @@ function applySaveMode(mode){
   if(lbl) lbl.textContent = isTemp ? '一時フォルダへ仮保存（起動時削除）' : '通常フォルダへ保存';
   const glbl = $('genLbl');
   if(glbl) glbl.textContent = isTemp ? '一時生成' : '生成';
+  window.dispatchEvent(new Event('savemodechange'));
 }
 
 // ---------- テーマ切替（Slate Dark / Warm Stone Light） ----------

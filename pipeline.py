@@ -62,18 +62,22 @@ async def execute_pipeline(
     i2i = spec.get("i2i") or {}
     ad = spec.get("adetailer") or {}
 
-    ad_units_raw = [u for u in (ad.get("units") or []) if u.get("enabled") and (u.get("model") or "").strip()]
+    ad_units_raw = [
+        (int(u.get("unit") or (idx + 1)), u)
+        for idx, u in enumerate(ad.get("units") or [])
+        if u.get("enabled") and (u.get("model") or "").strip()
+    ]
     ad_active = bool(ad.get("enabled") or mode == "adetailer") and len(ad_units_raw) > 0
     if mode == "adetailer" and not ad_active:
         raise BackendError("After Detailer の有効なユニット（検出モデル）がありません", 400)
 
     # 2段目で使う検出モデルとランタイムを先に検証（1段目を無駄に走らせないため）
-    resolved_units: list[tuple[dict, Path]] = []
+    resolved_units: list[tuple[int, dict, Path]] = []
     if ad_active:
         rt = detector.runtime_status()
         if not rt["available"]:
             raise BackendError(rt["error"] or "検出ランタイムが利用できません", 400)
-        for u in ad_units_raw:
+        for slot, u in ad_units_raw:
             mp = detector.find_model_path(u["model"], adetailer_dirs)
             if not mp:
                 raise BackendError(
@@ -81,7 +85,7 @@ async def execute_pipeline(
                     "設定の「モデル・フォルダ」で検出モデルフォルダを確認してください",
                     400,
                 )
-            resolved_units.append((u, mp))
+            resolved_units.append((slot, u, mp))
 
     warnings: list[str] = []
     stage1_results: list[tuple[Image.Image, int]] = []
@@ -285,7 +289,7 @@ async def execute_pipeline(
         if cancel_event.is_set():
             raise StepInterrupted()
 
-        before_url = i2i.get("source_url") if mode == "adetailer" else None
+        before_url = (i2i.get("source_url") or f"/api/inputs/{i2i.get('image_id')}") if mode == "adetailer" else None
         if mode != "adetailer" and keep_before in ("temp", "save"):
             before_params = {**saved_base, **stage1_params_extra, "seed": base_seed}
             before_bytes = await asyncio.to_thread(image_to_png_bytes, base_img)
@@ -299,10 +303,11 @@ async def execute_pipeline(
         cur_img = base_img
         applied_meta: list[dict] = []
         ad_combined_mask = Image.new("L", cur_img.size, 0)
+        ad_mask_layers: list[dict] = []
         has_ad_mask = False
         img_prefix = f"({img_idx + 1}/{total_imgs}) " if total_imgs > 1 else ""
 
-        for u_idx, (u, model_path) in enumerate(resolved_units):
+        for u_idx, (slot, u, model_path) in enumerate(resolved_units):
             if cancel_event.is_set():
                 raise StepInterrupted()
             short = _short_model(u["model"])
@@ -316,10 +321,6 @@ async def execute_pipeline(
                 sort_by=u.get("sort_by", "area"),
                 min_area_ratio=float(u.get("min_area_ratio", 0.001)),
             )
-            if not dets:
-                warnings.append(f"ADetailer（{short}）は対象を検出できませんでした")
-                continue
-
             u_denoise = max(0.01, min(1.0, float(u.get("denoise", 0.4))))
             u_pad = int(u.get("padding", 32))
             u_res = int(u.get("resolution", 768))
@@ -331,7 +332,34 @@ async def execute_pipeline(
             u_steps = u.get("steps")
             u_cfg = u.get("cfg")
 
+            unit_meta = {
+                "unit": slot,
+                "model": u["model"],
+                "prompt": (u.get("expanded_prompt") or u.get("prompt") or "").strip(),
+                "negative_prompt": (u.get("expanded_negative") or u.get("negative_prompt") or "").strip(),
+                "confidence": float(u.get("confidence", 0.3)),
+                "mask_dilation": u_dil,
+                "mask_blur": u_blur,
+                "denoise": u_denoise,
+                "padding": u_pad,
+                "resolution": u_res,
+                "detected": 0,
+            }
+            if not dets:
+                warnings.append(f"ADetailer（Unit {slot}: {short}）は対象を検出できませんでした")
+                ad_mask_layers.append({
+                    "unit": slot,
+                    "label": f"Unit {slot}",
+                    "model": short,
+                    "url": None,
+                    "detected": 0,
+                })
+                applied_meta.append(unit_meta)
+                continue
+
             any_applied = False
+            applied_count = 0
+            unit_mask = Image.new("L", cur_img.size, 0)
             for d_idx, det in enumerate(dets):
                 if cancel_event.is_set():
                     raise StepInterrupted()
@@ -382,28 +410,47 @@ async def execute_pipeline(
                 gen_im = await asyncio.to_thread(bytes_to_image, res2["images"][0][0])
                 cur_img = await asyncio.to_thread(stitch_crop, cur_img, gen_im, plan)
                 det_eff_mask = await asyncio.to_thread(prepare_mask, det.mask, cur_img.size, dilation=u_dil)
+                unit_mask = ImageChops.lighter(unit_mask, det_eff_mask)
                 ad_combined_mask = ImageChops.lighter(ad_combined_mask, det_eff_mask)
                 has_ad_mask = True
                 any_applied = True
+                applied_count += 1
 
             if any_applied:
-                applied_meta.append({
-                    "model": u["model"],
-                    "prompt": (u.get("expanded_prompt") or u.get("prompt") or "").strip(),
-                    "negative_prompt": (u.get("expanded_negative") or u.get("negative_prompt") or "").strip(),
-                    "confidence": float(u.get("confidence", 0.3)),
-                    "mask_dilation": u_dil,
-                    "mask_blur": u_blur,
-                    "denoise": u_denoise,
-                    "padding": u_pad,
-                    "resolution": u_res,
-                    "detected": len(dets),
+                um_info = await asyncio.to_thread(
+                    input_store.save_image,
+                    unit_mask,
+                    prefix=f"admask_u{slot}",
+                    as_mask=True,
+                )
+                ad_mask_layers.append({
+                    "unit": slot,
+                    "label": f"Unit {slot}",
+                    "model": short,
+                    "url": um_info["url"],
+                    "detected": applied_count,
                 })
+                unit_meta["detected"] = applied_count
+                applied_meta.append(unit_meta)
+            else:
+                ad_mask_layers.append({
+                    "unit": slot,
+                    "label": f"Unit {slot}",
+                    "model": short,
+                    "url": None,
+                    "detected": 0,
+                })
+                applied_meta.append(unit_meta)
 
         final_mask_url = stage1_mask_url
+        mask_layers: list[dict] = []
+        if stage1_mask_url:
+            mask_layers.append({"unit": 0, "label": "inpaint", "model": "", "url": stage1_mask_url, "detected": 1})
         if has_ad_mask:
             ad_m_info = await asyncio.to_thread(input_store.save_image, ad_combined_mask, prefix="admask", as_mask=True)
             final_mask_url = ad_m_info["url"]
+        if ad_mask_layers:
+            mask_layers.extend(ad_mask_layers)
 
         final_params = {
             **saved_base,
@@ -421,7 +468,8 @@ async def execute_pipeline(
             extra={
                 "before_url": before_url or stage1_before_url,
                 "mask_url": final_mask_url,
-                "adetailer_applied": len(applied_meta) > 0,
+                "mask_layers": mask_layers if mask_layers else None,
+                "adetailer_applied": any((m.get("detected") or 0) > 0 for m in applied_meta),
             },
         )
         saved_count += 1

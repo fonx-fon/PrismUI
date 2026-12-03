@@ -3,7 +3,7 @@ import { openStageCtx } from '../core/menus.js';
 import { A1111_SAMPLER, A1111_SCHED, appState } from '../core/state.js';
 import { restoreAdParams } from './adetailer.js';
 import { applyForm, save } from './form.js';
-import { genMode, setI2iDenoise, setInpaintStageView, syncBeforeAfterUI, syncInpaintStageUI } from './i2i-canvas.js';
+import { isInpaintActive, setI2iDenoise, setInpaintStageView, syncBeforeAfterUI, syncInpaintStageUI } from './i2i-canvas.js';
 import { browsers, markCkpt, rememberCkpt, switchProfile } from './models.js';
 
 // ---------- ステージ表示 & HUD ----------
@@ -16,7 +16,7 @@ export function syncStageTempUI(){
   btn.disabled = !isTemp;
 }
 export function showImage(src, params){
-  if(typeof setInpaintStageView === 'function' && genMode === 'inpaint' && appState.inpView === 'edit'){
+  if(typeof setInpaintStageView === 'function' && isInpaintActive() && appState.inpView === 'edit'){
     appState.inpView = 'result';
     syncInpaintStageUI();
   }
@@ -86,9 +86,13 @@ export function infoText(p){
   if(Array.isArray(p.adetailer)){
     p.adetailer.forEach((u, i) => {
       if(!u?.model) return;
-      const suf = i === 0 ? '' : (i === 1 ? ' 2nd' : (i === 2 ? ' 3rd' : ` ${i + 1}th`));
+      const slotIdx = (u.unit != null && u.unit >= 1) ? (u.unit - 1) : i;
+      const suf = slotIdx === 0 ? '' : (slotIdx === 1 ? ' 2nd' : (slotIdx === 2 ? ' 3rd' : ` ${slotIdx + 1}th`));
       kv.push([`ADetailer model${suf}`, u.model]);
+      if(u.detected === 0) kv.push([`ADetailer status${suf}`, '未検出']);
+      else if(u.detected != null) kv.push([`ADetailer detected${suf}`, u.detected]);
       if(u.prompt) kv.push([`ADetailer prompt${suf}`, JSON.stringify(u.prompt)]);
+      if(u.negative_prompt) kv.push([`ADetailer negative prompt${suf}`, JSON.stringify(u.negative_prompt)]);
       if(u.denoise != null) kv.push([`ADetailer denoising strength${suf}`, u.denoise]);
       if(u.confidence != null) kv.push([`ADetailer confidence${suf}`, u.confidence]);
     });
@@ -110,9 +114,18 @@ export function renderInfo(p){
   if(p.steps != null) sum.append(el('span', 'hud-pill', `${p.steps} st`));
   if(p.cfg != null) sum.append(el('span', 'hud-pill', `CFG ${p.cfg}`));
   if(p.denoise != null) sum.append(el('span', 'hud-pill', `Den ${p.denoise}`));
-  if(Array.isArray(p.adetailer) && p.adetailer.length) sum.append(el('span', 'hud-pill', `AD×${p.adetailer.length}`));
+  if(Array.isArray(p.adetailer) && p.adetailer.length){
+    const miss = p.adetailer.filter(u => u?.detected === 0).length;
+    const pill = el('span', 'hud-pill', miss > 0 ? `AD×${p.adetailer.length} (未検出${miss})` : `AD×${p.adetailer.length}`);
+    pill.title = p.adetailer.map((u, i) => {
+      const n = u.unit || (i + 1);
+      const st = u.detected === 0 ? '未検出' : (u.detected != null ? `${u.detected}件` : '適用');
+      return `Unit ${n} (${u.model}): ${st}`;
+    }).join('\n');
+    sum.append(pill);
+  }
   if(p.seed != null) sum.append(el('span', 'hud-pill', `Seed ${p.seed}`));
-  for(const id of ['toggleInfo','useParams','copyInfo','openImg','sendI2iBtn','sendInpaintBtn','runAdOnlyBtn']) $(id).disabled = false;
+  for(const id of ['toggleInfo','useParams','copyInfo','openImg','sendI2iBtn','runAdOnlyBtn']) $(id).disabled = false;
   syncStageTempUI();
 }
 let progErrTimer = null;

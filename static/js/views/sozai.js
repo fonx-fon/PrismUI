@@ -8,18 +8,21 @@ import { dictNames, globRe, insertAt, loadSozai, loraByStem, makeEditor, refsOf,
 import { openDetail } from '../studio/detail.js';
 import { save } from '../studio/form.js';
 import { LORA_RE, browsers, renderChips } from '../studio/models.js';
-import { cv, cvRender } from './downloads.js';
 import { glLoad } from './gallery.js';
+import { openModelsView } from './models-mgr.js';
 
 // ---------- モード切り替え ----------
-export function setMode(m){
-  for(const b of $('modeTabs').querySelectorAll('button[data-mode]')) b.classList.toggle('on', b.dataset.mode === m);
-  document.body.classList.toggle('mode-sozai', m === 'sozai'); $('sozai').hidden = m !== 'sozai';
-  document.body.classList.toggle('mode-gallery', m === 'gallery'); $('gallery').hidden = m !== 'gallery';
-  document.body.classList.toggle('mode-dl', m === 'dl'); $('dlv').hidden = m !== 'dl';
-  if(m === 'dl'){ cvRender(); if(!cv.model) setTimeout(() => $('cvUrl').focus(), 0); }
-  if(m === 'sozai'){ renderSzTree(); if(!appState.szSel) renderSzEmpty(); }
-  if(m === 'gallery') glLoad(true);
+export function setMode(m, opts = null){
+  const eff = m === 'dl' ? 'models' : m;
+  for(const b of $('modeTabs').querySelectorAll('button[data-mode]')) b.classList.toggle('on', b.dataset.mode === eff);
+  document.body.classList.toggle('mode-sozai', eff === 'sozai'); $('sozai').hidden = eff !== 'sozai';
+  document.body.classList.toggle('mode-gallery', eff === 'gallery'); $('gallery').hidden = eff !== 'gallery';
+  document.body.classList.toggle('mode-models', eff === 'models'); $('modelsView').hidden = eff !== 'models';
+  document.body.classList.toggle('mode-llm', eff === 'llm'); $('llmView').hidden = eff !== 'llm';
+  window.dispatchEvent(new CustomEvent('modechange', {detail: eff}));
+  if(eff === 'models') openModelsView(m === 'dl' ? 'dl' : (opts?.sub ?? null), opts?.target ?? null);
+  if(eff === 'sozai'){ renderSzTree(); if(!appState.szSel) renderSzEmpty(); }
+  if(eff === 'gallery') glLoad(true);
 }
 
 // ---------- 素材タブ ----------
@@ -690,6 +693,7 @@ export function renderSzRight(type, name, text, previewText){
 
 export function initSozaiView() {
   for(const b of $('modeTabs').querySelectorAll('button[data-mode]')) b.onclick = () => setMode(b.dataset.mode);
+  window.addEventListener('hub:open-model-mgr', e => setMode('models', { sub: 'list', target: e.detail || null }));
 
   $('szQ').addEventListener('input', renderSzTree);
   for(const b of $('szFilter').querySelectorAll('button[data-flt]')){

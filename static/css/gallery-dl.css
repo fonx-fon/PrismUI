@@ -62,6 +62,13 @@
 .gi:hover { transform: translateY(-2px); border-color: rgb(255 255 255 / .24); }
 .gi img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .gi.on { border-color: var(--acc); box-shadow: 0 0 0 3px var(--acc-soft); }
+.gi-left { position: absolute; left: 6px; bottom: 6px; padding: 1px 7px; border-radius: 99px; font: 600 10.5px var(--sans); color: #e8ecf4; background: rgb(16 18 22 / .78); border: 1px solid rgb(255 255 255 / .14); pointer-events: none; }
+.gi-left.soon { color: #ffd9a0; border-color: rgb(240 179 90 / .55); }
+.cf-row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; }
+.cf-row2 > small { grid-column: 1 / -1; }
+.cf-row2 > div { display: flex; flex-direction: column; gap: 4px; }
+.cf-days { display: flex; align-items: center; gap: 6px; }
+.cf-days input { width: 90px; }
 #glMore { margin: 0 16px 18px; min-height: 36px; color: var(--hud-ink); }
 
 .glr { border-left: 1px solid var(--line); padding: 14px; display: flex; flex-direction: column; gap: 10px; background: var(--surface); }
@@ -74,9 +81,7 @@
 .glr button.danger:hover { background: rgb(242 109 125 / .18); border-color: var(--err); }
 .glr pre { margin: 0; font: 12px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; background: var(--bg); border: 1px solid var(--line); padding: 9px 11px; border-radius: 9px; }
 
-/* ---------- ダウンロード（Civitai） ---------- */
-body.mode-dl .app { display: none !important; }
-body.mode-dl .ckpt-bar, body.mode-dl .seg-group { display: none; }
+/* ---------- ダウンロード（Civitai・モデル管理タブ内サブビュー） ---------- */
 .tabs .tbadge { font: 600 10px var(--mono); background: var(--acc); color: #fff; border-radius: 99px; padding: 0 6px; margin-left: 5px; line-height: 16px; }
 /* 一覧は右端に固定。本体は残りの幅の中で中央に（幅は最大 1400px） */
 .cv { --cvpad: max(24px, calc((100% - 1400px) / 2)); display: grid; grid-template-columns: minmax(0, 1fr) 360px; min-height: 0; background: var(--surface); }

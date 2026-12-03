@@ -28,6 +28,7 @@ export async function glLoad(keep){
   let r; try{ r = await (await fetch(glQuery(0))).json(); }catch{ toast('一覧を読めません'); return; }
   gl.items = r.items; gl.total = r.total;
   if(r.counts) gl.counts = r.counts;
+  gl.keepDays = r.trash_keep_days || 0;
   glFacets(r); glRenderGrid();
   const i = keepRel ? gl.items.findIndex(x => x.rel === keepRel) : -1;
   glSelect(i >= 0 ? i : (gl.items.length ? 0 : -1), i >= 0 ? 'nearest' : 'start');
@@ -79,6 +80,13 @@ function glFacets(r){
   glScopeCounts();
   glCount();
 }
+// ボツ箱の自動削除までの残り（生成日基準）
+function trashLeft(it){
+  if(!it?.trash || !gl.keepDays) return null;
+  const days = gl.keepDays - (Date.now() - it.t) / 86400000;
+  if(days <= 1) return {text: 'まもなく削除', soon: true, days};
+  return {text: `あと${Math.floor(days)}日`, soon: days <= 3, days};
+}
 function glRenderGrid(){
   const g = $('glGrid'); g.innerHTML = '';
   if(!gl.items.length){
@@ -89,6 +97,8 @@ function glRenderGrid(){
     const d = el('div', 'gi' + (i === gl.sel ? ' on' : '')); d.dataset.i = i;
     const im = el('img'); im.loading = 'lazy'; im.src = it.thumb; im.alt = '';
     d.append(im);
+    const left = trashLeft(it);
+    if(left) d.append(el('span', 'gi-left' + (left.soon ? ' soon' : ''), left.text));
     d.onclick = () => glSelect(i, 'nearest');
     d.ondblclick = () => glOpen();
     d.oncontextmenu = e => { e.preventDefault(); if(gl.sel !== i) glSelect(i, null); openGalleryCtx(e.clientX, e.clientY, gl.items[i]); };
@@ -112,7 +122,8 @@ function glRenderSide(){
   const im = el('img'); im.src = it.url; im.alt = ''; im.onclick = glOpen;
   im.oncontextmenu = e => { e.preventDefault(); openGalleryCtx(e.clientX, e.clientY, it); };
   const label = it.temp ? `[一時保存] ${it.rel}` : it.rel;
-  const meta = el('div', 'meta', `${new Date(it.t).toLocaleString()} · ${it.w}×${it.h}` + (p.seed != null ? ` · Seed ${p.seed}` : '') + `\n${label}`);
+  const left = trashLeft(it);
+  const meta = el('div', 'meta', `${new Date(it.t).toLocaleString()} · ${it.w}×${it.h}` + (p.seed != null ? ` · Seed ${p.seed}` : '') + (left ? ` · 自動削除まで${left.text.replace('あと', '')}` : '') + `\n${label}`);
   const row = el('div', 'btnrow');
   const btn = (label, fn, cls, title) => { const b = el('button', cls, label); b.type = 'button'; b.onclick = fn; if(title) b.title = title; row.append(b); return b; };
   if(it.temp){
@@ -125,9 +136,8 @@ function glRenderSide(){
   }
   const has = !!(p.positive || p.steps);
   if(has){ btn('この設定を使う', () => glUse(false), 'go', 'Enter'); btn('プロンプトだけ', () => glUse(true)); }
-  btn('img2imgへ', () => sendItemToI2I(it, 'img2img', true));
-  btn('inpaintへ', () => sendItemToI2I(it, 'inpaint', true));
-  btn('AD単発', () => runAdOnlyOnItem(it, true), null, 'この画像に After Detailer だけ掛ける');
+  btn('img2imgへ', () => sendItemToI2I(it, true));
+  btn('ADetailerへ', () => runAdOnlyOnItem(it, true), null, 'この画像を ADetailer の対象にセットする');
   btn('フォルダで開く', () => postJSON('/api/gallery/reveal', {rel:it.rel, temp:!!it.temp}), 'ghost');
   const pre = el('pre', null, has ? infoText(p) : '（生成パラメータが入っていない画像です）');
   box.append(im, meta, row, pre);
@@ -226,7 +236,7 @@ export function initGallery() {
               appState.shown = null;
               $('view').hidden = true; $('bGrid').hidden = true; $('bBar').hidden = true; $('stageEmpty').hidden = false;
               $('hudSummary').innerHTML = ''; $('infoText').textContent = ''; $('infoSheet').hidden = true; $('toggleInfo').classList.remove('on');
-              for(const id of ['toggleInfo','useParams','copyInfo','openImg','sendI2iBtn','sendInpaintBtn','runAdOnlyBtn']) $(id).disabled = true;
+              for(const id of ['toggleInfo','useParams','copyInfo','openImg','sendI2iBtn','runAdOnlyBtn']) $(id).disabled = true;
               syncStageTempUI();
             }
           }

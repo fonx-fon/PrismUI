@@ -1,4 +1,4 @@
-import { $, el, toast } from '../core/dom.js';
+import { $, askConfirm, el, toast } from '../core/dom.js';
 import { appState } from '../core/state.js';
 import { addToPrompt, civModelUrl, isAdult, nsfwOk } from '../studio/detail.js';
 import { loadCheckpoints, loadComponents, loadLoras } from '../studio/models.js';
@@ -170,13 +170,22 @@ export function cvRender(){
   const desc = [v?.description && v.description.trim() ? '【このバージョン】\n' + v.description.trim() : '', m.description?.trim()].filter(Boolean).join('\n\n');
   if(desc){ const dd = el('div', 'cvcard'); dd.append(el('h3', null, '説明')); const t = el('div', 'desc', desc); t.style.maxHeight = '420px'; dd.append(t); B.append(dd); }
 }
-async function cvDownload(v, f, btn){
+async function cvDownload(v, f, btn, forceOverwrite = false){
   btn.disabled = true;
   try{
     const r = await fetch('/api/downloads', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({
-      version_id: v.id, file_id: f.id, profile: cv.profile, kind: cvKind(f), subdir: cv.sub.trim(), filename: cv.name.trim(), overwrite: cv.armed, host: cv.model?.host || null})});
+      version_id: v.id, file_id: f.id, profile: cv.profile, kind: cvKind(f), subdir: cv.sub.trim(), filename: cv.name.trim(), overwrite: forceOverwrite || cv.armed, host: cv.model?.host || null})});
     const j = await r.json();
-    if(r.status === 409 && /もうあります/.test(j.detail || '')){ cv.armed = true; btn.classList.add('armed'); btn.textContent = '上書きしてダウンロード'; toast(j.detail + '（もう一度押すと上書き）', 4000); return; }
+    if(r.status === 409 && /もうあります/.test(j.detail || '') && !forceOverwrite){
+      btn.disabled = false;
+      const ok = await askConfirm({
+        title: '既存ファイルを上書き',
+        message: `${j.detail}\n\n既存のモデルファイルを上書きしてダウンロードしますか？\nこの操作は元に戻せません。`,
+        okLabel: '上書きしてダウンロード',
+      });
+      if(ok) await cvDownload(v, f, btn, true);
+      return;
+    }
     if(!r.ok) throw new Error(j.detail || r.statusText);
     cv.armed = false; dlUpdate(j); toast('ダウンロードを始めました: ' + j.name, 2000);
   }catch(e){ toast('ダウンロードできません: ' + e.message, 6000); }
@@ -196,10 +205,12 @@ function dlFinished(t){
   toast('ダウンロードしました: ' + t.name, 3500);
   if(cv.model && t.version_id){ (cv.model.installed[t.version_id] ||= []).push(t.name); if(!$('dlv').hidden) cvRender(); }
   if(t.profile === appState.curProfile){ if(t.kind === 'ckpt') loadCheckpoints(); else if(t.kind === 'lora') loadLoras(); else loadComponents(); }
+  window.dispatchEvent(new CustomEvent('hub:models-changed', { detail: t }));
 }
 export function dlRender(){
   const n = dl.tasks.filter(dlActive).length;
   $('dlBadge').hidden = !n; $('dlBadge').textContent = n;
+  const mb = $('mmDlBadge'); if(mb){ mb.hidden = !n; mb.textContent = n; }
   $('cvqCnt').textContent = dl.tasks.length ? `${n ? n + '件進行中 · ' : ''}${dl.tasks.length}件` : '';
   $('cvqClear').hidden = !dl.tasks.some(t => !dlActive(t));
   const L = $('cvqList'); L.innerHTML = '';

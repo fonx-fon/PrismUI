@@ -1,7 +1,7 @@
-import { $, isTempUrl, relFromUrl, store, toast } from '../core/dom.js';
-import { pick } from '../core/menus.js';
+import { $, el, isTempUrl, relFromUrl, saveMode, store, toast } from '../core/dom.js';
+import { closePop } from '../core/menus.js';
 import { appState } from '../core/state.js';
-import { adState } from './adetailer.js';
+import { adState, loadAdModels } from './adetailer.js';
 import { setSubPane } from './models.js';
 import { generate } from './queue.js';
 import { bGridOn, clearProgressErr, openLb, openLightbox } from './stage.js';
@@ -15,11 +15,13 @@ export let genMode = 'txt2img';
 const i2iState = {
   imageId: null,
   imageUrl: '',
+  sourceUrl: '',
   width: 0,
   height: 0,
   denoise: 0.55,
   sizeMode: 'match',
   scale: 1.5,
+  maskEnabled: false,
   onlyMasked: true,
   padding: 32,
   resolution: 1024,
@@ -31,13 +33,23 @@ const i2iState = {
   hasMask: false,
 };
 
+export function isInpaintActive(){
+  return genMode === 'img2img' && i2iState.maskEnabled;
+}
+export function effectiveGenMode(){
+  return isInpaintActive() ? 'inpaint' : genMode;
+}
+
 const MASK_UNDO_MAX = 20;
 let maskUndoStack = [];
 let inpTool = 'brush';
 let inpBrushSize = 44;
 let maskColor = store.get('maskColor', '#6584ff');
 let maskOpacity = Math.max(0.15, Math.min(0.9, +store.get('maskOpacity', 0.55) || 0.55));
+let maskHidden = false;
+let maskHoldHide = false;
 let maskDrawing = false;
+let maskDrawErase = false;
 let maskLastPt = null;
 
 function hexToRgb(hex){
@@ -56,13 +68,22 @@ function recolorMaskCanvas(){
   ctx.restore();
 }
 export function syncMaskStyleUI(){
-  $('maskCanvas').style.opacity = String(maskOpacity);
+  const isHid = maskHidden || maskHoldHide;
+  $('maskCanvas').style.opacity = isHid ? '0' : String(maskOpacity);
   const pct = Math.round(maskOpacity * 100);
   $('inpMaskOp').value = pct;
   $('inpMaskOpVal').textContent = pct + '%';
   for(const b of $('maskSwatches').querySelectorAll('button')){
     b.classList.toggle('on', b.dataset.col.toLowerCase() === maskColor.toLowerCase());
   }
+  const visBtn = $('inpMaskVis');
+  if(visBtn){
+    visBtn.classList.toggle('off', isHid);
+    visBtn.setAttribute('aria-pressed', String(isHid));
+    $('inpEyeOn').hidden = isHid;
+    $('inpEyeOff').hidden = !isHid;
+  }
+  if(maskHoldHide) $('brushCursor').hidden = true;
   if(typeof syncBeforeAfterUI === 'function') syncBeforeAfterUI();
 }
 
@@ -79,6 +100,7 @@ export function setI2iDenoise(v, fromNumInput){
 export function collectI2I(){
   return {
     image_id: i2iState.imageId,
+    source_url: i2iState.sourceUrl || null,
     mask_id: i2iState.maskId,
     denoise: i2iState.denoise,
     size_mode: i2iState.sizeMode,
@@ -92,17 +114,33 @@ export function collectI2I(){
   };
 }
 
+export function updateGenButtonLabel(){
+  const glbl = $('genLbl');
+  if(!glbl) return;
+  const isTemp = saveMode === 'temp';
+  const m = effectiveGenMode();
+  if(m === 'adetailer') glbl.textContent = isTemp ? 'ADetailer 一時実行' : 'ADetailer 実行';
+  else if(m === 'inpaint') glbl.textContent = isTemp ? 'inpaint 一時生成' : 'inpaint 生成';
+  else if(m === 'img2img') glbl.textContent = isTemp ? 'img2img 一時生成' : 'img2img 生成';
+  else glbl.textContent = isTemp ? '一時生成' : '生成';
+}
 
 export function updatePipelineUI(){
   const active = adState.units.filter(u => u.enabled && u.model);
-  const onCount = adState.enabled ? active.length : 0;
+  const isAdOnly = genMode === 'adetailer';
+  const onCount = (adState.enabled || isAdOnly) ? active.length : 0;
   $('adBadge').textContent = String(onCount);
   $('adBadge').hidden = onCount === 0;
 
   const tag = $('pipeTag');
-  if(genMode !== 'txt2img' || onCount > 0){
-    const short = s => s.replace(/\\/g, '/').split('/').pop().replace(/\.(pt|onnx)$/i, '').replace(/_yolov\d+[a-z0-9-]*/i, '');
-    const parts = [genMode];
+  const effMode = effectiveGenMode();
+  const short = s => s.replace(/\\/g, '/').split('/').pop().replace(/\.(pt|onnx)$/i, '').replace(/_yolov\d+[a-z0-9-]*/i, '');
+  if(isAdOnly){
+    tag.textContent = active.length ? ('ADetailer(' + active.map(u => short(u.model) || '検出').join('・') + ')') : 'ADetailer（Unit未選択）';
+    tag.title = tag.textContent;
+    tag.hidden = false;
+  } else if(effMode !== 'txt2img' || onCount > 0){
+    const parts = [effMode];
     if(onCount > 0) parts.push('AD(' + active.map(u => short(u.model) || '検出').join('・') + ')');
     tag.textContent = parts.join(' → ');
     tag.title = tag.textContent;
@@ -110,20 +148,69 @@ export function updatePipelineUI(){
   } else {
     tag.hidden = true;
   }
+  updateGenButtonLabel();
+}
+
+function setMaskEnabled(enabled){
+  clearProgressErr();
+  i2iState.maskEnabled = !!enabled;
+  const chk = $('i2iMaskEnabled');
+  if(chk) chk.checked = i2iState.maskEnabled;
+  const isInp = isInpaintActive();
+  $('i2iInpaintOpts').hidden = !isInp;
+  $('i2iTitle').textContent = isInp ? '入力画像・マスク（inpaint）' : '入力画像（img2img）';
+  if(isInp){
+    appState.inpView = 'edit';
+  }
+  syncInpaintStageUI();
+  updatePipelineUI();
 }
 
 function setGenMode(mode){
   clearProgressErr();
-  genMode = ['txt2img', 'img2img', 'inpaint'].includes(mode) ? mode : 'txt2img';
+  const prevMode = genMode;
+  if(mode === 'inpaint'){
+    genMode = 'img2img';
+    i2iState.maskEnabled = true;
+  } else if(mode === 'adetailer'){
+    genMode = 'adetailer';
+  } else {
+    genMode = mode === 'img2img' ? 'img2img' : 'txt2img';
+  }
   for(const b of $('wfTabs').querySelectorAll('button')){
     b.classList.toggle('on', b.dataset.wf === genMode);
   }
-  const isI2I = genMode !== 'txt2img';
-  $('i2iCard').hidden = !isI2I;
-  $('i2iInpaintOpts').hidden = genMode !== 'inpaint';
-  $('i2iTitle').textContent = genMode === 'inpaint' ? '入力画像・マスク（inpaint）' : '入力画像（img2img）';
-  if(genMode === 'inpaint'){
+  const isAd = genMode === 'adetailer';
+  const isI2I = genMode === 'img2img';
+  $('deck').classList.toggle('ad-mode', isAd);
+  $('i2iCard').hidden = !(isI2I || isAd);
+  $('i2iFields').hidden = isAd;
+  $('i2iAdHint').hidden = !isAd;
+  $('i2iMaskHead').hidden = isAd;
+
+  const chk = $('i2iMaskEnabled');
+  if(chk) chk.checked = i2iState.maskEnabled;
+  const isInp = isInpaintActive();
+  $('i2iInpaintOpts').hidden = !isInp;
+  $('i2iTitle').textContent = isAd
+    ? '対象画像（ADetailer）'
+    : (isInp ? '入力画像・マスク（inpaint）' : '入力画像（img2img）');
+  if(isInp){
     appState.inpView = 'edit';
+  }
+  if(isAd){
+    setSubPane('ad');
+    if(!i2iState.imageId && appState.shown?.src){
+      const h = appState.history.find(x => x.url === appState.shown.src) || {url: appState.shown.src, rel: relFromUrl(appState.shown.src), temp: isTempUrl(appState.shown.src), params: appState.shown.params};
+      const rel = h.rel || relFromUrl(h.url);
+      if(rel){
+        registerGalleryAsInput(rel, !!h.temp || isTempUrl(h.url))
+          .then(info => { if(genMode === 'adetailer' && !i2iState.imageId) setI2IImage(info, h.url); })
+          .catch(() => {});
+      }
+    }
+  } else if(prevMode === 'adetailer' && $('pane-ad').classList.contains('on')){
+    setSubPane('gen');
   }
   syncInpaintStageUI();
   updatePipelineUI();
@@ -135,12 +222,12 @@ export function setInpaintStageView(v){
 }
 
 export function syncInpaintStageUI(){
-  const isInp = genMode === 'inpaint';
+  const isInp = isInpaintActive();
   $('inpBar').hidden = !isInp;
   const editing = isInp && appState.inpView === 'edit';
   $('inpViewEdit').classList.toggle('on', editing);
   $('inpViewRes').classList.toggle('on', !editing);
-  for(const id of ['inpDrawSep', 'inpToolSeg', 'inpSizeWrap', 'inpStyleSep', 'maskSwatches', 'inpOpWrap', 'inpUndo', 'inpClear', 'inpAutoMask', 'inpZoomSep', 'inpZoomGrp']){
+  for(const id of ['inpDrawSep', 'inpToolSeg', 'inpSizeWrap', 'inpStyleSep', 'maskSwatches', 'inpOpWrap', 'inpMaskVis', 'inpUndo', 'inpClear', 'inpAutoMask', 'inpZoomSep', 'inpZoomGrp']){
     $(id).hidden = !editing;
   }
   $('inpStage').hidden = !editing;
@@ -155,6 +242,7 @@ export function syncInpaintStageUI(){
     const hasImg = !!i2iState.imageId;
     $('inpEmptyNote').hidden = hasImg;
     $('inpCanvasWrap').hidden = !hasImg;
+    if(hasImg) requestAnimationFrame(fitInpCanvasWrap);
   } else {
     const hasResult = !!(appState.shown?.src || ($('view').src && !$('view').src.endsWith(location.pathname)));
     $('view').hidden = !hasResult || bGridOn;
@@ -169,7 +257,7 @@ export function syncMaskButtons(){
   $('inpToolErase').classList.toggle('on', inpTool === 'erase');
   $('inpToolPan').classList.toggle('on', inpTool === 'pan');
   $('inpUndo').disabled = maskUndoStack.length === 0;
-  $('inpAutoMask').disabled = !i2iState.imageId || !adState.models.length || !adState.runtime.available;
+  $('inpAutoMask').disabled = !i2iState.imageId;
   if(typeof syncPanCursor === 'function') syncPanCursor();
 }
 
@@ -223,10 +311,24 @@ function checkMaskHasPixels(){
   return false;
 }
 
-function setI2IImage(info){
+function fitInpCanvasWrap(){
+  const st = $('inpStage'), wrap = $('inpCanvasWrap');
+  if(!st || st.hidden || !wrap || wrap.hidden) return;
+  const w = i2iState.width || $('inpImg').naturalWidth;
+  const h = i2iState.height || $('inpImg').naturalHeight;
+  if(!w || !h) return;
+  const availW = Math.max(64, st.clientWidth - 32);
+  const availH = Math.max(64, st.clientHeight - 24);
+  const s = Math.min(availW / w, availH / h);
+  wrap.style.width = Math.max(1, Math.floor(w * s)) + 'px';
+  wrap.style.height = Math.max(1, Math.floor(h * s)) + 'px';
+}
+
+function setI2IImage(info, sourceUrl = ''){
   clearProgressErr();
   i2iState.imageId = info.id;
   i2iState.imageUrl = info.url;
+  i2iState.sourceUrl = sourceUrl || '';
   i2iState.width = info.width;
   i2iState.height = info.height;
   $('i2iThumbImg').src = info.url;
@@ -244,6 +346,7 @@ function setI2IImage(info){
 function clearI2IImage(){
   i2iState.imageId = null;
   i2iState.imageUrl = '';
+  i2iState.sourceUrl = '';
   i2iState.width = 0;
   i2iState.height = 0;
   i2iState.maskId = null;
@@ -266,7 +369,7 @@ export async function uploadInputFile(file){
     const r = await fetch('/api/inputs', {method:'POST', headers:{'Content-Type': file.type || 'application/octet-stream'}, body: buf});
     const j = await r.json().catch(() => ({}));
     if(!r.ok) throw new Error(j.detail || r.statusText);
-    setI2IImage(j);
+    setI2IImage(j, '');
     toast(`入力画像をセットしました（${j.width}×${j.height}）`, 1800);
   }catch(e){ toast('入力画像の読み込みに失敗しました: ' + e.message, 5000); }
 }
@@ -282,7 +385,7 @@ async function registerGalleryAsInput(rel, temp){
   return j;
 }
 
-export async function sendItemToI2I(item, targetMode, switchToStudio){
+export async function sendItemToI2I(item, switchToStudio){
   if(!item) return;
   const rel = item.rel || relFromUrl(item.url);
   if(!rel){ toast('この画像は送信できません', 2500); return; }
@@ -290,49 +393,25 @@ export async function sendItemToI2I(item, targetMode, switchToStudio){
   try{
     const info = await registerGalleryAsInput(rel, temp);
     if(switchToStudio) setMode('gen');
-    setGenMode(targetMode);
-    setI2IImage(info);
-    if(targetMode === 'inpaint') setInpaintStageView('edit');
-    toast(`${targetMode} の入力にセットしました`, 1800);
+    setGenMode('img2img');
+    setI2IImage(info, item.url);
+    if(i2iState.maskEnabled) setInpaintStageView('edit');
+    toast('img2img の入力にセットしました', 1800);
   }catch(e){ toast('送信できませんでした: ' + e.message, 5000); }
 }
 
 export async function runAdOnlyOnItem(item, switchToStudio){
   if(!item) return;
-  const active = adState.units.filter(u => u.enabled && u.model);
-  if(!active.length){
-    if(switchToStudio) setMode('gen');
-    setSubPane('ad');
-    toast('ADetailer タブで検出モデルを有効にしてください', 3500);
-    return;
-  }
   const rel = item.rel || relFromUrl(item.url);
-  if(!rel){ toast('この画像には実行できません', 2500); return; }
+  if(!rel){ toast('この画像は送信できません', 2500); return; }
   const temp = !!item.temp || isTempUrl(item.url);
   try{
     const info = await registerGalleryAsInput(rel, temp);
     if(switchToStudio) setMode('gen');
-    const p = item.params || {};
-    await generate({
-      mode: 'adetailer',
-      count: 1,
-      batch_size: 1,
-      width: info.width,
-      height: info.height,
-      seed: p.seed != null ? p.seed : +$('seed').value,
-      i2i: {image_id: info.id, source_url: item.url},
-      adetailer: {
-        enabled: true,
-        engine: 'hub',
-        keep_before: 'none',
-        units: adState.units.map(u => ({
-          ...u,
-          steps: u.steps === '' || u.steps == null ? null : +u.steps,
-          cfg: u.cfg === '' || u.cfg == null ? null : +u.cfg,
-        })),
-      },
-    });
-  }catch(e){ toast('ADetailer 実行エラー: ' + e.message, 5000); }
+    setGenMode('adetailer');
+    setI2IImage(info, item.url);
+    toast('ADetailer の対象画像にセットしました', 1800);
+  }catch(e){ toast('送信できませんでした: ' + e.message, 5000); }
 }
 
 export async function ensureUploadedMask(){
@@ -372,7 +451,7 @@ function isPanMode(e){
   return inpTool === 'pan' || inpSpaceDown || inpCtrlDown || !!(e && e.ctrlKey);
 }
 function syncPanCursor(){
-  const ready = genMode === 'inpaint' && appState.inpView === 'edit' && !!i2iState.imageId && isPanMode(null);
+  const ready = isInpaintActive() && appState.inpView === 'edit' && !!i2iState.imageId && isPanMode(null);
   $('inpStage').classList.toggle('pan-ready', ready);
   if(ready) $('brushCursor').hidden = true;
 }
@@ -401,15 +480,16 @@ function zoomInpAt(nextZoom, clientX, clientY){
   inpZoom = clamped;
   applyInpTransform();
 }
-function updateBrushCursor(e){
+function updateBrushCursor(e, forceShow = false){
   const cur = $('brushCursor');
-  if(isPanMode(e) || inpPanning || genMode !== 'inpaint' || appState.inpView !== 'edit' || !i2iState.imageId){
+  const hideByPan = !forceShow && !(maskDrawing && maskDrawErase) && (isPanMode(e) || inpPanning);
+  if(hideByPan || maskHoldHide || !isInpaintActive() || appState.inpView !== 'edit' || !i2iState.imageId){
     cur.hidden = true;
     return;
   }
   cur.style.width = inpBrushSize + 'px';
   cur.style.height = inpBrushSize + 'px';
-  cur.classList.toggle('erase', inpTool === 'erase');
+  cur.classList.toggle('erase', inpTool === 'erase' || (maskDrawing && maskDrawErase));
   if(e){
     cur.style.left = e.clientX + 'px';
     cur.style.top = e.clientY + 'px';
@@ -426,19 +506,30 @@ const endPan = () => {
 // 元画像 ⇄ 生成後 ⇄ 並べて比較 & マスク重ね表示
 let baMode = 'after';        // 'after' | 'before' | 'split'
 let baShowMask = false;
+const baHiddenUnits = new Set();
 const maskOverlayCache = new Map();
+let ovReqId = 0;
+
+const UNIT_MASK_COLORS = {
+  1: '#5b8cff', // Unit 1: 青
+  2: '#34d399', // Unit 2: 緑
+  3: '#fbbf24', // Unit 3: 黄
+  4: '#f472b6', // Unit 4: 桃
+};
+function layerColor(layer){
+  return UNIT_MASK_COLORS[layer?.unit] || maskColor;
+}
 
 function currentHistoryItem(){
   return appState.shown?.src ? appState.history.find(h => h.url === appState.shown.src) : null;
 }
 
-async function getColoredMaskUrl(maskUrl){
-  if(!maskUrl) return null;
-  const cacheKey = `${maskUrl}|${maskColor}|${maskOpacity.toFixed(2)}`;
-  if(maskOverlayCache.has(cacheKey)) return maskOverlayCache.get(cacheKey);
+function loadImg(url){
   const im = new Image();
-  await new Promise((res, rej) => { im.onload = res; im.onerror = rej; im.src = maskUrl; });
-  const w = im.naturalWidth || im.width, h = im.naturalHeight || im.height;
+  return new Promise((res, rej) => { im.onload = () => res(im); im.onerror = rej; im.src = url; });
+}
+
+function renderColoredMaskCanvas(im, hexColor, w, h){
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
   const ctx = c.getContext('2d');
@@ -449,7 +540,7 @@ async function getColoredMaskUrl(maskUrl){
   for(let i = 0, p = 0; i < d.length; i += 4, p++){
     on[p] = d[i] > 24 ? 1 : 0;
   }
-  const [mr, mg, mb] = hexToRgb(maskColor);
+  const [mr, mg, mb] = hexToRgb(hexColor);
   const fillA = Math.round(255 * Math.max(0.12, Math.min(0.85, maskOpacity * 0.72)));
   const edgeR = Math.max(1, Math.round(Math.min(w, h) / 360));
   for(let y = 0; y < h; y++){
@@ -463,14 +554,31 @@ async function getColoredMaskUrl(maskUrl){
         isEdge = !on[p - edgeR] || !on[p + edgeR] || !on[p - edgeR * w] || !on[p + edgeR * w];
       }
       if(isEdge){
-        d[idx] = Math.min(255, mr + 30); d[idx + 1] = Math.min(255, mg + 30); d[idx + 2] = Math.min(255, mb + 30); d[idx + 3] = 238;
+        d[idx] = Math.min(255, mr + 30); d[idx + 1] = Math.min(255, mg + 30); d[idx + 2] = Math.min(255, mb + 30); d[idx + 3] = 242;
       } else {
         d[idx] = mr; d[idx + 1] = mg; d[idx + 2] = mb; d[idx + 3] = fillA;
       }
     }
   }
   ctx.putImageData(idata, 0, 0);
-  const dataUrl = c.toDataURL('image/png');
+  return c;
+}
+
+async function getColoredLayersUrl(layers){
+  if(!layers || !layers.length) return null;
+  const cacheKey = layers.map(l => `${l.unit}:${l.url}:${layerColor(l)}`).join('|') + '|' + maskOpacity.toFixed(2);
+  if(maskOverlayCache.has(cacheKey)) return maskOverlayCache.get(cacheKey);
+  const imgs = await Promise.all(layers.map(l => loadImg(l.url)));
+  const w = imgs[0].naturalWidth || imgs[0].width;
+  const h = imgs[0].naturalHeight || imgs[0].height;
+  const out = document.createElement('canvas');
+  out.width = w; out.height = h;
+  const ctx = out.getContext('2d');
+  for(let i = 0; i < layers.length; i++){
+    const lc = renderColoredMaskCanvas(imgs[i], layerColor(layers[i]), w, h);
+    ctx.drawImage(lc, 0, 0);
+  }
+  const dataUrl = out.toDataURL('image/png');
   if(maskOverlayCache.size > 30) maskOverlayCache.clear();
   maskOverlayCache.set(cacheKey, dataUrl);
   return dataUrl;
@@ -485,17 +593,75 @@ function syncViewMaskRect(){
   ov.style.height = v.offsetHeight + 'px';
 }
 
-async function applyMaskOverlay(maskUrl){
+function buildEffectiveLayers(h){
+  if(!h) return [];
+  if(h.maskLayers && h.maskLayers.length) return h.maskLayers;
+  const ad = Array.isArray(h.params?.adetailer) ? h.params.adetailer : [];
+  const miss = ad
+    .filter(u => u?.model && u.detected === 0)
+    .map((u, i) => ({
+      unit: u.unit || (i + 1),
+      label: `Unit ${u.unit || (i + 1)}`,
+      model: String(u.model).replace(/\\/g, '/').split('/').pop().replace(/\.(pt|onnx)$/i, ''),
+      url: null,
+      detected: 0,
+    }));
+  return miss;
+}
+
+function renderBaLegend(layers, showAll){
+  const box = $('baLegend');
+  if(!box) return;
+  const items = showAll ? (layers || []) : (layers || []).filter(l => !l.url && l.detected === 0);
+  if(!items.length){
+    box.hidden = true;
+    box.innerHTML = '';
+    return;
+  }
+  box.innerHTML = '';
+  for(const l of items){
+    const isMiss = !l.url && l.detected === 0;
+    const off = !isMiss && baHiddenUnits.has(l.unit);
+    const b = el('button', 'ba-leg-btn' + (isMiss ? ' miss' : (off ? ' off' : '')));
+    b.type = 'button';
+    const dot = el('span', 'ba-leg-dot' + (isMiss ? ' miss' : ''));
+    if(isMiss) dot.style.borderColor = layerColor(l);
+    else dot.style.background = layerColor(l);
+    const lbl = l.label || `Unit ${l.unit}`;
+    b.append(dot, isMiss ? `${lbl} 未検出` : lbl);
+    if(isMiss){
+      b.disabled = true;
+      b.title = `${lbl}${l.model ? ` (${l.model})` : ''} · 有効でしたが対象を検出できませんでした`;
+    } else {
+      b.title = `${lbl}${l.model ? ` (${l.model})` : ''}${l.detected ? ` · ${l.detected}箇所` : ''} · クリックで表示切替`;
+      b.onclick = () => {
+        if(baHiddenUnits.has(l.unit)) baHiddenUnits.delete(l.unit);
+        else baHiddenUnits.add(l.unit);
+        syncBeforeAfterUI();
+      };
+    }
+    box.append(b);
+  }
+  box.hidden = false;
+}
+
+async function applyMaskOverlay(h){
+  const req = ++ovReqId;
   const hideAll = () => {
     $('viewMaskOv').hidden = true;
     $('cmpBeforeMask').hidden = true;
     $('cmpAfterMask').hidden = true;
   };
-  if(!baShowMask || !maskUrl){ hideAll(); return; }
+  if(!baShowMask || !h){ hideAll(); return; }
+  const rawLayers = (h.maskLayers && h.maskLayers.length)
+    ? h.maskLayers.filter(l => l.url && !baHiddenUnits.has(l.unit))
+    : (h.maskUrl ? [{unit: 0, label: 'mask', url: h.maskUrl}] : []);
+  if(!rawLayers.length){ hideAll(); return; }
   try{
-    const ovUrl = await getColoredMaskUrl(maskUrl);
+    const ovUrl = await getColoredLayersUrl(rawLayers);
+    if(req !== ovReqId) return;
     const cur = currentHistoryItem();
-    if(!ovUrl || !baShowMask || !cur || cur.maskUrl !== maskUrl){ hideAll(); return; }
+    if(!ovUrl || !baShowMask || !cur || cur.url !== h.url){ hideAll(); return; }
     if(baMode === 'split' && !$('cmpView').hidden){
       $('viewMaskOv').hidden = true;
       $('cmpBeforeMask').src = ovUrl; $('cmpBeforeMask').hidden = false;
@@ -509,20 +675,24 @@ async function applyMaskOverlay(maskUrl){
     } else {
       hideAll();
     }
-  }catch{ hideAll(); }
+  }catch{ if(req === ovReqId) hideAll(); }
 }
 
 export function syncBeforeAfterUI(){
   const h = currentHistoryItem();
   const isBlob = $('view').src && $('view').src.startsWith('blob:');
-  const blocked = isBlob || (genMode === 'inpaint' && appState.inpView === 'edit') || bGridOn;
+  const blocked = isBlob || (isInpaintActive() && appState.inpView === 'edit') || bGridOn;
   const hasBefore = !!(h && h.beforeUrl && !blocked);
-  const hasMask = !!(h && h.maskUrl && !blocked);
+  const effLayers = (!blocked && h) ? buildEffectiveLayers(h) : [];
+  const hasDrawableLayer = effLayers.some(l => !!l.url);
+  const hasMissLayer = effLayers.some(l => !l.url && l.detected === 0);
+  const hasMask = !!(h && (h.maskUrl || hasDrawableLayer) && !blocked);
 
-  $('baBar').hidden = !(hasBefore || hasMask);
+  $('baBar').hidden = !(hasBefore || hasMask || hasMissLayer);
   $('baSeg').hidden = !hasBefore;
   $('baMaskToggle').hidden = !hasMask;
   $('baMaskToggle').classList.toggle('on', baShowMask && hasMask);
+  renderBaLegend(effLayers, baShowMask && hasMask);
 
   if(!hasBefore){
     if(baMode !== 'after') baMode = 'after';
@@ -549,7 +719,7 @@ export function syncBeforeAfterUI(){
       if($('view').getAttribute('src') !== targetSrc) $('view').src = targetSrc;
     }
   }
-  applyMaskOverlay(hasMask ? h.maskUrl : null);
+  applyMaskOverlay(hasMask ? h : null);
 }
 
 export function initI2iCanvas() {
@@ -558,18 +728,26 @@ export function initI2iCanvas() {
   }
 
   $('inpStage').addEventListener('wheel', e => {
-    if(genMode !== 'inpaint' || appState.inpView !== 'edit' || !i2iState.imageId) return;
+    if(!isInpaintActive() || appState.inpView !== 'edit' || !i2iState.imageId) return;
     e.preventDefault();
+    if(e.ctrlKey){
+      const step = inpBrushSize < 20 ? 2 : (inpBrushSize < 60 ? 6 : 10);
+      inpBrushSize = Math.max(4, Math.min(160, inpBrushSize + (e.deltaY < 0 ? step : -step)));
+      $('inpBrushSize').value = inpBrushSize;
+      $('inpBrushVal').textContent = inpBrushSize;
+      updateBrushCursor(e, true);
+      return;
+    }
     const factor = e.deltaY < 0 ? 1.2 : (1 / 1.2);
     zoomInpAt(inpZoom * factor, e.clientX, e.clientY);
   }, {passive: false});
   $('inpStage').addEventListener('contextmenu', e => {
-    if(genMode === 'inpaint' && appState.inpView === 'edit' && i2iState.imageId) e.preventDefault();
+    if(isInpaintActive() && appState.inpView === 'edit' && i2iState.imageId) e.preventDefault();
   });
 
   $('inpStage').addEventListener('pointerdown', e => {
-    if(genMode !== 'inpaint' || appState.inpView !== 'edit' || !i2iState.imageId) return;
-    if(e.button === 1 || e.button === 2 || (e.button === 0 && isPanMode(e))){
+    if(!isInpaintActive() || appState.inpView !== 'edit' || !i2iState.imageId) return;
+    if(e.button === 1 || (e.button === 0 && isPanMode(e))){
       e.preventDefault();
       inpPanning = true;
       inpPanStart = {x: e.clientX, y: e.clientY, px: inpPanX, py: inpPanY};
@@ -606,7 +784,7 @@ export function initI2iCanvas() {
       const rect = c.getBoundingClientRect();
       const scale = rect.width ? (c.width / rect.width) : 1;
       ctx.lineWidth = Math.max(1.5, inpBrushSize * scale);
-      if(inpTool === 'erase'){
+      if(maskDrawErase){
         ctx.globalCompositeOperation = 'destination-out';
         ctx.strokeStyle = '#000';
         ctx.fillStyle = '#000';
@@ -624,15 +802,24 @@ export function initI2iCanvas() {
       ctx.fill();
       ctx.restore();
       i2iState.maskDirty = true;
-      i2iState.hasMask = true;
+      if(!maskDrawErase) i2iState.hasMask = true;
     };
     c.addEventListener('pointerdown', e => {
-      if(e.button !== 0 || isPanMode(e) || inpPanning || !i2iState.imageId) return;
+      if(inpPanning || maskHoldHide || !i2iState.imageId) return;
+      const isRightErase = e.button === 2;
+      const isLeftDraw = e.button === 0 && !isPanMode(e);
+      if(!isRightErase && !isLeftDraw) return;
+      if(maskHidden){
+        maskHidden = false;
+        syncMaskStyleUI();
+      }
       clearProgressErr();
       e.preventDefault();
       c.setPointerCapture(e.pointerId);
       pushMaskUndo();
       maskDrawing = true;
+      maskDrawErase = isRightErase || inpTool === 'erase';
+      updateBrushCursor(e);
       const pt = getPt(e);
       maskLastPt = pt;
       stroke(pt, pt);
@@ -646,11 +833,14 @@ export function initI2iCanvas() {
     });
     c.addEventListener('pointerenter', e => updateBrushCursor(e));
     c.addEventListener('pointerleave', () => { $('brushCursor').hidden = true; });
-    const endDraw = () => {
+    const endDraw = e => {
       if(!maskDrawing) return;
+      const wasErase = maskDrawErase;
       maskDrawing = false;
+      maskDrawErase = false;
       maskLastPt = null;
-      if(inpTool === 'erase') i2iState.hasMask = checkMaskHasPixels();
+      if(wasErase) i2iState.hasMask = checkMaskHasPixels();
+      updateBrushCursor(e);
       syncMaskButtons();
     };
     c.addEventListener('pointerup', endDraw);
@@ -676,56 +866,265 @@ export function initI2iCanvas() {
   $('inpMaskOp').oninput = e => {
     maskOpacity = Math.max(0.15, Math.min(0.9, (+e.target.value || 55) / 100));
     store.set('maskOpacity', maskOpacity);
+    if(maskHidden) maskHidden = false;
+    syncMaskStyleUI();
+  };
+  $('inpMaskVis').onclick = () => {
+    maskHidden = !maskHidden;
     syncMaskStyleUI();
   };
 
-  $('inpAutoMask').onclick = async () => {
-    if(!i2iState.imageId) return;
-    const pick = adState.units.find(u => u.enabled && u.model) || adState.units[adState.activeUnit];
-    const model = pick?.model || adState.models[0]?.name;
-    if(!model){ toast('検出モデルが見つかりません', 3000); return; }
-    $('inpAutoMask').disabled = true;
+  // 自動マスク（ADetailer とは独立して検出モデルを選択・実行）
+  const _savedSamThr = parseFloat(store.get('autoMaskSamThr', 0));
+  const autoMaskOpt = {
+    mode: store.get('autoMaskMode', 'replace'), // 'replace' | 'add' | 'sub'
+    conf: Math.max(0.05, Math.min(0.95, +store.get('autoMaskConf', 0.3) || 0.3)),
+    lastModel: store.get('autoMaskModel', ''),
+    useSam: !!store.get('autoMaskSam', false),
+    samModel: store.get('autoMaskSamModel', 'sam2.1_t.pt'),
+    samThreshold: Number.isFinite(_savedSamThr) ? Math.max(-8, Math.min(8, _savedSamThr)) : 0,
+  };
+  const guessPartLabel = name => {
+    const s = (name || '').toLowerCase();
+    if(/eye/.test(s)) return '目';
+    if(/hair/.test(s)) return '髪';
+    if(/face/.test(s)) return '顔';
+    if(/hand/.test(s)) return '手';
+    if(/person|body/.test(s)) return '人物';
+    if(/breast/.test(s)) return '胸';
+    return null;
+  };
+
+  async function runAutoMaskWithModel(modelName){
+    if(!i2iState.imageId || !modelName) return;
+    autoMaskOpt.lastModel = modelName;
+    store.set('autoMaskModel', modelName);
+    const btn = $('inpAutoMask');
+    btn.disabled = true;
+    const origText = btn.textContent;
+    btn.textContent = autoMaskOpt.useSam ? 'SAM仕上げ中…' : '検出中…';
     try{
       const r = await fetch('/api/adetailer/preview-mask', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({
           image_id: i2iState.imageId,
-          model,
-          confidence: pick?.confidence ?? 0.3,
-          max_detections: pick?.max_detections ?? 4,
-          sort_by: pick?.sort_by ?? 'area',
+          model: modelName,
+          confidence: autoMaskOpt.conf,
+          max_detections: 6,
+          sort_by: 'area',
+          use_sam: autoMaskOpt.useSam,
+          sam_model: autoMaskOpt.samModel,
+          sam_mask_threshold: autoMaskOpt.samThreshold,
         }),
       });
       const j = await r.json().catch(() => ({}));
       if(!r.ok) throw new Error(j.detail || r.statusText);
-      if(!j.count || !j.mask?.url){ toast('対象を検出できませんでした', 2500); return; }
+      if(!j.count || !j.mask?.url){ toast(`「${modelName}」では対象を検出できませんでした`, 2600); return; }
       const im = new Image();
       await new Promise((res, rej) => { im.onload = res; im.onerror = rej; im.src = j.mask.url; });
       const c = $('maskCanvas');
+      const ctx = c.getContext('2d');
       pushMaskUndo();
       const tmp = document.createElement('canvas');
       tmp.width = c.width; tmp.height = c.height;
       const tctx = tmp.getContext('2d');
       tctx.drawImage(im, 0, 0, c.width, c.height);
-      const idata = tctx.getImageData(0, 0, c.width, c.height);
-      const d = idata.data;
+      const srcData = tctx.getImageData(0, 0, c.width, c.height).data;
+      const keepExisting = autoMaskOpt.mode === 'add' || autoMaskOpt.mode === 'sub';
+      const dstImg = keepExisting
+        ? ctx.getImageData(0, 0, c.width, c.height)
+        : ctx.createImageData(c.width, c.height);
+      const dd = dstImg.data;
       const [mr, mg, mb] = hexToRgb(maskColor);
-      for(let i = 0; i < d.length; i += 4){
-        if(d[i] > 127){ d[i] = mr; d[i + 1] = mg; d[i + 2] = mb; d[i + 3] = 255; }
-        else { d[i + 3] = 0; }
+      for(let i = 0; i < srcData.length; i += 4){
+        if(autoMaskOpt.mode === 'sub'){
+          if(srcData[i] > 127) dd[i + 3] = 0;
+        } else if(srcData[i] > 127){
+          dd[i] = mr; dd[i + 1] = mg; dd[i + 2] = mb; dd[i + 3] = 255;
+        } else if(autoMaskOpt.mode !== 'add'){
+          dd[i + 3] = 0;
+        }
       }
-      c.getContext('2d').putImageData(idata, 0, 0);
+      ctx.putImageData(dstImg, 0, 0);
       i2iState.maskDirty = true;
-      i2iState.hasMask = true;
-      toast(`${j.count} 箇所を検出してマスクに読み込みました`, 2200);
+      i2iState.hasMask = checkMaskHasPixels();
+      if(maskHidden){ maskHidden = false; syncMaskStyleUI(); }
+      const verb = autoMaskOpt.mode === 'add' ? '追加' : (autoMaskOpt.mode === 'sub' ? '除外' : '適用');
+      const samNote = j.sam_used ? '（SAM仕上げ）' : '';
+      toast(`${j.count} 箇所を検出${samNote}してマスクから${verb}しました`.replace('から追加', 'に追加').replace('から適用', 'に適用'), 2400);
     }catch(e){ toast('自動マスクエラー: ' + e.message, 5000); }
-    finally{ syncMaskButtons(); }
-  };
+    finally{
+      btn.textContent = origText;
+      syncMaskButtons();
+    }
+  }
+
+  function openAutoMaskPop(){
+    if(!i2iState.imageId) return;
+    if(appState.popEl?.dataset?.kind === 'automask'){ closePop(); return; }
+    closePop();
+    const pop = el('div', 'am-pop');
+    pop.dataset.kind = 'automask';
+
+    // 上部：置換/追加/除外切替 + 検出信頼度
+    const hasMask = i2iState.hasMask = checkMaskHasPixels();
+    if(!hasMask && autoMaskOpt.mode === 'sub'){
+      autoMaskOpt.mode = 'replace';
+      store.set('autoMaskMode', 'replace');
+    }
+    const head = el('div', 'am-pop-head');
+    const seg = el('div', 'am-seg');
+    const bRep = el('button', autoMaskOpt.mode === 'replace' ? 'on' : '', '置換'); bRep.type = 'button'; bRep.title = '現在のマスクを置き換える';
+    const bAdd = el('button', autoMaskOpt.mode === 'add' ? 'on' : '', '追加'); bAdd.type = 'button'; bAdd.title = '現在のマスクに重ねて追加する';
+    const bSub = el('button', autoMaskOpt.mode === 'sub' ? 'on' : '', '除外'); bSub.type = 'button';
+    bSub.disabled = !hasMask;
+    bSub.title = hasMask
+      ? '現在のマスクから検出領域を引く（例: 髪 − 顔）'
+      : 'マスクが塗られていないため「除外」は使えません';
+    const setAmMode = m => {
+      if(m === 'sub' && !hasMask) return;
+      autoMaskOpt.mode = m;
+      store.set('autoMaskMode', m);
+      bRep.classList.toggle('on', m === 'replace');
+      bAdd.classList.toggle('on', m === 'add');
+      bSub.classList.toggle('on', m === 'sub');
+    };
+    bRep.onclick = () => setAmMode('replace');
+    bAdd.onclick = () => setAmMode('add');
+    bSub.onclick = () => setAmMode('sub');
+    seg.append(bRep, bAdd, bSub);
+
+    const confWrap = el('label', 'am-conf');
+    confWrap.append('信頼度 ');
+    const confIn = el('input');
+    confIn.type = 'number'; confIn.min = '0.05'; confIn.max = '0.95'; confIn.step = '0.05';
+    confIn.value = autoMaskOpt.conf.toFixed(2);
+    confIn.oninput = () => {
+      const v = parseFloat(confIn.value);
+      if(!Number.isNaN(v)){
+        autoMaskOpt.conf = Math.max(0.05, Math.min(0.95, v));
+        store.set('autoMaskConf', autoMaskOpt.conf);
+      }
+    };
+    confWrap.append(confIn);
+    head.append(seg, confWrap);
+    pop.append(head);
+
+    // SAM 2.1 輪郭仕上げオプション
+    const samBox = el('div', 'am-sam-box');
+    const samRow = el('div', 'am-sam-row');
+    const samLbl = el('label');
+    const samChk = el('input');
+    samChk.type = 'checkbox';
+    samChk.checked = autoMaskOpt.useSam;
+    samLbl.append(samChk, 'SAM で輪郭を仕上げる');
+    samLbl.title = 'YOLO で検出した枠を SAM 2.1 へ渡して高精度な輪郭マスクを生成します';
+
+    const samSel = el('select');
+    const samOpts = adState.samModels?.length
+      ? adState.samModels
+      : [
+          {name: 'sam2.1_t.pt', label: 'SAM 2.1 Tiny（軽量）', downloaded: false},
+          {name: 'sam2.1_s.pt', label: 'SAM 2.1 Small（標準）', downloaded: false},
+          {name: 'sam2.1_b.pt', label: 'SAM 2.1 Base（高精度）', downloaded: false},
+        ];
+    for(const sm of samOpts){
+      samSel.add(new Option(sm.downloaded ? sm.label : `${sm.label} · 初回DL`, sm.name));
+    }
+    if(autoMaskOpt.samModel && ![...samSel.options].some(o => o.value === autoMaskOpt.samModel)){
+      samSel.add(new Option(autoMaskOpt.samModel, autoMaskOpt.samModel));
+    }
+    samSel.value = autoMaskOpt.samModel || 'sam2.1_t.pt';
+    samSel.hidden = !autoMaskOpt.useSam;
+    samRow.append(samLbl, samSel);
+
+    // SAM mask_threshold（logit 二値化閾値: 0.0 = 確率50%）
+    const samThrRow = el('div', 'am-sam-thr');
+    samThrRow.hidden = !autoMaskOpt.useSam;
+    const thrLbl = el('span', 'am-sam-thr-lbl', 'mask_threshold');
+    thrLbl.title = 'SAM の logit 二値化閾値（0.0 = 確率50%）。上げるほどノイズが減り輪郭が締まり、下げるほど細い毛先まで拾います（ダブルクリックで 0.0 にリセット）';
+    const thrRng = el('input');
+    thrRng.type = 'range'; thrRng.min = '-4'; thrRng.max = '4'; thrRng.step = '0.1';
+    thrRng.value = Math.max(-4, Math.min(4, autoMaskOpt.samThreshold));
+    const thrProb = el('span', 'am-sam-prob');
+    const thrNum = el('input', 'am-sam-thr-num');
+    thrNum.type = 'number'; thrNum.min = '-8'; thrNum.max = '8'; thrNum.step = '0.1';
+    thrNum.value = autoMaskOpt.samThreshold.toFixed(1);
+    const logitToProb = t => Math.round(100 / (1 + Math.exp(-t)));
+    const syncSamThr = (val, fromNum) => {
+      const n = parseFloat(val);
+      if(Number.isNaN(n)) return;
+      const v = Math.round(Math.max(-8, Math.min(8, n)) * 100) / 100;
+      autoMaskOpt.samThreshold = v;
+      store.set('autoMaskSamThr', v);
+      thrRng.value = Math.max(-4, Math.min(4, v));
+      if(!fromNum) thrNum.value = v.toFixed(1);
+      const p = logitToProb(v);
+      thrProb.textContent = `${p}%`;
+      thrProb.title = `確率換算: 約 ${p}%（logit ${v >= 0 ? '+' : ''}${v.toFixed(1)}）`;
+    };
+    syncSamThr(autoMaskOpt.samThreshold, false);
+    thrRng.oninput = () => syncSamThr(thrRng.value, false);
+    thrNum.oninput = () => syncSamThr(thrNum.value, true);
+    thrNum.onchange = () => syncSamThr(thrNum.value, false);
+    thrLbl.ondblclick = () => syncSamThr(0, false);
+    samThrRow.append(thrLbl, thrRng, thrProb, thrNum);
+
+    samChk.onchange = () => {
+      autoMaskOpt.useSam = samChk.checked;
+      store.set('autoMaskSam', autoMaskOpt.useSam);
+      samSel.hidden = !autoMaskOpt.useSam;
+      samThrRow.hidden = !autoMaskOpt.useSam;
+    };
+    samSel.onchange = () => {
+      autoMaskOpt.samModel = samSel.value;
+      store.set('autoMaskSamModel', autoMaskOpt.samModel);
+    };
+    samBox.append(samRow, samThrRow);
+    pop.append(samBox);
+
+    // モデル一覧
+    const list = el('div', 'am-list');
+    if(!adState.runtime.available){
+      const em = el('div', 'am-empty', adState.runtime.error || '検出ライブラリ（ultralytics）が未導入です');
+      list.append(em);
+    } else if(!adState.models.length){
+      const em = el('div', 'am-empty');
+      em.append(el('div', null, '検出モデル（.pt / .onnx）が見つかりません。設定 → モデル・フォルダ の After Detailer 欄を確認してください。'));
+      const rbtn = el('button', 'ib-btn', '↻ 再読み込み'); rbtn.type = 'button';
+      rbtn.onclick = async () => { await loadAdModels(); closePop(); openAutoMaskPop(); };
+      em.append(rbtn);
+      list.append(em);
+    } else {
+      for(const m of adState.models){
+        const row = el('button', 'am-item' + (m.name === autoMaskOpt.lastModel ? ' last' : ''));
+        row.type = 'button';
+        const part = guessPartLabel(m.name);
+        if(part) row.append(el('span', 'am-tag', part));
+        row.append(el('span', 'am-tag' + (m.kind === 'seg' ? ' seg' : ''), m.kind));
+        row.append(el('span', 'am-name', m.name));
+        row.append(el('span', 'am-meta', `${m.size_mb}MB`));
+        row.title = `${m.name} で自動マスクを生成`;
+        row.onclick = () => { closePop(); runAutoMaskWithModel(m.name); };
+        list.append(row);
+      }
+    }
+    pop.append(list);
+
+    document.body.append(pop);
+    appState.popEl = pop;
+    const r = $('inpAutoMask').getBoundingClientRect();
+    const popW = pop.offsetWidth || 340;
+    pop.style.left = Math.max(8, Math.min(r.left, innerWidth - popW - 8)) + 'px';
+    pop.style.top = (r.bottom + 6) + 'px';
+  }
+
+  $('inpAutoMask').onclick = openAutoMaskPop;
 
   // マスク編集時のショートカット（[ ] でブラシ太さ、0 でズームリセット、Ctrl / Space でパン、Ctrl+Z で Undo）
   document.addEventListener('keydown', e => {
-    if(genMode !== 'inpaint' || appState.inpView !== 'edit') return;
+    if(!isInpaintActive() || appState.inpView !== 'edit') return;
     if(e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
     if(e.key === 'Control'){
       if(!inpCtrlDown){ inpCtrlDown = true; syncPanCursor(); }
@@ -736,6 +1135,14 @@ export function initI2iCanvas() {
       if(!inpSpaceDown){ inpSpaceDown = true; syncPanCursor(); }
       return;
     }
+    if(!e.ctrlKey && !e.metaKey && !e.altKey){
+      if(e.code === 'KeyH'){
+        if(!maskHoldHide){ maskHoldHide = true; syncMaskStyleUI(); }
+        return;
+      }
+      if(e.code === 'KeyB'){ inpTool = 'brush'; syncMaskButtons(); updateBrushCursor(null); return; }
+      if(e.code === 'KeyE'){ inpTool = 'erase'; syncMaskButtons(); updateBrushCursor(null); return; }
+    }
     if(e.key === '['){ inpBrushSize = Math.max(4, inpBrushSize - 8); $('inpBrushSize').value = inpBrushSize; $('inpBrushVal').textContent = inpBrushSize; updateBrushCursor(null); }
     else if(e.key === ']'){ inpBrushSize = Math.min(160, inpBrushSize + 8); $('inpBrushSize').value = inpBrushSize; $('inpBrushVal').textContent = inpBrushSize; updateBrushCursor(null); }
     else if(e.key === '0'){ resetInpZoom(); }
@@ -744,10 +1151,12 @@ export function initI2iCanvas() {
   document.addEventListener('keyup', e => {
     if(e.key === 'Control' && inpCtrlDown){ inpCtrlDown = false; syncPanCursor(); }
     if(e.code === 'Space' && inpSpaceDown){ inpSpaceDown = false; syncPanCursor(); }
+    if(e.code === 'KeyH' && maskHoldHide){ maskHoldHide = false; syncMaskStyleUI(); }
   });
   window.addEventListener('blur', () => {
     inpSpaceDown = false;
     inpCtrlDown = false;
+    if(maskHoldHide){ maskHoldHide = false; syncMaskStyleUI(); }
     $('inpStage').classList.remove('pan-ready', 'panning');
     $('brushCursor').hidden = true;
   });
@@ -760,7 +1169,8 @@ export function initI2iCanvas() {
   $('i2iUseCur').onclick = () => {
     if(!appState.shown?.src){ toast('表示中の画像がありません', 2000); return; }
     const h = appState.history.find(x => x.url === appState.shown.src) || {url: appState.shown.src, rel: relFromUrl(appState.shown.src), temp: isTempUrl(appState.shown.src), params: appState.shown.params};
-    sendItemToI2I(h, genMode === 'txt2img' ? 'img2img' : genMode, false);
+    if(genMode === 'adetailer') runAdOnlyOnItem(h, false);
+    else sendItemToI2I(h, false);
   };
   $('i2iDenoise').oninput = e => setI2iDenoise(e.target.value, false);
   $('i2iDenoiseNum').oninput = e => setI2iDenoise(e.target.value, true);
@@ -770,6 +1180,7 @@ export function initI2iCanvas() {
     $('i2iScale').hidden = i2iState.sizeMode !== 'scale';
   };
   $('i2iScale').oninput = e => { i2iState.scale = Math.max(0.25, Math.min(3, parseFloat(e.target.value) || 1.5)); };
+  $('i2iMaskEnabled').onchange = e => setMaskEnabled(e.target.checked);
   $('inpOnlyMasked').onchange = e => { i2iState.onlyMasked = e.target.checked; };
   $('inpMaskInvert').onchange = e => { i2iState.maskInvert = e.target.checked; };
   $('inpBlur').oninput = e => { i2iState.maskBlur = Math.max(0, parseInt(e.target.value) || 0); };
@@ -780,12 +1191,7 @@ export function initI2iCanvas() {
   $('sendI2iBtn').onclick = () => {
     if(!appState.shown?.src) return;
     const h = appState.history.find(x => x.url === appState.shown.src) || {url: appState.shown.src, rel: relFromUrl(appState.shown.src), temp: isTempUrl(appState.shown.src), params: appState.shown.params};
-    sendItemToI2I(h, 'img2img', false);
-  };
-  $('sendInpaintBtn').onclick = () => {
-    if(!appState.shown?.src) return;
-    const h = appState.history.find(x => x.url === appState.shown.src) || {url: appState.shown.src, rel: relFromUrl(appState.shown.src), temp: isTempUrl(appState.shown.src), params: appState.shown.params};
-    sendItemToI2I(h, 'inpaint', false);
+    sendItemToI2I(h, false);
   };
   $('runAdOnlyBtn').onclick = () => {
     if(!appState.shown?.src) return;
@@ -793,10 +1199,12 @@ export function initI2iCanvas() {
     runAdOnlyOnItem(h, false);
   };
   $('view').addEventListener('load', syncViewMaskRect);
+  $('inpImg').addEventListener('load', fitInpCanvasWrap);
   if(typeof ResizeObserver !== 'undefined'){
-    const ro = new ResizeObserver(syncViewMaskRect);
+    const ro = new ResizeObserver(() => { syncViewMaskRect(); fitInpCanvasWrap(); });
     ro.observe($('view'));
     ro.observe($('stage'));
+    ro.observe($('inpStage'));
   }
 
   $('baBefore').onclick = () => { baMode = 'before'; syncBeforeAfterUI(); };
@@ -805,4 +1213,6 @@ export function initI2iCanvas() {
   $('baMaskToggle').onclick = () => { baShowMask = !baShowMask; syncBeforeAfterUI(); };
   $('cmpBeforeImg').onclick = () => { const h = currentHistoryItem(); if(h?.beforeUrl) openLb(h.beforeUrl, {list: () => [{url: h.beforeUrl, params: h.params}], move: () => {}}); };
   $('cmpAfterImg').onclick = () => openLightbox();
+  window.addEventListener('savemodechange', updateGenButtonLabel);
+  updateGenButtonLabel();
 }

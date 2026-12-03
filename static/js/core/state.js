@@ -23,6 +23,7 @@ export const appState = {
   curBackend: 'comfy',
   curProfile: 'sdxl',
   profList: [],
+  tagCategories: null,   // タグ補完で表示するカテゴリ（null = すべて）
   inpView: 'edit',
   lastPromptTa: null,
   popEl: null,

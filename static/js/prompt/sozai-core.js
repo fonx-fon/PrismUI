@@ -35,7 +35,8 @@ export function makeEditor(small, opts = {}){
   ta.addEventListener('input', sync); ta.addEventListener('scroll', syncScroll);
   attachWeightKeys(ta);
   attachPromptCtx(ta, {canExpand: false, sepComma: opts.sepComma !== false});
-  if(typeof attachAutocomplete === 'function') attachAutocomplete(ta);
+  // ワイルドカード（1行1候補）では確定時に ", " を足さない
+  if(typeof attachAutocomplete === 'function') attachAutocomplete(ta, {sepComma: opts.sepComma !== false});
   new ResizeObserver(sync).observe(ta);
   return {el: w, ta, get value(){ return ta.value; }, set value(v){ ta.value = v; sync(); }, sync};
 }

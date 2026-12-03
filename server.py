@@ -22,10 +22,13 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 import civdl
+import llm
 import detector
 import modelinfo
+import modelmgr
 import organize
 import promptexpand as pexp
+import tagdb
 import vram
 from backends import BackendError, ComfyBackend, ForgeBackend
 from gallery import Gallery, is_safe_temp_dir
@@ -33,10 +36,15 @@ from inputs import InputStore
 from jobs import Hub, model_sig
 
 BASE = Path(__file__).parent
-CFG_PATH = BASE / "config.json"
+USERDATA_DIR = BASE / "userdata"
+USERDATA_DIR.mkdir(parents=True, exist_ok=True)
+CFG_PATH = USERDATA_DIR / "config.json"
 CFG_EXAMPLE_PATH = BASE / "config.example.json"
+DICT_PATH = USERDATA_DIR / "prompt_dict.json"
+PRESET_PATH = USERDATA_DIR / "presets.json"
+MODEL_REG_PATH = USERDATA_DIR / "models_registry.json"
 MODEL_EXT = (".safetensors", ".ckpt", ".pt")
-IMG_EXT = (".png", ".jpg", ".jpeg", ".webp")
+IMG_EXT = (".png", ".jpg", ".jpeg", ".webp", ".gif")
 KIND_DIR = {"ckpt": "checkpoint_dir", "lora": "lora_dir", "vae": "vae_dir", "te": "text_encoder_dir"}
 THUMB_DIR = BASE / ".cache" / "thumbs"
 TEMP_THUMB_DIR = BASE / ".cache" / "thumbs_temp"
@@ -72,6 +80,21 @@ def _models_sibling(path: str, name: str) -> str:
     return str(p / name) if p is not None and p.name else ""
 
 
+def _clamp_int(v, default: int, lo: int, hi: int) -> int:
+    try:
+        return max(lo, min(int(v), hi))
+    except (TypeError, ValueError):
+        return default
+
+
+def _tag_profile_cfg(src: dict) -> dict:
+    """プロファイルごとのタグ補完の設定（確定時の書き方）。ON/OFF は画面側のボタン"""
+    st = src.get("tag_style") if isinstance(src.get("tag_style"), dict) else {}
+    return {
+        "tag_style": {"underscore": bool(st.get("underscore", False)), "escape": bool(st.get("escape", True))},
+    }
+
+
 def _normalize_cfg(cfg: dict) -> dict:
     """旧形式 config.json との後方互換を保ちつつ、バックエンド・固定プロファイル（SDXL / Anima）を整える"""
     cfg.setdefault("comfy", "http://127.0.0.1:8188")
@@ -87,12 +110,20 @@ def _normalize_cfg(cfg: dict) -> dict:
     if cfg.get("backend") not in ("comfy", "forge"):
         cfg["backend"] = "comfy"
     cfg["auto_vram"] = bool(cfg.get("auto_vram", False))
+    cfg["trash_keep_days"] = _clamp_int(cfg.get("trash_keep_days"), 0, 0, 3650)
+    if cfg.get("temp_on_start") not in ("delete", "trash"):
+        cfg["temp_on_start"] = "delete"
     cfg["auto_vram_ollama"] = bool(cfg.get("auto_vram_ollama", True))
     try:
         margin = float(cfg.get("auto_vram_margin_gb", 2.0))
     except (TypeError, ValueError):
         margin = 2.0
     cfg["auto_vram_margin_gb"] = round(max(0.0, min(margin, 32.0)), 2)
+    # Danbooru タグ補完（全体の設定）
+    cfg.pop("tag_db", None)  # 旧設定（DB のパス）。今は使わない
+    cfg["tag_min_count"] = _clamp_int(cfg.get("tag_min_count"), tagdb.DEFAULT_MIN_COUNT, 1, 100000)
+    cats = cfg.get("tag_categories")
+    cfg["tag_categories"] = [c for c in tagdb.CATEGORIES if c in cats] if isinstance(cats, list) else list(tagdb.CATEGORIES)
 
     legacy = cfg.get("models") or {}
     raw_profiles = cfg.get("profiles") if isinstance(cfg.get("profiles"), dict) else {}
@@ -117,6 +148,7 @@ def _normalize_cfg(cfg: dict) -> dict:
             else "",
             "comfy_workflow": str(src.get("comfy_workflow") or meta["comfy_workflow"]).strip(),
             "forge_preset": meta["forge_preset"],
+            **_tag_profile_cfg(src),
         }
     cfg["profiles"] = profiles
 
@@ -128,7 +160,8 @@ def _normalize_cfg(cfg: dict) -> dict:
 
 
 def _load_cfg() -> dict:
-    """config.json を読み込む。無ければ config.example.json（または既定値）から自動作成する"""
+    """userdata/config.json を読み込む。無ければ config.example.json（または既定値）から自動作成する"""
+    USERDATA_DIR.mkdir(parents=True, exist_ok=True)
     if CFG_PATH.is_file():
         return _normalize_cfg(json.loads(CFG_PATH.read_text(encoding="utf-8")))
     base = json.loads(CFG_EXAMPLE_PATH.read_text(encoding="utf-8")) if CFG_EXAMPLE_PATH.is_file() else {}
@@ -141,6 +174,7 @@ CFG = _load_cfg()
 
 
 def save_cfg():
+    USERDATA_DIR.mkdir(parents=True, exist_ok=True)
     cur = CFG["profiles"][CFG["profile"]]
     CFG["models"] = {"checkpoint_dir": cur.get("checkpoint_dir", ""), "lora_dir": cur.get("lora_dir", "")}
     CFG_PATH.write_text(json.dumps(CFG, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -202,7 +236,8 @@ def wildcard_root():
 
 
 def pstore():
-    return pexp.Store(BASE / "prompt_dict.json", wildcard_root())
+    USERDATA_DIR.mkdir(parents=True, exist_ok=True)
+    return pexp.Store(DICT_PATH, wildcard_root())
 
 
 pexp.ensure_starter(pstore())
@@ -241,6 +276,11 @@ def adetailer_dirs() -> list[Path]:
     return detector.resolve_dirs(CFG.get("adetailer_dir", ""), ck_dirs)
 
 
+def sam_dirs() -> list[Path]:
+    ck_dirs = [p.get("checkpoint_dir", "") for p in CFG.get("profiles", {}).values() if p.get("checkpoint_dir")]
+    return detector.resolve_sam_dirs(CFG.get("adetailer_dir", ""), ck_dirs)
+
+
 hub.input_store = input_store
 hub.adetailer_dirs_fn = adetailer_dirs
 
@@ -258,8 +298,99 @@ def _cleanup_temp_all() -> int:
     return deleted
 
 
-def _on_download_done(_task):
+def _startup_cleanup():
+    """起動時：前回の一時保存画像を片付け（削除 or ボツ箱へ）、期限を過ぎたボツを消す"""
+    try:
+        if CFG.get("temp_on_start") == "trash":
+            n = gallery.temp_to_trash()
+            _clear_temp_thumbs()
+            if n:
+                print(f"一時保存の画像 {n}枚をボツ箱へ移しました")
+        else:
+            _cleanup_temp_all()
+    except Exception as e:
+        print(f"一時保存の片付けに失敗しました: {e}")
+    _purge_trash()
+
+
+def _purge_trash() -> int:
+    days = int(CFG.get("trash_keep_days", 0) or 0)
+    if days <= 0:
+        return 0
+    try:
+        n = gallery.purge_trash(days)
+    except Exception as e:
+        print(f"ボツ箱の自動削除に失敗しました: {e}")
+        return 0
+    if n:
+        print(f"ボツ箱から {days}日を過ぎた画像 {n}枚を削除しました")
+    return n
+
+
+async def _trash_purge_loop():
+    while True:
+        await asyncio.sleep(6 * 3600)
+        await run_in_threadpool(_purge_trash)
+
+
+model_registry = modelmgr.ModelRegistry(MODEL_REG_PATH)
+
+
+def _configured_model_roots() -> list[dict]:
+    """設定されている全モデルフォルダを (kind, 実パス) で重複統合して返す"""
+    merged: dict[tuple[str, str], dict] = {}
+    order: list[tuple[str, str]] = []
+    for pid, prof in CFG["profiles"].items():
+        for kind, key in (("ckpt", "checkpoint_dir"), ("lora", "lora_dir"), ("vae", "vae_dir"), ("te", "text_encoder_dir")):
+            raw = (prof.get(key) or "").strip()
+            if not raw:
+                continue
+            try:
+                norm = str(Path(raw).resolve()).lower().rstrip("\\/")
+            except OSError:
+                norm = raw.lower().rstrip("\\/")
+            k = (kind, norm)
+            if k not in merged:
+                merged[k] = {
+                    "kind": kind,
+                    "root": raw,
+                    "root_label": modelmgr.make_root_label(raw),
+                    "profiles": [pid],
+                }
+                order.append(k)
+            elif pid not in merged[k]["profiles"]:
+                merged[k]["profiles"].append(pid)
+    return [merged[k] for k in order]
+
+
+def _on_download_done(task):
     _ckpt_map["t"] = 0.0  # ギャラリーの「この設定を使う」用のモデル対応表を読み直させる
+    try:
+        kind = task.get("kind") or ""
+        pid = task.get("profile") or ""
+        dest = Path(task.get("dest") or "")
+        if not (kind and dest.is_file()):
+            return
+        roots = _configured_model_roots()
+        dest_res = dest.resolve()
+        for spec in roots:
+            if spec["kind"] != kind:
+                continue
+            rpath = Path(spec["root"]).resolve()
+            if rpath in dest_res.parents:
+                rel = dest_res.relative_to(rpath).as_posix()
+                sha = ((task.get("_info") or {}).get("Hashes") or {}).get("SHA256") or ""
+                model_registry.upsert_single(
+                    kind=kind,
+                    root=Path(spec["root"]),
+                    rel=rel,
+                    profiles=spec["profiles"] or ([pid] if pid else []),
+                    root_label=spec["root_label"],
+                    sha256=sha.lower() or None,
+                )
+                break
+    except Exception:
+        pass
 
 
 downloader = civdl.Downloader(hub.broadcast, lambda: civitai_api_key() or None,
@@ -269,11 +400,13 @@ downloader = civdl.Downloader(hub.broadcast, lambda: civitai_api_key() or None,
 @asynccontextmanager
 async def lifespan(_app):
     # 起動時に前回の一時保存画像と一時サムネイルキャッシュ・古い入力画像を掃除する
-    _cleanup_temp_all()
+    _startup_cleanup()
     input_store.cleanup(keep_ids=hub.active_input_ids())
     hub.start()
     downloader.start()
+    purge_task = asyncio.create_task(_trash_purge_loop())
     yield
+    purge_task.cancel()
     await downloader.stop()
     await hub.stop()
 
@@ -315,9 +448,11 @@ def _meta_payload():
                 "text_encoder": v.get("text_encoder") or "",
                 "comfy_workflow": v.get("comfy_workflow") or "txt2img",
                 "gen_defaults": PROFILE_DEFS.get(k, {}).get("gen_defaults", {}),
+                "tag_style": v.get("tag_style") or {"underscore": False, "escape": True},
             }
             for k, v in CFG["profiles"].items()
         ],
+        "tag_categories": CFG.get("tag_categories") or list(tagdb.CATEGORIES),
     }
 
 
@@ -545,16 +680,41 @@ def estimate_model_bytes(profile_id: str | None, params: dict, prof: dict | None
 
 @app.get("/api/model-detail/{kind}/{rel:path}")
 async def model_detail(kind: str, rel: str, profile: str | None = None):
-    """カードの詳細: 情報ファイルの中身＋safetensorsの学習情報（Training dataset tags）"""
-    _root, f = model_path(kind, rel, profile)
-    if not f:
+    """カードの詳細: 情報ファイルの中身＋safetensorsの学習情報（Training dataset tags）＋ファイルメタ"""
+    root, f = model_path(kind, rel, profile)
+    if not f or not root:
         raise HTTPException(404, "モデルが見つかりません")
     stem = str(f.with_suffix(""))
     sides = {sc: Path(stem + sc) for sc in modelinfo.SIDECARS if Path(stem + sc).is_file()}
     info = modelinfo.sidecar_info(sides)
     info["description"] = modelinfo.html_to_text(info.get("description", ""))
     train = await run_in_threadpool(modelinfo.training_info, f) if f.suffix.lower() == ".safetensors" else {}
-    return {"name": rel, "info": info, "training": train}
+    try:
+        fs = await run_in_threadpool(modelmgr.collect_fileset, root, rel, kind)
+        sidecars = [p.relative_to(fs["root"]).as_posix() for p in (*fs["meta_files"], *fs["preview_files"])]
+        size, total_size = fs["size"], fs["total_size"]
+    except modelmgr.ModelManagerError:
+        sidecars = []
+        size = total_size = f.stat().st_size if f.is_file() else 0
+    try:
+        mtime = f.stat().st_mtime
+    except OSError:
+        mtime = 0.0
+    refs = {"dict": [], "presets": []}
+    if kind == "lora":
+        ref_idx = await run_in_threadpool(modelmgr.build_lora_ref_index, pstore().load_dict(), load_presets())
+        refs = ref_idx.get(modelmgr._model_stem_norm(rel), refs)
+    return {
+        "name": rel,
+        "info": info,
+        "training": train,
+        "size": size,
+        "total_size": total_size,
+        "mtime": mtime,
+        "sidecars": sidecars,
+        "full_path": str(f),
+        "refs": refs,
+    }
 
 
 # ---------- Civitai ----------
@@ -929,6 +1089,274 @@ async def loras(profile: str | None = None):
     return {"loras": [i["name"] for i in items], "items": items, "error": err, "profile": pid}
 
 
+# ---------- モデル管理（管理台帳・差分同期・編集・削除・Civitai情報補完） ----------
+def _present_managed_entry(e: dict, ref_idx: dict) -> dict:
+    profs = list(e.get("profiles") or [])
+    primary_prof = profs[0] if profs else active_profile_id()
+    plbl = (CFG["profiles"].get(primary_prof) or {}).get("label") or primary_prof
+    return {
+        **e,
+        "profile": primary_prof,
+        "profile_label": plbl,
+        "kind_label": KIND_LABEL.get(e["kind"], e["kind"]),
+        "refs": ref_idx.get(modelmgr._model_stem_norm(e["name"]), {"dict": [], "presets": []})
+        if e["kind"] == "lora"
+        else {"dict": [], "presets": []},
+    }
+
+
+def _registry_payload(errors: list[str] | None = None) -> dict:
+    """台帳の現在内容から一覧レスポンスを組み立てる（ディスク走査・再判定なし）"""
+    ref_idx = modelmgr.build_lora_ref_index(pstore().load_dict(), load_presets())
+    raw_entries = model_registry.list_entries()
+    items = [_present_managed_entry(e, ref_idx) for e in raw_entries]
+
+    by_base: dict[str, int] = {}
+    by_kind: dict[str, int] = {"ckpt": 0, "lora": 0, "vae": 0, "te": 0}
+    missing_info = 0
+    missing_preview = 0
+    unclassified = 0
+    total_bytes = 0
+    for it in items:
+        bm = (it.get("base_model") or "").strip()
+        if bm:
+            by_base[bm] = by_base.get(bm, 0) + 1
+        else:
+            unclassified += 1
+        by_kind[it["kind"]] = by_kind.get(it["kind"], 0) + 1
+        if not it.get("has_info"):
+            missing_info += 1
+        if not it.get("has_preview"):
+            missing_preview += 1
+        total_bytes += int(it.get("total_size") or 0)
+
+    return {
+        "items": items,
+        "synced_at": model_registry.synced_at,
+        "known_bases": list(modelmgr.KNOWN_BASE_MODELS),
+        "roots": _configured_model_roots(),
+        "counts": {
+            "total": len(items),
+            "by_base": by_base,
+            "by_kind": by_kind,
+            "missing_info": missing_info,
+            "missing_preview": missing_preview,
+            "unclassified": unclassified,
+        },
+        "total_bytes": total_bytes,
+        "errors": list(errors or []),
+    }
+
+
+def _get_or_init_registry_payload() -> dict:
+    errors: list[str] = []
+    if model_registry.is_empty():
+        res = model_registry.sync(_configured_model_roots())
+        errors = res.get("errors") or []
+    return _registry_payload(errors)
+
+
+@app.get("/api/models/manage")
+async def models_manage_list():
+    """管理台帳からモデル一覧を返す（初回のみ自動同期、2回目以降は台帳参照のみ）"""
+    return await run_in_threadpool(_get_or_init_registry_payload)
+
+
+@app.post("/api/models/manage/sync")
+async def models_manage_sync():
+    """設定フォルダと管理台帳を差分同期（未変更ファイルは再判定せずスキップ）"""
+    roots = _configured_model_roots()
+    res = await run_in_threadpool(model_registry.sync, roots)
+    _ckpt_map["t"] = 0.0
+    payload = await run_in_threadpool(_registry_payload, res.get("errors") or [])
+    return {"sync": res, **payload}
+
+
+@app.get("/api/models/manage/thumb")
+async def models_manage_thumb(id: str):
+    """台帳エントリのプレビューサムネイルを返す"""
+    e = model_registry.get(id)
+    if not e or not e.get("preview"):
+        raise HTTPException(404)
+    root = Path(e["root"]).resolve()
+    src = (root / e["preview"]).resolve()
+    if root not in src.parents or not src.is_file() or src.suffix.lower() not in IMG_EXT:
+        raise HTTPException(404)
+    key = f"reg/{id}/{e['preview']}".replace(":", "_")
+    dst = THUMB_DIR / f"{zlib.crc32(key.encode()):08x}-{int(src.stat().st_mtime)}.jpg"
+    if not dst.exists():
+        try:
+            await run_in_threadpool(make_thumb, src, dst)
+        except Exception:
+            return FileResponse(src)
+    return FileResponse(dst, headers={"Cache-Control": "max-age=604800"})
+
+
+@app.get("/api/models/manage/detail")
+async def models_manage_detail(id: str):
+    """台帳エントリの詳細（サイドカー全文・safetensors 学習タグ等）"""
+    e = model_registry.get(id)
+    if not e:
+        raise HTTPException(404, "台帳にモデルが見つかりません")
+    root = Path(e["root"]).resolve()
+    f = (root / e["name"]).resolve()
+    if root not in f.parents or not f.is_file():
+        raise HTTPException(404, "モデルファイルが見つかりません（同期をお試しください）")
+    stem = str(f.with_suffix(""))
+    sides = {sc: Path(stem + sc) for sc in modelinfo.SIDECARS if Path(stem + sc).is_file()}
+    info = modelinfo.sidecar_info(sides)
+    info["description"] = modelinfo.html_to_text(info.get("description", ""))
+    train = await run_in_threadpool(modelinfo.training_info, f) if f.suffix.lower() == ".safetensors" else {}
+    return {"id": id, "name": e["name"], "info": info, "training": train, "full_path": str(f)}
+
+
+class ModelEntryUpdateReq(BaseModel):
+    id: str
+    base_model: str | None = None
+    memo: str | None = None
+    reset_base: bool = False
+
+
+@app.patch("/api/models/manage/entry")
+async def models_manage_update_entry(req: ModelEntryUpdateReq):
+    try:
+        updated = await run_in_threadpool(
+            model_registry.update_entry,
+            req.id,
+            base_model=req.base_model,
+            memo=req.memo,
+            reset_base=req.reset_base,
+        )
+    except modelmgr.ModelManagerError as e:
+        raise HTTPException(e.status_code, str(e))
+    ref_idx = await run_in_threadpool(modelmgr.build_lora_ref_index, pstore().load_dict(), load_presets())
+    return {"ok": True, "item": _present_managed_entry(updated, ref_idx)}
+
+
+class ModelBulkBaseReq(BaseModel):
+    ids: list[str]
+    base_model: str
+
+
+@app.post("/api/models/manage/bulk-base")
+async def models_manage_bulk_base(req: ModelBulkBaseReq):
+    if not req.ids:
+        raise HTTPException(400, "対象モデルが指定されていません")
+    updated = await run_in_threadpool(model_registry.bulk_update_base, req.ids, req.base_model)
+    ref_idx = await run_in_threadpool(modelmgr.build_lora_ref_index, pstore().load_dict(), load_presets())
+    return {"ok": True, "count": len(updated), "items": [_present_managed_entry(e, ref_idx) for e in updated]}
+
+
+class ModelIdReq(BaseModel):
+    id: str
+
+
+class ModelDeleteReq(BaseModel):
+    ids: list[str]
+    include_sidecars: bool = True
+
+
+@app.post("/api/models/manage/delete")
+async def models_manage_delete(req: ModelDeleteReq):
+    if not req.ids:
+        raise HTTPException(400, "削除対象が指定されていません")
+    deleted: list[dict] = []
+    deleted_ids: list[str] = []
+    errors: list[str] = []
+    deleted_files = 0
+    freed_bytes = 0
+
+    for eid in req.ids:
+        e = model_registry.get(eid)
+        if not e:
+            errors.append(f"{eid}: 台帳に見つかりません")
+            continue
+        try:
+            res = await run_in_threadpool(
+                modelmgr.delete_fileset, Path(e["root"]), e["name"], e["kind"], req.include_sidecars
+            )
+            deleted.append({"id": eid, "kind": e["kind"], "name": e["name"], "profiles": e.get("profiles") or [], **res})
+            deleted_ids.append(eid)
+            deleted_files += len(res["deleted"])
+            freed_bytes += int(res["freed_bytes"])
+        except modelmgr.ModelManagerError as err:
+            errors.append(f"{e['name']}: {err}")
+
+    if deleted_ids:
+        await run_in_threadpool(model_registry.remove, deleted_ids)
+        _ckpt_map["t"] = 0.0
+    return {
+        "ok": len(deleted) > 0,
+        "deleted": deleted,
+        "deleted_files": deleted_files,
+        "freed_bytes": freed_bytes,
+        "errors": errors,
+    }
+
+
+@app.post("/api/models/manage/reveal")
+async def models_manage_reveal(req: ModelIdReq):
+    e = model_registry.get(req.id)
+    if not e:
+        raise HTTPException(404, "台帳にモデルが見つかりません")
+    root = Path(e["root"]).resolve()
+    f = (root / e["name"]).resolve()
+    if root not in f.parents:
+        raise HTTPException(400, "場所が不正です")
+    if f.is_file():
+        subprocess.Popen(["explorer", f"/select,{f}"])
+    elif f.parent.is_dir():
+        subprocess.Popen(["explorer", str(f.parent)])
+    else:
+        raise HTTPException(404, "ファイルが見つかりません")
+    return {"ok": True}
+
+
+class ModelEnrichReq(BaseModel):
+    id: str
+    mode: str = "auto"  # "auto" | "ref" | "preview_only"
+    ref: str = ""
+    overwrite: bool = False
+
+
+@app.post("/api/models/manage/enrich")
+async def models_manage_enrich(req: ModelEnrichReq):
+    if req.mode not in ("auto", "ref", "preview_only"):
+        raise HTTPException(400, f"不明な補完モードです: {req.mode}")
+    e = model_registry.get(req.id)
+    if not e:
+        raise HTTPException(404, "台帳にモデルが見つかりません")
+    root = Path(e["root"])
+    try:
+        res = await modelmgr.enrich_model(
+            http,
+            CIVITAI_API,
+            civitai_api_key(),
+            root,
+            e["name"],
+            e["kind"],
+            mode=req.mode,
+            ref=req.ref,
+            overwrite=req.overwrite,
+            known_sha256=e.get("sha256") or "",
+        )
+    except modelmgr.ModelManagerError as err:
+        raise HTTPException(err.status_code, str(err))
+
+    _ckpt_map["t"] = 0.0
+    updated = await run_in_threadpool(
+        model_registry.upsert_single,
+        kind=e["kind"],
+        root=root,
+        rel=e["name"],
+        profiles=e.get("profiles") or [],
+        root_label=e.get("root_label"),
+        sha256=res.get("sha256") or e.get("sha256") or None,
+    )
+    ref_idx = await run_in_threadpool(modelmgr.build_lora_ref_index, pstore().load_dict(), load_presets())
+    return {**res, "item": _present_managed_entry(updated, ref_idx)}
+
+
 # ---------- 入力画像・マスク（I2I / Inpaint / After Detailer） ----------
 @app.post("/api/inputs")
 async def upload_input(request: Request, as_mask: bool = False):
@@ -996,10 +1424,13 @@ async def get_input(input_id: str):
 @app.get("/api/adetailer/models")
 async def adetailer_models():
     dirs = adetailer_dirs()
+    sdirs = sam_dirs()
     models = await run_in_threadpool(detector.list_models, dirs)
+    smodels = await run_in_threadpool(detector.list_sam_models, sdirs)
     rt = detector.runtime_status()
     return {
         "models": models,
+        "sam_models": smodels,
         "dirs": [str(d) for d in dirs],
         "configured_dir": CFG.get("adetailer_dir") or "",
         "runtime": rt,
@@ -1013,11 +1444,14 @@ class AdPreviewMaskReq(BaseModel):
     max_detections: int = 4
     sort_by: str = "area"
     min_area_ratio: float = 0.001
+    use_sam: bool = False
+    sam_model: str = "sam2.1_t.pt"
+    sam_mask_threshold: float = 0.0
 
 
 @app.post("/api/adetailer/preview-mask")
 async def adetailer_preview_mask(req: AdPreviewMaskReq):
-    """対象画像から YOLO 検出だけ実行し、合成マスク ID と検出枠を返す（Inpaint 下書き用）"""
+    """対象画像から YOLO 検出（任意で SAM 2.1 輪郭仕上げ）を実行し、合成マスク ID と検出枠を返す"""
     rt = detector.runtime_status()
     if not rt["available"]:
         raise HTTPException(400, rt["error"] or "検出ランタイムが利用できません")
@@ -1042,12 +1476,31 @@ async def adetailer_preview_mask(req: AdPreviewMaskReq):
     except Exception as e:
         raise HTTPException(500, f"検出に失敗しました: {e}")
     if not dets:
-        return {"count": 0, "mask": None, "boxes": []}
+        return {"count": 0, "mask": None, "boxes": [], "sam_used": False}
+
+    sam_used = False
+    if req.use_sam:
+        try:
+            sam_path = detector.resolve_sam_target(req.sam_model, sam_dirs())
+            dets = await run_in_threadpool(
+                detector.refine_with_sam,
+                img,
+                dets,
+                sam_path,
+                mask_threshold=req.sam_mask_threshold,
+            )
+            sam_used = True
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        except Exception as e:
+            raise HTTPException(500, f"SAM 輪郭仕上げに失敗しました: {e}")
+
     merged = detector.combine_masks(img.size, dets)
     mask_info = await run_in_threadpool(input_store.save_image, merged, prefix="mask", as_mask=True)
     return {
         "count": len(dets),
         "mask": mask_info,
+        "sam_used": sam_used,
         "boxes": [
             {"box": [round(x, 1) for x in d.box], "score": round(d.score, 3), "label": d.label}
             for d in dets
@@ -1414,9 +1867,6 @@ async def delete_wildcard(name: str):
 
 
 # ---------- プリセット（プロンプト全体を名前で保存。呼び出すと置き換え） ----------
-PRESET_PATH = BASE / "presets.json"
-
-
 def load_presets():
     try:
         return json.loads(PRESET_PATH.read_text(encoding="utf-8")).get("presets", [])
@@ -1425,6 +1875,7 @@ def load_presets():
 
 
 def save_presets(items):
+    USERDATA_DIR.mkdir(parents=True, exist_ok=True)
     items = sorted(items, key=lambda x: x["name"].lower())
     PRESET_PATH.write_text(json.dumps({"presets": items}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
@@ -1526,6 +1977,7 @@ async def gallery_list(
     eff_scope = "trash" if (scope == "saved" and trash) else scope
     r = await run_in_threadpool(gallery.query, q, day, model, lora, eff_scope, max(0, offset), max(1, min(limit, 500)))
     r["items"] = [with_ckpt(x) for x in r["items"]]
+    r["trash_keep_days"] = int(CFG.get("trash_keep_days", 0) or 0)
     return r
 
 
@@ -1671,6 +2123,89 @@ async def temp_file(rel: str):
     return FileResponse(f, headers={"Cache-Control": "no-cache"})
 
 
+# ---------- Danbooru タグ補完 ----------
+tag_vocab = tagdb.TagVocab(BASE / ".cache")
+tag_updater = tagdb.TagUpdater(tag_vocab)
+
+
+def _tag_min() -> int:
+    return int(CFG.get("tag_min_count") or tagdb.DEFAULT_MIN_COUNT)
+
+
+@app.get("/api/tags/vocab")
+async def tags_vocab(request: Request):
+    """補完用のタグ一覧（gzip 済み）。作れないときは 404 で、画面側はタグ補完だけ無効にする"""
+    meta = await run_in_threadpool(tag_vocab.ensure, _tag_min())
+    if not meta:
+        raise HTTPException(404, tag_vocab.error or "タグ一覧がありません")
+    etag = tagdb.TagVocab.etag(meta)
+    headers = {"ETag": etag, "Cache-Control": "no-cache", "Vary": "Accept-Encoding"}
+    if request.headers.get("if-none-match") == etag:
+        return Response(status_code=304, headers=headers)
+    if "gzip" in (request.headers.get("accept-encoding") or ""):
+        return FileResponse(tag_vocab.gz_path, media_type="application/json", headers={**headers, "Content-Encoding": "gzip"})
+    return FileResponse(tag_vocab.json_path, media_type="application/json", headers=headers)
+
+
+@app.get("/api/tags/source")
+async def tags_source():
+    """設定画面用：今の一覧（同梱版か取得済みか・別名の有無・データの日付）と、更新の進み具合"""
+    meta = await run_in_threadpool(tag_vocab.ensure, _tag_min())
+    keys = ("src", "count", "has_alias", "data_date", "fetched_at", "min_count", "min_count_note")
+    return {"current": {k: meta.get(k) for k in keys} if meta else None,
+            "error": "" if meta else tag_vocab.error,
+            "update": tag_updater.status(),
+            "sources": [{"name": v[0], "url": "https://huggingface.co/datasets/" + v[0]} for v in tagdb.SOURCES.values()]}
+
+
+@app.post("/api/tags/update")
+async def tags_update():
+    """Hugging Face から元データを取ってきて一覧を作り直す（裏で進む。進み具合は /api/tags/source）"""
+    tag_updater.start(_tag_min())
+    return tag_updater.status()
+
+
+TAG_USER_PATH = USERDATA_DIR / "tag_alias_user.json"
+
+
+def _load_tag_user() -> dict:
+    try:
+        d = json.loads(TAG_USER_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        d = {}
+    return {k: [p for p in d.get(k, []) if isinstance(p, dict) and p.get("alias") and p.get("tag")] for k in ("hidden", "added")}
+
+
+class TagAliasPair(BaseModel):
+    alias: str
+    tag: str
+
+
+class TagUserReq(BaseModel):
+    hidden: list[TagAliasPair] = []
+    added: list[TagAliasPair] = []
+
+
+@app.get("/api/tags/user")
+async def tags_user_get():
+    """日本語補完のユーザー設定：hidden = 出さない alias→タグ、added = 自分で登録した 日本語→タグ"""
+    return _load_tag_user()
+
+
+@app.put("/api/tags/user")
+async def tags_user_put(req: TagUserReq):
+    def clean(pairs):
+        seen, out = set(), []
+        for p in pairs:
+            a, t = p.alias.strip(), p.tag.strip()
+            if a and t and (a, t) not in seen and len(a) <= 40:
+                seen.add((a, t)); out.append({"alias": a, "tag": t})
+        return out
+    data = {"hidden": clean(req.hidden), "added": clean(req.added)}
+    TAG_USER_PATH.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return data
+
+
 # ---------- 設定 ----------
 @app.get("/api/config")
 async def get_config():
@@ -1695,6 +2230,7 @@ class ProfileCfg(BaseModel):
     vae: str | None = None            # None のときは今の選択のまま（生成画面で選ぶ）
     text_encoder: str | None = None
     comfy_workflow: str = "txt2img"
+    tag_style: dict | None = None     # None のときは今の設定のまま
 
 
 class ConfigReq(BaseModel):
@@ -1714,6 +2250,10 @@ class ConfigReq(BaseModel):
     auto_vram: bool | None = None
     auto_vram_ollama: bool | None = None
     auto_vram_margin_gb: float | None = None
+    trash_keep_days: int | None = None
+    temp_on_start: str | None = None
+    tag_min_count: int | None = None
+    tag_categories: list[int] | None = None
 
 
 @app.put("/api/config")
@@ -1739,6 +2279,13 @@ async def put_config(req: ConfigReq):
         CFG["auto_vram_ollama"] = bool(req.auto_vram_ollama)
     if req.auto_vram_margin_gb is not None:
         CFG["auto_vram_margin_gb"] = round(max(0.0, min(float(req.auto_vram_margin_gb), 32.0)), 2)
+    purge_now = False
+    if req.trash_keep_days is not None:
+        new_days = _clamp_int(req.trash_keep_days, 0, 0, 3650)
+        purge_now = new_days != CFG.get("trash_keep_days")
+        CFG["trash_keep_days"] = new_days
+    if req.temp_on_start in ("delete", "trash"):
+        CFG["temp_on_start"] = req.temp_on_start
 
     if req.profiles is not None:
         for pid, meta in PROFILE_DEFS.items():
@@ -1757,6 +2304,8 @@ async def put_config(req: ConfigReq):
                 if meta["needs_components"] else "",
                 "comfy_workflow": pc.comfy_workflow.strip() or meta["comfy_workflow"],
                 "forge_preset": meta["forge_preset"],
+                # 送られてこなかった項目（タグ補完の設定など）は今の値を引き継ぐ
+                **_tag_profile_cfg({"tag_style": pc.tag_style if pc.tag_style is not None else old.get("tag_style")}),
             }
     else:
         # 旧形式のリクエスト互換
@@ -1776,10 +2325,15 @@ async def put_config(req: ConfigReq):
         CFG["adetailer_dir"] = req.adetailer_dir.strip()
     if req.civitai_api_key is not None:
         CFG["civitai_api_key"] = req.civitai_api_key.strip()
+    if req.tag_min_count is not None:
+        CFG["tag_min_count"] = _clamp_int(req.tag_min_count, tagdb.DEFAULT_MIN_COUNT, 1, 100000)
+    if req.tag_categories is not None:
+        CFG["tag_categories"] = [c for c in tagdb.CATEGORIES if c in req.tag_categories]
 
     _ckpt_map["t"] = 0.0
     gallery.invalidate()
     save_cfg()
+    purged = await run_in_threadpool(_purge_trash) if purge_now else 0
 
     warn = []
     for pid, prof in CFG["profiles"].items():
@@ -1791,7 +2345,7 @@ async def put_config(req: ConfigReq):
 
     if comfy_changed:
         await hub.reconnect("comfy")
-    return {"ok": True, "warnings": warn}
+    return {"ok": True, "warnings": warn, "purged": purged}
 
 
 @app.get("/api/view")
@@ -1849,6 +2403,12 @@ async def ws_clients(ws: WebSocket):
         pass
     finally:
         hub.clients.discard(ws)
+
+
+# ---------- LLM（Ollama）機能 ----------
+llm.setup(http=http, ollama_url=ollama, userdata=USERDATA_DIR,
+          profile_kind=lambda pid: "anima" if (pid or active_profile_id()) == "anima" else "sdxl")
+app.include_router(llm.router)
 
 
 # Windows 環境の一部で .js が text/plain と判定され ES Modules がブロックされるのを防ぐ

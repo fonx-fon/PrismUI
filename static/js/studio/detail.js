@@ -211,6 +211,12 @@ export function initDetail() {
     det.gtab = b.dataset.g; det.next = null; $('dGal').innerHTML = ''; loadGallery();
   };
   $('dClose').onclick = () => $('det').close();
+  $('dOpenMgr').onclick = () => {
+    if(!det) return;
+    const payload = { profile: appState.curProfile, kind: det.kind, name: det.it.name };
+    $('det').close();
+    window.dispatchEvent(new CustomEvent('hub:open-model-mgr', { detail: payload }));
+  };
   $('dReg').onclick = e => {
     if(reg){ closeReg(); return; }
     const ents = loraEntries(det.it);

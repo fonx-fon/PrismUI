@@ -29,6 +29,7 @@ export const adState = (() => {
     activeUnit: 0,
     units,
     models: [],
+    samModels: [],
     runtime: {available: true, error: null},
     dirs: [],
   };
@@ -37,13 +38,13 @@ function saveAdState(){
   store.set('adetailer', {enabled: adState.enabled, keep_before: adState.keep_before, units: adState.units});
 }
 
-export function collectAd(){
+export function collectAd(forceEnable = false){
   const active = adState.units.filter(u => u.enabled && u.model);
-  if(!adState.enabled || !active.length) return null;
+  if((!adState.enabled && !forceEnable) || !active.length) return null;
   return {
     enabled: true,
     engine: 'hub',
-    keep_before: adState.keep_before,
+    keep_before: forceEnable ? 'none' : adState.keep_before,
     units: adState.units.map(u => ({
       ...u,
       steps: u.steps === '' || u.steps == null ? null : +u.steps,
@@ -123,6 +124,7 @@ export async function loadAdModels(){
     const r = await fetch('/api/adetailer/models');
     const j = await r.json();
     adState.models = j.models || [];
+    adState.samModels = j.sam_models || [];
     adState.runtime = j.runtime || {available: true, error: null};
     adState.dirs = j.dirs || [];
     // 初回モデル未設定なら face / hand 系を自動プリセット
@@ -143,8 +145,14 @@ export async function loadAdModels(){
 export function restoreAdParams(list){
   if(!Array.isArray(list) || !list.length) return;
   adState.enabled = true;
+  const bySlot = new Map();
+  list.forEach((src, i) => {
+    if(!src || !src.model) return;
+    const slot = (src.unit != null && src.unit >= 1 && src.unit <= adState.units.length) ? (src.unit - 1) : i;
+    if(slot >= 0 && slot < adState.units.length) bySlot.set(slot, src);
+  });
   adState.units.forEach((u, i) => {
-    const src = list[i];
+    const src = bySlot.get(i);
     if(src && src.model){
       u.enabled = true;
       u.model = src.model;

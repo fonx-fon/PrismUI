@@ -12,8 +12,10 @@
 <link rel="stylesheet" href="/css/params-models.css">
 <link rel="stylesheet" href="/css/sozai.css">
 <link rel="stylesheet" href="/css/gallery-dl.css">
+<link rel="stylesheet" href="/css/models-mgr.css">
 <link rel="stylesheet" href="/css/dialogs.css">
 <link rel="stylesheet" href="/css/i2i-ad.css">
+<link rel="stylesheet" href="/css/llm.css">
 </head>
 <body>
 
@@ -29,8 +31,8 @@
     <button class="on" type="button" data-mode="gen">スタジオ</button>
     <button type="button" data-mode="sozai">プロンプト管理</button>
     <button type="button" data-mode="gallery">ギャラリー</button>
-    <button type="button" data-mode="dl" title="Civitai からモデルをダウンロード">ダウンロード<span class="tbadge" id="dlBadge" hidden>0</span></button>
-    <button type="button" disabled title="今後追加">LLM</button>
+    <button type="button" data-mode="models" title="手元のモデルの整理・削除・Civitai情報補完・ダウンロード">モデル管理<span class="tbadge" id="dlBadge" hidden>0</span></button>
+    <button type="button" data-mode="llm" title="LLM 機能のモデル・システムプロンプトの調整と試し実行">LLM</button>
   </nav>
 
   <div class="seg-group" id="ctxBars">
@@ -79,11 +81,11 @@
       </div>
       <span class="ib-sep" id="inpDrawSep"></span>
       <div class="inp-seg" id="inpToolSeg">
-        <button type="button" id="inpToolBrush" class="on">ブラシ</button>
-        <button type="button" id="inpToolErase">消しゴム</button>
-        <button type="button" id="inpToolPan" title="ドラッグで移動（Ctrl+ドラッグ / 右ドラッグ / Space+ドラッグでも移動可）">移動</button>
+        <button type="button" id="inpToolBrush" class="on" title="ブラシ (B)：左ドラッグで塗る（右ドラッグでいつでも消去）">ブラシ</button>
+        <button type="button" id="inpToolErase" title="消しゴム (E)：左ドラッグで消去（ブラシ中でも右ドラッグで消去可）">消しゴム</button>
+        <button type="button" id="inpToolPan" title="ドラッグで移動（中ドラッグ / Ctrl+左ドラッグ / Space+左ドラッグでも移動可）">移動</button>
       </div>
-      <label id="inpSizeWrap">太さ <input id="inpBrushSize" type="range" min="4" max="160" value="44"><span id="inpBrushVal" class="num">44</span></label>
+      <label id="inpSizeWrap" title="Ctrl+ホイール または [ ] キーでも調整可能">太さ <input id="inpBrushSize" type="range" min="4" max="160" value="44"><span id="inpBrushVal" class="num">44</span></label>
       <span class="ib-sep" id="inpStyleSep"></span>
       <div class="mask-swatches" id="maskSwatches" title="マスクの色を切替">
         <button type="button" data-col="#6584ff" style="background:#6584ff" aria-label="青" class="on"></button>
@@ -94,11 +96,15 @@
         <button type="button" data-col="#ffffff" style="background:#ffffff" aria-label="白"></button>
       </div>
       <label id="inpOpWrap" title="マスクの濃さ（不透明度）">濃さ <input id="inpMaskOp" class="op-range" type="range" min="15" max="90" step="5" value="55"><span id="inpMaskOpVal" class="num">55%</span></label>
+      <button type="button" class="ib-btn ib-eye" id="inpMaskVis" aria-pressed="false" title="マスクの一時非表示を切替（H キー長押し中も非表示）">
+        <svg id="inpEyeOn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+        <svg id="inpEyeOff" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" hidden><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>
+      </button>
       <button type="button" class="ib-btn" id="inpUndo" disabled title="1手戻す (Ctrl+Z)">戻す</button>
       <button type="button" class="ib-btn" id="inpClear" title="マスクを全消去">消去</button>
-      <button type="button" class="ib-btn" id="inpAutoMask" title="After Detailer の検出モデルでマスクを下書き生成">自動マスク</button>
+      <button type="button" class="ib-btn" id="inpAutoMask" data-popbtn="1" title="検出モデルを選んでマスクを自動生成">自動マスク ▾</button>
       <span class="ib-sep" id="inpZoomSep"></span>
-      <div class="inp-zoom-grp" id="inpZoomGrp" title="ホイールでズーム / Ctrl+ドラッグ・右ドラッグ・Space+ドラッグ・中ドラッグで移動 / 0でリセット">
+      <div class="inp-zoom-grp" id="inpZoomGrp" title="ホイール: ズーム / Ctrl+ホイール: ブラシ太さ / 中ドラッグ・Ctrl+左・Space+左: 移動 / 0: リセット">
         <button type="button" class="ib-btn" id="inpZoomOut" aria-label="縮小">−</button>
         <button type="button" class="ib-btn iz-pct" id="inpZoomReset" title="100% に戻す (0)">100%</button>
         <button type="button" class="ib-btn" id="inpZoomIn" aria-label="拡大">+</button>
@@ -111,6 +117,7 @@
         <button type="button" id="baSplit">並べて比較</button>
       </div>
       <button type="button" class="ba-mask-btn" id="baMaskToggle" hidden title="inpaint / ADetailer で適用されたマスク領域を重ねて表示">マスク重ね</button>
+      <div class="ba-legend" id="baLegend" hidden></div>
     </div>
     <div class="stage" id="stage">
       <div class="bar" id="bar"></div>
@@ -122,7 +129,7 @@
         <p>右側でプロンプトを書いて <kbd>Ctrl+Enter</kbd> で生成。<br>画像を画面にドロップすると PNG Info を読み取ります。</p>
       </div>
       <div class="inp-stage" id="inpStage" hidden>
-        <div class="inp-empty-note" id="inpEmptyNote">右側の入力画像欄から画像を選ぶか、<br>画像をドロップして inpaint マスクを描画します。</div>
+        <div class="inp-empty-note" id="inpEmptyNote">右側の入力画像欄から画像を選ぶか、<br>画像をドロップしてマスクを描画します。</div>
         <div class="inp-canvas-wrap" id="inpCanvasWrap" hidden>
           <img id="inpImg" alt="">
           <canvas id="maskCanvas"></canvas>
@@ -169,8 +176,7 @@
         <div class="hud-actions">
           <button type="button" id="saveTempBtn" class="promote" hidden title="この一時画像を通常フォルダへ保存">通常フォルダへ保存</button>
           <button type="button" id="sendI2iBtn" class="i2i-act" disabled title="表示中の画像を img2img の入力に送る">img2imgへ</button>
-          <button type="button" id="sendInpaintBtn" class="i2i-act" disabled title="表示中の画像を inpaint の入力に送る">inpaintへ</button>
-          <button type="button" id="runAdOnlyBtn" class="i2i-act" disabled title="表示中の画像に After Detailer だけ掛ける">AD単発</button>
+          <button type="button" id="runAdOnlyBtn" class="i2i-act" disabled title="表示中の画像を ADetailer の対象にセットする">ADetailerへ</button>
           <button type="button" id="toggleInfo" disabled>詳細</button>
           <button type="button" id="useParams" disabled>この設定を使う</button>
           <button type="button" id="copyInfo" disabled>コピー</button>
@@ -188,7 +194,7 @@
       <nav class="wf-tabs" id="wfTabs" aria-label="生成モード">
         <button class="on" type="button" data-wf="txt2img">txt2img</button>
         <button type="button" data-wf="img2img">img2img</button>
-        <button type="button" data-wf="inpaint">inpaint</button>
+        <button type="button" data-wf="adetailer">ADetailer</button>
       </nav>
       <div class="presets">
         <div class="prrow">
@@ -215,7 +221,7 @@
             <img id="i2iThumbImg" alt="" hidden>
             <span class="i2i-dim" id="i2iDim" hidden></span>
           </div>
-          <div class="i2i-fields">
+          <div class="i2i-fields" id="i2iFields">
             <div class="i2i-slider-row">
               <div class="sl-h"><span>Denoising（変化の強さ）</span><input id="i2iDenoiseNum" class="sl-num" type="number" min="0.01" max="1" step="0.01" value="0.55" title="0.01 刻みで直接入力可能"></div>
               <input id="i2iDenoise" type="range" min="0.05" max="1" step="0.05" value="0.55">
@@ -230,10 +236,17 @@
               <input id="i2iScale" type="number" min="0.25" max="3" step="0.1" value="1.5" style="max-width:66px" hidden title="倍率">
             </div>
           </div>
+          <div class="i2i-ad-hint" id="i2iAdHint" hidden>
+            <div>有効にした Unit のみこの画像へ適用します（新規生成は行いません）。</div>
+            <div class="i2i-ad-sub">下の <b>ADetailer</b> タブでモデル・Denoise・プロンプトを調整して実行してください。</div>
+          </div>
+        </div>
+        <div class="i2i-mask-head" id="i2iMaskHead">
+          <label title="ON にするとキャンバスでマスクを描画でき、マスク領域のみ描き直す inpaint として生成されます"><input id="i2iMaskEnabled" type="checkbox"> マスクを使う（inpaint）</label>
         </div>
         <div class="i2i-inpaint-opts" id="i2iInpaintOpts" hidden>
           <div class="i2i-chkrow">
-            <label><input id="inpOnlyMasked" type="checkbox" checked> マスク領域のみ描き直す</label>
+            <label title="マスク周辺を切り抜いて高解像度で推論します（OFF だと全体を見ながらマスク部分のみ描き直します）"><input id="inpOnlyMasked" type="checkbox" checked> マスク周辺を切り抜いて推論</label>
             <label><input id="inpMaskInvert" type="checkbox"> マスクを反転</label>
           </div>
           <div class="i2i-grid3">
@@ -250,6 +263,7 @@
             <button type="button" class="postog" id="posTog" aria-expanded="true" aria-controls="pos">
               <span class="arr">▾</span><span class="lab-dot"></span><span>ポジティブ</span><small id="posPrev"></small><span class="lab-stat" id="posStat"></span>
             </button>
+            <button type="button" class="prompt-ac" id="tagAcTog" aria-pressed="true" title="タグ補完：打つと Danbooru タグの候補を出す（オフでも Ctrl+Space で出せます）">タグ補完</button>
             <button type="button" class="prompt-clr" id="posClr" title="ポジティブをクリア（Ctrl+Z で元に戻せます）" aria-label="ポジティブをクリア" hidden>
               <svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M10 11v6"></path><path d="M14 11v6"></path><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path></svg>
             </button>
@@ -579,20 +593,115 @@
   <div class="glr" id="glSide"><div class="glnone">画像を選ぶとここに詳細が出ます</div></div>
 </section>
 
-<!-- ダウンロード（Civitai） -->
-<section class="cv" id="dlv" hidden>
-  <div class="cvm">
-    <div class="cvbar">
-      <input type="text" id="cvUrl" placeholder="https://civitai.com/models/12345 （URL か モデルID）" autocomplete="off" spellcheck="false">
-      <button type="button" class="go" id="cvGo">取得</button>
-      <button type="button" class="ghost" id="cvClear" title="閉じる" hidden>×</button>
+<!-- モデル管理（一覧・整理・削除・Civitai情報補完・ダウンロード統合） -->
+<!-- LLM（機能ごとのプリセット・試す・履歴） -->
+<section class="llmv" id="llmView" hidden></section>
+
+<section class="mm" id="modelsView" hidden>
+  <div class="mm-top">
+    <div class="mm-subtabs" id="mmSubTabs" role="tablist" aria-label="モデル管理ビュー切替">
+      <button type="button" data-sub="list" class="on" role="tab" aria-selected="true">手元のモデル <small id="mmTotalBadge">0</small></button>
+      <button type="button" data-sub="dl" role="tab" aria-selected="false">＋ Civitaiから追加 <span class="tbadge" id="mmDlBadge" hidden>0</span></button>
     </div>
-    <div class="cverr" id="cvErr" hidden></div>
-    <div class="cvbody" id="cvBody"></div>
+    <div class="mm-top-right" id="mmListTools">
+      <span class="mm-sync-info num" id="mmSyncInfo" title="管理台帳（userdata/models_registry.json）の最終同期日時"></span>
+      <span class="mm-cap num" id="mmTotalSize" title="表示対象モデルの合計容量"></span>
+      <button type="button" id="mmBatchEnrich" title="情報（.cm-info.json）がないモデルをハッシュ照合でまとめて補完します（既存ファイルは上書きしません）">未取得を一括補完</button>
+      <button type="button" id="mmMultiBtn" aria-pressed="false" title="複数モデルを選んで一括分類・削除できます">複数選択</button>
+      <button type="button" id="mmSyncBtn" title="モデルフォルダの増減を管理台帳へ差分同期します（未変更ファイルは再判定しません）">↻ 差分同期</button>
+    </div>
   </div>
-  <div class="cvq">
-    <div class="cvqh"><b>ダウンロード</b><small id="cvqCnt"></small><button type="button" class="ghost" id="cvqClear">終わったものを消す</button></div>
-    <div class="cvql" id="cvqList"></div>
+
+  <!-- サブビュー1：手元のモデル一覧（3ペイン） -->
+  <div class="mm-body" id="mmListPane">
+    <aside class="mml">
+      <input type="search" id="mmQ" placeholder="名前・系統・タグ・メモで検索…" autocomplete="off">
+      <div class="mm-sec">
+        <h3>種別</h3>
+        <div class="mm-pills" id="mmKindSw" role="group" aria-label="種別絞り込み">
+          <button type="button" data-kind="all" aria-pressed="true"><span>すべて</span><small id="mmCntAll">0</small></button>
+          <button type="button" data-kind="ckpt" aria-pressed="false"><span>Checkpoint / 本体</span><small id="mmCntCkpt">0</small></button>
+          <button type="button" data-kind="lora" aria-pressed="false"><span>LoRA</span><small id="mmCntLora">0</small></button>
+          <button type="button" data-kind="vae" aria-pressed="false"><span>VAE</span><small id="mmCntVae">0</small></button>
+          <button type="button" data-kind="te" aria-pressed="false"><span>Text Encoder</span><small id="mmCntTe">0</small></button>
+        </div>
+      </div>
+      <div class="mm-sec mm-tree-sec">
+        <h3>フォルダ</h3>
+        <nav class="tree mm-tree" id="mmTree"></nav>
+      </div>
+    </aside>
+
+    <div class="mmm">
+      <div class="mmbar">
+        <span id="mmCount" class="num">0 件</span>
+        <div class="mm-selbar" id="mmSelBar" hidden>
+          <span id="mmSelCnt" class="num">0件選択</span>
+          <button type="button" class="ghost" id="mmSelAll">表示中を全選択</button>
+          <button type="button" class="ghost" id="mmSelNone">解除</button>
+          <div class="mm-bulk-base">
+            <input type="text" id="mmBulkBase" list="mmBaseList" placeholder="ベースモデルを指定…" autocomplete="off" spellcheck="false">
+            <button type="button" id="mmBulkBaseGo" disabled title="選択中のモデルにベースモデルを一括設定（手動確定）">一括分類</button>
+          </div>
+          <button type="button" class="danger-sm" id="mmSelDel" disabled>選択を削除</button>
+        </div>
+        <div class="mm-controls">
+          <div class="mm-ctl">
+            <label for="mmBaseSel">ベース</label>
+            <select id="mmBaseSel" title="台帳のベースモデルで絞り込み"></select>
+          </div>
+          <div class="mm-ctl">
+            <label for="mmStateSel">状態</label>
+            <select id="mmStateSel" title="モデルの状態で絞り込み">
+              <option value="all">すべて</option>
+              <option value="unclassified">ベース未分類</option>
+              <option value="no_info">情報なし</option>
+              <option value="no_preview">プレビューなし</option>
+              <option value="referenced">辞書・プリセット参照中</option>
+            </select>
+          </div>
+          <div class="mm-ctl">
+            <label for="mmSort">並び替え</label>
+            <select id="mmSort">
+              <option value="name">名前順</option>
+              <option value="size_desc">容量が大きい順</option>
+              <option value="mtime_desc">更新が新しい順</option>
+              <option value="no_info_first">情報なしを先頭</option>
+            </select>
+          </div>
+        </div>
+      </div>
+      <div class="mm-err" id="mmErr" hidden></div>
+      <div class="mm-batchbar" id="mmBatchBar" hidden>
+        <div class="mm-batch-head">
+          <b id="mmBatchTitle">Civitai 情報を一括補完中…</b>
+          <span id="mmBatchStat" class="num">0 / 0</span>
+          <button type="button" class="ghost" id="mmBatchStop">中断</button>
+        </div>
+        <div class="mm-batch-track"><i id="mmBatchFill"></i></div>
+        <div class="mm-batch-cur" id="mmBatchCur"></div>
+      </div>
+      <div class="mmgrid" id="mmGrid"></div>
+    </div>
+
+    <aside class="mmr" id="mmSide"></aside>
+  </div>
+
+  <!-- サブビュー2：Civitai ダウンロード（追加） -->
+  <div class="cv" id="dlv" hidden>
+    <div class="cvm">
+      <div class="cvbar">
+        <input type="text" id="cvUrl" placeholder="https://civitai.com/models/12345 （URL か モデルID）" autocomplete="off" spellcheck="false">
+        <button type="button" class="go" id="cvGo">取得</button>
+        <button type="button" class="ghost" id="cvClear" title="閉じる" hidden>×</button>
+      </div>
+      <div class="cverr" id="cvErr" hidden></div>
+      <div class="cvbody" id="cvBody"></div>
+    </div>
+    <div class="cvq">
+      <div class="cvqh"><b>ダウンロード</b><small id="cvqCnt"></small><button type="button" class="ghost" id="cvqClear">終わったものを消す</button></div>
+      <div class="cvql" id="cvqList"></div>
+    </div>
   </div>
 </section>
 
@@ -678,6 +787,7 @@
         <div class="ng">共通</div>
         <button type="button" class="on" data-ctab="common">全般・保存先</button>
         <button type="button" data-ctab="profiles">モデル・フォルダ</button>
+        <button type="button" data-ctab="tags">タグ補完</button>
         <div class="ng">バックエンド</div>
         <button type="button" data-ctab="comfy">ComfyUI <span class="dot" id="cfgDotC"></span></button>
         <button type="button" data-ctab="forge">Forge Neo <span class="dot" id="cfgDotF"></span></button>
@@ -701,7 +811,21 @@
             <div class="cf">
               <label for="c_temp">一時保存フォルダ（任意）</label>
               <input id="c_temp" spellcheck="false" placeholder="空欄のときは保存先フォルダ内の _temp を使用">
-              <small id="c_tempNote">一時保存モードで生成した画像の仮置き場です。サーバー起動時に前回の画像が自動削除されます</small>
+              <small id="c_tempNote">一時保存モードで生成した画像の仮置き場です。サーバー起動時に前回の画像を片付けます</small>
+            </div>
+            <div class="cf cf-row2">
+              <div>
+                <label for="c_tempOnStart">起動時の一時保存画像</label>
+                <select id="c_tempOnStart">
+                  <option value="delete">削除する</option>
+                  <option value="trash">ボツ箱へ移す</option>
+                </select>
+              </div>
+              <div>
+                <label for="c_trashDays">ボツ箱の自動削除</label>
+                <div class="cf-days"><input id="c_trashDays" type="number" min="0" max="3650" step="1"><span>日</span></div>
+              </div>
+              <small>ボツ箱の画像は、生成日からこの日数を過ぎると自動で完全削除されます（0 なら自動では消しません）。保存し忘れが心配なら「ボツ箱へ移す」と組み合わせると、数日は取り戻せます</small>
             </div>
             <div class="cf">
               <label for="c_wc">ワイルドカードのフォルダ</label>
@@ -796,9 +920,71 @@
             <div class="cfg-card-h"><b>After Detailer</b><span class="pid">YOLO 検出モデル（共通）</span></div>
             <div class="cf">
               <label for="c_adDir">検出モデルのフォルダ（.pt / .onnx）</label>
-              <input id="c_adDir" spellcheck="false" placeholder="空欄なら Models\Adetailer / Ultralytics を自動検出">
-              <small id="c_adDirHint">StabilityMatrix の Models\Adetailer や Ultralytics フォルダを自動認識します。任意のフォルダを指定することもできます。</small>
+              <input id="c_adDir" spellcheck="false" placeholder="空欄なら Models\AfterDetailer / Ultralytics を自動検出">
+              <small id="c_adDirHint">StabilityMatrix の Models\AfterDetailer や Ultralytics フォルダを自動認識します。任意のフォルダを指定することもできます。</small>
             </div>
+          </div>
+        </section>
+
+        <!-- 共通：Danbooru タグ補完 -->
+        <section class="cfg-pane" id="cpane-tags">
+          <div class="cfg-pane-h">
+            <div>
+              <h3>タグ補完（共通）</h3>
+              <p>プロンプトを打つと Danbooru タグの候補を出します。↑↓で選び Enter / Tab で確定。オン・オフはプロンプト欄の「タグ補完」ボタン、オフのときも Ctrl+Space で出せます。</p>
+            </div>
+          </div>
+          <div class="cfg-card">
+            <div class="cf">
+              <label>タグ一覧</label>
+              <div class="tagsrc-row">
+                <span id="c_tagSrc" class="tagsrc-now">読み込み中…</span>
+                <button type="button" class="ghost" id="c_tagUpd">タグ一覧を更新</button>
+              </div>
+              <div id="c_tagProg" class="tagsrc-prog" hidden><i></i><span></span></div>
+              <small id="c_tagSrcNote">ボタンを押すと Hugging Face から元データ（約14MB）を取得して作り直します。日本語の別名もこのとき取得します。
+                出典: <span id="c_tagSrcLinks"></span></small>
+            </div>
+            <div class="vram-row">
+              <label for="c_tagMin">候補にする投稿数</label>
+              <input id="c_tagMin" type="number" min="1" max="100000" step="10" value="50">
+              <span>件以上（少ないタグはモデルがほぼ覚えていません）</span>
+            </div>
+            <div class="cf">
+              <label>候補に出す種類</label>
+              <div class="cfg-chks">
+                <label class="cfchk"><input type="checkbox" class="c_tagCat" value="0">一般</label>
+                <label class="cfchk"><input type="checkbox" class="c_tagCat" value="4">キャラ</label>
+                <label class="cfchk"><input type="checkbox" class="c_tagCat" value="3">作品</label>
+                <label class="cfchk"><input type="checkbox" class="c_tagCat" value="5">メタ</label>
+              </div>
+            </div>
+          </div>
+          <div class="cfg-card">
+            <div class="cfg-card-h"><b>プロファイルごと</b><span class="pid">確定時の書き方</span></div>
+            <table class="cfg-tagtbl">
+              <thead><tr><th></th><th>SDXL</th><th>Anima</th></tr></thead>
+              <tbody>
+                <tr><td><code>_</code> を空白にする（<code>long hair</code>）</td><td><input type="checkbox" id="t_sdxl_sp"></td><td><input type="checkbox" id="t_anima_sp"></td></tr>
+                <tr><td>括弧をエスケープする（<code>\(sao\)</code>）</td><td><input type="checkbox" id="t_sdxl_esc"></td><td><input type="checkbox" id="t_anima_esc"></td></tr>
+              </tbody>
+            </table>
+            <small style="display:block;font-size:11.5px;color:var(--mute);line-height:1.5">補完のオン・オフはプロンプト欄の「タグ補完」ボタンで切り替えます。<code>^_^</code> のような顔文字は常に <code>_</code> のまま入れます。</small>
+          </div>
+          <div class="cfg-card">
+            <div class="cfg-card-h"><b>日本語の別名</b><span class="pid">変更はすぐ保存されます</span></div>
+            <small style="display:block;font-size:11.5px;color:var(--mute);line-height:1.5;margin-bottom:8px">日本語で打つと、Danbooru の別名（青髪 → blue hair など）から候補を出します。足りない対応は自分で登録できます。</small>
+            <div class="alias-add">
+              <input id="c_aliasJp" spellcheck="false" placeholder="日本語（例: 制服）">
+              <span class="arrow">→</span>
+              <input id="c_aliasTag" spellcheck="false" placeholder="タグ（例: school_uniform）">
+              <button type="button" id="c_aliasAdd">登録</button>
+            </div>
+            <div class="alias-list" id="c_aliasAdded"></div>
+            <details class="alias-hidden">
+              <summary>出さないようにした別名 <span id="c_aliasHiddenN"></span></summary>
+              <div class="alias-list" id="c_aliasHidden"></div>
+            </details>
           </div>
         </section>
 
@@ -865,12 +1051,14 @@
 </dialog>
 
 <datalist id="catList"></datalist>
+<datalist id="mmBaseList"></datalist>
 
 <!-- モデル詳細モーダル -->
 <dialog id="det"><div class="dwrap">
   <header>
     <div><h2 id="dTitle"></h2><div class="sub" id="dSub"></div></div>
     <div class="act">
+      <button type="button" id="dOpenMgr" title="モデル管理タブでこのモデルを開く">モデル管理</button>
       <a id="dLink" target="_blank" rel="noopener"><button type="button">Civitaiで開く</button></a>
       <button type="button" id="dReg">＋ 辞書に登録</button>
       <button type="button" id="dUse" class="go"></button>

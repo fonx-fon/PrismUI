@@ -1,7 +1,7 @@
 import { $, el, isTempUrl, relFromUrl, store, toast } from '../core/dom.js';
 import { appState } from '../core/state.js';
 import { collect } from './form.js';
-import { ensureUploadedMask, genMode } from './i2i-canvas.js';
+import { ensureUploadedMask, isInpaintActive } from './i2i-canvas.js';
 import { LORA_RE, known, renderBackendProfileUI } from './models.js';
 import { bGridOn, renderHistory, renderInfo, setProgress, showBatchGrid, showImage } from './stage.js';
 import { dl, dlRender, dlUpdate } from '../views/downloads.js';
@@ -62,7 +62,7 @@ function onQueue(list){
 }
 function onSaved(d){
   if(appState.history.some(h => h.url === d.url)) return;
-  const followed = !appState.shown || appState.shown.src === appState.history[0]?.url || $('view').src.startsWith('blob:') || (genMode === 'inpaint' && !d.is_before);
+  const followed = !appState.shown || appState.shown.src === appState.history[0]?.url || $('view').src.startsWith('blob:') || (isInpaintActive() && !d.is_before);
   const temp = !!d.temp || isTempUrl(d.url);
   const rel = d.rel || relFromUrl(d.url);
   appState.history.unshift({
@@ -70,6 +70,7 @@ function onSaved(d){
     g: d.params?.batch_size > 1 ? 'job:' + d.id : undefined,
     beforeUrl: d.before_url || null,
     maskUrl: d.mask_url || null,
+    maskLayers: Array.isArray(d.mask_layers) ? d.mask_layers : null,
     isBefore: !!d.is_before,
     adApplied: !!d.adetailer_applied,
   });
@@ -124,12 +125,16 @@ export async function generate(overridePayload){
   if(!jobs.length) setProgress(0.01, '送信中…');
   try{
     const payload = overridePayload ? {...collect(), ...overridePayload, count} : {...collect(), count};
-    if(payload.mode === 'img2img' || payload.mode === 'inpaint'){
-      if(!payload.i2i?.image_id) throw new Error('入力画像を選んでください');
+    if(payload.mode === 'img2img' || payload.mode === 'inpaint' || payload.mode === 'adetailer'){
+      if(!payload.i2i?.image_id) throw new Error(payload.mode === 'adetailer' ? 'ADetailer を掛ける対象画像を選んでください' : '入力画像を選んでください');
+    }
+    if(payload.mode === 'adetailer'){
+      const activeAd = (payload.adetailer?.units || []).filter(u => u.enabled && u.model);
+      if(!activeAd.length) throw new Error('ADetailer タブで有効な Unit（検出モデル）を選んでください');
     }
     if(payload.mode === 'inpaint'){
       const maskId = await ensureUploadedMask();
-      if(!maskId) throw new Error('マスクが描かれていません。キャンバス上で修正したい箇所を塗ってください');
+      if(!maskId) throw new Error('マスクが描かれていません。修正したい箇所を塗るか「マスクを使う」を OFF にしてください');
       payload.i2i.mask_id = maskId;
     }
     const r = await fetch('/api/generate', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)});
@@ -191,6 +196,7 @@ export async function poll(){
     if(s.backend) appState.curBackend = s.backend;
     if(s.profile) appState.curProfile = s.profile;
     if(s.profiles) appState.profList = s.profiles;
+    if(s.tag_categories) appState.tagCategories = s.tag_categories;
     renderBackendProfileUI();
 
     $('sbComfy').classList.toggle('active', appState.curBackend === 'comfy');
