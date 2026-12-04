@@ -50,6 +50,7 @@
     <button class="ghost" id="rescan" type="button" title="再読み込み" data-i18n-title="common.reload">↻</button>
     <button type="button" class="cmp" id="cmpVae" data-popbtn="1" title="VAE"><span class="k">VAE</span><b id="cmpVaeV" data-i18n="common.auto">自動</b><span class="car">▾</span></button>
     <button type="button" class="cmp" id="cmpTe" data-popbtn="1" title="Text Encoder" hidden><span class="k">TE</span><b id="cmpTeV">—</b><span class="car">▾</span></button>
+    <button type="button" class="cmp rec" id="ckRec" data-popbtn="1" hidden><span class="k" data-i18n="studio.paramPresets.recKey">推奨</span><b id="ckRecV"></b></button>
   </div>
 
   <div class="top-right">
@@ -365,6 +366,12 @@
       <!-- 生成パラメータ（統合パネル・ステッパー式） -->
       <div class="pane on" id="pane-gen">
         <div class="param-panel">
+          <div class="psec pp-sec">
+            <div class="pp-row">
+              <button type="button" class="pp-pick" id="ppPick" data-popbtn="1"><span class="k" data-i18n="studio.paramPresets.label">プリセット</span><b id="ppCur"></b><span class="car">▾</span></button>
+              <button type="button" class="ghost pp-save" id="ppSave" data-popbtn="1" title="今の設定をプリセットに保存" data-i18n-title="studio.paramPresets.saveCurrent" data-i18n="common.save">保存</button>
+            </div>
+          </div>
           <div class="psec">
             <div class="canvas-bar">
               <div class="asp-frame" id="aspFrame" title="アスペクト比" data-i18n-title="studio.aspectRatio"><div class="asp-box" id="aspBox"></div></div>
@@ -1209,6 +1216,7 @@
       <button type="button" id="dOpenMgr" data-i18n="nav.models">モデル管理</button>
       <a id="dLink" target="_blank" rel="noopener"><button type="button" data-i18n="nav.openCivitai">Civitaiで開く</button></a>
       <button type="button" id="dReg" data-i18n="nav.addDictionary">＋ 辞書に登録</button>
+      <button type="button" id="dRec" data-i18n="studio.paramPresets.setAsRecommended" title="今のサンプラー・ステップ・CFG・サイズを、このモデルの推奨設定として保存" data-i18n-title="studio.paramPresets.setAsRecommendedTitle">今の設定を推奨にする</button>
       <button type="button" id="dUse" class="go"></button>
       <button type="button" class="ghost xclose" id="dClose" title="閉じる" data-i18n-title="common.close" aria-label="閉じる" data-i18n-aria-label="common.close">×</button>
     </div>

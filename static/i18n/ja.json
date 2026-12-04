@@ -863,6 +863,13 @@
     },
     "hires": {
       "upscalerNotFound": "{label} でアップスケーラー「{model}」が見つかりません。接続状態またはモデル一覧を確認してください"
+    },
+    "paramPresets": {
+      "badValue": "値が正しくありません: {field}",
+      "enterName": "名前を入れてください",
+      "noProfile": "プロファイルが指定されていません",
+      "nothingToSave": "保存する項目がありません",
+      "alreadyExists": "「{name}」はもうあります"
     }
   },
   "settings": {
@@ -1534,6 +1541,43 @@
       "keepTemp": "一時保存（比較可）",
       "keepSave": "通常保存（比較可）",
       "advanced": "詳細設定（サンプラー・CFG） ▾"
+    },
+    "paramPresets": {
+      "label": "プリセット",
+      "size": "画像サイズ",
+      "stepsN": "{n}ステップ",
+      "applied": "プリセット「{name}」を適用: {summary}",
+      "autoApplied": "このモデルの推奨設定「{name}」を適用: {summary}",
+      "undone": "適用前の設定に戻しました",
+      "undo": "↶ 元に戻す",
+      "undoTitle": "推奨設定を自動で適用しました。クリックで適用前に戻します",
+      "recKey": "推奨",
+      "recApply": "適用 ▸",
+      "recApplied": "✓ 適用中",
+      "none": "（未選択）",
+      "empty": "（なし）",
+      "noneYet": "まだプリセットがありません。「保存」で今の設定を保存できます",
+      "title": "パラメータプリセット",
+      "forThisModel": "このモデルの推奨（{model}）",
+      "general": "汎用",
+      "forOtherModels": "ほかのモデル用",
+      "deleteTitle": "プリセットを削除",
+      "deleteMsg": "「{name}」を削除しますか？",
+      "cantDelete": "削除できません: ",
+      "autoApply": "モデルを選んだら推奨設定を自動で適用",
+      "saveCurrent": "今の設定を保存",
+      "saveTitle": "パラメータプリセットを保存",
+      "namePlaceholder": "名前（例: 試し打ち、本番）",
+      "linkModel": "このモデルの推奨にする: {model}",
+      "willOverwrite": "同じ名前のプリセットを上書きします。",
+      "keepsModels": "（紐づけ済み: {models}）",
+      "overwrite": "上書き",
+      "pickSomething": "保存する項目を選んでください",
+      "overwrote": "プリセット「{name}」を上書きしました",
+      "saved": "プリセット「{name}」を保存しました",
+      "cantSave": "保存できません: ",
+      "setAsRecommended": "今の設定を推奨にする",
+      "setAsRecommendedTitle": "今のサンプラー・スケジューラー・ステップ・CFG・サイズを、このモデルの推奨設定として保存"
     }
   }
 }

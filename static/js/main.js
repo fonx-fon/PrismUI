@@ -14,6 +14,7 @@ import { initForm, updCanvasUI } from './studio/form.js';
 import { initHires, loadUpscalers } from './studio/hires.js';
 import { initI2iCanvas, syncMaskStyleUI } from './studio/i2i-canvas.js';
 import { initGenByProfile, initModels, loadCheckpoints, loadComponents, loadLoras, loadOptions } from './studio/models.js';
+import { initParamPresets, loadParamPresets } from './studio/param-presets.js';
 import { initPngInfo } from './studio/png-info.js';
 import { connect, initQueue, poll } from './studio/queue.js';
 import { initStage } from './studio/stage.js';
@@ -48,6 +49,7 @@ initHires();
 initI2iCanvas();
 initAdetailer();
 initXyPlot();
+initParamPresets();
 
 syncPromptHl(); updCanvasUI(); renderAdUnit(); syncMaskStyleUI();
-connect(); poll().then(() => { initGenByProfile(); loadCheckpoints(); loadComponents(); loadLoras().then(loadSozai); loadOptions(); loadUpscalers(); loadAdModels(); }); loadPresets(); loadHistory();
+connect(); poll().then(() => { initGenByProfile(); loadCheckpoints(); loadComponents(); loadLoras().then(loadSozai); loadOptions(); loadUpscalers(); loadAdModels(); }); loadPresets(); loadParamPresets(); loadHistory();

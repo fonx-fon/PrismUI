@@ -375,3 +375,8 @@ body.mode-sozai .seg-group, body.mode-gallery .seg-group { display: none; }
 .sys-card-h button { margin-left: auto; min-height: 24px; font-size: 11px; padding: 0 9px; }
 .sys-card code { font: 11.5px var(--mono); color: var(--ink-2); overflow-wrap: anywhere; }
 
+/* モデルの推奨設定（パラメータプリセットの紐づけ） */
+.ckpt-bar .cmp.rec .k { color: var(--acc); }
+.ckpt-bar .cmp.rec b { font-family: inherit; font-weight: 600; }
+.ckpt-bar .cmp.rec.on b { color: var(--mute); font-weight: 500; }
+.ckpt-bar .cmp.rec.undo .k, .ckpt-bar .cmp.rec.undo b { color: var(--warn, var(--acc)); }

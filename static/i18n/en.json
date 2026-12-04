@@ -863,6 +863,13 @@
     },
     "hires": {
       "upscalerNotFound": "Upscaler \"{model}\" was not found on {label}. Please check the connection or upscaler list."
+    },
+    "paramPresets": {
+      "badValue": "Invalid value: {field}",
+      "enterName": "Enter a name",
+      "noProfile": "No profile specified",
+      "nothingToSave": "Nothing to save",
+      "alreadyExists": "\"{name}\" already exists"
     }
   },
   "settings": {
@@ -1534,6 +1541,43 @@
       "keepTemp": "Save to temp (comparable)",
       "keepSave": "Save to output (comparable)",
       "advanced": "Advanced (Sampler / CFG) ▾"
+    },
+    "paramPresets": {
+      "label": "Preset",
+      "size": "Image size",
+      "stepsN": "{n} steps",
+      "applied": "Applied preset \"{name}\": {summary}",
+      "autoApplied": "Applied this model's recommended settings \"{name}\": {summary}",
+      "undone": "Restored the previous settings",
+      "undo": "↶ Undo",
+      "undoTitle": "Recommended settings were applied automatically. Click to restore the previous ones",
+      "recKey": "REC",
+      "recApply": "Apply ▸",
+      "recApplied": "✓ Applied",
+      "none": "(none selected)",
+      "empty": "(none)",
+      "noneYet": "No presets yet. Use \"Save\" to save the current settings",
+      "title": "Parameter presets",
+      "forThisModel": "Recommended for this model ({model})",
+      "general": "General",
+      "forOtherModels": "For other models",
+      "deleteTitle": "Delete preset",
+      "deleteMsg": "Delete \"{name}\"?",
+      "cantDelete": "Couldn't delete: ",
+      "autoApply": "Apply recommended settings when a model is selected",
+      "saveCurrent": "Save current settings",
+      "saveTitle": "Save parameter preset",
+      "namePlaceholder": "Name (e.g. Draft, Final)",
+      "linkModel": "Make this the recommendation for: {model}",
+      "willOverwrite": "A preset with this name will be overwritten.",
+      "keepsModels": "(linked: {models})",
+      "overwrite": "Overwrite",
+      "pickSomething": "Choose what to save",
+      "overwrote": "Overwrote preset \"{name}\"",
+      "saved": "Saved preset \"{name}\"",
+      "cantSave": "Couldn't save: ",
+      "setAsRecommended": "Use current settings as recommended",
+      "setAsRecommendedTitle": "Save the current sampler, scheduler, steps, CFG and size as this model's recommended settings"
     }
   }
 }

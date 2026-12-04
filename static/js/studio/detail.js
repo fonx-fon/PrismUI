@@ -5,6 +5,7 @@ import { syncPromptHl } from '../prompt/highlight.js';
 import { dictNames, insertAt, loadSozai, makeEditor, sz } from '../prompt/sozai-core.js';
 import { applyForm, save } from './form.js';
 import { restoreHiresParams } from './hires.js';
+import { openPpSave } from './param-presets.js';
 import { LORA_RE, browsers, fixLoraNames, loraTags, markCkpt, renderChips, setSubPane, stemOf, toggleLora } from './models.js';
 import { cv, cvRender } from '../views/downloads.js';
 import { openSozai } from '../views/sozai.js';
@@ -38,6 +39,12 @@ export async function openDetail(kind, it){
   const updUse = () => { $('dUse').textContent = kind === 'lora' ? (loraTags()[stemOf(it.name).toLowerCase()] !== undefined ? t('studio.detail.removePrompt') : t('studio.detail.addPrompt')) : t('studio.detail.useModel'); };
   $('dUse').onclick = () => { kind === 'lora' ? toggleLora(it.name) : browsers.ckpt.click(it); updUse(); };
   updUse();
+  $('dRec').hidden = kind !== 'ckpt';
+  $('dRec').onclick = () => {
+    const vid = (det.info || info0).version_id;
+    $('det').close();
+    openPpSave($('ckRec').hidden ? $('ckpt') : $('ckRec'), {model: vid ? {name: it.name, version_id: vid} : {name: it.name}});
+  };
   $('dLeft').replaceChildren(el('div', 'hint', t('common.loading')));
   $('dGal').innerHTML = '';
   $('det').showModal();

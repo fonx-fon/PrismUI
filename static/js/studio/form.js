@@ -71,6 +71,7 @@ export function applyForm(s){
     $(f).value = s[f];
   }
   updCanvasUI(); renderChips(); syncPromptHl();
+  window.dispatchEvent(new Event('formapplied'));
 }
 // ステッパー（− / + ボタン & フォーカス中のみマウスホイール微調整）
 function stepInput(inp, dir, step){

@@ -8,6 +8,7 @@ import { dictNames, sz, wildExists } from '../prompt/sozai-core.js';
 import { openDetail } from './detail.js';
 import { applyForm, ensureOpt, save, updCanvasUI } from './form.js';
 import { loadUpscalers, syncHiresOptionLists } from './hires.js';
+import { onModelPicked, updPpUI } from './param-presets.js';
 import { poll } from './queue.js';
 
 export let loras = [];
@@ -77,7 +78,7 @@ function makeBrowser(kind, opts){
 const ckptByProf = () => store.get('ckptByProfile', {});
 export function rememberCkpt(){ const m = ckptByProf(); if(appState.curProfile && $('ckpt').value){ m[appState.curProfile] = $('ckpt').value; store.set('ckptByProfile', m); } }
 // 生成設定（サンプラー・スケジューラー・CFG・ステップ）もプロファイルごとに覚える。初めてのプロファイルは標準値
-function rememberGen(){
+export function rememberGen(){
   if(!appState.curProfile) return;
   const m = store.get('genByProfile', {}); m[appState.curProfile] = Object.fromEntries(GEN_KEYS.map(k => [k, $(k).value])); store.set('genByProfile', m);
 }
@@ -175,7 +176,7 @@ export async function loadCheckpoints(){
     if(savedForProf && [...sel.options].some(o => o.value === savedForProf)) sel.value = savedForProf;
     else if(cur && [...sel.options].some(o => o.value === cur)) sel.value = cur;
     markCkpt(); rememberCkpt(); save();
-    ckptInfo = {...j, backend_ok: ok}; browsers.ckpt.set(j.items || []);
+    ckptInfo = {...j, backend_ok: ok}; browsers.ckpt.set(j.items || []); updPpUI();
   }catch{ toast(t('studio.models.canTGetCheckpointList')); }
 }
 export function markCkpt(){ const o = $('ckpt').selectedOptions[0]; $('ckpt').classList.toggle('bad', !!o?.dataset.bad); }
@@ -345,7 +346,7 @@ export function initModels() {
     ckpt: makeBrowser('ckpt', {empty:t('studio.models.noCheckpointsFoundCheckFolders'),
       bad: it => ckptInfo.backend_ok && !it.backend_name,
       state: name => $('ckpt').value === name,
-      click: it => { $('ckpt').value = it.name; markCkpt(); rememberCkpt(); save(); browsers.ckpt.mark(); toast(t('studio.models.checkpoint') + stemOf(it.name), 1500); },
+      click: it => { const changed = $('ckpt').value !== it.name; $('ckpt').value = it.name; markCkpt(); rememberCkpt(); save(); browsers.ckpt.mark(); toast(t('studio.models.checkpoint') + stemOf(it.name), 1500); if(changed) onModelPicked(); },
       reload: () => loadCheckpoints()}),
     lora: makeBrowser('lora', {empty:t('studio.models.noLoRAsFoundCheckFolders'),
       state: name => loraTags()[stemOf(name).toLowerCase()],
@@ -354,7 +355,7 @@ export function initModels() {
   });
   for(const b of $('subtabs').querySelectorAll('button')) b.onclick = () => setSubPane(curPane === b.dataset.pane ? 'gen' : b.dataset.pane);
   $('paneBack').onclick = () => setSubPane('gen');
-  $('ckpt').addEventListener('change', () => { markCkpt(); rememberCkpt(); browsers.ckpt.mark(); });
+  $('ckpt').addEventListener('change', () => { markCkpt(); rememberCkpt(); browsers.ckpt.mark(); onModelPicked(); });
   $('rescan').onclick = () => { loadCheckpoints(); loadComponents(); loadLoras().then(() => toast(t('studio.models.foldersRescanned'))); };
   $('cmpVae').onclick = () => openCompPicker('vae');
   $('cmpTe').onclick = () => openCompPicker('text_encoder');
