@@ -95,7 +95,7 @@ function tagItems(ta, tok){
   return (tok.jp ? searchJp(tok.q, opt) : searchTags(tok.q, opt)).map(r => ({
     kind: 'tag', name: r.t.name, cat: r.t.cat, count: r.t.count, used: !!r.used,
     label: displayName(r.t.name), sub: r.alias ? `${r.alias} →` : '', value: formatTag(r.t.name, style),
-    jpAlias: tok.jp ? r.alias : '', userAlias: !!r.user,
+    jpAlias: tok.jp || r.user ? r.alias : '', userAlias: !!r.user,   // × を出す別名（日本語の別名・自分で登録した別名）
   }));
 }
 // 日本語の候補の × ：この alias→タグ を出さない（自分で登録したものなら登録を消す）
@@ -170,7 +170,7 @@ function acUpdate(ta){
   });
   if(tk.kind === 'tag'){
     const foot = el('div', 'ac-foot');
-    if(tk.jp){
+    if(tk.jp || items.some(i => i.userAlias)){
       const a = el('a', null, t('prompt.assist.manageAliases'));
       a.onmousedown = e => { e.preventDefault(); acClose(); window.dispatchEvent(new CustomEvent('hub:open-settings', {detail: {tab: 'tags', alias: tk.q.trim()}})); };
       foot.append(a);

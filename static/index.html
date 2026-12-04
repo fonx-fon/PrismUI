@@ -1148,16 +1148,17 @@
             </table>
           </div>
           <div class="cfg-card">
-            <div class="cfg-card-h"><b data-i18n="settings.japaneseAliasesOptional">日本語の別名</b></div>
+            <div class="cfg-card-h"><b data-i18n="settings.customAliases">エイリアス</b></div>
+            <small class="alias-note" data-i18n="settings.customAliasesNote">プロンプトでエイリアスを打つと、そのタグが候補の先頭に出ます。略語（jk）や日本語（制服）など、言語は問いません。</small>
             <div class="alias-add">
-              <input id="c_aliasJp" spellcheck="false" placeholder="日本語（例: 制服）" data-i18n-placeholder="settings.japaneseEG">
+              <input id="c_aliasJp" spellcheck="false" placeholder="エイリアス（例: jk・制服）" data-i18n-placeholder="settings.aliasEG">
               <span class="arrow">→</span>
               <input id="c_aliasTag" spellcheck="false" placeholder="タグ（例: school_uniform）" data-i18n-placeholder="settings.tagEGSchoolUniform">
               <button type="button" id="c_aliasAdd" data-i18n="settings.add">登録</button>
             </div>
             <div class="alias-list" id="c_aliasAdded"></div>
             <details class="alias-hidden">
-              <summary><span data-i18n="settings.hiddenAliases">出さないようにした別名</span> <span id="c_aliasHiddenN"></span></summary>
+              <summary><span data-i18n="settings.hiddenAliases">出さないようにしたエイリアス</span> <span id="c_aliasHiddenN"></span></summary>
               <div class="alias-list" id="c_aliasHidden"></div>
             </details>
           </div>

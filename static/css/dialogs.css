@@ -262,6 +262,7 @@ dialog#lb::backdrop { background: transparent; }
 .cfg-tagtbl td:not(:first-child) { text-align: center; width: 72px; }
 .cfg-tagtbl input[type="checkbox"] { width: 15px; height: 15px; min-height: 0; padding: 0; margin: 0; vertical-align: middle; accent-color: var(--acc); cursor: pointer; }
 
+.alias-note { display: block; color: var(--mute); font-size: 12px; margin-bottom: 8px; }
 .alias-add { display: flex; gap: 6px; align-items: center; }
 .alias-add input { flex: 1; min-width: 0; font-size: 12.5px; }
 .alias-add .arrow { color: var(--mute); flex: none; }

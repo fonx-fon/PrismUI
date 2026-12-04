@@ -2,7 +2,7 @@ import { $, el, store, toast } from '../core/dom.js';
 import { LANGS, lang, t } from '../core/i18n.js';
 import { appState } from '../core/state.js';
 import { loadSozai } from '../prompt/sozai-core.js';
-import { addAlias, findTag, hasJp, loadTagIndex, removeAlias, resetTagIndex, tagIndexOff, tagIndexReady, unhideAlias, userAliases } from '../prompt/tagindex.js';
+import { addAlias, findTag, loadTagIndex, removeAlias, resetTagIndex, tagIndexOff, tagIndexReady, unhideAlias, userAliases } from '../prompt/tagindex.js';
 import { attachAutocomplete } from '../prompt/assist.js';
 import { loadAdModels } from '../studio/adetailer.js';
 import { applyNsfw, nsfwOk } from '../studio/detail.js';
@@ -42,7 +42,9 @@ async function renderAliasLists(){
   for(const p of u.hidden) hidden.append(aliasRow(p.alias, p.tag, t('settings.restore'), async () => {
     try{ await unhideAlias(p.alias, p.tag); renderAliasLists(); }catch{ toast(t('common.saveFailed')); }
   }));
-  $('c_aliasHiddenN').textContent = u.hidden.length ? t('settings.text', {n: u.hidden.length}) : t('common.noneParen');
+  // 出さないようにした別名は × で隠したときだけできるので、無ければ欄ごと出さない
+  $('c_aliasHiddenN').textContent = t('settings.text', {n: u.hidden.length});
+  hidden.closest('details').hidden = !u.hidden.length;
 }
 async function submitAlias(){
   const alias = $('c_aliasJp').value.trim();
@@ -133,7 +135,7 @@ export function initSettings() {
   // 補完ポップアップの「別名を登録・管理」から開く
   window.addEventListener('hub:open-settings', e => {
     const d = e.detail || {};
-    if(d.alias && hasJp(d.alias)) $('c_aliasJp').value = d.alias;
+    if(d.alias) $('c_aliasJp').value = d.alias;
     cfgTab = d.tab || 'common';
     $('openCfg').click();
     setTimeout(() => (d.alias ? $('c_aliasTag') : $('c_aliasJp')).focus(), 400);

@@ -157,8 +157,16 @@ export function searchTags(q, {categories = null, used = null} = {}){
   if(!qk) return [];
   const catOk = t => !categories || categories.includes(t.cat);
   const hits = [];
+  // 自分で登録した別名（言語を問わない）：完全一致は先頭、前方一致もタグの一致より上
+  const mine = new Set();
+  for(const p of user.added){
+    const t = idx.byName.get(p.tag), ak = tagKey(p.alias);
+    if(!t || !catOk(t) || mine.has(t) || !ak.startsWith(qk)) continue;
+    mine.add(t);
+    hits.push({t, tier: 1, alias: p.alias, user: true, score: ak === qk ? Infinity : 2e9 + t.count});
+  }
   const exact = idx.byKey.get(qk);
-  if(exact && catOk(exact)) hits.push({t: exact, tier: 1, score: Infinity});
+  if(exact && catOk(exact) && !mine.has(exact)) hits.push({t: exact, tier: 1, score: Infinity});
   const list = idx.list;
   for(let i = 0; i < list.length; i++){        // 投稿数の降順
     const t = list[i];
@@ -167,7 +175,7 @@ export function searchTags(q, {categories = null, used = null} = {}){
       const floor = hits.map(h => h.score).sort((a, b) => b - a)[LIMIT * 2 - 1];
       if(floor >= Math.log(t.count + 1) + MAX_BONUS) break;
     }
-    if(t === exact || !catOk(t)) continue;
+    if(t === exact || mine.has(t) || !catOk(t)) continue;
     let tier = 0, alias = '';
     if(t.key.startsWith(qk)) tier = 2;
     else if(wordStartHit(t.key, qk)) tier = 3;
