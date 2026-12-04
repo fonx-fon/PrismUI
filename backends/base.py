@@ -66,6 +66,22 @@ class Backend(ABC):
         """VAE / Text Encoder 候補一覧 {"vaes": [...], "text_encoders": [...]}"""
         return {"vaes": [], "text_encoders": []}
 
+    async def list_upscalers(self) -> list[str]:
+        """バックエンド側で利用可能な超解像モデル一覧（接続不可・未対応時は空）"""
+        return []
+
+    async def upscale_image(
+        self,
+        image_bytes: bytes,
+        model: str,
+        target_w: int,
+        target_h: int,
+        *,
+        cancel_event=None,
+    ) -> bytes:
+        """超解像モデルで画像を拡大し、指定サイズへ整えた PNG バイト列を返す"""
+        raise BackendError(f"{self.label}: upscale_image is not supported", 400)
+
     @abstractmethod
     async def submit(
         self,

@@ -3,6 +3,7 @@ import { $, copyText, el, postJSON, store, toast } from '../core/dom.js';
 import { t } from '../core/i18n.js';
 import { appState } from '../core/state.js';
 import { escHtml, replaceRange, syncPromptHl } from './highlight.js';
+import { dictNames } from './sozai-core.js';
 import { save } from '../studio/form.js';
 import { renderChips } from '../studio/models.js';
 import { setMode, trySelect } from '../views/sozai.js';
@@ -169,15 +170,30 @@ function render(){
   }
   if(func === 'organize' && last.res?.groups?.length){
     const dr = el('button', '', t('prompt.llm.addDictionary')); dr.type = 'button';
-    dr.onclick = () => openMenu(dr, last.res.groups.map(g => ({
-      icon: '$', label: g.category, desc: g.text.length > 46 ? g.text.slice(0, 45) + '…' : g.text,
-      action: () => { setMode('sozai'); trySelect({type: 'dict', name: '', isNew: true, seed: {name: '', category: g.category, content: g.text, memo: ''}}); },
-    })), {width: 340});
+    dr.onclick = () => openMenu(dr, last.res.groups.map(g => {
+      const key = uniqueDictKey(g.key || '');
+      return {
+        icon: '$', label: key ? `${key} · ${g.category}` : g.category,
+        desc: g.text.length > 46 ? g.text.slice(0, 45) + '…' : g.text,
+        action: () => { setMode('sozai'); trySelect({type: 'dict', name: '', isNew: true, seed: {name: key, category: g.category, content: g.text, memo: ''}}); },
+      };
+    }), {width: 340});
     ft.append(dr);
   }
   const sp = el('span', 'lr-sp');
   ft.append(sp);
   p.append(ft);
+}
+
+function uniqueDictKey(base){
+  if(!base) return '';
+  const used = dictNames();
+  if(!used.has(base)) return base;
+  for(let i = 2; i < 100; i++){
+    const k = `${base}_${i}`;
+    if(!used.has(k)) return k;
+  }
+  return base;
 }
 
 function adopt(){

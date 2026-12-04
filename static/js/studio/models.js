@@ -7,6 +7,7 @@ import { DICT_TOKEN, WILD_TOKEN, maskComments, syncPromptHl } from '../prompt/hi
 import { dictNames, sz, wildExists } from '../prompt/sozai-core.js';
 import { openDetail } from './detail.js';
 import { applyForm, ensureOpt, save, updCanvasUI } from './form.js';
+import { loadUpscalers, syncHiresOptionLists } from './hires.js';
 import { poll } from './queue.js';
 
 export let loras = [];
@@ -112,7 +113,7 @@ async function switchBackend(bid){
     if(!r.ok) throw new Error(j.detail || r.statusText);
     appState.curBackend = j.backend; appState.profList = j.profiles || appState.profList;
     renderBackendProfileUI();
-    await Promise.all([loadCheckpoints(), loadOptions(), poll()]);
+    await Promise.all([loadCheckpoints(), loadOptions(), loadUpscalers(), poll()]);
     toast(t('studio.models.backend') + (bid === 'forge' ? 'Forge Neo' : 'ComfyUI'), 1600);
   }catch(e){ toast(t('studio.models.canTSwitch') + e.message, 4000); }
 }
@@ -237,6 +238,7 @@ export async function loadOptions(){
       for(const v of list) sel.add(new Option(v, v));
       ensureOpt(sel, cur); sel.value = cur;
     }
+    syncHiresOptionLists(o.samplers, o.schedulers);
   }catch{}
 }
 

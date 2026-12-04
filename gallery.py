@@ -112,6 +112,22 @@ def parse_params(text: str) -> dict:
         p["inpaint_only_masked"] = str(settings.get("Inpaint area")).strip().lower() == "only masked"
     if settings.get("Masked area padding") is not None:
         p["inpaint_padding"] = _num(settings.get("Masked area padding"), int)
+    if settings.get("Hires upscaler") or settings.get("Hires upscale") is not None:
+        hr = {
+            "upscaler": str(settings.get("Hires upscaler") or "Lanczos"),
+            "scale": _num(settings.get("Hires upscale"), float),
+            "steps": _num(settings.get("Hires steps"), int),
+            "denoise": _num(settings.get("Hires denoising strength") or settings.get("Denoising strength"), float),
+            "cfg": _num(settings.get("Hires CFG Scale"), float),
+        }
+        hr_smp = settings.get("Hires sampler", "")
+        hr_sch = settings.get("Hires schedule type", "")
+        if hr_smp:
+            hr["sampler_name"] = SAMPLER_REV.get(hr_smp.lower(), hr_smp)
+        if hr_sch:
+            hr["scheduler"] = SCHED_REV.get(hr_sch.lower(), hr_sch)
+        hr["refine"] = hr["denoise"] is not None or hr["steps"] is not None
+        p["hires"] = {k: v for k, v in hr.items() if v is not None}
     ad_units = []
     for idx, suf in enumerate(("", " 2nd", " 3rd", " 4th")):
         m_name = settings.get(f"ADetailer model{suf}")

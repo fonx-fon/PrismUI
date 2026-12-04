@@ -344,3 +344,30 @@ body.temp-mode .deck-foot .go:hover {
   flex: 1;
 }
 
+/* Hires.fix 折りたたみセクション & 単体 Upscale 共通 */
+.hr-sec.enabled { background: color-mix(in srgb, var(--acc-soft) 35%, transparent); }
+.hr-head { display: flex; align-items: center; gap: 8px; cursor: pointer; user-select: none; }
+.hr-chk { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; color: var(--ink); cursor: pointer; flex: none; }
+.hr-chk input[type="checkbox"] { width: 15px; height: 15px; min-height: 0; padding: 0; margin: 0; flex: none; accent-color: var(--acc); cursor: pointer; }
+.hr-preview { font: 500 11px var(--mono); color: var(--mute); margin-left: auto; padding: 2px 7px; border-radius: 99px; background: var(--surface); border: 1px solid var(--line); white-space: nowrap; }
+.hr-preview.on { color: var(--acc); border-color: var(--acc-ring); background: var(--acc-soft); }
+.hr-tog { min-height: 22px; width: 24px; padding: 0; border-radius: 6px; background: var(--surface); color: var(--ink-2); font-size: 12px; flex: none; }
+.hr-body { display: flex; flex-direction: column; gap: 8px; padding-top: 4px; }
+.hr-body[hidden], .hr-scale-row[hidden], .hr-custom-row[hidden], .hr-adv-body[hidden] { display: none; }
+.hr-body input[type="range"] { min-height: 0; height: 18px; padding: 0; border: 0; background: transparent; box-shadow: none; accent-color: var(--acc); cursor: pointer; }
+.hr-size-head { display: flex; align-items: center; gap: 8px; }
+.hr-size-head label { font-size: 11.5px; color: var(--mute); flex: none; }
+.hr-size-head select { flex: 1; min-width: 0; }
+.hr-scale-row { display: flex; align-items: center; gap: 6px; }
+.hr-presets { display: flex; gap: 4px; flex: 1; flex-wrap: wrap; }
+.hr-presets button { min-height: 24px; padding: 0 8px; font: 500 11px var(--mono); border-radius: 6px; background: var(--surface); color: var(--ink-2); }
+.hr-presets button.on { border-color: var(--acc); color: var(--acc); background: var(--acc-soft); }
+.hr-num { width: 68px !important; min-height: 26px !important; height: 26px; padding: 2px 7px !important; font: 500 12px var(--mono); text-align: right; flex: none; }
+.hr-custom-row { display: flex; align-items: center; gap: 6px; }
+.hr-custom-row input { flex: 1; min-width: 0; min-height: 28px; padding: 3px 8px; font: 500 12px var(--mono); }
+.hr-adv-tog { align-self: flex-start; min-height: 22px; padding: 2px 8px; font-size: 11px; color: var(--mute); background: transparent; border: 1px dashed var(--line); border-radius: 6px; }
+.hr-adv-tog:hover { color: var(--ink); border-color: var(--line-strong); }
+.hr-adv-body { display: flex; flex-direction: column; gap: 8px; padding: 8px 10px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
+.hr-hint { font-size: 11px; color: var(--mute); white-space: nowrap; }
+
+

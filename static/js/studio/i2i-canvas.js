@@ -3,6 +3,7 @@ import { $, el, isTempUrl, relFromUrl, saveMode, store, toast } from '../core/do
 import { closePop } from '../core/menus.js';
 import { appState } from '../core/state.js';
 import { adState, loadAdModels } from './adetailer.js';
+import { hiresState, registerHiresHooks, syncHiresSizePreview } from './hires.js';
 import { setSubPane } from './models.js';
 import { generate } from './queue.js';
 import { bGridOn, clearProgressErr, openLb, openLightbox } from './stage.js';
@@ -120,7 +121,8 @@ export function updateGenButtonLabel(){
   if(!glbl) return;
   const isTemp = saveMode === 'temp';
   const m = effectiveGenMode();
-  if(m === 'adetailer') glbl.textContent = isTemp ? t('studio.i2i.runADetailerTemp') : t('studio.i2i.runADetailer');
+  if(m === 'upscale') glbl.textContent = isTemp ? t('studio.i2i.runUpscaleTemp') : t('studio.i2i.runUpscale');
+  else if(m === 'adetailer') glbl.textContent = isTemp ? t('studio.i2i.runADetailerTemp') : t('studio.i2i.runADetailer');
   else if(m === 'inpaint') glbl.textContent = isTemp ? t('studio.i2i.inpaintTemp') : t('studio.i2i.inpaint');
   else if(m === 'img2img') glbl.textContent = isTemp ? t('studio.i2i.img2imgTemp') : t('studio.i2i.img2img');
   else glbl.textContent = isTemp ? t('studio.i2i.generateTemp') : t('studio.i2i.generate');
@@ -129,6 +131,7 @@ export function updateGenButtonLabel(){
 export function updatePipelineUI(){
   const active = adState.units.filter(u => u.enabled && u.model);
   const isAdOnly = genMode === 'adetailer';
+  const isUpscale = genMode === 'upscale';
   const onCount = (adState.enabled || isAdOnly) ? active.length : 0;
   $('adBadge').textContent = String(onCount);
   $('adBadge').hidden = onCount === 0;
@@ -136,12 +139,26 @@ export function updatePipelineUI(){
   const tag = $('pipeTag');
   const effMode = effectiveGenMode();
   const short = s => s.replace(/\\/g, '/').split('/').pop().replace(/\.(pt|onnx)$/i, '').replace(/_yolov\d+[a-z0-9-]*/i, '');
-  if(isAdOnly){
+  const hrActive = !isAdOnly && !isUpscale && !!hiresState.enabled && (effMode === 'txt2img' || effMode === 'img2img');
+  if(isUpscale){
+    const upLbl = hiresState.upSizeMode === 'custom'
+      ? `Upscale(${hiresState.upWidth}×${hiresState.upHeight})`
+      : `Upscale(${hiresState.upScale}x)`;
+    const parts = [upLbl];
+    if(hiresState.upRefine) parts.push('2nd pass');
+    if(onCount > 0) parts.push('AD(' + active.map(u => short(u.model) || t('studio.i2i.detect')).join(t('studio.i2i.text')) + ')');
+    tag.textContent = parts.join(' → ');
+    tag.title = tag.textContent;
+    tag.hidden = false;
+  } else if(isAdOnly){
     tag.textContent = active.length ? ('ADetailer(' + active.map(u => short(u.model) || t('studio.i2i.detect')).join(t('studio.i2i.text')) + ')') : t('studio.i2i.adetailerNoUnitSelected');
     tag.title = tag.textContent;
     tag.hidden = false;
-  } else if(effMode !== 'txt2img' || onCount > 0){
+  } else if(effMode !== 'txt2img' || hrActive || onCount > 0){
     const parts = [effMode];
+    if(hrActive){
+      parts.push(hiresState.sizeMode === 'custom' ? `Hires(${hiresState.width}×${hiresState.height})` : `Hires(${hiresState.scale}x)`);
+    }
     if(onCount > 0) parts.push('AD(' + active.map(u => short(u.model) || t('studio.i2i.detect')).join(t('studio.i2i.text')) + ')');
     tag.textContent = parts.join(' → ');
     tag.title = tag.textContent;
@@ -175,6 +192,8 @@ function setGenMode(mode){
     i2iState.maskEnabled = true;
   } else if(mode === 'adetailer'){
     genMode = 'adetailer';
+  } else if(mode === 'upscale'){
+    genMode = 'upscale';
   } else {
     genMode = mode === 'img2img' ? 'img2img' : 'txt2img';
   }
@@ -182,36 +201,41 @@ function setGenMode(mode){
     b.classList.toggle('on', b.dataset.wf === genMode);
   }
   const isAd = genMode === 'adetailer';
+  const isUp = genMode === 'upscale';
   const isI2I = genMode === 'img2img';
   $('deck').classList.toggle('ad-mode', isAd);
-  $('i2iCard').hidden = !(isI2I || isAd);
-  $('i2iFields').hidden = isAd;
-  $('i2iMaskHead').hidden = isAd;
+  $('deck').classList.toggle('up-mode', isUp);
+  $('i2iCard').hidden = !(isI2I || isAd || isUp);
+  $('i2iFields').hidden = !isI2I;
+  if($('upFields')) $('upFields').hidden = !isUp;
+  $('i2iMaskHead').hidden = !isI2I;
 
   const chk = $('i2iMaskEnabled');
   if(chk) chk.checked = i2iState.maskEnabled;
   const isInp = isInpaintActive();
   $('i2iInpaintOpts').hidden = !isInp;
-  $('i2iTitle').textContent = isAd
+  $('i2iTitle').textContent = (isAd || isUp)
     ? t('studio.i2i.targetImage')
     : (t('studio.i2i.inputImage'));
   if(isInp){
     appState.inpView = 'edit';
   }
-  if(isAd){
-    setSubPane('ad');
+  if(isAd || isUp){
+    if(isAd) setSubPane('ad');
     if(!i2iState.imageId && appState.shown?.src){
       const h = appState.history.find(x => x.url === appState.shown.src) || {url: appState.shown.src, rel: relFromUrl(appState.shown.src), temp: isTempUrl(appState.shown.src), params: appState.shown.params};
       const rel = h.rel || relFromUrl(h.url);
       if(rel){
+        const targetMode = genMode;
         registerGalleryAsInput(rel, !!h.temp || isTempUrl(h.url))
-          .then(info => { if(genMode === 'adetailer' && !i2iState.imageId) setI2IImage(info, h.url); })
+          .then(info => { if(genMode === targetMode && !i2iState.imageId) setI2IImage(info, h.url); })
           .catch(() => {});
       }
     }
   } else if(prevMode === 'adetailer' && $('pane-ad').classList.contains('on')){
     setSubPane('gen');
   }
+  syncHiresSizePreview();
   syncInpaintStageUI();
   updatePipelineUI();
 }
@@ -340,6 +364,7 @@ function setI2IImage(info, sourceUrl = ''){
   $('inpImg').src = info.url;
   initMaskCanvas(info.width, info.height);
   resetInpZoom();
+  syncHiresSizePreview();
   syncInpaintStageUI();
 }
 
@@ -359,6 +384,7 @@ function clearI2IImage(){
   $('i2iClear').hidden = true;
   $('inpImg').src = '';
   maskUndoStack = [];
+  syncHiresSizePreview();
   syncInpaintStageUI();
 }
 
@@ -411,6 +437,20 @@ export async function runAdOnlyOnItem(item, switchToStudio){
     setGenMode('adetailer');
     setI2IImage(info, item.url);
     toast(t('studio.i2i.setAsADetailerTarget'), 1800);
+  }catch(e){ toast(t('studio.i2i.couldnTSend') + e.message, 5000); }
+}
+
+export async function sendItemToUpscale(item, switchToStudio){
+  if(!item) return;
+  const rel = item.rel || relFromUrl(item.url);
+  if(!rel){ toast(t('studio.i2i.imageCanTSent'), 2500); return; }
+  const temp = !!item.temp || isTempUrl(item.url);
+  try{
+    const info = await registerGalleryAsInput(rel, temp);
+    if(switchToStudio) setMode('gen');
+    setGenMode('upscale');
+    setI2IImage(info, item.url);
+    toast(t('studio.i2i.setAsUpscaleTarget'), 1800);
   }catch(e){ toast(t('studio.i2i.couldnTSend') + e.message, 5000); }
 }
 
@@ -1172,7 +1212,8 @@ export function initI2iCanvas() {
   $('i2iUseCur').onclick = () => {
     if(!appState.shown?.src){ toast(t('studio.i2i.noImageShown'), 2000); return; }
     const h = appState.history.find(x => x.url === appState.shown.src) || {url: appState.shown.src, rel: relFromUrl(appState.shown.src), temp: isTempUrl(appState.shown.src), params: appState.shown.params};
-    if(genMode === 'adetailer') runAdOnlyOnItem(h, false);
+    if(genMode === 'upscale') sendItemToUpscale(h, false);
+    else if(genMode === 'adetailer') runAdOnlyOnItem(h, false);
     else sendItemToI2I(h, false);
   };
   $('i2iDenoise').oninput = e => setI2iDenoise(e.target.value, false);
@@ -1205,6 +1246,10 @@ export function initI2iCanvas() {
   $('baMaskToggle').onclick = () => { baShowMask = !baShowMask; syncBeforeAfterUI(); };
   $('cmpBeforeImg').onclick = () => { const h = currentHistoryItem(); if(h?.beforeUrl) openLb(h.beforeUrl, {list: () => [{url: h.beforeUrl, params: h.params}], move: () => {}}); };
   $('cmpAfterImg').onclick = () => openLightbox();
+  registerHiresHooks({
+    getInputDim: () => ({ width: i2iState.width, height: i2iState.height }),
+    onChange: updatePipelineUI,
+  });
   window.addEventListener('savemodechange', updateGenButtonLabel);
   updateGenButtonLabel();
 }

@@ -59,26 +59,60 @@ Rules:
 - Start with the subject count tag (1girl, 1boy, 2girls, no humans ...).
 - Do not add quality tags (masterpiece etc.). Do not add anything the description does not imply.
 - Output only the prompt. No explanations, no quotes.""",
-    "organize": """You classify image prompt tags into categories.
+    "organize": """You classify image prompt tags into categories and name each group by its SPECIFIC content.
 
 Categories: {{categories}}
 Use "{{other}}" when nothing fits.
 
-You get a numbered list of tags. Reply only with a JSON object that maps every number to one category name from the list, e.g. {"0": "<a category>", "1": "{{other}}"}.
+You get a numbered list of tags. Reply only with a JSON object with two keys:
+- "tags": maps every number to one category name from the list, e.g. {"0": "<a category>", "1": "{{other}}"}.
+- "names": maps each used category (excluding "{{other}}") to a short, concrete dictionary name (in {{lang}}) that identifies WHAT specifically those tags depict—never a generic rephrasing of the category name.
+  - Base each name strictly on the actual tags in that group: e.g. a character name or distinct look ("Yato_Kukuru", "ピンク髪ロング"), a specific outfit ("メイド服", "制服", "黒ジャケット赤スカート"), a specific expression/pose ("無表情", "笑顔ピース"), or a specific setting ("夕暮れの教室", "夜の街").
+  - NEVER output generic category descriptions like "キャラクターの特徴", "衣服とスタイル", "表情と動作", "character features", or "clothing style".
+  - Omit a category from "names" if it only has generic/quality tags (e.g. masterpiece, best quality) with no distinct subject.
 Tags like $name or __name__ are user-defined macros; guess the category from the name.""",
 }
 FORMAT_RULE = {
     "tags": "Output only comma-separated Danbooru tags.",
     "tags_nat": "Output comma-separated Danbooru tags first, then one blank line, then 1-3 natural English sentences describing the scene.",
 }
-# 日本語専用だった頃の既定の文面。保存済みプリセットがこれのままなら、今の既定に置き換える
+# 過去の既定の文面。保存済みプリセットがこれらのままなら、今の既定に置き換える
+_OLD_ORGANIZE_V2 = """You classify image prompt tags into categories.
+
+Categories: {{categories}}
+Use "{{other}}" when nothing fits.
+
+You get a numbered list of tags. Reply only with a JSON object that maps every number to one category name from the list, e.g. {"0": "<a category>", "1": "{{other}}"}.
+Tags like $name or __name__ are user-defined macros; guess the category from the name."""
+_OLD_ORGANIZE_V3 = """You classify image prompt tags into categories and give each category a short descriptive label.
+
+Categories: {{categories}}
+Use "{{other}}" when nothing fits.
+
+You get a numbered list of tags. Reply only with a JSON object with two keys:
+- "tags": maps every number to one category name from the list, e.g. {"0": "<a category>", "1": "{{other}}"}.
+- "labels": maps each used category (excluding "{{other}}") to a very short descriptive name (1-4 words, in {{lang}}) summarizing what the tags in that category depict (e.g. a specific outfit, character type, setting, or style). Omit a category if no meaningful summary applies.
+Tags like $name or __name__ are user-defined macros; guess the category from the name."""
 _OLD_SYSTEM = {
-    "ja": DEFAULT_SYSTEM["ja"].replace("a scene description (in any language)", "a Japanese scene description"),
-    # 「その他」を日本語で決め打ちしていた頃（英語の画面では分類名も英語になる）
-    "organize": DEFAULT_SYSTEM["organize"].replace(
-        'one category name from the list, e.g. {"0": "<a category>", "1": "{{other}}"}',
-        'one category name, e.g. {"0": "品質", "1": "キャラ・外見"}').replace('"{{other}}"', '"その他"'),
+    "ja": [DEFAULT_SYSTEM["ja"].replace("a scene description (in any language)", "a Japanese scene description")],
+    "organize": [
+        # 「その他」を日本語で決め打ちしていた頃（英語の画面では分類名も英語になる）
+        _OLD_ORGANIZE_V2.replace(
+            'one category name from the list, e.g. {"0": "<a category>", "1": "{{other}}"}',
+            'one category name, e.g. {"0": "品質", "1": "キャラ・外見"}').replace('"{{other}}"', '"その他"'),
+        # ラベル（塊の要約名）を返す前の既定
+        _OLD_ORGANIZE_V2,
+        # 汎用的な分類の言い換えが出やすかった初版
+        _OLD_ORGANIZE_V3,
+    ],
 }
+_LANG_NAMES = {"ja": "Japanese", "en": "English"}
+
+
+def _lang_name() -> str:
+    """LLM へ渡す言語名（画面の言語に合わせる）"""
+    code = i18n.lang()
+    return _LANG_NAMES.get(code, code)
 
 
 def _other() -> str:
@@ -119,7 +153,8 @@ def load_cfg() -> dict:
             base = _default_preset(f)
             d["funcs"][f]["presets"] = [{**base, **x} for x in pres]
             for p in d["funcs"][f]["presets"]:
-                if f in _OLD_SYSTEM and p.get("system", "").strip() == _OLD_SYSTEM[f].strip():
+                cur_sys = p.get("system", "").strip()
+                if any(cur_sys == old.strip() for old in _OLD_SYSTEM.get(f, ())):
                     p["system"] = DEFAULT_SYSTEM[f]
             ids = {x["id"] for x in pres}
             d["funcs"][f]["active"] = fr.get("active") if fr.get("active") in ids else pres[0]["id"]
@@ -264,15 +299,54 @@ def _norm(s: str) -> str:
     return re.sub(r"\s+", " ", s.strip("() "))
 
 
-def build_organized(items: list[dict], cats: list[str], mode: str) -> tuple[str, list[dict]]:
+_KEY_BAD_RE = re.compile(rf"[^{pexp.NAME_CH}]+")
+
+
+def _clean_label(raw, cat: str = "") -> str:
+    """LLM が返した分類ラベル（塊の要約名）を整える。空や分類名そのものは捨てる"""
+    if not isinstance(raw, str):
+        return ""
+    s = re.sub(r"[\r\n]+", " ", raw).strip().strip("\"'`「」『』$ ")
+    s = re.sub(r"\s+", " ", s)[:32].strip()
+    if not s or (cat and s.lower() == cat.strip().lower()):
+        return ""
+    return s
+
+
+def _label_to_key(label: str) -> str:
+    """ラベルを辞書キー（$名前）として使える文字へ整える"""
+    s = re.sub(r"[\s/・,、]+", "_", label.strip())
+    s = _KEY_BAD_RE.sub("", s)
+    s = re.sub(r"_+", "_", s).strip("_-")
+    if re.fullmatch(r"[A-Za-z0-9_-]+", s):
+        s = s.lower()
+    return s[:32]
+
+
+def _is_auto_hdr(comment_text: str, hdr: set[str]) -> bool:
+    """整理で自動挿入した見出しコメント（// 分類 または // 分類: ラベル）かどうか"""
+    body = comment_text[2:].strip()
+    if body in hdr:
+        return True
+    for sep in (":", "："):
+        head, found, _ = body.partition(sep)
+        if found and head.strip() in hdr:
+            return True
+    return False
+
+
+def build_organized(items: list[dict], cats: list[str], mode: str,
+                    labels: dict[str, str] | None = None) -> tuple[str, list[dict]]:
     order = cats + ["LoRA", _other()]
+    labels = labels or {}
     lines: list[str] = []
     groups: dict[str, list[str]] = {}
 
     def emit(cat: str, tags: list[str], pre: list[str]):
         lines.extend(pre)
         if tags:
-            lines.append(f"// {cat}")
+            lbl = labels.get(cat, "")
+            lines.append(f"// {cat}: {lbl}" if lbl else f"// {cat}")
             lines.append(", ".join(tags) + ",")
             groups.setdefault(cat, []).extend(tags)
     if mode == "regroup":
@@ -303,7 +377,11 @@ def build_organized(items: list[dict], cats: list[str], mode: str) -> tuple[str,
     out = "\n".join(lines).rstrip()
     if out.endswith(","):
         out = out[:-1]
-    return out, [{"category": c, "text": ", ".join(v)} for c, v in groups.items()]
+    out_groups = []
+    for c, v in groups.items():
+        lbl = labels.get(c, "")
+        out_groups.append({"category": c, "label": lbl, "key": _label_to_key(lbl) if lbl else "", "text": ", ".join(v)})
+    return out, out_groups
 
 
 # ---------- Ollama 呼び出し ----------
@@ -470,7 +548,7 @@ async def api_run(req: RunReq):
         items = split_items(text)
         other = _other()
         hdr = set(cats) | {"LoRA"} | i18n.variants("server.llm.catOther")
-        items = [it for it in items if not (it["kind"] == "comment" and it["text"][2:].strip() in hdr)]
+        items = [it for it in items if not (it["kind"] == "comment" and _is_auto_hdr(it["text"], hdr))]
         ask = []
         for it in items:
             if it["kind"] != "tag":
@@ -482,15 +560,26 @@ async def api_run(req: RunReq):
                 ask.append(re.sub(r"/\*[\s\S]*?\*/", "", it["text"]).strip() or it["text"])
         r = {"ms": 0, "tokens": 0}
         mapping: dict = {}
+        raw_labels: dict = {}
         if ask:
-            system = _render(preset["system"], categories=", ".join(cats), profile=prof_name, other=other)
+            system = _render(preset["system"], categories=", ".join(cats), profile=prof_name, other=other, lang=_lang_name())
             user = "\n".join(f"{i}: {t}" for i, t in enumerate(ask))
             r = await chat(model, system, user, fmt="json", **common)
             try:
-                mapping = json.loads(_clean_reply(r["text"]))
+                parsed = json.loads(_clean_reply(r["text"]))
+                if isinstance(parsed, dict):
+                    if isinstance(parsed.get("tags"), dict):
+                        mapping = parsed["tags"]
+                        cand = parsed.get("names") if isinstance(parsed.get("names"), dict) else parsed.get("labels")
+                        if isinstance(cand, dict):
+                            raw_labels = cand
+                    else:
+                        # 旧形式 {"0": "服装", ...} にもそのまま対応
+                        mapping = parsed
             except ValueError:
                 res["warnings"].append(tr("server.llm.couldNotReadLLMS", other=other))
         valid = set(cats)
+        labels = {c: lbl for c in cats if (lbl := _clean_label(raw_labels.get(c), c))}
         miss = 0
         for it in items:
             if "idx" in it:
@@ -510,10 +599,10 @@ async def api_run(req: RunReq):
                     dups.append(it["text"])
                 seen.setdefault(k, it["text"])
         mode = "regroup" if req.mode == "regroup" else "keep"
-        out, groups = build_organized(items, cats, mode)
-        alt, _ = build_organized(items, cats, "keep" if mode == "regroup" else "regroup")
+        out, groups = build_organized(items, cats, mode, labels)
+        alt, _ = build_organized(items, cats, "keep" if mode == "regroup" else "regroup", labels)
         res.update(output=out, variants={mode: out, ("keep" if mode == "regroup" else "regroup"): alt},
-                   groups=groups, duplicates=dups, ms=r["ms"], tokens=r["tokens"])
+                   groups=groups, labels=labels, duplicates=dups, ms=r["ms"], tokens=r["tokens"])
         out_preview = out
 
     _push_hist({"t": int(time.time()), "func": req.func, "preset": preset.get("name"), "model": model,

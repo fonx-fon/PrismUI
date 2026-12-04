@@ -107,7 +107,8 @@
       "usePromptOnly": "Use prompt only",
       "useTheseSettings": "Use these settings",
       "viewLarger": "View larger",
-      "wrapChoices": "Wrap in choices { | }"
+      "wrapChoices": "Wrap in choices { | }",
+      "sendUpscale": "Send to Upscale"
     }
   },
   "dialogs": {
@@ -515,7 +516,7 @@
       "negOnly": "[Neg only] ",
       "negative": "Negative",
       "negativeOnly": " (negative only)",
-      "newNameEGDesert": "New name (e.g. desert shiba)",
+      "newNameEGDesert": "New name",
       "noImage": "No image",
       "noPresetsYetSaveOne": "No presets yet. Save one with right-click on the prompt or Ctrl+S",
       "noPrompt": "(no prompt)",
@@ -791,7 +792,10 @@
       "n22ADetailerFixing": "[2/2] {img_prefix}ADetailer ({short} {i}/{n}) fixing…",
       "noImageGivenRunAfter": "No image was given to run After Detailer on",
       "noMaskDrawnPaintArea": "No mask drawn. Paint the area to fix",
-      "unsupportedGenerationMode": "Unsupported generation mode: {mode}"
+      "unsupportedGenerationMode": "Unsupported generation mode: {mode}",
+      "noImageGivenRunUpscale": "No target image specified for Upscale",
+      "upscalingPixels": "{img_prefix}Upscaling ({upscaler} -> {w}x{h})...",
+      "hiresRefining": "{img_prefix}Hires refining ({w}x{h})..."
     },
     "sozai": {
       "alreadyExists": "\"${name}\" already exists",
@@ -856,6 +860,9 @@
       "stepMustPositiveNumber": "The step must be a positive number: {tok}",
       "tooManyCombinationsImagesLimit": "Too many combinations ({total} images). The limit is {MAX_CELLS}",
       "unsupportedBackend": "Unsupported backend: {t}"
+    },
+    "hires": {
+      "upscalerNotFound": "Upscaler \"{model}\" was not found on {label}. Please check the connection or upscaler list."
     }
   },
   "settings": {
@@ -1231,7 +1238,10 @@
       "subtractDetectedAreasCurrentMask": "Subtract detected areas from the current mask (e.g. hair − face)",
       "subtractNeedsPaintedMask": "\"Subtract\" needs a painted mask",
       "targetImage": "Target image",
-      "text": ", "
+      "text": ", ",
+      "runUpscale": "Upscale",
+      "runUpscaleTemp": "Upscale (Temp)",
+      "setAsUpscaleTarget": "Set as Upscale target"
     },
     "increaseBatchCount": "Increase batch count",
     "increaseBatchSize": "Increase batch size",
@@ -1387,7 +1397,8 @@
       "unloadedForgeNeoModels": "Unloaded Forge Neo models",
       "waiting": "Waiting…",
       "waiting2": "Waiting · ",
-      "willGenerateImagesRowContinue": "This will generate {total} images in a row. Continue?"
+      "willGenerateImagesRowContinue": "This will generate {total} images in a row. Continue?",
+      "chooseTargetImageUpscale": "Please select a target image to upscale"
     },
     "random1": "Random (-1)",
     "reExpandPerCell": "Re-expand per cell",
@@ -1436,7 +1447,8 @@
       "text": "{detected}",
       "text2": " (",
       "text3": ")",
-      "usingOriginalPromptCommentsDictionary": "Using the original prompt (comments, dictionary etc.)"
+      "usingOriginalPromptCommentsDictionary": "Using the original prompt (comments, dictionary etc.)",
+      "hiresSettingsRestoredToo": "Hires.fix settings were also restored"
     },
     "steps": "Steps",
     "swapWidthHeight": "Swap width and height",
@@ -1508,6 +1520,20 @@
     "xyzTable": "← XYZ table",
     "yellow": "Yellow",
     "zoomIn": "Zoom in",
-    "zoomOut": "Zoom out"
+    "zoomOut": "Zoom out",
+    "hires": {
+      "lanczosBuiltin": "Lanczos (Built-in)",
+      "sameAsBase": "Same as base",
+      "upscaler": "Upscaler",
+      "enableRefine": "Refine (2nd pass img2img)",
+      "steps": "Hires steps",
+      "zeroSameSteps": "0 = same as base steps",
+      "zeroSameShort": "0 = same",
+      "beforeImage": "Before image",
+      "keepNone": "Do not save",
+      "keepTemp": "Save to temp (comparable)",
+      "keepSave": "Save to output (comparable)",
+      "advanced": "Advanced (Sampler / CFG) ▾"
+    }
   }
 }

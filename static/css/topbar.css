@@ -197,6 +197,79 @@ body.mode-sozai .seg-group, body.mode-gallery .seg-group { display: none; }
 .dot.ng { background: var(--err); box-shadow: 0 0 8px rgb(242 109 125 / .55); }
 
 .sys-wrap { position: relative; display: flex; align-items: center; }
+
+/* ステータスバー・キューボタン＆ポップオーバー */
+.sb-q-wrap { position: relative; display: flex; align-items: center; }
+.sb-q-btn {
+  min-height: 22px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--acc-ring);
+  background: var(--acc-soft);
+  color: var(--ink);
+  font-size: 11.5px;
+  font-weight: 500;
+  gap: 6px;
+  white-space: nowrap;
+}
+.sb-q-btn:hover, .sb-q-btn[aria-expanded="true"] {
+  filter: brightness(1.08);
+  border-color: var(--acc);
+}
+.sb-q-btn .dot { background: var(--acc); }
+.sb-q-btn.run .dot { animation: pulse 1.2s ease infinite; }
+.sb-q-btn.wait {
+  background: rgb(240 179 90 / .16);
+  border-color: rgb(240 179 90 / .42);
+}
+.sb-q-btn.wait .dot { background: var(--warn); }
+.sb-q-btn.wait:hover, .sb-q-btn.wait[aria-expanded="true"] { border-color: var(--warn); }
+
+.q-pop {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  width: min(340px, calc(100vw - 24px));
+  max-height: min(60vh, 460px);
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+  z-index: 80;
+}
+.q-pop .qh {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 9px 9px 13px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12.5px;
+}
+.q-pop .qh b { margin-right: auto; font-weight: 600; }
+.q-pop .qh button { min-height: 24px; font-size: 11.5px; padding: 0 8px; color: var(--mute); }
+.q-pop .qh button:hover { color: var(--ink); background: var(--surface-2); }
+.q-pop ol { list-style: none; margin: 0; padding: 6px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+.q-pop li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 6px 6px 9px;
+  border-radius: 8px;
+  border-left: 3px solid transparent;
+  background: var(--bg);
+}
+.q-pop li.run { border-left-color: var(--acc); background: rgb(101 132 255 / .12); }
+.q-pop li.wait { border-left-color: var(--warn); background: rgb(240 179 90 / .12); }
+.q-pop li > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.q-pop .qt { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.q-pop .qw { font-size: 11px; color: var(--warn); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.q-pop small { font: 11px var(--mono); color: var(--mute); }
+.q-pop li button { min-height: 24px; width: 24px; padding: 0; flex: none; color: var(--mute); }
+.q-pop li button:hover { color: var(--err); background: var(--surface-2); }
 .sb-vram-btn {
   min-height: 22px;
   padding: 0 7px;

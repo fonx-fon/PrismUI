@@ -7,7 +7,7 @@ import { llmCtxItems } from '../prompt/llm-assist.js';
 import { openPrSave } from '../prompt/presets.js';
 import { insertAt, loraByStem, sz, thumbUrl } from '../prompt/sozai-core.js';
 import { openDetail } from '../studio/detail.js';
-import { runAdOnlyOnItem, sendItemToI2I } from '../studio/i2i-canvas.js';
+import { runAdOnlyOnItem, sendItemToI2I, sendItemToUpscale } from '../studio/i2i-canvas.js';
 import { LORA_RE, browsers, stemOf } from '../studio/models.js';
 import { bGridOn, batchOf, infoText, openLightbox, renderHistory, renderInfo, showBatchGrid, showImage, syncStageTempUI, updBatchBar, useParamsOf } from '../studio/stage.js';
 import { glDeleteTemp, glOpen, glPromote, glSoon, glTrash, glUse } from '../views/gallery.js';
@@ -421,6 +421,7 @@ export function openGalleryCtx(x, y, it){
     has && {label: t('core.menus.usePromptOnly'), action: () => glUse(true)},
     {label: t('core.menus.sendImg2img'), action: () => sendItemToI2I(it, true)},
     {label: t('core.menus.sendADetailer'), action: () => runAdOnlyOnItem(it, true)},
+    {label: t('core.menus.sendUpscale'), action: () => sendItemToUpscale(it, true)},
     {label: t('core.menus.viewLarger'), key: 'Space', action: () => glOpen()},
     {sep: true},
     it.temp && {label: t('core.menus.saveOutputFolder'), key: 'S', cls: 'save', action: () => glPromote()},
@@ -447,6 +448,7 @@ export function openStageCtx(x, y, h){
     has && {label: t('core.menus.usePromptOnly'), action: () => useParamsOf(p, true)},
     rel && {label: t('core.menus.sendImg2img'), action: () => sendItemToI2I({rel, temp, url: h.url, params: p}, false)},
     rel && {label: t('core.menus.sendADetailer'), action: () => runAdOnlyOnItem({rel, temp, url: h.url, params: p}, false)},
+    rel && {label: t('core.menus.sendUpscale'), action: () => sendItemToUpscale({rel, temp, url: h.url, params: p}, false)},
     {label: t('core.menus.viewLarger'), action: () => { if(h.params){ showImage(h.url, h.params); renderHistory(); } openLightbox(); }},
     rel && {sep: true},
     (rel && temp) && {label: t('core.menus.saveOutputFolder'), cls: 'save', action: () => promoteStageItem(h, rel)},

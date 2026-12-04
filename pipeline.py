@@ -1,8 +1,10 @@
-"""I2I（img2img / Inpaint）および After Detailer の 2 段階パイプライン実行エンジン。
+"""I2I（img2img / Inpaint）・Hires.fix / アップスケール・After Detailer の多段パイプライン実行エンジン。
 
 1段目（txt2img / img2img / inpaint、または単発時は既存画像読込）
   ↓
-2段目（CPU YOLO 検出 → cropstitch クロップ → バックエンド標準 Inpaint → フェザリング合成）
+2段目（Hires.fix / 単体アップスケール：独立した拡大ステージ → 独立した 2nd pass 再描画ステージ）
+  ↓
+3段目（CPU YOLO 検出 → cropstitch クロップ → バックエンド標準 Inpaint → フェザリング合成）
 を 1 つのジョブとして直列実行し、進捗・プレビュー・中断・元画像比較を統一管理する。
 """
 import asyncio
@@ -42,6 +44,128 @@ def _merge_prompt(main_text: str, unit_text: str, mode: str) -> str:
     return u
 
 
+def _round8(v: float, lo: int = 64, hi: int = 8192) -> int:
+    n = int(round(v / 8.0)) * 8
+    return max(lo, min(hi, n))
+
+
+def compute_upscale_size(
+    src_w: int,
+    src_h: int,
+    *,
+    size_mode: str = "scale",
+    scale: float = 1.5,
+    width: int | None = None,
+    height: int | None = None,
+) -> tuple[int, int]:
+    """アップスケール後の目標解像度を 8 の倍数で計算する"""
+    sm = (size_mode or "scale").lower()
+    if sm == "custom" and width and height:
+        return _round8(float(width)), _round8(float(height))
+    sc = max(0.25, min(8.0, float(scale or 1.5)))
+    return _round8(src_w * sc), _round8(src_h * sc)
+
+
+def is_builtin_upscaler(name: str | None) -> bool:
+    s = (name or "").strip().lower()
+    return not s or s == "lanczos"
+
+
+async def stage_upscale_pixels(
+    img: Image.Image,
+    target_w: int,
+    target_h: int,
+    *,
+    upscaler: str | None,
+    backend,
+    cancel_event: asyncio.Event,
+) -> Image.Image:
+    """独立ステージ（拡大）: 指定アップスケーラーでピクセル画像を目標サイズへ拡大する。
+
+    将来的に Latent Upscale 等を追加する場合は、このステージと対になる別ステージとして分岐できる。
+    """
+    if cancel_event.is_set():
+        raise StepInterrupted()
+    if is_builtin_upscaler(upscaler):
+        if img.size == (target_w, target_h):
+            return img.convert("RGB")
+        return await asyncio.to_thread(img.convert("RGB").resize, (target_w, target_h), Image.Resampling.LANCZOS)
+
+    in_bytes = await asyncio.to_thread(image_to_png_bytes, img.convert("RGB"))
+    raw = await backend.upscale_image(
+        in_bytes,
+        str(upscaler).strip(),
+        target_w,
+        target_h,
+        cancel_event=cancel_event,
+    )
+    out = await asyncio.to_thread(bytes_to_image, raw)
+    if out.size != (target_w, target_h):
+        out = await asyncio.to_thread(out.resize, (target_w, target_h), Image.Resampling.LANCZOS)
+    return out
+
+
+async def stage_refine_pass(
+    img: Image.Image,
+    *,
+    submit_params: dict,
+    profile: dict,
+    backend,
+    denoise: float,
+    steps: int | None = None,
+    cfg: float | None = None,
+    sampler_name: str | None = None,
+    scheduler: str | None = None,
+    seed: int | None = None,
+    tile_opts: dict | None = None,
+    available_models=None,
+    available_loras=None,
+    available_modules=None,
+    on_progress=None,
+    on_preview=None,
+    cancel_event: asyncio.Event,
+) -> Image.Image:
+    """独立ステージ（2nd pass 再描画）: 拡大済み画像へ img2img でディテールを描き込む。
+
+    `tile_opts` は将来の Tiled アップスケール（Phase 3）拡張用の予約フック。
+    """
+    _ = tile_opts
+    if cancel_event.is_set():
+        raise StepInterrupted()
+    in_bytes = await asyncio.to_thread(image_to_png_bytes, img.convert("RGB"))
+    step_p = {
+        **submit_params,
+        "mode": "img2img",
+        "width": img.width,
+        "height": img.height,
+        "batch_size": 1,
+        "denoise": max(0.01, min(1.0, float(denoise))),
+    }
+    if steps and int(steps) > 0:
+        step_p["steps"] = int(steps)
+    if cfg is not None:
+        step_p["cfg"] = float(cfg)
+    if sampler_name:
+        step_p["sampler_name"] = sampler_name
+    if scheduler:
+        step_p["scheduler"] = scheduler
+    if seed is not None:
+        step_p["seed"] = int(seed)
+
+    res = await backend.run_step(
+        step_p,
+        profile,
+        input_image_bytes=in_bytes,
+        available_models=available_models,
+        available_loras=available_loras,
+        available_modules=available_modules,
+        on_progress=on_progress,
+        on_preview=on_preview,
+        cancel_event=cancel_event,
+    )
+    return await asyncio.to_thread(bytes_to_image, res["images"][0][0])
+
+
 async def execute_pipeline(
     *,
     backend,
@@ -63,7 +187,11 @@ async def execute_pipeline(
     submit_params = dict(spec["submit_params"])
     saved_base = dict(spec["saved_params"])
     i2i = spec.get("i2i") or {}
+    hires = spec.get("hires") or {}
     ad = spec.get("adetailer") or {}
+
+    hires_active = (mode == "upscale") or (bool(hires.get("enabled")) and mode in ("txt2img", "img2img"))
+    hires_refine = bool(hires.get("refine", True)) if mode == "upscale" else True
 
     ad_units_raw = [
         (int(u.get("unit") or (idx + 1)), u)
@@ -74,7 +202,9 @@ async def execute_pipeline(
     if mode == "adetailer" and not ad_active:
         raise BackendError(tr("server.common.afterDetailerHasNoEnabled"), 400)
 
-    # 2段目で使う検出モデルとランタイムを先に検証（1段目を無駄に走らせないため）
+    has_post = hires_active or ad_active
+
+    # 3段目で使う検出モデルとランタイムを先に検証（1段目を無駄に走らせないため）
     resolved_units: list[tuple[int, dict, Path]] = []
     if ad_active:
         rt = detector.runtime_status()
@@ -99,10 +229,11 @@ async def execute_pipeline(
         raise StepInterrupted()
 
     # ---------- 1段目 ----------
-    if mode == "adetailer":
+    if mode in ("adetailer", "upscale"):
         img_id = i2i.get("image_id")
         if not img_id:
-            raise BackendError(tr("server.pipeline.noImageGivenRunAfter"), 400)
+            err_key = "server.pipeline.noImageGivenRunUpscale" if mode == "upscale" else "server.pipeline.noImageGivenRunAfter"
+            raise BackendError(tr(err_key), 400)
         try:
             src_img = await asyncio.to_thread(input_store.load_image, img_id)
         except FileNotFoundError as e:
@@ -113,9 +244,10 @@ async def execute_pipeline(
         stage1_results = [(src_img.convert("RGB"), int(seed0))]
         stage1_params_extra["width"] = src_img.width
         stage1_params_extra["height"] = src_img.height
+        stage1_before_url = i2i.get("source_url") or f"/api/inputs/{img_id}"
 
     elif mode == "txt2img":
-        await set_stage(tr("server.pipeline.n12GeneratingTxt2img") if ad_active else tr("server.pipeline.generatingTxt2img"))
+        await set_stage(tr("server.pipeline.n12GeneratingTxt2img") if has_post else tr("server.pipeline.generatingTxt2img"))
         res = await backend.run_step(
             {**submit_params, "mode": "txt2img"},
             profile,
@@ -153,7 +285,7 @@ async def execute_pipeline(
         in_bytes = await asyncio.to_thread(image_to_png_bytes, in_img)
         denoise = max(0.01, min(1.0, float(i2i.get("denoise", 0.55))))
 
-        await set_stage(tr("server.pipeline.n12GeneratingImg2img") if ad_active else tr("server.pipeline.generatingImg2img"))
+        await set_stage(tr("server.pipeline.n12GeneratingImg2img") if has_post else tr("server.pipeline.generatingImg2img"))
         res = await backend.run_step(
             {**submit_params, "mode": "img2img", "width": tw, "height": th, "denoise": denoise},
             profile,
@@ -268,16 +400,137 @@ async def execute_pipeline(
     else:
         raise BackendError(tr("server.pipeline.unsupportedGenerationMode", mode=mode), 400)
 
-    # ---------- 2段目（After Detailer なしならそのまま保存） ----------
+    # ---------- 2段目（Hires.fix / 単体アップスケール） ----------
+    stage2_items: list[dict] = []
+    if hires_active:
+        hr_upscaler = str(hires.get("upscaler") or "Lanczos").strip() or "Lanczos"
+        hr_size_mode = (hires.get("size_mode") or "scale").lower()
+        hr_scale = max(0.25, min(8.0, float(hires.get("scale") or 1.5)))
+        hr_width = hires.get("width")
+        hr_height = hires.get("height")
+        hr_denoise = max(0.01, min(1.0, float(hires.get("denoise") if hires.get("denoise") is not None else 0.45)))
+        hr_steps = int(hires.get("steps") or 0) or None
+        hr_cfg = float(hires["cfg"]) if hires.get("cfg") not in (None, "") else None
+        hr_sampler = str(hires.get("sampler_name") or "").strip() or None
+        hr_scheduler = str(hires.get("scheduler") or "").strip() or None
+        hr_keep_before = (hires.get("keep_before") or "none").lower()
+        if hr_keep_before not in ("none", "temp", "save"):
+            hr_keep_before = "none"
+
+        total_hr = len(stage1_results)
+        for img_idx, (base_img, base_seed) in enumerate(stage1_results):
+            if cancel_event.is_set():
+                raise StepInterrupted()
+            img_prefix = f"({img_idx + 1}/{total_hr}) " if total_hr > 1 else ""
+            before_url = stage1_before_url
+            if mode != "upscale" and hr_keep_before in ("temp", "save"):
+                before_params = {**saved_base, **stage1_params_extra, "seed": base_seed, "width": base_img.width, "height": base_img.height}
+                before_bytes = await asyncio.to_thread(image_to_png_bytes, base_img)
+                before_url = await save_image(
+                    before_bytes,
+                    before_params,
+                    save_mode_override=hr_keep_before,
+                    extra={"is_before": True},
+                )
+
+            tw, th = compute_upscale_size(
+                base_img.width,
+                base_img.height,
+                size_mode=hr_size_mode,
+                scale=hr_scale,
+                width=hr_width,
+                height=hr_height,
+            )
+            eff_scale = round(tw / max(1, base_img.width), 3)
+
+            # 2a: 独立した拡大ステージ（Pixel Upscale）
+            await set_stage(tr("server.pipeline.upscalingPixels", img_prefix=img_prefix, upscaler=hr_upscaler, w=tw, h=th))
+            up_img = await stage_upscale_pixels(
+                base_img,
+                tw,
+                th,
+                upscaler=hr_upscaler,
+                backend=backend,
+                cancel_event=cancel_event,
+            )
+
+            # 2b: 独立した再描画ステージ（2nd pass img2img）
+            if hires_refine:
+                await set_stage(tr("server.pipeline.hiresRefining", img_prefix=img_prefix, w=tw, h=th))
+                up_img = await stage_refine_pass(
+                    up_img,
+                    submit_params=submit_params,
+                    profile=profile,
+                    backend=backend,
+                    denoise=hr_denoise,
+                    steps=hr_steps,
+                    cfg=hr_cfg,
+                    sampler_name=hr_sampler,
+                    scheduler=hr_scheduler,
+                    seed=base_seed,
+                    tile_opts=hires.get("tile"),
+                    available_models=available_models,
+                    available_loras=available_loras,
+                    available_modules=available_modules,
+                    on_progress=on_progress,
+                    on_preview=on_preview,
+                    cancel_event=cancel_event,
+                )
+
+            hires_meta = {
+                "upscaler": hr_upscaler,
+                "scale": eff_scale,
+                "size_mode": hr_size_mode,
+                "src_width": base_img.width,
+                "src_height": base_img.height,
+                "width": up_img.width,
+                "height": up_img.height,
+                "refine": hires_refine,
+            }
+            if hires_refine:
+                hires_meta["denoise"] = hr_denoise
+                if hr_steps:
+                    hires_meta["steps"] = hr_steps
+                if hr_cfg is not None:
+                    hires_meta["cfg"] = hr_cfg
+                if hr_sampler:
+                    hires_meta["sampler_name"] = hr_sampler
+                if hr_scheduler:
+                    hires_meta["scheduler"] = hr_scheduler
+
+            stage2_items.append({
+                "img": up_img,
+                "seed": base_seed,
+                "before_url": before_url,
+                "hires_meta": hires_meta,
+            })
+    else:
+        for img, s in stage1_results:
+            stage2_items.append({
+                "img": img,
+                "seed": s,
+                "before_url": stage1_before_url,
+                "hires_meta": None,
+            })
+
+    # ---------- 3段目（After Detailer なしならそのまま保存） ----------
     saved_count = 0
     if not ad_active:
-        for img, s in stage1_results:
+        for item in stage2_items:
+            img = item["img"]
+            s = item["seed"]
             p_out = {**saved_base, **stage1_params_extra, "seed": s, "width": img.width, "height": img.height}
+            if item["hires_meta"]:
+                p_out["hires"] = item["hires_meta"]
             raw_out = await asyncio.to_thread(image_to_png_bytes, img)
             await save_image(
                 raw_out,
                 p_out,
-                extra={"before_url": stage1_before_url, "mask_url": stage1_mask_url},
+                extra={
+                    "before_url": item["before_url"],
+                    "mask_url": stage1_mask_url,
+                    "hires_applied": bool(item["hires_meta"]),
+                },
             )
             saved_count += 1
         return {"saved": saved_count, "warnings": warnings}
@@ -286,14 +539,18 @@ async def execute_pipeline(
     if keep_before not in ("none", "temp", "save"):
         keep_before = "temp"
 
-    total_imgs = len(stage1_results)
-    for img_idx, (base_img, base_seed) in enumerate(stage1_results):
+    total_imgs = len(stage2_items)
+    for img_idx, s2 in enumerate(stage2_items):
+        base_img = s2["img"]
+        base_seed = s2["seed"]
         if cancel_event.is_set():
             raise StepInterrupted()
 
-        before_url = (i2i.get("source_url") or f"/api/inputs/{i2i.get('image_id')}") if mode == "adetailer" else None
-        if mode != "adetailer" and keep_before in ("temp", "save"):
-            before_params = {**saved_base, **stage1_params_extra, "seed": base_seed}
+        before_url = s2["before_url"]
+        if mode not in ("adetailer", "upscale") and not before_url and keep_before in ("temp", "save"):
+            before_params = {**saved_base, **stage1_params_extra, "seed": base_seed, "width": base_img.width, "height": base_img.height}
+            if s2["hires_meta"]:
+                before_params["hires"] = s2["hires_meta"]
             before_bytes = await asyncio.to_thread(image_to_png_bytes, base_img)
             before_url = await save_image(
                 before_bytes,
@@ -461,6 +718,8 @@ async def execute_pipeline(
             "width": cur_img.width,
             "height": cur_img.height,
         }
+        if s2["hires_meta"]:
+            final_params["hires"] = s2["hires_meta"]
         if applied_meta:
             final_params["adetailer"] = applied_meta
         final_bytes = await asyncio.to_thread(image_to_png_bytes, cur_img)
@@ -472,6 +731,7 @@ async def execute_pipeline(
                 "mask_url": final_mask_url,
                 "mask_layers": mask_layers if mask_layers else None,
                 "adetailer_applied": any((m.get("detected") or 0) > 0 for m in applied_meta),
+                "hires_applied": bool(s2["hires_meta"]),
             },
         )
         saved_count += 1

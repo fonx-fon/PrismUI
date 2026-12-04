@@ -16,7 +16,7 @@ let test = {input: '', res: null, err: '', busy: null};
 const VARS = {
   convert: '{{profile}}',
   ja: '{{profile}} {{format}}',
-  organize: '{{categories}} {{other}} {{profile}}',
+  organize: '{{categories}} {{other}} {{lang}} {{profile}}',
 };
 const fc = () => cfg.funcs[curFunc];
 const cur = () => fc().presets.find(p => p.id === fc().active) || fc().presets[0];

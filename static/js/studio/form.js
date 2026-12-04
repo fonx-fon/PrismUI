@@ -3,6 +3,7 @@ import { $, saveMode, store } from '../core/dom.js';
 import { FIELDS } from '../core/state.js';
 import { syncPromptHl } from '../prompt/highlight.js';
 import { collectAd } from './adetailer.js';
+import { collectHires, syncHiresSizePreview } from './hires.js';
 import { collectI2I, effectiveGenMode, genMode } from './i2i-canvas.js';
 import { renderChips } from './models.js';
 import { collectXy, isXyActive, syncXySummaryUI } from './xyplot.js';
@@ -16,14 +17,21 @@ export function collect(){
     sampler_name:$('sampler').value, scheduler:$('scheduler').value, batch_size:+$('bsize').value||1,
     checkpoint:$('ckpt').value, save_mode:saveMode, mode: effMode,
   };
-  if(genMode === 'img2img' || genMode === 'adetailer'){
+  if(genMode === 'img2img' || genMode === 'adetailer' || genMode === 'upscale'){
     base.i2i = collectI2I();
   }
-  if(genMode === 'adetailer'){
+  if(genMode === 'upscale'){
+    base.batch_size = 1;
+    base.hires = collectHires(true);
+    const adPayload = collectAd(false);
+    if(adPayload) base.adetailer = adPayload;
+  } else if(genMode === 'adetailer'){
     base.batch_size = 1;
     const adPayload = collectAd(true);
     if(adPayload) base.adetailer = adPayload;
   } else {
+    const hrPayload = collectHires(false);
+    if(hrPayload) base.hires = hrPayload;
     const adPayload = collectAd(false);
     if(adPayload) base.adetailer = adPayload;
   }
@@ -49,6 +57,7 @@ export function updCanvasUI(){
   for(const b of $('sizePresets').querySelectorAll('button[data-w]')){
     b.classList.toggle('on', +b.dataset.w === w && +b.dataset.h === h);
   }
+  syncHiresSizePreview();
   if(isXyActive()){
     syncXySummaryUI();
   } else {

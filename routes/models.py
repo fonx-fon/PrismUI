@@ -193,3 +193,17 @@ async def loras(profile: str | None = None):
     pid, _prof = get_profile(profile)
     items, err = scan_items("lora_dir", pid)
     return {"loras": [i["name"] for i in items], "items": items, "error": err, "profile": pid}
+
+
+@router.get("/api/upscalers")
+async def upscalers(backend: str | None = None):
+    """利用可能なアップスケーラー一覧（先頭に組み込みの Lanczos を配置）"""
+    b = get_backend(backend)
+    b_list = await b.list_upscalers()
+    seen = {"lanczos"}
+    merged = ["Lanczos"]
+    for nm in b_list:
+        if nm and nm.lower() not in seen:
+            seen.add(nm.lower())
+            merged.append(nm)
+    return {"upscalers": merged, "backend": b.id, "backend_upscalers": b_list}

@@ -181,10 +181,6 @@
       </div>
       <div class="bbar" id="bBar" hidden><button type="button" id="bGridBtn" title="バッチの画像を並べて見る" data-i18n-title="studio.viewBatchImagesSideSide" data-i18n="studio.grid">▦ 並べる</button><div class="bthumbs" id="bThumbs"></div></div>
       <div class="counter" id="counter"></div>
-      <div class="queue" id="queue" hidden>
-        <div class="qh"><b id="qCount"></b><button class="ghost" type="button" id="qClear" data-i18n="studio.cancelAll">全部取り消し</button></div>
-        <ol id="qList"></ol>
-      </div>
     </div>
 
     <div class="stage-hud">
@@ -214,6 +210,7 @@
         <button class="on" type="button" data-wf="txt2img">txt2img</button>
         <button type="button" data-wf="img2img">img2img</button>
         <button type="button" data-wf="adetailer">ADetailer</button>
+        <button type="button" data-wf="upscale">Upscale</button>
       </nav>
       <div class="presets">
         <div class="prrow">
@@ -253,6 +250,49 @@
                 <option value="custom" data-i18n="studio.widthHeight">幅・高さ</option>
               </select>
               <input id="i2iScale" type="number" min="0.25" max="3" step="0.1" value="1.5" style="max-width:66px" hidden title="倍率" data-i18n-title="studio.scale">
+            </div>
+          </div>
+          <!-- 単体 Upscale モード専用フィールド -->
+          <div class="up-fields" id="upFields" hidden>
+            <div class="i2i-inline">
+              <label for="upUpscaler" data-i18n="studio.hires.upscaler">アップスケーラー</label>
+              <select id="upUpscaler"></select>
+            </div>
+            <div class="i2i-inline">
+              <label for="upSizeMode" data-i18n="studio.size2">サイズ</label>
+              <select id="upSizeMode">
+                <option value="scale" data-i18n="studio.scale">倍率</option>
+                <option value="custom" data-i18n="studio.widthHeight">幅・高さ</option>
+              </select>
+              <span class="up-preview" id="upPreview" hidden></span>
+            </div>
+            <div class="hr-scale-row" id="upScaleRow">
+              <div class="hr-presets" id="upScalePresets">
+                <button type="button" data-s="1.5">1.5x</button>
+                <button type="button" data-s="2">2x</button>
+                <button type="button" data-s="3">3x</button>
+                <button type="button" data-s="4">4x</button>
+              </div>
+              <input id="upScale" type="number" min="0.25" max="8" step="0.1" value="2.0" class="hr-num">
+            </div>
+            <div class="hr-custom-row" id="upCustomRow" hidden>
+              <input id="upW" type="number" min="64" max="8192" step="8" value="2048">
+              <span class="dim-x">×</span>
+              <input id="upH" type="number" min="64" max="8192" step="8" value="2048">
+            </div>
+            <div class="up-refine-head">
+              <label><input id="upRefine" type="checkbox"> <span data-i18n="studio.hires.enableRefine">再描画する（2nd pass img2img）</span></label>
+            </div>
+            <div class="up-refine-opts" id="upRefineOpts" hidden>
+              <div class="i2i-slider-row">
+                <div class="sl-h"><span>Denoising</span><input id="upDenoiseNum" class="sl-num" type="number" min="0.01" max="1" step="0.01" value="0.35"></div>
+                <input id="upDenoise" type="range" min="0.05" max="1" step="0.05" value="0.35">
+              </div>
+              <div class="i2i-inline">
+                <label for="upSteps" data-i18n="studio.hires.steps">Hires ステップ</label>
+                <input id="upSteps" type="number" min="0" max="150" step="1" value="0" style="max-width:76px" title="0 = 元のステップ数" data-i18n-title="studio.hires.zeroSameSteps">
+                <span class="hr-hint" data-i18n="studio.hires.zeroSameShort">0 = 元と同じ</span>
+              </div>
             </div>
           </div>
         </div>
@@ -355,6 +395,67 @@
                   <button type="button" data-d="-1" tabindex="-1" aria-label="高さを減らす" data-i18n-aria-label="studio.decreaseHeight">−</button>
                   <input id="h" type="number" min="64" max="2048" step="8">
                   <button type="button" data-d="1" tabindex="-1" aria-label="高さを増やす" data-i18n-aria-label="studio.increaseHeight">+</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Hires.fix（折りたたみセクション） -->
+          <div class="psec hr-sec" id="hrSec">
+            <div class="hr-head" id="hrHead">
+              <label class="hr-chk"><input id="hrEnabled" type="checkbox"> <span>Hires.fix</span></label>
+              <span class="hr-preview" id="hrPreview">→ 1536×1536 (1.5x)</span>
+              <button type="button" class="hr-tog" id="hrToggle" aria-expanded="false" aria-controls="hrBody" title="開閉">▸</button>
+            </div>
+            <div class="hr-body" id="hrBody" hidden>
+              <div class="f">
+                <label for="hrUpscaler" data-i18n="studio.hires.upscaler">アップスケーラー</label>
+                <select id="hrUpscaler"></select>
+              </div>
+              <div class="hr-size-head">
+                <label for="hrSizeMode" data-i18n="studio.size2">サイズ</label>
+                <select id="hrSizeMode">
+                  <option value="scale" data-i18n="studio.scale">倍率</option>
+                  <option value="custom" data-i18n="studio.widthHeight">幅・高さ</option>
+                </select>
+              </div>
+              <div class="hr-scale-row" id="hrScaleRow">
+                <div class="hr-presets" id="hrScalePresets">
+                  <button type="button" data-s="1.25">1.25x</button>
+                  <button type="button" data-s="1.5">1.5x</button>
+                  <button type="button" data-s="2">2x</button>
+                </div>
+                <input id="hrScale" type="number" min="0.25" max="4" step="0.05" value="1.5" class="hr-num">
+              </div>
+              <div class="hr-custom-row" id="hrCustomRow" hidden>
+                <input id="hrW" type="number" min="64" max="8192" step="8" value="1536">
+                <span class="dim-x">×</span>
+                <input id="hrH" type="number" min="64" max="8192" step="8" value="1536">
+              </div>
+              <div class="i2i-slider-row">
+                <div class="sl-h"><span>Denoising</span><input id="hrDenoiseNum" class="sl-num" type="number" min="0.01" max="1" step="0.01" value="0.45"></div>
+                <input id="hrDenoise" type="range" min="0.05" max="1" step="0.05" value="0.45">
+              </div>
+              <div class="pgrid2">
+                <div class="f">
+                  <label for="hrSteps" data-i18n="studio.hires.steps">Hires ステップ</label>
+                  <input id="hrSteps" type="number" min="0" max="150" step="1" value="0" placeholder="0" title="0 = 元のステップ数" data-i18n-title="studio.hires.zeroSameSteps">
+                </div>
+                <div class="f">
+                  <label for="hrKeepBefore" data-i18n="studio.hires.beforeImage">拡大前の画像</label>
+                  <select id="hrKeepBefore">
+                    <option value="none" data-i18n="studio.hires.keepNone">保存しない</option>
+                    <option value="temp" data-i18n="studio.hires.keepTemp">一時保存（比較可）</option>
+                    <option value="save" data-i18n="studio.hires.keepSave">通常保存（比較可）</option>
+                  </select>
+                </div>
+              </div>
+              <button type="button" class="hr-adv-tog" id="hrAdvTog" aria-expanded="false" data-i18n="studio.hires.advanced">詳細設定（サンプラー・CFG） ▾</button>
+              <div class="hr-adv-body" id="hrAdvBody" hidden>
+                <div class="pgrid2">
+                  <div class="f"><label for="hrSampler" data-i18n="studio.sampler">サンプラー</label><select id="hrSampler"></select></div>
+                  <div class="f"><label for="hrScheduler" data-i18n="studio.scheduler">スケジューラー</label><select id="hrScheduler"></select></div>
+                  <div class="f"><label for="hrCfg">Hires CFG</label><input id="hrCfg" type="number" min="1" max="30" step="0.5" placeholder="元と同じ" data-i18n-placeholder="studio.hires.sameAsBase"></div>
                 </div>
               </div>
             </div>
@@ -771,6 +872,17 @@
   <div class="sb-sp"></div>
 
   <div class="sb-right">
+    <div class="sb-q-wrap" id="qWrap" hidden>
+      <button class="sb-q-btn" id="qBtn" type="button" aria-expanded="false">
+        <span class="dot" id="qDot" aria-hidden="true"></span>
+        <span id="qBtnTxt"></span>
+      </button>
+      <div class="q-pop" id="queue" hidden>
+        <div class="qh"><b id="qCount"></b><button class="ghost" type="button" id="qClear" data-i18n="studio.cancelAll">全部取り消し</button></div>
+        <ol id="qList"></ol>
+      </div>
+    </div>
+
     <div class="sys-wrap" id="sysWrap" style="gap:6px">
       <button class="sb-vram-btn" id="vramBtn" type="button" aria-expanded="false">
         <span>VRAM</span>
@@ -830,7 +942,7 @@
   <form method="dialog" id="cfgForm" novalidate>
     <div class="cfg-head">
       <h2 data-i18n="common.settings">設定</h2>
-      <button type="button" class="ghost xclose" id="cfgCloseTop">×</button>
+      <button type="button" class="ghost xclose" id="cfgCloseTop" title="閉じる" data-i18n-title="common.close" aria-label="閉じる" data-i18n-aria-label="common.close">×</button>
     </div>
 
     <div class="cfg-body">
@@ -1098,7 +1210,7 @@
       <a id="dLink" target="_blank" rel="noopener"><button type="button" data-i18n="nav.openCivitai">Civitaiで開く</button></a>
       <button type="button" id="dReg" data-i18n="nav.addDictionary">＋ 辞書に登録</button>
       <button type="button" id="dUse" class="go"></button>
-      <button type="button" id="dClose" data-i18n="common.close">閉じる</button>
+      <button type="button" class="ghost xclose" id="dClose" title="閉じる" data-i18n-title="common.close" aria-label="閉じる" data-i18n-aria-label="common.close">×</button>
     </div>
   </header>
   <div class="dbody">
@@ -1121,7 +1233,7 @@
     <span class="grow"></span>
     <button type="button" id="lbFull" data-i18n="studio.originalSize">原寸</button>
     <button type="button" id="lbTab" data-i18n="studio.openNewTab">別タブで開く</button>
-    <button type="button" id="lbClose" data-i18n="studio.closeEsc">閉じる（Esc）</button>
+    <button type="button" class="xclose" id="lbClose" title="閉じる（Esc）" data-i18n-title="studio.closeEsc" aria-label="閉じる" data-i18n-aria-label="common.close">×</button>
   </div>
   <button type="button" class="nav l" id="lbPrev" title="前（←）" data-i18n-title="studio.previous">‹</button>
   <button type="button" class="nav r" id="lbNext" title="次（→）" data-i18n-title="studio.next">›</button>

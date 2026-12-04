@@ -6,6 +6,7 @@ from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
 import detector
+import pipeline as pipe_mod
 import promptexpand as pexp
 import xyplot as xy_mod
 from backends import BackendError
@@ -21,7 +22,7 @@ router = APIRouter()
 class GenReq(BaseModel):
     count: int = 1  # バッチ回数（この数だけキューに積む。シードは1ずつずらす）
     save_mode: str = "save"  # "save"（通常保存） / "temp"（一時保存）
-    mode: str = "txt2img"  # "txt2img" | "img2img" | "inpaint" | "adetailer"
+    mode: str = "txt2img"  # "txt2img" | "img2img" | "inpaint" | "adetailer" | "upscale"
     backend: str | None = None
     profile: str | None = None
     workflow: str | None = None
@@ -37,6 +38,7 @@ class GenReq(BaseModel):
     batch_size: int | None = None
     checkpoint: str | None = None
     i2i: dict | None = None
+    hires: dict | None = None
     adetailer: dict | None = None
     xyplot: dict | None = None
 
@@ -49,9 +51,10 @@ async def generate(req: GenReq):
     count = max(1, min(base.pop("count") or 1, 100))
     save_mode = "temp" if base.pop("save_mode", "save") == "temp" else "save"
     gen_mode = (base.pop("mode", "txt2img") or "txt2img").lower()
-    if gen_mode not in ("txt2img", "img2img", "inpaint", "adetailer"):
+    if gen_mode not in ("txt2img", "img2img", "inpaint", "adetailer", "upscale"):
         raise HTTPException(400, tr("server.generate.unknownGenerationMode", gen_mode=gen_mode))
     i2i_req = dict(base.pop("i2i", None) or {})
+    hires_req = dict(base.pop("hires", None) or {})
     ad_req = dict(base.pop("adetailer", None) or {})
     xy_req = dict(base.pop("xyplot", None) or {})
     xy_active = bool(xy_req.get("enabled"))
@@ -60,14 +63,16 @@ async def generate(req: GenReq):
     if not base.get("workflow"):
         base["workflow"] = prof.get("comfy_workflow") or "txt2img"
 
+    hires_active = (gen_mode == "upscale") or (bool(hires_req.get("enabled")) and gen_mode in ("txt2img", "img2img"))
+    hires_refine = bool(hires_req.get("refine", True)) if gen_mode == "upscale" else True
     ad_units_in = [dict(u) for u in (ad_req.get("units") or []) if isinstance(u, dict)]
     ad_active = bool(ad_req.get("enabled") or gen_mode == "adetailer") and any(
         u.get("enabled") and (u.get("model") or "").strip() for u in ad_units_in
     )
-    use_pipeline = (gen_mode != "txt2img") or ad_active or xy_active
+    use_pipeline = (gen_mode != "txt2img") or hires_active or ad_active or xy_active
 
     # 入力画像・マスク・ADetailer モデルの事前チェック（キューに積む前に即時エラー返却）
-    if gen_mode in ("img2img", "inpaint", "adetailer"):
+    if gen_mode in ("img2img", "inpaint", "adetailer", "upscale"):
         if not i2i_req.get("image_id") or not input_store.get_path(i2i_req.get("image_id")):
             raise HTTPException(400, tr("server.generate.noInputImageSet"))
     if gen_mode == "inpaint":
@@ -75,6 +80,15 @@ async def generate(req: GenReq):
             raise HTTPException(400, tr("server.generate.noMaskDrawnPaintArea"))
     if gen_mode == "adetailer" and not ad_active:
         raise HTTPException(400, tr("server.common.afterDetailerHasNoEnabled"))
+    if hires_active:
+        hr_up = str(hires_req.get("upscaler") or "Lanczos").strip()
+        if not pipe_mod.is_builtin_upscaler(hr_up):
+            avail_ups = await b.list_upscalers()
+            if not avail_ups:
+                raise HTTPException(502, tr("server.hires.upscalerNotFound", label=b.label, model=hr_up))
+            from backends.mapping import match_backend_model
+            if not match_backend_model(hr_up, avail_ups):
+                raise HTTPException(400, tr("server.hires.upscalerNotFound", label=b.label, model=hr_up))
     if ad_active:
         rt = detector.runtime_status()
         if not rt["available"]:
@@ -229,13 +243,14 @@ async def generate(req: GenReq):
         }
 
     # バッチ回数ぶんのループ前にバックエンド側のモデル・LoRA・追加モジュール一覧をまとめて取得
-    avail_models = await b.list_models(prof) if req.checkpoint else None
-    avail_loras = await b.list_loras()
+    needs_diffusion = not (gen_mode == "upscale" and not hires_refine and not ad_active)
+    avail_models = await b.list_models(prof) if (req.checkpoint and needs_diffusion) else None
+    avail_loras = await b.list_loras() if needs_diffusion else []
     has_forge_mods = bool(prof.get("vae") or prof.get("text_encoder"))
-    avail_modules = await b.list_modules() if (b.id == "forge" and has_forge_mods) else None
+    avail_modules = await b.list_modules() if (b.id == "forge" and has_forge_mods and needs_diffusion) else None
 
     managed = bool(CFG.get("auto_vram", False))
-    if (managed or use_pipeline) and req.checkpoint:
+    if needs_diffusion and (managed or use_pipeline) and req.checkpoint:
         if avail_models is None:
             raise HTTPException(502, tr("server.generate.cannotConnectCheckRunningURL", label=b.label))
         if not b.resolve_model(req.checkpoint, avail_models):
@@ -319,6 +334,7 @@ async def generate(req: GenReq):
                 "submit_params": dict(p),
                 "saved_params": dict(saved_params),
                 "i2i": dict(i2i_req),
+                "hires": dict(hires_req) if hires_active else {"enabled": False},
                 "adetailer": ad_for_job or {"enabled": False, "units": []},
             }
             jid = hub.enqueue_pipeline(

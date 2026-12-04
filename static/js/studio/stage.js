@@ -3,6 +3,7 @@ import { $, el, isTempUrl, toast } from '../core/dom.js';
 import { openStageCtx } from '../core/menus.js';
 import { A1111_SAMPLER, A1111_SCHED, appState } from '../core/state.js';
 import { restoreAdParams } from './adetailer.js';
+import { restoreHiresParams } from './hires.js';
 import { applyForm, save } from './form.js';
 import { isInpaintActive, setI2iDenoise, setInpaintStageView, syncBeforeAfterUI, syncInpaintStageUI } from './i2i-canvas.js';
 import { browsers, markCkpt, rememberCkpt, switchProfile } from './models.js';
@@ -88,6 +89,17 @@ export function infoText(p){
   if(p.inpaint_only_masked) kv.push(['Inpaint area', 'Only masked']);
   if(p.inpaint_padding != null) kv.push(['Masked area padding', p.inpaint_padding]);
   if(p.batch_size > 1) kv.push(['Batch size', p.batch_size]);
+  if(p.hires && p.hires.upscaler){
+    if(p.hires.scale) kv.push(['Hires upscale', p.hires.scale]);
+    if(p.hires.steps) kv.push(['Hires steps', p.hires.steps]);
+    kv.push(['Hires upscaler', p.hires.upscaler]);
+    if(p.hires.refine && p.hires.denoise != null){
+      kv.push([p.denoise == null ? 'Denoising strength' : 'Hires denoising strength', p.hires.denoise]);
+    }
+    if(p.hires.cfg != null) kv.push(['Hires CFG Scale', p.hires.cfg]);
+    if(p.hires.sampler_name) kv.push(['Hires sampler', A1111_SAMPLER[p.hires.sampler_name] || p.hires.sampler_name]);
+    if(p.hires.scheduler) kv.push(['Hires schedule type', A1111_SCHED[p.hires.scheduler] || p.hires.scheduler]);
+  }
   if(Array.isArray(p.adetailer)){
     p.adetailer.forEach((u, i) => {
       if(!u?.model) return;
@@ -120,6 +132,11 @@ export function renderInfo(p){
   if(p.steps != null) sum.append(el('span', 'hud-pill', `${p.steps} st`));
   if(p.cfg != null) sum.append(el('span', 'hud-pill', `CFG ${p.cfg}`));
   if(p.denoise != null) sum.append(el('span', 'hud-pill', `Den ${p.denoise}`));
+  if(p.hires?.upscaler){
+    const hrPill = el('span', 'hud-pill', p.hires.scale ? `HR ${p.hires.scale}x` : 'HR');
+    hrPill.title = `${p.hires.upscaler}` + (p.hires.refine && p.hires.denoise != null ? ` / Den ${p.hires.denoise}` : '');
+    sum.append(hrPill);
+  }
   if(Array.isArray(p.adetailer) && p.adetailer.length){
     const miss = p.adetailer.filter(u => u?.detected === 0).length;
     const pill = el('span', 'hud-pill', miss > 0 ? t('studio.stage.adNotDetected', {n: p.adetailer.length, miss}) : `AD×${p.adetailer.length}`);
@@ -160,6 +177,7 @@ export function renderHistory(){
     wrap.append(im);
     if(h.isBefore) wrap.append(el('span', 'hi-badge before', t('studio.stage.orig')));
     else if(h.adApplied || h.params?.adetailer?.length) wrap.append(el('span', 'hi-badge', 'AD'));
+    else if(h.hiresApplied || h.params?.hires?.upscaler) wrap.append(el('span', 'hi-badge', 'HR'));
     box.append(wrap);
   }
 }
@@ -176,6 +194,10 @@ export async function useParamsOf(p, promptOnly){
     Object.assign(f, {w:p.width, h:p.height, steps:p.steps, cfg:p.cfg, seed:p.seed, sampler:p.sampler_name, scheduler:p.scheduler, bsize:p.batch_size});
     if(p.checkpoint) f.ckpt = p.checkpoint; else if(p.model) notes.push(t('studio.stage.modelIsnTAvailableLocally', {model: p.model}));
     if(p.denoise != null && typeof setI2iDenoise === 'function') setI2iDenoise(p.denoise);
+    if(p.hires?.upscaler && typeof restoreHiresParams === 'function'){
+      restoreHiresParams(p.hires);
+      notes.push(t('studio.stage.hiresSettingsRestoredToo'));
+    }
     if(Array.isArray(p.adetailer) && p.adetailer.length && typeof restoreAdParams === 'function'){
       restoreAdParams(p.adetailer);
       notes.push(t('studio.stage.adetailerSettingsRestoredToo'));

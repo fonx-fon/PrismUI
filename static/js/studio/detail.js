@@ -4,6 +4,7 @@ import { A1111_SAMPLER, A1111_SAMPLER_REV, A1111_SCHED, A1111_SCHED_REV, appStat
 import { syncPromptHl } from '../prompt/highlight.js';
 import { dictNames, insertAt, loadSozai, makeEditor, sz } from '../prompt/sozai-core.js';
 import { applyForm, save } from './form.js';
+import { restoreHiresParams } from './hires.js';
 import { LORA_RE, browsers, fixLoraNames, loraTags, markCkpt, renderChips, setSubPane, stemOf, toggleLora } from './models.js';
 import { cv, cvRender } from '../views/downloads.js';
 import { openSozai } from '../views/sozai.js';
@@ -141,6 +142,24 @@ export function applyMeta(m, all, ctx = {}){
       const want = String(m.Model).toLowerCase();
       const hit = [...$('ckpt').options].find(o => stemOf(o.value).toLowerCase() === want) || [...$('ckpt').options].find(o => o.value && stemOf(o.value).toLowerCase().includes(want));
       if(hit){ f.ckpt = hit.value; } else notes.push(t('studio.detail.modelIsnTAvailableLocally', {Model: m.Model}));
+    }
+    if(m['Hires upscaler'] || m['Hires upscale'] != null){
+      const hrObj = {
+        upscaler: m['Hires upscaler'] || 'Lanczos',
+        scale: m['Hires upscale'],
+        steps: m['Hires steps'],
+        denoise: m['Hires denoising strength'] ?? m['Denoising strength'],
+        cfg: m['Hires CFG Scale'],
+      };
+      if(m['Hires sampler']){
+        const hs = A1111_SAMPLER_REV[String(m['Hires sampler']).trim().toLowerCase()];
+        if(hs) hrObj.sampler_name = hs;
+      }
+      if(m['Hires schedule type']){
+        const hsch = A1111_SCHED_REV[String(m['Hires schedule type']).trim().toLowerCase()];
+        if(hsch) hrObj.scheduler = hsch;
+      }
+      restoreHiresParams(hrObj);
     }
   }
   applyForm(f); save(); markCkpt(); browsers.ckpt.mark(); browsers.lora.mark();

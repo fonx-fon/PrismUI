@@ -107,7 +107,8 @@
       "usePromptOnly": "プロンプトだけ使う",
       "useTheseSettings": "この設定を使う",
       "viewLarger": "拡大表示",
-      "wrapChoices": "選択肢 { | } で囲む"
+      "wrapChoices": "選択肢 { | } で囲む",
+      "sendUpscale": "アップスケールに送る"
     }
   },
   "dialogs": {
@@ -515,7 +516,7 @@
       "negOnly": "[ネガのみ] ",
       "negative": "ネガティブ",
       "negativeOnly": "（ネガティブのみ）",
-      "newNameEGDesert": "新しい名前（例: 砂漠のシバ）",
+      "newNameEGDesert": "新しい名前",
       "noImage": "画像なし",
       "noPresetsYetSaveOne": "まだプリセットがありません。プロンプト欄の右クリックや Ctrl+S で登録できます",
       "noPrompt": "（プロンプトなし）",
@@ -791,7 +792,10 @@
       "n22ADetailerFixing": "[2/2] {img_prefix}ADetailer ({short} {i}/{n}) 補正中…",
       "noImageGivenRunAfter": "After Detailer を掛ける対象画像が指定されていません",
       "noMaskDrawnPaintArea": "マスクが描かれていません。修正したい箇所を塗ってください",
-      "unsupportedGenerationMode": "未対応の生成モードです: {mode}"
+      "unsupportedGenerationMode": "未対応の生成モードです: {mode}",
+      "noImageGivenRunUpscale": "アップスケールを実行する対象画像が指定されていません",
+      "upscalingPixels": "{img_prefix}拡大中 ({upscaler} → {w}×{h})…",
+      "hiresRefining": "{img_prefix}Hires 再描画中 ({w}×{h})…"
     },
     "sozai": {
       "alreadyExists": "「${name}」はもうあります",
@@ -856,6 +860,9 @@
       "stepMustPositiveNumber": "ステップ幅は正の数で指定してください: {tok}",
       "tooManyCombinationsImagesLimit": "組み合わせが多すぎます（{total}枚）。上限は {MAX_CELLS}枚 です",
       "unsupportedBackend": "未対応のバックエンド指定です: {t}"
+    },
+    "hires": {
+      "upscalerNotFound": "{label} でアップスケーラー「{model}」が見つかりません。接続状態またはモデル一覧を確認してください"
     }
   },
   "settings": {
@@ -1231,7 +1238,10 @@
       "subtractDetectedAreasCurrentMask": "現在のマスクから検出領域を引く（例: 髪 − 顔）",
       "subtractNeedsPaintedMask": "マスクが塗られていないため「除外」は使えません",
       "targetImage": "対象画像",
-      "text": "・"
+      "text": "・",
+      "runUpscale": "アップスケール",
+      "runUpscaleTemp": "アップスケール（一時）",
+      "setAsUpscaleTarget": "アップスケール対象に設定しました"
     },
     "increaseBatchCount": "バッチ回数を増やす",
     "increaseBatchSize": "バッチサイズを増やす",
@@ -1387,7 +1397,8 @@
       "unloadedForgeNeoModels": "Forge Neoのモデルを解放しました",
       "waiting": "待機中…",
       "waiting2": "待機中 · ",
-      "willGenerateImagesRowContinue": "合計 {total} 枚の画像を連続生成します。実行してよろしいですか？"
+      "willGenerateImagesRowContinue": "合計 {total} 枚の画像を連続生成します。実行してよろしいですか？",
+      "chooseTargetImageUpscale": "アップスケールする対象画像を選んでください"
     },
     "random1": "ランダム（-1）",
     "reExpandPerCell": "セルごとに再展開",
@@ -1436,7 +1447,8 @@
       "text": "{detected}件",
       "text2": "（",
       "text3": "）",
-      "usingOriginalPromptCommentsDictionary": "元の書き方（コメント・辞書等）で"
+      "usingOriginalPromptCommentsDictionary": "元の書き方（コメント・辞書等）で",
+      "hiresSettingsRestoredToo": "Hires.fix 設定も復元しました"
     },
     "steps": "ステップ",
     "swapWidthHeight": "幅と高さを入れ替え",
@@ -1508,6 +1520,20 @@
     "xyzTable": "← XYZ表",
     "yellow": "黄",
     "zoomIn": "拡大",
-    "zoomOut": "縮小"
+    "zoomOut": "縮小",
+    "hires": {
+      "lanczosBuiltin": "Lanczos（組み込み）",
+      "sameAsBase": "元と同じ",
+      "upscaler": "アップスケーラー",
+      "enableRefine": "再描画する（2nd pass img2img）",
+      "steps": "Hires ステップ",
+      "zeroSameSteps": "0 = 元のステップ数と同じ",
+      "zeroSameShort": "0 = 元と同じ",
+      "beforeImage": "拡大前の画像",
+      "keepNone": "保存しない",
+      "keepTemp": "一時保存（比較可）",
+      "keepSave": "通常保存（比較可）",
+      "advanced": "詳細設定（サンプラー・CFG） ▾"
+    }
   }
 }

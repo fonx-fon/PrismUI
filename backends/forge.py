@@ -16,6 +16,7 @@ import httpx
 import vram
 from backends.base import Backend, BackendError, StepInterrupted
 from backends.mapping import (
+    match_backend_model,
     match_forge_model,
     match_forge_module,
     rewrite_forge_loras,
@@ -243,6 +244,77 @@ class ForgeBackend(Backend):
         mods = await self.list_modules()
         names = [m["name"] for m in mods if m.get("name")]
         return {"vaes": names, "text_encoders": names}
+
+    async def list_upscalers(self) -> list[str]:
+        try:
+            r = await self.http.get(f"{self.url()}/sdapi/v1/upscalers", timeout=10)
+            if r.status_code != 200:
+                return []
+            out = []
+            for u in r.json():
+                nm = (u.get("name") or "").strip() if isinstance(u, dict) else ""
+                if not nm:
+                    continue
+                low = nm.lower()
+                # Extras API では使えない項目（None / Latent 系）を除外
+                if low == "none" or "latent" in low:
+                    continue
+                if nm not in out:
+                    out.append(nm)
+            return out
+        except Exception:
+            return []
+
+    async def upscale_image(
+        self,
+        image_bytes: bytes,
+        model: str,
+        target_w: int,
+        target_h: int,
+        *,
+        cancel_event=None,
+    ) -> bytes:
+        if cancel_event and cancel_event.is_set():
+            raise StepInterrupted()
+        avail = await self.list_upscalers()
+        resolved = match_backend_model(model, avail) if avail else None
+        if not resolved:
+            raise BackendError(tr("server.hires.upscalerNotFound", label=self.label, model=model), 400)
+
+        payload = {
+            "resize_mode": 1,
+            "upscaling_resize_w": int(target_w),
+            "upscaling_resize_h": int(target_h),
+            "upscaling_crop": False,
+            "upscaler_1": resolved,
+            "image": base64.b64encode(image_bytes).decode("ascii"),
+        }
+        async with self._exec_lock:
+            if cancel_event and cancel_event.is_set():
+                raise StepInterrupted()
+            self._step_running = True
+            try:
+                timeout = httpx.Timeout(connect=15.0, read=None, write=120.0, pool=15.0)
+                r = await self.http.post(f"{self.url()}/sdapi/v1/extra-single-image", json=payload, timeout=timeout)
+                if cancel_event and cancel_event.is_set():
+                    raise StepInterrupted()
+                if r.status_code != 200:
+                    raise BackendError(
+                        tr("server.forge.forgeNeoError", status_code=r.status_code, detail=_forge_error(r)),
+                        502,
+                    )
+                raw = _decode_b64_image((r.json() or {}).get("image") or "")
+                if not raw:
+                    raise BackendError(tr("server.forge.forgeNeoReturnedNoImage"), 502)
+                return raw
+            except (StepInterrupted, BackendError, asyncio.CancelledError):
+                raise
+            except Exception as e:
+                if cancel_event and cancel_event.is_set():
+                    raise StepInterrupted()
+                raise BackendError(tr("server.forge.forgeNeoConnectionError", e=e), 502)
+            finally:
+                self._step_running = False
 
     async def _build_payload(
         self,

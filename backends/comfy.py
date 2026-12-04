@@ -170,6 +170,109 @@ class ComfyBackend(Backend):
         except Exception:
             return []
 
+    async def list_upscalers(self) -> list[str]:
+        try:
+            return _combo((await self._node_inputs("UpscaleModelLoader"))["model_name"])
+        except Exception:
+            return []
+
+    async def upscale_image(
+        self,
+        image_bytes: bytes,
+        model: str,
+        target_w: int,
+        target_h: int,
+        *,
+        cancel_event=None,
+    ) -> bytes:
+        if cancel_event and cancel_event.is_set():
+            raise StepInterrupted()
+        avail = await self.list_upscalers()
+        resolved = match_backend_model(model, avail) if avail else None
+        if not resolved:
+            raise BackendError(tr("server.hires.upscalerNotFound", label=self.label, model=model), 400)
+
+        h_img = hashlib.sha256(image_bytes).hexdigest()[:16]
+        uploaded = await self.upload_image(image_bytes, f"hub_up_{h_img}.png")
+        if cancel_event and cancel_event.is_set():
+            raise StepInterrupted()
+
+        # ComfyUI 標準ノードのみで超解像 → 目標サイズ調整 → PreviewImage を構築
+        wf = {
+            "1": {"class_type": "LoadImage", "inputs": {"image": uploaded}},
+            "2": {"class_type": "UpscaleModelLoader", "inputs": {"model_name": resolved}},
+            "3": {
+                "class_type": "ImageUpscaleWithModel",
+                "inputs": {"upscale_model": ["2", 0], "image": ["1", 0]},
+            },
+            "4": {
+                "class_type": "ImageScale",
+                "inputs": {
+                    "image": ["3", 0],
+                    "upscale_method": "lanczos",
+                    "width": int(target_w),
+                    "height": int(target_h),
+                    "crop": "disabled",
+                },
+            },
+            "5": {"class_type": "PreviewImage", "inputs": {"images": ["4", 0]}},
+        }
+        try:
+            r = await self.http.post(
+                f"{self.url()}/prompt",
+                json={"prompt": wf, "client_id": self.client_id},
+                timeout=30,
+            )
+        except Exception as e:
+            raise BackendError(tr("server.comfy.cannotConnectComfyUI", e=e), 502)
+        if r.status_code != 200:
+            raise BackendError(tr("server.comfy.rejectedComfyUI", detail=_comfy_error(r)), 502)
+
+        pid = r.json()["prompt_id"]
+        loop = asyncio.get_running_loop()
+        fut: asyncio.Future = loop.create_future()
+        waiter = {
+            "future": fut,
+            "save_nodes": ["5"],
+            "seed": 0,
+            "missing": [],
+            "on_progress": None,
+            "on_preview": None,
+            "error": None,
+            "interrupted": False,
+            "finalizing": False,
+            "misses": 0,
+        }
+        self._step_waiters[pid] = waiter
+        cancel_task: asyncio.Task | None = None
+
+        async def _watch_cancel():
+            await cancel_event.wait()
+            waiter["interrupted"] = True
+            try:
+                await self.http.post(f"{self.url()}/queue", json={"delete": [pid]}, timeout=10)
+            except Exception:
+                pass
+            try:
+                await self.http.post(f"{self.url()}/interrupt", json={"prompt_id": pid}, timeout=10)
+            except Exception:
+                pass
+            if not fut.done():
+                fut.set_exception(StepInterrupted())
+
+        if cancel_event is not None:
+            cancel_task = asyncio.create_task(_watch_cancel())
+
+        try:
+            res = await fut
+            return res["images"][0][0]
+        finally:
+            if cancel_task:
+                cancel_task.cancel()
+            self._step_waiters.pop(pid, None)
+            if self._active_step_id == pid:
+                self._active_step_id = None
+
     async def list_vaes(self) -> list[str] | None:
         try:
             return _combo((await self._node_inputs("VAELoader"))["vae_name"])

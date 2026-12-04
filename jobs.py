@@ -77,6 +77,25 @@ def info_text(p: dict) -> str:
                 kv.append(("Masked area padding", int(p["inpaint_padding"])))
     if (p.get("batch_size") or 1) > 1:
         kv.append(("Batch size", p["batch_size"]))
+    # Hires.fix / アップスケール（A1111 互換キー）
+    hr = p.get("hires")
+    if isinstance(hr, dict) and hr.get("upscaler"):
+        if hr.get("scale"):
+            kv.append(("Hires upscale", _num(round(float(hr["scale"]), 3))))
+        if hr.get("steps"):
+            kv.append(("Hires steps", int(hr["steps"])))
+        kv.append(("Hires upscaler", hr["upscaler"]))
+        if hr.get("refine") and hr.get("denoise") is not None:
+            if p.get("denoise") is None:
+                kv.append(("Denoising strength", _num(round(float(hr["denoise"]), 4))))
+            else:
+                kv.append(("Hires denoising strength", _num(round(float(hr["denoise"]), 4))))
+        if hr.get("cfg") is not None:
+            kv.append(("Hires CFG Scale", _num(round(float(hr["cfg"]), 4))))
+        if hr.get("sampler_name"):
+            kv.append(("Hires sampler", A1111_SAMPLER.get(hr["sampler_name"], hr["sampler_name"])))
+        if hr.get("scheduler"):
+            kv.append(("Hires schedule type", A1111_SCHED.get(hr["scheduler"], hr["scheduler"])))
     # After Detailer（A1111 互換キー）
     ad_list = p.get("adetailer")
     if isinstance(ad_list, list):

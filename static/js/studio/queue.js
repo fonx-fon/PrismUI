@@ -10,11 +10,18 @@ import { dl, dlRender, dlUpdate } from '../views/downloads.js';
 import { HIST_MAX, glSoon } from '../views/gallery.js';
 
 let jobs = [], runningId = null, previewUrl = null;
-// ---------- システムポップオーバー & 履歴レール開閉 ----------
+// ---------- システム / キューポップオーバー ----------
 export function setSysPop(open){
+  if(open) setQueuePop(false);
   $('sysPop').hidden = !open;
   $('vramBtn')?.setAttribute('aria-expanded', String(open));
   if(open) poll(); else schedulePoll();
+}
+export function setQueuePop(open){
+  const show = Boolean(open && jobs.length);
+  if(show) setSysPop(false);
+  $('queue').hidden = !show;
+  $('qBtn')?.setAttribute('aria-expanded', String(show));
 }
 
 // ---------- WebSocket（進捗・プレビュー・キュー） ----------
@@ -78,6 +85,7 @@ function onSaved(d){
     maskLayers: Array.isArray(d.mask_layers) ? d.mask_layers : null,
     isBefore: !!d.is_before,
     adApplied: !!d.adetailer_applied,
+    hiresApplied: !!d.hires_applied,
   });
   appState.history = appState.history.slice(0, HIST_MAX);
   if(!$('gallery').hidden) glSoon();
@@ -96,8 +104,14 @@ function onDone(d){
   pollSoon(500);
 }
 function renderQueue(){
-  $('queue').hidden = !jobs.length;
+  const hasJobs = jobs.length > 0;
+  $('qWrap').hidden = !hasJobs;
+  if(!hasJobs) setQueuePop(false);
   const waitJob = jobs.find(j => j.status === 'waiting');
+  $('qBtnTxt').textContent = t('studio.queue.queue', {n: jobs.length});
+  $('qBtn').classList.toggle('run', !!runningId);
+  $('qBtn').classList.toggle('wait', !!waitJob && !runningId);
+  $('qBtn').title = waitJob?.wait_msg || '';
   $('qCount').textContent = waitJob ? t('studio.queue.queueWaiting', {n: jobs.length}) : t('studio.queue.queue', {n: jobs.length});
   const ol = $('qList'); ol.innerHTML = '';
   for(const j of jobs){
@@ -111,7 +125,7 @@ function renderQueue(){
     const stTag = j.status === 'running' ? ((j.stage_msg || t('studio.queue.generating')) + ' · ') : (j.status === 'waiting' ? '' : (j.wait_msg ? `${j.wait_msg} · ` : t('studio.queue.waiting2')));
     const meta = el('small', null, `${stTag}${modeTag}${mtag}${btag}${j.width}×${j.height}${j.batch_size > 1 ? ' ×' + j.batch_size : ''} · ${j.seed}`);
     const x = el('button', 'ghost', '×'); x.type = 'button'; x.title = j.status === 'running' ? t('studio.queue.interrupt') : t('studio.queue.cancel');
-    x.onclick = () => fetch('/api/queue/' + encodeURIComponent(j.id), {method:'DELETE'}).catch(() => {});
+    x.onclick = e => { e.stopPropagation(); fetch('/api/queue/' + encodeURIComponent(j.id), {method:'DELETE'}).catch(() => {}); };
     const body = el('div');
     body.append(txt);
     if(j.status === 'waiting' && j.wait_msg){
@@ -128,7 +142,11 @@ function renderQueue(){
 let sending = false;
 export async function generate(overridePayload){
   if(sending) return;
-  if(!$('ckpt').value){ toast(t('studio.queue.chooseCheckpoint')); return; }
+  const count = overridePayload?.count ?? Math.max(1, +$('bcount').value || 1);
+  const prePayload = overridePayload ? {...collect(), ...overridePayload, count} : {...collect(), count};
+  const activeAdUnits = (prePayload.adetailer?.units || []).filter(u => u.enabled && u.model);
+  const needsDiffusion = !(prePayload.mode === 'upscale' && !prePayload.hires?.refine && !(prePayload.adetailer?.enabled && activeAdUnits.length));
+  if(needsDiffusion && !$('ckpt').value){ toast(t('studio.queue.chooseCheckpoint')); return; }
   if(isXyActive()){
     const total = xyTotalCount();
     if(total <= 0){ toast(t('studio.queue.setValuesXYZPlotAxes')); return; }
@@ -141,13 +159,12 @@ export async function generate(overridePayload){
       if(!ok) return;
     }
   }
-  const count = overridePayload?.count ?? Math.max(1, +$('bcount').value || 1);
   sending = true; $('gen').disabled = true;
   if(!jobs.length) setProgress(0.01, t('studio.queue.sending'));
   try{
-    const payload = overridePayload ? {...collect(), ...overridePayload, count} : {...collect(), count};
-    if(payload.mode === 'img2img' || payload.mode === 'inpaint' || payload.mode === 'adetailer'){
-      if(!payload.i2i?.image_id) throw new Error(payload.mode === 'adetailer' ? t('studio.queue.chooseTargetImageADetailer') : t('studio.queue.chooseInputImage'));
+    const payload = prePayload;
+    if(payload.mode === 'img2img' || payload.mode === 'inpaint' || payload.mode === 'adetailer' || payload.mode === 'upscale'){
+      if(!payload.i2i?.image_id) throw new Error(payload.mode === 'adetailer' ? t('studio.queue.chooseTargetImageADetailer') : (payload.mode === 'upscale' ? t('studio.queue.chooseTargetImageUpscale') : t('studio.queue.chooseInputImage')));
     }
     if(payload.mode === 'adetailer'){
       const activeAd = (payload.adetailer?.units || []).filter(u => u.enabled && u.model);
@@ -314,8 +331,19 @@ export function initQueue() {
     e.stopPropagation();
     setSysPop($('sysPop').hidden);
   };
+  $('qBtn').onclick = e => {
+    e.stopPropagation();
+    setQueuePop($('queue').hidden);
+  };
   document.addEventListener('click', e => {
     if(!$('sysPop').hidden && !$('sysWrap').contains(e.target)) setSysPop(false);
+    if(!$('queue').hidden && !$('qWrap').contains(e.target)) setQueuePop(false);
+  });
+  document.addEventListener('keydown', e => {
+    if(e.key === 'Escape'){
+      if(!$('queue').hidden) setQueuePop(false);
+      if(!$('sysPop').hidden) setSysPop(false);
+    }
   });
   $('qClear').onclick = () => fetch('/api/queue', {method:'DELETE'}).catch(() => {});
   $('gen').onclick = () => generate();
