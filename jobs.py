@@ -129,6 +129,10 @@ def info_text(p: dict) -> str:
             if u.get("resolution"):
                 kv.append((f"ADetailer inpaint width{suf}", int(u["resolution"])))
                 kv.append((f"ADetailer inpaint height{suf}", int(u["resolution"])))
+            if u.get("use_sam"):
+                kv.append((f"ADetailer SAM model{suf}", u.get("sam_model") or "sam2.1_t.pt"))
+                if u.get("sam_mask_threshold") is not None:
+                    kv.append((f"ADetailer SAM threshold{suf}", _num(round(float(u["sam_mask_threshold"]), 2))))
     # Dynamic Prompts と同じく、元の書き方を Template として残す
     if p.get("template"):
         kv.append(("Template", json.dumps(p["template"], ensure_ascii=False)))
@@ -205,6 +209,7 @@ class Hub:
         # パイプライン実行用フック（services.py から差し込む）
         self.input_store = None
         self.adetailer_dirs_fn = None
+        self.sam_dirs_fn = None
         self.estimate_bytes_fn = None
         self.prompt_store_fn = None
         self._pipeline_cancels: dict[str, asyncio.Event] = {}
@@ -849,6 +854,7 @@ class Hub:
 
         try:
             ad_dirs = self.adetailer_dirs_fn() if self.adetailer_dirs_fn else []
+            s_dirs = self.sam_dirs_fn() if self.sam_dirs_fn else []
             spec = item["pipe_spec"]
             if spec.get("xy_plan"):
                 async def _emit(ev_type: str, data: dict):
@@ -888,6 +894,7 @@ class Hub:
                     spec=spec,
                     input_store=self.input_store,
                     adetailer_dirs=ad_dirs,
+                    sam_dirs=s_dirs,
                     backend_resources=spec.get("backend_resources") or {
                         backend.id: {
                             "models": item.get("available_models"),
@@ -914,6 +921,7 @@ class Hub:
                     spec=spec,
                     input_store=self.input_store,
                     adetailer_dirs=ad_dirs,
+                    sam_dirs=s_dirs,
                     available_models=item.get("available_models"),
                     available_loras=item.get("available_loras"),
                     available_modules=item.get("available_modules"),

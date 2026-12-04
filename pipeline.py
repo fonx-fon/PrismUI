@@ -173,6 +173,7 @@ async def execute_pipeline(
     spec: dict,
     input_store,
     adetailer_dirs: list[Path],
+    sam_dirs: list[Path] | None = None,
     available_models=None,
     available_loras=None,
     available_modules=None,
@@ -205,7 +206,7 @@ async def execute_pipeline(
     has_post = hires_active or ad_active
 
     # 3段目で使う検出モデルとランタイムを先に検証（1段目を無駄に走らせないため）
-    resolved_units: list[tuple[int, dict, Path]] = []
+    resolved_units: list[tuple[int, dict, Path, Path | None]] = []
     if ad_active:
         rt = detector.runtime_status()
         if not rt["available"]:
@@ -217,7 +218,13 @@ async def execute_pipeline(
                     tr("server.pipeline.afterDetailerDetectionModelNot", model=u['model']),
                     400,
                 )
-            resolved_units.append((slot, u, mp))
+            sam_path: Path | None = None
+            if u.get("use_sam"):
+                try:
+                    sam_path = detector.resolve_sam_target(str(u.get("sam_model") or "sam2.1_t.pt"), sam_dirs or [])
+                except ValueError as e:
+                    raise BackendError(str(e), 400)
+            resolved_units.append((slot, u, mp, sam_path))
 
     warnings: list[str] = []
     stage1_results: list[tuple[Image.Image, int]] = []
@@ -566,7 +573,7 @@ async def execute_pipeline(
         has_ad_mask = False
         img_prefix = f"({img_idx + 1}/{total_imgs}) " if total_imgs > 1 else ""
 
-        for u_idx, (slot, u, model_path) in enumerate(resolved_units):
+        for u_idx, (slot, u, model_path, sam_path) in enumerate(resolved_units):
             if cancel_event.is_set():
                 raise StepInterrupted()
             short = _short_model(u["model"])
@@ -580,6 +587,25 @@ async def execute_pipeline(
                 sort_by=u.get("sort_by", "area"),
                 min_area_ratio=float(u.get("min_area_ratio", 0.001)),
             )
+            u_sam_model = str(u.get("sam_model") or "sam2.1_t.pt")
+            try:
+                u_sam_thr = max(-8.0, min(8.0, float(u.get("sam_mask_threshold", 0.0) or 0.0)))
+            except (TypeError, ValueError):
+                u_sam_thr = 0.0
+            if dets and sam_path is not None:
+                if cancel_event.is_set():
+                    raise StepInterrupted()
+                await set_stage(tr("server.pipeline.n22ADetailerRefiningSAM", img_prefix=img_prefix, short=short))
+                try:
+                    dets = await asyncio.to_thread(
+                        detector.refine_with_sam,
+                        cur_img,
+                        dets,
+                        sam_path,
+                        mask_threshold=u_sam_thr,
+                    )
+                except Exception as e:
+                    raise BackendError(tr("server.ad.samEdgeRefinementFailed", e=e), 500)
             u_denoise = max(0.01, min(1.0, float(u.get("denoise", 0.4))))
             u_pad = int(u.get("padding", 32))
             u_res = int(u.get("resolution", 768))
@@ -604,6 +630,10 @@ async def execute_pipeline(
                 "resolution": u_res,
                 "detected": 0,
             }
+            if sam_path is not None:
+                unit_meta["use_sam"] = True
+                unit_meta["sam_model"] = u_sam_model
+                unit_meta["sam_mask_threshold"] = u_sam_thr
             if not dets:
                 warnings.append(tr("server.pipeline.adetailerUnitDetectedNothing", slot=slot, short=short))
                 ad_mask_layers.append({
@@ -749,6 +779,7 @@ async def execute_xyplot(
     spec: dict,
     input_store,
     adetailer_dirs: list[Path],
+    sam_dirs: list[Path] | None = None,
     backend_resources: dict,
     prepare_backend,
     record_loaded,
@@ -887,6 +918,7 @@ async def execute_xyplot(
                 spec=cell_spec,
                 input_store=input_store,
                 adetailer_dirs=adetailer_dirs,
+                sam_dirs=sam_dirs,
                 available_models=res_map.get("models"),
                 available_loras=res_map.get("loras"),
                 available_modules=res_map.get("modules"),

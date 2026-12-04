@@ -137,6 +137,8 @@ def parse_params(text: str) -> dict:
         det_val = _num(settings.get(f"ADetailer detected{suf}"), int)
         if det_val is None and st_val in ("未検出", "not detected"):
             det_val = 0
+        sam_m = settings.get(f"ADetailer SAM model{suf}")
+        sam_thr = _num(settings.get(f"ADetailer SAM threshold{suf}"), float)
         ad_units.append({
             "unit": idx + 1,
             "enabled": True,
@@ -150,6 +152,9 @@ def parse_params(text: str) -> dict:
             "padding": _num(settings.get(f"ADetailer inpaint padding{suf}"), int),
             "resolution": _num(settings.get(f"ADetailer inpaint width{suf}"), int),
             "detected": det_val,
+            "use_sam": bool(sam_m),
+            "sam_model": str(sam_m) if sam_m else None,
+            "sam_mask_threshold": sam_thr,
         })
     if ad_units:
         p["adetailer"] = ad_units

@@ -598,6 +598,19 @@
               <select id="adUModel"></select>
             </div>
 
+            <div class="ad-sam-box">
+              <div class="ad-sam-row">
+                <label><input type="checkbox" id="adUSam"> <span data-i18n="studio.i2i.refineEdgesSAM">SAM で輪郭を仕上げる</span></label>
+                <select id="adUSamModel" hidden></select>
+              </div>
+              <div class="ad-sam-thr" id="adUSamThrRow" hidden>
+                <span class="ad-sam-thr-lbl" id="adUSamThrLbl" title="高: ノイズ減 / 低: 細部まで（ダブルクリックでリセット）" data-i18n-title="studio.i2i.highLessNoiseLowMore">mask_threshold</span>
+                <input id="adUSamThr" type="range" min="-4" max="4" step="0.1" value="0">
+                <span class="ad-sam-prob" id="adUSamProb">50%</span>
+                <input id="adUSamThrNum" class="ad-sam-thr-num" type="number" min="-8" max="8" step="0.1" value="0.0">
+              </div>
+            </div>
+
             <div class="ad-field">
               <label for="adUPos">
                 <span data-i18n="studio.positive">ポジティブ</span>

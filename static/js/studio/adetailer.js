@@ -19,6 +19,9 @@ function defaultAdUnit(idx){
     mask_blur: 8,
     padding: 32,
     resolution: 768,
+    use_sam: false,
+    sam_model: 'sam2.1_t.pt',
+    sam_mask_threshold: 0,
   };
 }
 export const adState = (() => {
@@ -73,6 +76,39 @@ function renderAdModelsSelect(){
   sel.value = u.model || '';
 }
 
+function renderAdSamSelect(){
+  const sel = $('adUSamModel');
+  const u = adState.units[adState.activeUnit];
+  const samOpts = adState.samModels?.length
+    ? adState.samModels
+    : [
+        {name: 'sam2.1_t.pt', label: 'SAM 2.1 Tiny', downloaded: false},
+        {name: 'sam2.1_s.pt', label: 'SAM 2.1 Small', downloaded: false},
+        {name: 'sam2.1_b.pt', label: 'SAM 2.1 Base', downloaded: false},
+      ];
+  sel.innerHTML = '';
+  for(const sm of samOpts){
+    sel.add(new Option(sm.downloaded ? sm.label : t('studio.i2i.downloadsFirstUse', {label: sm.label}), sm.name));
+  }
+  const want = u.sam_model || 'sam2.1_t.pt';
+  if(want && ![...sel.options].some(o => o.value === want)){
+    sel.add(new Option(want, want));
+  }
+  sel.value = want;
+}
+
+function syncAdSamThresholdUI(val, fromNum){
+  const n = parseFloat(val);
+  const v = Number.isFinite(n) ? Math.round(Math.max(-8, Math.min(8, n)) * 100) / 100 : 0;
+  $('adUSamThr').value = Math.max(-4, Math.min(4, v));
+  if(!fromNum) $('adUSamThrNum').value = v.toFixed(1);
+  const p = Math.round(100 / (1 + Math.exp(-v)));
+  const probEl = $('adUSamProb');
+  probEl.textContent = `${p}%`;
+  probEl.title = t('studio.i2i.probabilityLogit', {p, logit: (v >= 0 ? '+' : '') + v.toFixed(1)});
+  return v;
+}
+
 export function renderAdUnit(){
   $('adEnabled').checked = adState.enabled;
   $('adKeepBefore').value = adState.keep_before;
@@ -89,6 +125,12 @@ export function renderAdUnit(){
   $('adUTitle').textContent = t('common.enabled');
   $('adUEn').checked = !!u.enabled;
   renderAdModelsSelect();
+  renderAdSamSelect();
+  const useSam = !!u.use_sam;
+  $('adUSam').checked = useSam;
+  $('adUSamModel').hidden = !useSam;
+  $('adUSamThrRow').hidden = !useSam;
+  syncAdSamThresholdUI(u.sam_mask_threshold ?? 0, false);
   $('adUPromptMode').value = u.prompt_mode || 'override';
   $('adUPos').value = u.prompt || '';
   $('adUNeg').value = u.negative_prompt || '';
@@ -165,6 +207,9 @@ export function restoreAdParams(list){
       if(src.mask_blur != null) u.mask_blur = src.mask_blur;
       if(src.padding != null) u.padding = src.padding;
       if(src.resolution != null) u.resolution = src.resolution;
+      u.use_sam = !!src.use_sam;
+      if(src.sam_model) u.sam_model = src.sam_model;
+      if(src.sam_mask_threshold != null) u.sam_mask_threshold = src.sam_mask_threshold;
     } else {
       u.enabled = false;
     }
@@ -199,6 +244,36 @@ export function initAdetailer() {
   $('adRescan').onclick = () => loadAdModels().then(() => toast(t('studio.ad.detectionModelsReloaded'), 1500));
   bindAdUnitField('adUEn', 'enabled', el => el.checked, 'change');
   bindAdUnitField('adUModel', 'model', el => el.value, 'change');
+  $('adUSam').addEventListener('change', e => {
+    const u = adState.units[adState.activeUnit];
+    u.use_sam = e.target.checked;
+    saveAdState();
+    $('adUSamModel').hidden = !u.use_sam;
+    $('adUSamThrRow').hidden = !u.use_sam;
+  });
+  bindAdUnitField('adUSamModel', 'sam_model', el => el.value, 'change');
+  $('adUSamThr').addEventListener('input', e => {
+    const u = adState.units[adState.activeUnit];
+    u.sam_mask_threshold = syncAdSamThresholdUI(e.target.value, false);
+    saveAdState();
+  });
+  $('adUSamThrNum').addEventListener('input', e => {
+    const n = parseFloat(e.target.value);
+    if(Number.isNaN(n)) return;
+    const u = adState.units[adState.activeUnit];
+    u.sam_mask_threshold = syncAdSamThresholdUI(n, true);
+    saveAdState();
+  });
+  $('adUSamThrNum').addEventListener('change', () => {
+    const u = adState.units[adState.activeUnit];
+    u.sam_mask_threshold = syncAdSamThresholdUI(u.sam_mask_threshold ?? 0, false);
+    saveAdState();
+  });
+  $('adUSamThrLbl').addEventListener('dblclick', () => {
+    const u = adState.units[adState.activeUnit];
+    u.sam_mask_threshold = syncAdSamThresholdUI(0, false);
+    saveAdState();
+  });
   bindAdUnitField('adUPromptMode', 'prompt_mode', el => el.value, 'change');
   bindAdUnitField('adUPos', 'prompt');
   bindAdUnitField('adUNeg', 'negative_prompt');

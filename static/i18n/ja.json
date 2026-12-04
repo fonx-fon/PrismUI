@@ -789,6 +789,7 @@
       "n12GeneratingInpaint": "[1/2] inpaint 生成中…",
       "n12GeneratingTxt2img": "[1/2] txt2img 生成中…",
       "n22ADetailerDetecting": "[2/2] {img_prefix}ADetailer ({short}) 検出中…",
+      "n22ADetailerRefiningSAM": "[2/2] {img_prefix}ADetailer ({short}) SAM 輪郭仕上げ中…",
       "n22ADetailerFixing": "[2/2] {img_prefix}ADetailer ({short} {i}/{n}) 補正中…",
       "noImageGivenRunAfter": "After Detailer を掛ける対象画像が指定されていません",
       "noMaskDrawnPaintArea": "マスクが描かれていません。修正したい箇所を塗ってください",

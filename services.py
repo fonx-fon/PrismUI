@@ -31,6 +31,7 @@ from settings import (
     ollama,
     output_root,
     pstore,
+    sam_dirs,
     temp_root,
 )
 from i18n import tr
@@ -68,6 +69,7 @@ input_store = InputStore(BASE / ".cache" / "inputs")
 
 hub.input_store = input_store
 hub.adetailer_dirs_fn = adetailer_dirs
+hub.sam_dirs_fn = sam_dirs
 hub.estimate_bytes_fn = estimate_model_bytes
 hub.prompt_store_fn = pstore
 

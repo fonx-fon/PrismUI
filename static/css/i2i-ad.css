@@ -164,6 +164,17 @@ input.sl-num { width:72px !important; min-height:24px !important; height:24px; p
 .ad-field textarea { resize:vertical; min-height:52px; padding:6px 8px; line-height:1.45; }
 .ad-grid2 { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
 .ad-grid3 { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:7px; }
+.ad-sam-box { display:flex; flex-direction:column; gap:6px; padding:7px 9px; border-radius:7px; background:var(--surface-2); border:1px solid var(--line); }
+.ad-sam-row { display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:11.5px; flex-wrap:wrap; }
+.ad-sam-row label { display:inline-flex; align-items:center; gap:6px; cursor:pointer; white-space:nowrap; color:var(--ink); flex:none; }
+.ad-sam-row select { flex:1; min-width:120px; max-width:210px; min-height:24px; height:24px; padding:1px 6px; font-size:11px; border-radius:5px; background:var(--surface); color:var(--ink); border:1px solid var(--line); }
+.ad-sam-row select[hidden] { display:none; }
+.ad-sam-thr { display:flex; align-items:center; gap:7px; font-size:11px; }
+.ad-sam-thr[hidden] { display:none; }
+.ad-sam-thr-lbl { color:var(--mute); white-space:nowrap; flex:none; font-family:var(--mono); font-size:10.5px; cursor:pointer; user-select:none; }
+.ad-sam-thr input[type="range"] { flex:1; min-width:60px; width:auto; }
+.ad-sam-prob { color:var(--mute); font-family:var(--mono); font-size:10.5px; min-width:30px; text-align:right; flex:none; }
+.ad-sam-thr-num { width:68px !important; min-height:24px !important; height:24px; padding:1px 6px !important; font-family:var(--mono); font-size:11.5px; text-align:right; border-radius:5px; background:var(--surface); color:var(--ink); border:1px solid var(--line); box-sizing:border-box; flex:none; }
 .pipe-tag { font-size:11px; color:var(--acc); background:var(--acc-soft); border:1px solid var(--acc-ring); border-radius:6px; padding:2px 7px; max-width:210px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .pipe-tag[hidden] { display:none; }
 .hi .hi-badge { position:absolute; top:3px; right:3px; font-size:9px; padding:1px 4px; border-radius:4px; background:var(--acc); color:var(--acc-ink); font-weight:600; pointer-events:none; }

@@ -13,7 +13,7 @@ from backends import BackendError
 from jobs import model_sig
 from modelscan import estimate_model_bytes
 from services import get_backend, hub, input_store
-from settings import CFG, adetailer_dirs, get_profile, pstore
+from settings import CFG, adetailer_dirs, get_profile, pstore, sam_dirs
 from i18n import tr
 
 router = APIRouter()
@@ -94,6 +94,7 @@ async def generate(req: GenReq):
         if not rt["available"]:
             raise HTTPException(400, rt["error"] or tr("server.generate.afterDetailerDetectionRuntimeNot"))
         dirs = adetailer_dirs()
+        sdirs = sam_dirs()
         for u in ad_units_in:
             if u.get("enabled") and (u.get("model") or "").strip():
                 if not detector.find_model_path(u["model"], dirs):
@@ -101,6 +102,11 @@ async def generate(req: GenReq):
                         400,
                         tr("server.generate.afterDetailerDetectionModelNot", model=u['model']),
                     )
+                if u.get("use_sam"):
+                    try:
+                        detector.resolve_sam_target(str(u.get("sam_model") or "sam2.1_t.pt"), sdirs)
+                    except ValueError as e:
+                        raise HTTPException(400, str(e))
 
     # ---------- X/Y/Z Plot 専用パス ----------
     if xy_active:
