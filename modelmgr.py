@@ -25,6 +25,7 @@ import civdl
 import civitai
 import modelinfo
 from util import atomic_write_json
+from i18n import tr
 
 MODEL_EXTS_BY_KIND: dict[str, tuple[str, ...]] = {
     "ckpt": (".safetensors", ".ckpt", ".pt"),
@@ -274,11 +275,11 @@ def collect_fileset(root: Path, rel: str, kind: str) -> dict[str, Any]:
     root_res = root.resolve()
     model_path = (root_res / rel).resolve()
     if root_res not in model_path.parents or not model_path.is_file():
-        raise NotFoundError(f"モデルが見つかりません: {rel}")
+        raise NotFoundError(tr("server.modelmgr.modelNotFound", rel=rel))
 
     exts = MODEL_EXTS_BY_KIND.get(kind, (".safetensors", ".ckpt", ".pt"))
     if model_path.suffix.lower() not in exts:
-        raise ModelManagerError("対象のモデルファイルではありません", 400)
+        raise ModelManagerError(tr("server.modelmgr.notSupportedModelFile"), 400)
 
     stem_low = model_path.stem.lower()
     parent = model_path.parent
@@ -288,7 +289,7 @@ def collect_fileset(root: Path, rel: str, kind: str) -> dict[str, Any]:
     try:
         entries = list(parent.iterdir())
     except OSError as e:
-        raise ModelManagerError(f"フォルダを読み込めません: {e}", 500)
+        raise ModelManagerError(tr("server.modelmgr.cannotReadFolder", e=e), 500)
 
     for p in entries:
         if not p.is_file() or p == model_path:
@@ -352,7 +353,7 @@ def _sidecar_signature(root: Path, rels: list[str], stats: dict[str, tuple[int, 
 def _scan_dir_raw(root: Path, kind: str) -> tuple[list[dict[str, Any]], str | None]:
     """物理フォルダを走査し、差分同期用の生ファイルセット情報を返す（ここでは safetensors ヘッダは読まない）"""
     if not root.is_dir():
-        return [], f"フォルダが見つかりません: {root}"
+        return [], tr("server.common.folderNotFound", d=root)
 
     exts = MODEL_EXTS_BY_KIND.get(kind, (".safetensors", ".ckpt", ".pt"))
     models_: list[Path] = []
@@ -573,7 +574,7 @@ class ModelRegistry:
             root_p = Path(root_str)
             if not root_p.is_dir():
                 if kind in ("ckpt", "lora"):
-                    errors.append(f"[{root_label}] フォルダが見つかりません: {root_str}")
+                    errors.append(tr("server.modelmgr.folderNotFound", root_label=root_label, root_str=root_str))
                 continue
             raws, err = _scan_dir_raw(root_p, kind)
             if err:
@@ -723,7 +724,7 @@ class ModelRegistry:
         with self._lock:
             ex = self.entries.get(entry_id)
             if not ex:
-                raise NotFoundError("台帳に該当モデルが見つかりません")
+                raise NotFoundError(tr("server.modelmgr.noMatchingModelModelRegistry"))
             entry = dict(ex)
             if reset_base:
                 # サイドカー → safetensors ヘッダから再判定して自動に戻す
@@ -829,7 +830,7 @@ def delete_fileset(root: Path, rel: str, kind: str, include_sidecars: bool = Tru
             errors.append(f"{p.name}: {e}")
 
     if fs["model"].exists():
-        raise ModelManagerError(f"モデルを削除できませんでした（他のアプリで使用中の可能性があります）: {'; '.join(errors)}", 409)
+        raise ModelManagerError(tr("server.modelmgr.couldNotDeleteModelAnother", errors='; '.join(errors)), 409)
 
     return {
         "rel": fs["rel"],
@@ -970,21 +971,21 @@ async def _fetch_civarchive_props(client: httpx.AsyncClient, sha256: str) -> dic
     try:
         r = await client.get(url, headers={"User-Agent": _CIVARCHIVE_UA}, follow_redirects=True, timeout=25)
     except httpx.HTTPError as e:
-        raise ModelManagerError(f"CivArchive に接続できません: {e.__class__.__name__}", 502)
+        raise ModelManagerError(tr("server.modelmgr.cannotConnectCivArchive", name=e.__class__.__name__), 502)
     if r.status_code == 404:
-        raise NotFoundError("CivArchive でも見つかりませんでした")
+        raise NotFoundError(tr("server.modelmgr.notFoundCivArchiveEither"))
     if r.status_code != 200:
-        raise ModelManagerError(f"CivArchive から取得できませんでした（HTTP {r.status_code}）", 502)
+        raise ModelManagerError(tr("server.modelmgr.couldNotFetchCivArchiveHttp", status_code=r.status_code), 502)
     m = _NEXT_DATA_RE.search(r.text)
     if not m:
-        raise ModelManagerError("CivArchive のページ構造を読み取れませんでした", 502)
+        raise ModelManagerError(tr("server.modelmgr.couldNotReadCivArchivePage"), 502)
     try:
         data = json.loads(m.group(1))
     except json.JSONDecodeError:
-        raise ModelManagerError("CivArchive のレスポンス解析に失敗しました", 502)
+        raise ModelManagerError(tr("server.modelmgr.failedParseCivArchiveResponse"), 502)
     props = (data.get("props") or {}).get("pageProps") or {}
     if not props.get("models"):
-        raise NotFoundError("CivArchive でも見つかりませんでした")
+        raise NotFoundError(tr("server.modelmgr.notFoundCivArchiveEither"))
     return props
 
 
@@ -998,9 +999,9 @@ async def _download_preview_image(
 ) -> str:
     """候補 URL から静止画を検証して <stem>.preview.<ext> として保存する"""
     if not urls:
-        return "未登録"
+        return tr("server.modelmgr.noneListed")
     if fs["preview_files"] and not overwrite:
-        return "既存を維持"
+        return tr("server.modelmgr.keptExisting")
     last_err = ""
     for url in urls[:6]:
         try:
@@ -1010,7 +1011,7 @@ async def _download_preview_image(
                 continue
             ext = _image_ext_from_bytes(r.content)
             if not ext:
-                last_err = "画像ではありません（動画など）"
+                last_err = tr("server.modelmgr.notImageVideoEtc")
                 continue
             if overwrite:
                 for old in fs["preview_files"]:
@@ -1020,12 +1021,12 @@ async def _download_preview_image(
                         pass
             dst = fs["model"].parent / f"{fs['stem']}.preview{ext}"
             dst.write_bytes(r.content)
-            return "取得"
+            return tr("server.modelmgr.fetched")
         except httpx.HTTPError as e:
             last_err = e.__class__.__name__
         except OSError as e:
-            return f"保存失敗: {e}"
-    return f"取得失敗（{last_err or '有効な画像なし'}）"
+            return tr("server.modelmgr.saveFailed", e=e)
+    return tr("server.modelmgr.fetchFailed", reason=last_err or tr("server.modelmgr.noUsableImage"))
 
 
 async def enrich_model(
@@ -1050,15 +1051,15 @@ async def enrich_model(
 
     if mode == "preview_only":
         if fs["preview_files"] and not overwrite:
-            raise ModelManagerError("プレビュー画像は既に存在します（上書きする場合は確認後に再実行してください）", 409)
+            raise ModelManagerError(tr("server.modelmgr.previewImageAlreadyExistsConfirm"), 409)
     else:
         if cm_path.exists() and not overwrite:
-            raise ModelManagerError("情報ファイル（.cm-info.json）は既に存在します（上書きする場合は確認後に再実行してください）", 409)
+            raise ModelManagerError(tr("server.modelmgr.infoFileCmInfoJson"), 409)
 
     async def _civ_get(path: str) -> dict[str, Any]:
         try:
             return await civitai.get_json(client, path, api_key=api_key,
-                                          not_found="Civitai に登録が見つかりませんでした（404）")
+                                          not_found=tr("server.modelmgr.notRegisteredCivitai404"))
         except civitai.CivitaiError as e:
             if e.status_code == 404:
                 raise NotFoundError(str(e))  # 呼び出し側は 404 を CivArchive へのフォールバックに使う
@@ -1119,17 +1120,17 @@ async def enrich_model(
     if mode == "ref":
         mid, vid = civdl.parse_ref(ref)
         if not mid and not vid:
-            raise ModelManagerError("Civitai のモデルURL または モデルID を入力してください", 400)
+            raise ModelManagerError(tr("server.modelmgr.enterCivitaiModelURLModel"), 400)
         in_host = civdl.parse_host(ref)
         if not mid and vid:
             v0 = await _civ_get(f"model-versions/{vid}")
             mid = _int_or_none(v0.get("modelId"))
         if not mid:
-            raise NotFoundError("モデルIDを特定できませんでした")
+            raise NotFoundError(tr("server.modelmgr.couldNotDetermineModelID"))
         m = await _civ_get(f"models/{mid}")
         versions = m.get("modelVersions") or []
         if not versions:
-            raise NotFoundError("このモデルにはバージョン情報がありません")
+            raise NotFoundError(tr("server.modelmgr.modelHasNoVersionInformation"))
         chosen = None
         if vid:
             chosen = next((x for x in versions if _int_or_none(x.get("id")) == vid), None)
@@ -1182,7 +1183,7 @@ async def enrich_model(
             info, urls = _build_cm_info_from_civarchive(props, sha)
             source = "CivArchive"
         except NotFoundError:
-            raise NotFoundError("Civitai・CivArchive のどちらでも一致するモデルが見つかりませんでした（URL/ID 手動指定をお試しください）")
+            raise NotFoundError(tr("server.modelmgr.noMatchingModelCivitaiCivArchive"))
 
     cm_path.write_text(json.dumps(info, ensure_ascii=False, indent=2), encoding="utf-8")
     pv_status = await _download_preview_image(

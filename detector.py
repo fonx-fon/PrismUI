@@ -14,6 +14,7 @@ import threading
 from PIL import Image, ImageChops
 
 from cropstitch import bbox_to_mask
+from i18n import tr
 
 # ultralytics の設定キャッシュを hub/.cache/ultralytics に閉じて AppData 干渉を防ぐ
 _YOLO_CFG_DIR = Path(__file__).parent / ".cache" / "ultralytics"
@@ -22,9 +23,9 @@ os.environ.setdefault("YOLO_CONFIG_DIR", str(_YOLO_CFG_DIR))
 
 SAM_CACHE_DIR = Path(__file__).parent / ".cache" / "sam"
 SAM_PRESETS = (
-    ("sam2.1_t.pt", "SAM 2.1 Tiny（軽量）"),
-    ("sam2.1_s.pt", "SAM 2.1 Small（標準）"),
-    ("sam2.1_b.pt", "SAM 2.1 Base（高精度）"),
+    ("sam2.1_t.pt", "server.detector.samTiny"),
+    ("sam2.1_s.pt", "server.detector.samSmall"),
+    ("sam2.1_b.pt", "server.detector.samBase"),
 )
 _SAM_NAME_RE = re.compile(r"^sam(\d|_|\.|-)", re.I)
 
@@ -57,7 +58,7 @@ def runtime_status() -> dict:
         return {
             "available": False,
             "backend": None,
-            "error": f"検出ライブラリ（ultralytics）が未導入です（{e}）",
+            "error": tr("server.detector.detectionLibraryUltralyticsNotInstalled", e=e),
         }
 
 
@@ -171,7 +172,7 @@ def list_sam_models(sam_dirs: list[Path]) -> list[dict]:
         hit = local_by_name.get(fname.lower())
         items.append({
             "name": fname,
-            "label": label,
+            "label": tr(label),
             "downloaded": hit is not None,
             "path": str(hit) if hit else str((SAM_CACHE_DIR / fname).resolve()),
         })
@@ -191,9 +192,9 @@ def resolve_sam_target(sam_model: str, sam_dirs: list[Path]) -> Path:
     """指定された SAM モデル名から実ファイルパス（未DLプリセットはキャッシュ先パス）を返す"""
     raw = (sam_model or "sam2.1_t.pt").replace("\\", "/").strip().split("/")[-1]
     if not raw or not re.fullmatch(r"[a-zA-Z0-9_.\-]+", raw):
-        raise ValueError(f"SAM モデル名が不正です: {sam_model}")
+        raise ValueError(tr("server.detector.invalidSAMModelName", sam_model=sam_model))
     if Path(raw).suffix.lower() not in SAM_EXT:
-        raise ValueError(f"SAM モデルは .pt / .pth のみ対応しています: {raw}")
+        raise ValueError(tr("server.detector.onlyPtPthSAMModels", raw=raw))
     for it in list_sam_models(sam_dirs):
         if it["name"].lower() == raw.lower():
             p = Path(it["path"])
@@ -225,8 +226,7 @@ def _get_yolo(model_path: Path):
         from ultralytics import YOLO
     except ImportError as e:
         raise RuntimeError(
-            "After Detailer の検出ライブラリ（ultralytics）が未導入です。"
-            "hub フォルダで CPU 版 PyTorch + ultralytics を導入してください"
+            tr("server.detector.afterDetailerDetectionLibraryUltralytics")
         ) from e
 
     key = str(model_path.resolve())
@@ -327,7 +327,7 @@ def _get_sam(model_path: Path):
         from ultralytics import SAM
     except ImportError as e:
         raise RuntimeError(
-            "SAM 輪郭仕上げのライブラリ（ultralytics）が未導入です。"
+            tr("server.detector.samEdgeRefinementLibraryUltralytics")
         ) from e
 
     key = str(model_path.resolve())

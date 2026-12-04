@@ -22,6 +22,7 @@ from settings import (
     tag_profile_cfg,
     wildcard_root,
 )
+from i18n import tr
 
 router = APIRouter()
 
@@ -83,7 +84,7 @@ async def put_config(req: ConfigReq):
         if not is_safe_temp_dir(Path(temp_str), out_candidate):
             raise HTTPException(
                 400,
-                "一時保存フォルダには、画像の保存先と同じ場所・親フォルダ・ドライブ直下・ボツ箱（_trash）は指定できません",
+                tr("server.config.temporaryFolderCanTImage"),
             )
 
     comfy_changed = CFG.get("comfy", "") != req.comfy.strip()
@@ -157,10 +158,10 @@ async def put_config(req: ConfigReq):
     warn = []
     for pid, prof in CFG["profiles"].items():
         lbl = prof.get("label") or pid
-        for flabel, key in (("チェックポイントのフォルダ", "checkpoint_dir"), ("LoRAのフォルダ", "lora_dir")):
+        for flabel, key in ((tr("server.config.checkpointFolder"), "checkpoint_dir"), (tr("server.config.loraFolder"), "lora_dir")):
             d = (prof.get(key) or "").strip()
             if d and not Path(d).is_dir():
-                warn.append(f"[{lbl}] {flabel}が見つかりません: {d}")
+                warn.append(tr("server.config.notFound", lbl=lbl, flabel=flabel, d=d))
 
     if comfy_changed:
         await hub.reconnect("comfy")

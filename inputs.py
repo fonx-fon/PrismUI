@@ -10,6 +10,7 @@ import uuid
 from pathlib import Path
 
 from PIL import Image, ImageOps
+from i18n import tr
 
 ID_RE = re.compile(r"^[a-zA-Z0-9_-]{4,64}$")
 
@@ -74,13 +75,13 @@ class InputStore:
     def load_bytes(self, input_id: str) -> bytes:
         p = self.get_path(input_id)
         if not p:
-            raise FileNotFoundError(f"入力画像が見つかりません: {input_id}")
+            raise FileNotFoundError(tr("server.inputs.inputImageNotFound", input_id=input_id))
         return p.read_bytes()
 
     def load_image(self, input_id: str) -> Image.Image:
         p = self.get_path(input_id)
         if not p:
-            raise FileNotFoundError(f"入力画像が見つかりません: {input_id}")
+            raise FileNotFoundError(tr("server.inputs.inputImageNotFound", input_id=input_id))
         with Image.open(p) as im:
             return im.copy()
 

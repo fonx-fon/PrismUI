@@ -21,6 +21,7 @@ from cropstitch import (
     stitch_crop,
 )
 from PIL import Image, ImageChops
+from i18n import tr
 
 
 def _short_model(name: str) -> str:
@@ -71,20 +72,19 @@ async def execute_pipeline(
     ]
     ad_active = bool(ad.get("enabled") or mode == "adetailer") and len(ad_units_raw) > 0
     if mode == "adetailer" and not ad_active:
-        raise BackendError("After Detailer の有効なユニット（検出モデル）がありません", 400)
+        raise BackendError(tr("server.common.afterDetailerHasNoEnabled"), 400)
 
     # 2段目で使う検出モデルとランタイムを先に検証（1段目を無駄に走らせないため）
     resolved_units: list[tuple[int, dict, Path]] = []
     if ad_active:
         rt = detector.runtime_status()
         if not rt["available"]:
-            raise BackendError(rt["error"] or "検出ランタイムが利用できません", 400)
+            raise BackendError(rt["error"] or tr("server.common.detectionRuntimeNotAvailable"), 400)
         for slot, u in ad_units_raw:
             mp = detector.find_model_path(u["model"], adetailer_dirs)
             if not mp:
                 raise BackendError(
-                    f"After Detailer の検出モデル「{u['model']}」が見つかりません。"
-                    "設定の「モデル・フォルダ」で検出モデルフォルダを確認してください",
+                    tr("server.pipeline.afterDetailerDetectionModelNot", model=u['model']),
                     400,
                 )
             resolved_units.append((slot, u, mp))
@@ -102,7 +102,7 @@ async def execute_pipeline(
     if mode == "adetailer":
         img_id = i2i.get("image_id")
         if not img_id:
-            raise BackendError("After Detailer を掛ける対象画像が指定されていません", 400)
+            raise BackendError(tr("server.pipeline.noImageGivenRunAfter"), 400)
         try:
             src_img = await asyncio.to_thread(input_store.load_image, img_id)
         except FileNotFoundError as e:
@@ -115,7 +115,7 @@ async def execute_pipeline(
         stage1_params_extra["height"] = src_img.height
 
     elif mode == "txt2img":
-        await set_stage("[1/2] txt2img 生成中…" if ad_active else "txt2img 生成中…")
+        await set_stage(tr("server.pipeline.n12GeneratingTxt2img") if ad_active else tr("server.pipeline.generatingTxt2img"))
         res = await backend.run_step(
             {**submit_params, "mode": "txt2img"},
             profile,
@@ -132,7 +132,7 @@ async def execute_pipeline(
     elif mode == "img2img":
         img_id = i2i.get("image_id")
         if not img_id:
-            raise BackendError("img2img の入力画像を選んでください", 400)
+            raise BackendError(tr("server.pipeline.chooseInputImageImg2img"), 400)
         try:
             src_img = await asyncio.to_thread(input_store.load_image, img_id)
         except FileNotFoundError as e:
@@ -153,7 +153,7 @@ async def execute_pipeline(
         in_bytes = await asyncio.to_thread(image_to_png_bytes, in_img)
         denoise = max(0.01, min(1.0, float(i2i.get("denoise", 0.55))))
 
-        await set_stage("[1/2] img2img 生成中…" if ad_active else "img2img 生成中…")
+        await set_stage(tr("server.pipeline.n12GeneratingImg2img") if ad_active else tr("server.pipeline.generatingImg2img"))
         res = await backend.run_step(
             {**submit_params, "mode": "img2img", "width": tw, "height": th, "denoise": denoise},
             profile,
@@ -174,9 +174,9 @@ async def execute_pipeline(
         img_id = i2i.get("image_id")
         mask_id = i2i.get("mask_id")
         if not img_id:
-            raise BackendError("inpaint の入力画像を選んでください", 400)
+            raise BackendError(tr("server.pipeline.chooseInputImageInpaint"), 400)
         if not mask_id:
-            raise BackendError("マスクが描かれていません。修正したい箇所を塗ってください", 400)
+            raise BackendError(tr("server.pipeline.noMaskDrawnPaintArea"), 400)
         try:
             src_img = await asyncio.to_thread(input_store.load_image, img_id)
             mask_img = await asyncio.to_thread(input_store.load_image, mask_id)
@@ -217,12 +217,12 @@ async def execute_pipeline(
             only_masked=only_masked,
         )
         if plan is None:
-            raise BackendError("マスクが空です。修正したい箇所を塗ってください", 400)
+            raise BackendError(tr("server.pipeline.maskEmptyPaintAreaFix"), 400)
 
         in_bytes = await asyncio.to_thread(image_to_png_bytes, plan.crop_image)
         mask_bytes = await asyncio.to_thread(image_to_png_bytes, plan.crop_mask)
 
-        await set_stage("[1/2] inpaint 生成中…" if ad_active else "inpaint 生成中…")
+        await set_stage(tr("server.pipeline.n12GeneratingInpaint") if ad_active else tr("server.pipeline.generatingInpaint"))
         res = await backend.run_step(
             {
                 **submit_params,
@@ -266,7 +266,7 @@ async def execute_pipeline(
         eff_mask_info = await asyncio.to_thread(input_store.save_image, eff_mask, prefix="effmask", as_mask=True)
         stage1_mask_url = eff_mask_info["url"]
     else:
-        raise BackendError(f"未対応の生成モードです: {mode}", 400)
+        raise BackendError(tr("server.pipeline.unsupportedGenerationMode", mode=mode), 400)
 
     # ---------- 2段目（After Detailer なしならそのまま保存） ----------
     saved_count = 0
@@ -313,7 +313,7 @@ async def execute_pipeline(
             if cancel_event.is_set():
                 raise StepInterrupted()
             short = _short_model(u["model"])
-            await set_stage(f"[2/2] {img_prefix}ADetailer ({short}) 検出中…")
+            await set_stage(tr("server.pipeline.n22ADetailerDetecting", img_prefix=img_prefix, short=short))
             dets = await asyncio.to_thread(
                 detector.detect,
                 cur_img,
@@ -348,7 +348,7 @@ async def execute_pipeline(
                 "detected": 0,
             }
             if not dets:
-                warnings.append(f"ADetailer（Unit {slot}: {short}）は対象を検出できませんでした")
+                warnings.append(tr("server.pipeline.adetailerUnitDetectedNothing", slot=slot, short=short))
                 ad_mask_layers.append({
                     "unit": slot,
                     "label": f"Unit {slot}",
@@ -365,7 +365,7 @@ async def execute_pipeline(
             for d_idx, det in enumerate(dets):
                 if cancel_event.is_set():
                     raise StepInterrupted()
-                await set_stage(f"[2/2] {img_prefix}ADetailer ({short} {d_idx + 1}/{len(dets)}) 補正中…")
+                await set_stage(tr("server.pipeline.n22ADetailerFixing", img_prefix=img_prefix, short=short, i=d_idx + 1, n=len(dets)))
                 plan = await asyncio.to_thread(
                     plan_crop,
                     cur_img,
@@ -574,7 +574,7 @@ async def execute_xyplot(
 
         backend = backends.get(bid)
         if not backend:
-            raise BackendError(f"不明なバックエンドです: {bid}", 400)
+            raise BackendError(tr("server.common.unknownBackend", name=bid), 400)
 
         sig = model_sig_fn(profile_id, sp, c_prof)
         if (bid != last_bid or sig != last_sig) and prepare_backend is not None:
@@ -619,7 +619,7 @@ async def execute_xyplot(
             "adetailer": base_ad,
         }
 
-        await _cell_stage("生成中…")
+        await _cell_stage(tr("server.pipeline.generating"))
         try:
             res = await execute_pipeline(
                 backend=backend,
@@ -675,7 +675,7 @@ async def execute_xyplot(
 
     # 結合グリッド画像の合成・保存（途中中断でも1枚以上できていれば合成）
     if save_grid and done_count > 0:
-        await set_stage("グリッド画像を合成中…")
+        await set_stage(tr("server.pipeline.composingGridImage"))
         x_ax, y_ax, z_ax = axes["x"], axes["y"], axes["z"]
         for zi in range(nz):
             has_any = any(grids[zi][yi][xi] is not None for yi in range(ny) for xi in range(nx))

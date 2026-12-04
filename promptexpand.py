@@ -18,6 +18,7 @@ import re
 from pathlib import Path
 
 from util import atomic_write_json
+from i18n import tr
 
 NAME_CH = r"\w\-぀-ヿ㐀-鿿＀-￯"
 COMMENT_RE = re.compile(r"/\*[\s\S]*?(?:\*/|$)|//[^\r\n]*")
@@ -122,9 +123,9 @@ class Store:
 
     def wildcard_path(self, name: str) -> Path:
         if not self.wildcard_dir:
-            raise ValueError("ワイルドカードのフォルダが設定されていません")
+            raise ValueError(tr("server.expand.wildcardFolderNotSet"))
         if not re.fullmatch(r"[\w\-/\.぀-ヿ㐀-鿿]+", name) or ".." in name:
-            raise ValueError("ワイルドカード名に使えない文字があります")
+            raise ValueError(tr("server.expand.wildcardNameHasCharactersCan"))
         return self.wildcard_dir / (name + ".txt")
 
 
@@ -212,7 +213,7 @@ def expand(text: str, store: Store, rng: random.Random | None = None):
         def rep_dict(m):
             e = dmap.get(m.group(1))
             if e is None:
-                w = f"辞書に「${m.group(1)}」がありません"
+                w = tr("server.expand.notDictionary", name=m.group(1))
                 if w not in warnings:
                     warnings.append(w)
                 return m.group(0)
@@ -229,7 +230,7 @@ def expand(text: str, store: Store, rng: random.Random | None = None):
             else:
                 lines = wc.get(name, {}).get("lines", [])
             if not lines:
-                w = f"ワイルドカード「__{name}__」がない（または空）"
+                w = tr("server.expand.wildcardMissingEmpty", name=name)
                 if w not in warnings:
                     warnings.append(w)
                 return m.group(0)
@@ -240,7 +241,7 @@ def expand(text: str, store: Store, rng: random.Random | None = None):
         if text == before:
             break
     else:
-        warnings.append("展開が深すぎるので途中で止めました（辞書やワイルドカードが互いを呼び合っている可能性）")
+        warnings.append(tr("server.expand.expansionWentTooDeepStopped"))
     text = strip_comments(text)
     text = re.sub(r"\s*,\s*(,\s*)+", ", ", text)
     text = re.sub(r"[ \t]{2,}", " ", text)

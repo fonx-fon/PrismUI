@@ -1,3 +1,4 @@
+import { t } from '../core/i18n.js';
 import { $, el, store, toast } from '../core/dom.js';
 import { dictItems, wildItems } from '../core/menus.js';
 import { appState } from '../core/state.js';
@@ -11,9 +12,9 @@ export async function tryExpand(){
   try{
     const j = await (await fetch('/api/expand', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({text: $('pos').value, n: 3})})).json();
     $('xList').innerHTML = '';
-    for(const r of j.results) $('xList').append(el('div', null, r || '（空）'));
+    for(const r of j.results) $('xList').append(el('div', null, r || t('common.emptyParen')));
     for(const w of j.warnings || []) $('xList').append(el('div', 'w', '⚠ ' + w));
-  }catch{ $('xList').innerHTML = '<div class="w">展開できませんでした</div>'; }
+  }catch{ $('xList').replaceChildren(el('div', 'w', t('common.expandFailed'))); }
 }
 
 // ---------- 補完（$ と __ と Danbooru タグ） ----------
@@ -23,7 +24,7 @@ const acOpts = new WeakMap();      // textarea -> {sepComma}
 let acManual = null;               // Ctrl+Space で開いた textarea（自動表示 OFF のときに使う）
 
 // 一般（general）はラベルなし。それ以外は色＋文字で示す
-const CAT_JA = {3: '作品', 4: 'キャラ', 5: 'メタ'};
+const CAT_JA = {3: t('prompt.assist.copyright'), 4: t('prompt.assist.character'), 5: t('prompt.assist.meta')};
 function curProfile(){ return appState.profList.find(p => p.id === appState.curProfile) || {}; }
 const tagStyle = () => curProfile().tag_style || {underscore: false, escape: true};
 // 自動表示の ON/OFF はポジティブ見出しのボタンで切り替える（全欄共通・ブラウザに記憶）
@@ -100,9 +101,9 @@ function tagItems(ta, tok){
 // 日本語の候補の × ：この alias→タグ を出さない（自分で登録したものなら登録を消す）
 async function hideJpItem(ta, it){
   try{
-    if(it.userAlias){ await removeAlias(it.jpAlias, it.name); toast(`「${it.jpAlias} → ${it.name}」の登録を消しました`, 2200); }
-    else { await hideAlias(it.jpAlias, it.name); toast(`「${it.jpAlias} → ${it.name}」は今後出しません（設定の「タグ補完」で戻せます）`, 3000); }
-  }catch{ toast('保存できませんでした'); }
+    if(it.userAlias){ await removeAlias(it.jpAlias, it.name); toast(t('prompt.assist.removed', {jpAlias: it.jpAlias, name: it.name}), 2200); }
+    else { await hideAlias(it.jpAlias, it.name); toast(t('prompt.assist.wonTSuggestedAgainRestore', {jpAlias: it.jpAlias, name: it.name}), 3000); }
+  }catch{ toast(t('common.saveFailed')); }
   if(document.activeElement === ta) acUpdate(ta);
 }
 // textarea 内のキャレットの画面座標（同じ書式のダミー要素で測る）
@@ -129,12 +130,12 @@ function placeBox(ta, box){
   box.style.top = (bottom + 4 + H <= innerHeight ? bottom + 4 : Math.max(8, top - H - 4)) + 'px';
 }
 function acUpdate(ta){
-  const t = acToken(ta); if(!t){ acClose(); return; }
+  const tk = acToken(ta); if(!tk){ acClose(); return; }
   let items;
-  if(t.kind === 'tag') items = tagItems(ta, t);
+  if(tk.kind === 'tag') items = tagItems(ta, tk);
   else {
-    items = t.kind === 'dict' ? dictItems().filter(i => !t.cat || (i.group || '') === t.cat) : wildItems();
-    items = items.filter(i => i.label.toLowerCase().includes(t.q)).slice(0, 12);
+    items = tk.kind === 'dict' ? dictItems().filter(i => !tk.cat || (i.group || '') === tk.cat) : wildItems();
+    items = items.filter(i => i.label.toLowerCase().includes(tk.q)).slice(0, 12);
   }
   if(!items.length){ acClose(); return; }
   if(!acState || acState.ta !== ta){
@@ -142,8 +143,8 @@ function acUpdate(ta){
     (ta.closest('dialog[open]') || document.body).append(box);   // モーダルの中では dialog に入れないと裏に隠れる
     acState = {ta, box, hl: 0};
   }
-  if(acState.tok && (acState.tok.kind !== t.kind || acState.tok.start !== t.start)) acState.hl = 0;
-  acState.items = items; acState.tok = t; acState.hl = Math.min(acState.hl, items.length - 1);
+  if(acState.tok && (acState.tok.kind !== tk.kind || acState.tok.start !== tk.start)) acState.hl = 0;
+  acState.items = items; acState.tok = tk; acState.hl = Math.min(acState.hl, items.length - 1);
   const list = el('div', 'pl'); acState.box.innerHTML = ''; acState.box.append(list);
   items.forEach((it, i) => {
     const row = el('div', 'pi' + (i === acState.hl ? ' hl' : '') + (it.used ? ' used' : ''));
@@ -153,12 +154,12 @@ function acUpdate(ta){
       tx.append(el('b', 'tc' + it.cat, it.label));
       row.append(tx);
       if(CAT_JA[it.cat]) row.append(el('span', 'cat tc' + it.cat, CAT_JA[it.cat]));
-      row.append(el('span', 'cnt', it.used ? '入力済' : fmtCount(it.count)));
-      row.title = `${it.name}\n種類: ${CAT_JA[it.cat] || '一般'}\nDanbooru での投稿数: ${it.count.toLocaleString()}件`;
+      row.append(el('span', 'cnt', it.used ? t('prompt.assist.inPrompt') : fmtCount(it.count)));
+      row.title = t('prompt.assist.categoryDanbooruPosts', {name: it.name, cat: CAT_JA[it.cat] || t('prompt.assist.general'), count: it.count.toLocaleString()});
       if(it.userAlias) tx.querySelector('.via')?.classList.add('mine');
       if(it.jpAlias){
         const x = el('button', 'ac-x', '×'); x.type = 'button'; x.tabIndex = -1;
-        x.title = it.userAlias ? '自分で登録した別名を消す' : 'この組み合わせを今後出さない';
+        x.title = it.userAlias ? t('prompt.assist.removeMyAlias') : t('prompt.assist.donTSuggestAgain');
         x.onmousedown = e => { e.preventDefault(); e.stopPropagation(); hideJpItem(ta, it); };
         row.append(x);
       }
@@ -167,11 +168,11 @@ function acUpdate(ta){
     }
     row.onmousedown = e => { e.preventDefault(); acAccept(i); }; list.append(row);
   });
-  if(t.kind === 'tag'){
+  if(tk.kind === 'tag'){
     const foot = el('div', 'ac-foot');
-    if(t.jp){
-      const a = el('a', null, '別名を登録・管理');
-      a.onmousedown = e => { e.preventDefault(); acClose(); window.dispatchEvent(new CustomEvent('hub:open-settings', {detail: {tab: 'tags', alias: t.q.trim()}})); };
+    if(tk.jp){
+      const a = el('a', null, t('prompt.assist.manageAliases'));
+      a.onmousedown = e => { e.preventDefault(); acClose(); window.dispatchEvent(new CustomEvent('hub:open-settings', {detail: {tab: 'tags', alias: tk.q.trim()}})); };
       foot.append(a);
     }
     acState.box.append(foot);
@@ -252,38 +253,38 @@ export function tokenAt(ta){
   }
   return null;
 }
-export const tokExists = t => t.type === 'dict' ? dictNames().has(t.name) : wildExists(t.name);
-export function openToken(t){
-  if(!t) return;
-  if(/[*?]/.test(t.name)){ toast('フォルダ指定（* ?）のワイルドカードは、プロンプト管理のツリーから開いてください'); return; }
-  if(tokExists(t)) openSozai(t.type, t.name);
-  else { setMode('sozai'); trySelect({type: t.type, name: '', isNew: true, newName: t.name}); toast((t.type === 'dict' ? `$${t.name}` : `__${t.name}__`) + ' はまだないので、新しく作ります', 2500); }
+export const tokExists = tk => tk.type === 'dict' ? dictNames().has(tk.name) : wildExists(tk.name);
+export function openToken(tk){
+  if(!tk) return;
+  if(/[*?]/.test(tk.name)){ toast(t('prompt.assist.openFolderWildcardsTreePrompts')); return; }
+  if(tokExists(tk)) openSozai(tk.type, tk.name);
+  else { setMode('sozai'); trySelect({type: tk.type, name: '', isNew: true, newName: tk.name}); toast((tk.type === 'dict' ? `$${tk.name}` : `__${tk.name}__`) + t('prompt.assist.doesnTExistYetCreating'), 2500); }
 }
 export const wcPeekCache = new Map();
-async function peekText(t){
-  if(t.type === 'dict'){ const e = sz.dict.find(x => x.name === t.name); return e ? (e.content || '（空）') : null; }
-  if(/[*?]/.test(t.name)) return wildNames().filter(n => globRe(t.name).test(n)).map(n => `__${n}__`).join(' / ') || null;
-  if(!wildExists(t.name)) return null;
-  if(!wcPeekCache.has(t.name)){
-    try{ const j = await (await fetch('/api/wildcards/' + t.name.split('/').map(encodeURIComponent).join('/'))).json(); wcPeekCache.set(t.name, j.lines || []); }catch{ return null; }
+async function peekText(tk){
+  if(tk.type === 'dict'){ const e = sz.dict.find(x => x.name === tk.name); return e ? (e.content || t('common.emptyParen')) : null; }
+  if(/[*?]/.test(tk.name)) return wildNames().filter(n => globRe(tk.name).test(n)).map(n => `__${n}__`).join(' / ') || null;
+  if(!wildExists(tk.name)) return null;
+  if(!wcPeekCache.has(tk.name)){
+    try{ const j = await (await fetch('/api/wildcards/' + tk.name.split('/').map(encodeURIComponent).join('/'))).json(); wcPeekCache.set(tk.name, j.lines || []); }catch{ return null; }
   }
-  const ls = wcPeekCache.get(t.name); return `${ls.length}候補: ` + ls.slice(0, 5).join(' / ') + (ls.length > 5 ? ' …' : '');
+  const ls = wcPeekCache.get(tk.name); return t('prompt.assist.options', {n: ls.length}) + ls.slice(0, 5).join(' / ') + (ls.length > 5 ? ' …' : '');
 }
 async function showTokHint(ta, h){
   if(!h) return;
-  const t = tokenAt(ta);
-  if(!t){ h.hidden = true; return; }
-  const key = t.type + ':' + t.name; h.dataset.key = key;
-  const label = t.type === 'dict' ? '$' + t.name : `__${t.name}__`, ex = tokExists(t);
-  const peek = await peekText(t); if(h.dataset.key !== key) return;
+  const tk = tokenAt(ta);
+  if(!tk){ h.hidden = true; return; }
+  const key = tk.type + ':' + tk.name; h.dataset.key = key;
+  const label = tk.type === 'dict' ? '$' + tk.name : `__${tk.name}__`, ex = tokExists(tk);
+  const peek = await peekText(tk); if(h.dataset.key !== key) return;
   h.innerHTML = ''; h.append(el('code', null, label), document.createTextNode(' '));
-  const a = el('a', null, ex ? '開く' : 'まだありません → 作る'); a.onmousedown = e => { e.preventDefault(); openToken(t); }; a.title = 'Ctrl+クリック / F12 でも開けます';
+  const a = el('a', null, ex ? t('prompt.assist.open') : t('prompt.assist.doesnTExistCreate')); a.onmousedown = e => { e.preventDefault(); openToken(tk); }; a.title = t('prompt.assist.ctrlClickF12AlsoOpens');
   h.append(a); if(peek) h.append(el('span', 'pk', '　' + peek)); h.hidden = false;
 }
 export function attachTokenNav(ta, h){
-  ta.addEventListener('click', e => { if(e.ctrlKey || e.metaKey){ const t = tokenAt(ta); if(t){ e.preventDefault(); openToken(t); return; } } showTokHint(ta, h); });
+  ta.addEventListener('click', e => { if(e.ctrlKey || e.metaKey){ const tk = tokenAt(ta); if(tk){ e.preventDefault(); openToken(tk); return; } } showTokHint(ta, h); });
   ta.addEventListener('keyup', e => { if(!['Control', 'Meta', 'Shift'].includes(e.key)) showTokHint(ta, h); });
-  ta.addEventListener('keydown', e => { if(e.key === 'F12'){ const t = tokenAt(ta); if(t){ e.preventDefault(); openToken(t); } } });
+  ta.addEventListener('keydown', e => { if(e.key === 'F12'){ const tk = tokenAt(ta); if(tk){ e.preventDefault(); openToken(tk); } } });
   ta.addEventListener('blur', () => setTimeout(() => { if(h && document.activeElement !== ta) h.hidden = true; }, 200));
 }
 
@@ -297,7 +298,7 @@ export function initAssist() {
     const on = !tagAutoOn();
     store.set('tagAc', on); syncTagAcBtn();
     if(on) loadTagIndex(); else if(acState?.tok?.kind === 'tag') acClose();
-    toast(on ? 'タグ補完：オン' : 'タグ補完：オフ', 1800);
+    toast(on ? t('prompt.assist.tagAutocomplete') : t('prompt.assist.tagAutocompleteOff'), 1800);
   };
   ['pos', 'neg'].forEach(id => attachTokenNav($(id), null));
 }

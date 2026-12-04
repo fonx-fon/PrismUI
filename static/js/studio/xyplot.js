@@ -1,3 +1,4 @@
+import { t } from '../core/i18n.js';
 import { $, askConfirm, el, saveMode, store, toast } from '../core/dom.js';
 import { openStageCtx } from '../core/menus.js';
 import { A1111_SAMPLER, A1111_SCHED, appState } from '../core/state.js';
@@ -7,19 +8,19 @@ import { showImage } from './stage.js';
 const MAX_CELLS = 100;
 
 const AXIS_OPTIONS = [
-  ['none', 'なし'],
-  ['prompt_sr', 'Prompt S/R（文字置換）'],
-  ['prompt_add', 'Prompt 追記'],
+  ['none', t('common.none')],
+  ['prompt_sr', t('studio.xyplot.promptSRSearchReplace')],
+  ['prompt_add', t('studio.xyplot.promptAppend')],
   ['cfg', 'CFG'],
   ['steps', 'Steps'],
   ['seed', 'Seed'],
   ['sampler', 'Sampler'],
   ['scheduler', 'Scheduler'],
-  ['checkpoint', 'Checkpoint（モデル）'],
+  ['checkpoint', t('studio.xyplot.checkpointModel')],
   ['vae', 'VAE'],
-  ['denoise', 'Denoising（i2i / Inpaint）'],
-  ['lora_weight', 'LoRA 重み'],
-  ['backend', 'バックエンド（Comfy / Forge）'],
+  ['denoise', t('studio.xyplot.denoisingI2iInpaint')],
+  ['lora_weight', t('studio.xyplot.loraWeight')],
+  ['backend', t('studio.xyplot.backendComfyForge')],
 ];
 
 const PICK_TYPES = new Set(['sampler', 'scheduler', 'checkpoint', 'vae']);
@@ -27,13 +28,13 @@ const NUM_TYPES = new Set(['cfg', 'steps', 'seed', 'denoise', 'lora_weight']);
 const TEXT_TYPES = new Set(['prompt_sr', 'prompt_add']);
 
 const HINTS = {
-  cfg: '例: 4, 6, 8  /  範囲: 4-8 (+1) や 4-10 [4]',
-  steps: '例: 15, 20, 25, 30  /  範囲: 15-30 (+5)',
-  seed: '例: 100, 101, 102  /  連番: +4（基準シードから4枚）',
-  denoise: '例: 0.3, 0.5, 0.7  /  img2img・Inpaint 時に有効',
-  lora_weight: '例: 0.4, 0.6, 0.8, 1.0  /  範囲: 0.2-1.0 (+0.2)',
-  prompt_sr: '1つ目が検索語、2つ目以降が置換語（カンマ区切り・改行区切り両対応）',
-  prompt_add: 'ポジティブ末尾に追記する語句（カンマ区切り・改行区切り両対応）',
+  cfg: t('studio.xyplot.eG468'),
+  steps: t('studio.xyplot.eG152025'),
+  seed: t('studio.xyplot.eG100101102'),
+  denoise: t('studio.xyplot.eG030'),
+  lora_weight: t('studio.xyplot.eG040'),
+  prompt_sr: t('studio.xyplot.firstSearchTermRestReplacements'),
+  prompt_add: t('studio.xyplot.textAppendedEndPositivePrompt'),
 };
 
 const PLACEHOLDERS = {
@@ -171,7 +172,7 @@ function labelOfPick(type, val) {
   if (type === 'sampler') return A1111_SAMPLER[val] || val;
   if (type === 'scheduler') return A1111_SCHED[val] || val;
   if (type === 'checkpoint') return shortStem(val);
-  if (type === 'vae') return val ? shortStem(val) : '自動';
+  if (type === 'vae') return val ? shortStem(val) : t('common.auto');
   return val;
 }
 
@@ -195,7 +196,7 @@ function getPickCandidates(type) {
   }
   if (type === 'vae') {
     const list = getVaeList ? getVaeList() : [];
-    return [{ value: '', label: '自動 / 標準' }, ...list.map(v => ({ value: v, label: shortStem(v) }))];
+    return [{ value: '', label: t('studio.xyplot.autoDefault') }, ...list.map(v => ({ value: v, label: shortStem(v) }))];
   }
   return [];
 }
@@ -208,7 +209,7 @@ function getLoraCandidates() {
     const nm = m[1].trim();
     if (nm && !seen.has(nm.toLowerCase())) {
       seen.add(nm.toLowerCase());
-      inPos.push({ value: nm, label: `★ ${shortStem(nm)}（使用中）` });
+      inPos.push({ value: nm, label: t('studio.xyplot.current', {nm: shortStem(nm)}) });
     }
   }
   const rest = (loras || [])
@@ -235,7 +236,7 @@ export function syncXySummaryUI() {
   const over = total > MAX_CELLS;
   const cntEl = $('xyCount');
   if (cntEl) {
-    cntEl.textContent = total > 0 ? `${total}枚` : '0枚';
+    cntEl.textContent = total > 0 ? t('studio.xyplot.images', {total}) : t('studio.xyplot.n0Images');
     cntEl.classList.toggle('on', xyState.enabled && total > 0 && !over);
     cntEl.classList.toggle('over', over);
   }
@@ -248,18 +249,18 @@ export function syncXySummaryUI() {
   const glbl = $('genLbl');
   const gmeta = $('genMeta');
   if (glbl) {
-    if (xyState.enabled) glbl.textContent = saveMode === 'temp' ? 'XYZ一時生成' : 'XYZ生成';
-    else glbl.textContent = saveMode === 'temp' ? '一時生成' : '生成';
+    if (xyState.enabled) glbl.textContent = saveMode === 'temp' ? t('studio.xyplot.xyzTemp') : t('studio.xyplot.xyzGenerate');
+    else glbl.textContent = saveMode === 'temp' ? t('studio.xyplot.generateTemp') : t('studio.xyplot.generate');
   }
   if (gmeta && xyState.enabled) {
-    gmeta.textContent = total > 0 ? `(${total}枚)` : '(軸未設定)';
+    gmeta.textContent = total > 0 ? t('studio.xyplot.images2', {total}) : t('studio.xyplot.noAxesSet');
   }
   // 各軸カードの件数ラベル更新
   for (const k of ['x', 'y', 'z']) {
     const cEl = document.getElementById(`xyCnt_${k}`);
     if (cEl) {
       const n = countAxisValues(xyState[k]);
-      cEl.textContent = xyState[k].type === 'none' ? '' : `${n}件`;
+      cEl.textContent = xyState[k].type === 'none' ? '' : t('studio.xyplot.text', {n});
     }
   }
 }
@@ -297,7 +298,7 @@ function renderAxisCard(axisKey) {
   };
   head.append(sel);
 
-  const cnt = el('span', 'xy-card-cnt', ax.type === 'none' ? '' : `${countAxisValues(ax)}件`);
+  const cnt = el('span', 'xy-card-cnt', ax.type === 'none' ? '' : t('studio.xyplot.text', {n: countAxisValues(ax)}));
   cnt.id = `xyCnt_${axisKey}`;
   head.append(cnt);
   card.append(head);
@@ -309,10 +310,10 @@ function renderAxisCard(axisKey) {
   // 対象セレクタ（LoRA 重み / Prompt S/R）
   if (ax.type === 'lora_weight') {
     const row = el('div', 'xy-target-row');
-    row.append(el('label', null, '対象LoRA'));
+    row.append(el('label', null, t('studio.xyplot.targetLoRA')));
     const tsel = el('select');
     const cands = getLoraCandidates();
-    if (!cands.length) tsel.add(new Option('（LoRAがありません）', ''));
+    if (!cands.length) tsel.add(new Option(t('studio.xyplot.noLoRAs'), ''));
     for (const c of cands) tsel.add(new Option(c.label, c.value));
     if (ax.target && ![...tsel.options].some(o => o.value === ax.target)) {
       tsel.add(new Option(shortStem(ax.target), ax.target));
@@ -324,11 +325,11 @@ function renderAxisCard(axisKey) {
     body.append(row);
   } else if (ax.type === 'prompt_sr') {
     const row = el('div', 'xy-target-row');
-    row.append(el('label', null, '置換対象'));
+    row.append(el('label', null, t('studio.xyplot.applyTo')));
     const tsel = el('select');
-    tsel.add(new Option('ポジティブ', 'positive'));
-    tsel.add(new Option('ネガティブ', 'negative'));
-    tsel.add(new Option('両方', 'both'));
+    tsel.add(new Option(t('studio.xyplot.positive'), 'positive'));
+    tsel.add(new Option(t('studio.xyplot.negative'), 'negative'));
+    tsel.add(new Option(t('studio.xyplot.both'), 'both'));
     tsel.value = ax.target || 'positive';
     ax.target = tsel.value;
     tsel.onchange = () => { ax.target = tsel.value; persistXy(); };
@@ -348,9 +349,9 @@ function renderAxisCard(axisKey) {
       el('span', 'xy-vs', 'vs'),
       el('span', 'xy-chip', labelOfPick('backend', ax.values[1])),
     );
-    const revBtn = el('button', 'xy-mini-btn', '⇄ 順序入替');
+    const revBtn = el('button', 'xy-mini-btn', t('studio.xyplot.swapOrder'));
     revBtn.type = 'button';
-    revBtn.title = 'ComfyUI と Forge Neo の並び順を入れ替え';
+    revBtn.title = t('studio.xyplot.swapOrderComfyUIForgeNeo');
     revBtn.onclick = () => {
       ax.values = [ax.values[1], ax.values[0]];
       persistXy();
@@ -371,15 +372,15 @@ function renderAxisCard(axisKey) {
 
     const pickRow = el('div', 'xy-pick-row');
     const psel = el('select', 'xy-pick-sel');
-    if (!cands.length) psel.add(new Option('（候補なし）', ''));
+    if (!cands.length) psel.add(new Option(t('studio.xyplot.noOptions'), ''));
     for (const c of cands) psel.add(new Option(c.label, c.value));
 
-    const addBtn = el('button', 'xy-mini-btn', '＋追加');
+    const addBtn = el('button', 'xy-mini-btn', t('studio.xyplot.add'));
     addBtn.type = 'button';
     addBtn.onclick = () => {
       if (!cands.length) return;
       const v = psel.value;
-      if (list.includes(v)) { toast('すでに追加されています', 1500); return; }
+      if (list.includes(v)) { toast(t('studio.xyplot.alreadyAdded'), 1500); return; }
       list.push(v);
       persistXy();
       renderAxes();
@@ -390,15 +391,15 @@ function renderAxisCard(axisKey) {
 
     const chips = el('div', 'xy-chips');
     if (!list.length) {
-      chips.append(el('span', 'xy-empty', '上から候補を選んで「＋追加」してください'));
+      chips.append(el('span', 'xy-empty', t('studio.xyplot.pickOptionAboveClickAdd')));
     } else {
       list.forEach((v, i) => {
         const ch = el('span', 'xy-chip');
         const sp = el('span', null, labelOfPick(ax.type, v));
-        sp.title = v || '自動';
+        sp.title = v || t('common.auto');
         const rm = el('button', null, '×');
         rm.type = 'button';
-        rm.title = '削除';
+        rm.title = t('common.delete');
         rm.onclick = () => {
           list.splice(i, 1);
           persistXy();
@@ -435,9 +436,9 @@ function renderAxisCard(axisKey) {
       persistXy();
       syncXySummaryUI();
     });
-    const curBtn = el('button', 'xy-mini-btn', '現在値');
+    const curBtn = el('button', 'xy-mini-btn', t('studio.xyplot.current2'));
     curBtn.type = 'button';
-    curBtn.title = 'フォームの現在値を末尾に追加';
+    curBtn.title = t('studio.xyplot.appendCurrentFormValue');
     curBtn.onclick = () => {
       const cv = currentValOf(ax.type);
       if (!cv) return;
@@ -561,7 +562,7 @@ export function getXyLbContext() {
     const ac = s.activeCell;
     const coord = formatCellCoord(s, ac.x, ac.y, ac.z);
     const meta = c.params ? `${c.params.width}x${c.params.height} · Seed ${c.params.seed}` : '';
-    $('lbInfo').textContent = `${coord}${meta ? '　' + meta : ''}${c.temp ? '　[一時保存]' : ''}`;
+    $('lbInfo').textContent = `${coord}${meta ? '　' + meta : ''}${c.temp ? t('studio.xyplot.temp') : ''}`;
     $('lbPrev').hidden = !findNextCell(s, ac.x, ac.y, ac.z, -1, 0, 0);
     $('lbNext').hidden = !findNextCell(s, ac.x, ac.y, ac.z, 1, 0, 0);
     return true;
@@ -579,7 +580,7 @@ export function getXyLbContext() {
       if (!c) return;
       const coord = formatCellCoord(s, ac.x, ac.y, ac.z);
       const meta = c.params ? `${c.params.width}x${c.params.height} · Seed ${c.params.seed}` : '';
-      $('lbInfo').textContent = `${coord}${meta ? '　' + meta : ''}${c.temp ? '　[一時保存]' : ''}`;
+      $('lbInfo').textContent = `${coord}${meta ? '　' + meta : ''}${c.temp ? t('studio.xyplot.temp') : ''}`;
       $('lbPrev').hidden = !findNextCell(s, ac.x, ac.y, ac.z, -1, 0, 0);
       $('lbNext').hidden = !findNextCell(s, ac.x, ac.y, ac.z, 1, 0, 0);
     },
@@ -693,7 +694,7 @@ function renderXyStage() {
     const wrap = el('div', 'xy-grid-img-wrap');
     const im = document.createElement('img');
     im.src = g.url;
-    im.title = 'クリックで1枚表示';
+    im.title = t('studio.xyplot.clickViewOne');
     im.onclick = () => {
       hideXyStage(true);
       showImage(g.url, g.params);
@@ -742,7 +743,7 @@ function renderXyStage() {
         const im = document.createElement('img');
         im.src = c.url;
         im.alt = '';
-        im.title = 'クリックで拡大 / 右クリックでメニュー';
+        im.title = t('studio.xyplot.clickEnlargeRightClickMenu');
         box.onclick = () => {
           openXyCellView(xi, yi, s.curZ);
         };
@@ -759,7 +760,7 @@ function renderXyStage() {
           box.append(el('span', 'xy-cbadge', c.params.backend === 'forge' ? 'Forge' : 'Comfy'));
         }
       } else {
-        box.append(el('span', 'xy-ph', '待機中…'));
+        box.append(el('span', 'xy-ph', t('studio.xyplot.waiting')));
       }
       td.append(box);
       tr.append(td);
@@ -803,9 +804,9 @@ export function initXyPlot() {
 
   $('xyClear').onclick = async () => {
     const ok = await askConfirm({
-      title: 'XYZ Plot の軸設定をクリア',
-      message: 'X / Y / Z 軸の設定をすべてリセットしますか？',
-      okLabel: 'クリアする',
+      title: t('studio.xyplot.clearXYZPlotAxes'),
+      message: t('studio.xyplot.resetAllXYZ'),
+      okLabel: t('studio.xyplot.clear'),
     });
     if (!ok) return;
     xyState.x = defAxis('none', '');

@@ -1,3 +1,4 @@
+import { t } from '../core/i18n.js';
 import { $ } from '../core/dom.js';
 import { dictNames, sz, wildExists } from './sozai-core.js';
 import { LORA_RE, known, loras } from '../studio/models.js';
@@ -7,15 +8,15 @@ export const DNAME = 'A-Za-z0-9_\\-\\u3040-\\u30ff\\u3400-\\u9fff\\uff00-\\uffef
 const COMMENT_RE = /\/\*[\s\S]*?(?:\*\/|$)|\/\/[^\r\n]*/g;
 export const DICT_TOKEN = new RegExp(`(?<![$\\w])\\$([${DNAME}]+)`, 'g');
 export const WILD_TOKEN = /__([\w\-\/\*\?\.぀-ヿ㐀-鿿]+?)__/g;
-export const escHtml = t => t.replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-export function maskComments(t){
-  return (t || '').replace(COMMENT_RE, m => m.replace(/[^\r\n]/g, ' '));
+export const escHtml = tx => tx.replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+export function maskComments(tx){
+  return (tx || '').replace(COMMENT_RE, m => m.replace(/[^\r\n]/g, ' '));
 }
-function stripComments(t){
-  return (t || '').replace(COMMENT_RE, '').replace(/\s*,\s*(,\s*)+/g, ', ').replace(/[ \t]{2,}/g, ' ').replace(/^[\s,]+|[\s,]+$/g, '');
+function stripComments(tx){
+  return (tx || '').replace(COMMENT_RE, '').replace(/\s*,\s*(,\s*)+/g, ', ').replace(/[ \t]{2,}/g, ' ').replace(/^[\s,]+|[\s,]+$/g, '');
 }
-export function stripCommentsKeepLines(t){
-  return (t || '').replace(COMMENT_RE, m => m.includes('\n') ? '\n'.repeat((m.match(/\n/g) || []).length) : '');
+export function stripCommentsKeepLines(tx){
+  return (tx || '').replace(COMMENT_RE, m => m.includes('\n') ? '\n'.repeat((m.match(/\n/g) || []).length) : '');
 }
 export function findCommentAt(v, pos){
   for(const m of (v || '').matchAll(COMMENT_RE)){
@@ -41,11 +42,11 @@ function isMissingToken(m){
   if(m[4]) return !!(typeof sz !== 'undefined' && sz.loaded && !wildExists(m[4].slice(2, -2)));
   return false;
 }
-export function highlight(t){
+export function highlight(tx){
   const re = new RegExp(`(\\/\\*[\\s\\S]*?(?:\\*\\/|$)|\\/\\/[^\\r\\n]*)|(<lora:[^>]*>)|((?<![$\\w])\\$[${DNAME}]+)|(__[\\w\\-\\/\\*\\?\\.\\u3040-\\u30ff\\u3400-\\u9fff]+?__)|([{}|])`, 'g');
   let out = '', last = 0;
-  for(const m of t.matchAll(re)){
-    out += escHtml(t.slice(last, m.index));
+  for(const m of tx.matchAll(re)){
+    out += escHtml(tx.slice(last, m.index));
     if(m[1]){
       out += `<span class="tk-c">${escHtml(m[1])}</span>`;
     } else {
@@ -55,7 +56,7 @@ export function highlight(t){
     }
     last = m.index + m[0].length;
   }
-  return out + escHtml(t.slice(last)) + '\n';
+  return out + escHtml(tx.slice(last)) + '\n';
 }
 export function syncPromptHl(){
   for(const [taId, preId] of [['pos','posHl'], ['neg','negHl']]){
@@ -70,9 +71,9 @@ export function syncPromptHl(){
   if(COMMENT_RE.test(raw)){
     COMMENT_RE.lastIndex = 0;
     const activeLen = stripComments(raw).length;
-    $('posStat').textContent = `${activeLen}文字 / 全${len}`;
+    $('posStat').textContent = t('prompt.highlight.charsTotal', {activeLen, len});
   } else {
-    $('posStat').textContent = `${len}文字`;
+    $('posStat').textContent = t('prompt.highlight.chars', {len});
   }
 }
 export function replaceRange(ta, start, end, text, selStart, selEnd){

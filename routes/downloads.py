@@ -16,6 +16,7 @@ from modelscan import scan_items
 from services import downloader, http
 from settings import CFG, KIND_DIR, KIND_LABEL, civitai_api_key, get_profile
 from util import reveal_in_explorer, safe_join
+from i18n import tr
 
 router = APIRouter()
 
@@ -153,7 +154,7 @@ async def civitai_model(ref: str):
     """URL か ID からモデルの情報（バージョン・ファイル・画像）と、保存先の候補"""
     mid, vid = civdl.parse_ref(ref)
     if not mid and not vid:
-        raise HTTPException(400, "Civitai のモデルのURL（https://civitai.com/models/… や https://civitai.red/models/…）かIDを入れてください")
+        raise HTTPException(400, tr("server.downloads.enterCivitaiModelURLUrl"))
     in_host = civdl.parse_host(ref)
     if not mid:
         mid = (await civ_fetch(f"model-versions/{vid}")).get("modelId")
@@ -186,7 +187,7 @@ async def civitai_model(ref: str):
         "name": m.get("name"),
         "type": m.get("type"),
         "kind": kind,
-        "kind_label": KIND_LABEL.get(kind or "", ""),
+        "kind_label": tr(KIND_LABEL.get(kind or "", "")),
         "creator": (m.get("creator") or {}).get("username"),
         "tags": m.get("tags") or [],
         "nsfw": nsfw,
@@ -218,28 +219,28 @@ async def add_download(req: DownloadReq):
     pid, prof = get_profile(req.profile)
     key = KIND_DIR.get(req.kind)
     if req.kind not in KIND_LABEL or not key:
-        raise HTTPException(400, "この種類のモデルは保存先がありません")
+        raise HTTPException(400, tr("server.downloads.thereNoSaveLocationKind"))
     root = (prof.get(key) or "").strip()
     if not root:
-        raise HTTPException(400, f"設定の「{prof.get('label') or pid}」に {KIND_LABEL[req.kind]} のフォルダがありません（⚙ 設定 → モデル・フォルダ）")
+        raise HTTPException(400, tr("server.downloads.hasNoFolderSettingsSettings", profile=prof.get('label') or pid, kind=tr(KIND_LABEL[req.kind])))
     # ダウンロードURL・ハッシュはクライアントから受け取らず、Civitai から取り直す
     v = await civ_fetch(f"model-versions/{req.version_id}")
     f = next((x for x in v.get("files") or [] if x.get("id") == req.file_id), None)
     if not f:
-        raise HTTPException(404, "ファイルが見つかりません")
+        raise HTTPException(404, tr("server.common.fileNotFound"))
     url = f.get("downloadUrl") or ""
     if httpx.URL(url).host not in civdl.CIVITAI_HOSTS:
-        raise HTTPException(400, "Civitai 以外のダウンロード先には対応していません")
+        raise HTTPException(400, tr("server.downloads.onlyCivitaiDownloadsSupported"))
     m = await civ_fetch(f"models/{v.get('modelId')}")
     kind = file_kind(f, CIV_KIND.get(re.sub(r"[^a-z]", "", (m.get("type") or "").lower())))
     if kind != req.kind:
-        raise HTTPException(400, "ファイルの種類と保存先が合いません。画面を読み直してください")
+        raise HTTPException(400, tr("server.downloads.fileTypeDoesNotMatch"))
 
     orig = f.get("name") or "model.safetensors"
     ext = Path(orig).suffix or ".safetensors"
     name = civdl.safe_name(req.filename or orig)
     if not name:
-        raise HTTPException(400, "ファイル名を入れてください")
+        raise HTTPException(400, tr("server.downloads.enterFileName"))
     if not name.lower().endswith(ext.lower()):
         name += ext
     try:
@@ -249,12 +250,12 @@ async def add_download(req: DownloadReq):
     base = Path(root).resolve()
     dest = safe_join(base, f"{sub}/{name}" if sub else name)
     if not dest:
-        raise HTTPException(400, "保存先が正しくありません")
+        raise HTTPException(400, tr("server.downloads.invalidSaveLocation"))
     if dest.exists() and not req.overwrite:
-        raise HTTPException(409, f"同じ名前のファイルがもうあります: {dest.relative_to(base).as_posix()}")
+        raise HTTPException(409, tr("server.downloads.fileSameNameAlreadyExists", path=dest.relative_to(base).as_posix()))
     busy = [t for t in downloader.tasks.values() if t["dest"] == str(dest) and t["status"] in ("pending", "downloading", "verifying")]
     if busy:
-        raise HTTPException(409, "同じファイルをダウンロード中です")
+        raise HTTPException(409, tr("server.downloads.fileAlreadyDownloading"))
 
     img = next((i for i in v.get("images") or [] if (i.get("type") or "image") == "image"), None)
     task = await downloader.add(url=url, dest=dest, model=m, version=v, file=f,
@@ -272,14 +273,14 @@ async def list_downloads():
 async def cancel_download(tid: str):
     """待ち・実行中は取り消し、終わったものは一覧から消す（ファイルは消さない）"""
     if not await downloader.cancel(tid):
-        raise HTTPException(404, "見つかりません")
+        raise HTTPException(404, tr("server.common.notFound"))
     return {"ok": True}
 
 
 @router.post("/api/downloads/{tid}/retry")
 async def retry_download(tid: str):
     if not await downloader.retry(tid):
-        raise HTTPException(400, "再試行できません")
+        raise HTTPException(400, tr("server.downloads.cannotRetry"))
     return {"ok": True}
 
 
@@ -293,7 +294,7 @@ async def clear_downloads():
 async def reveal_download(tid: str):
     t = downloader.tasks.get(tid)
     if not t:
-        raise HTTPException(404, "見つかりません")
+        raise HTTPException(404, tr("server.common.notFound"))
     if not reveal_in_explorer(t["dest"]):
-        raise HTTPException(404, "フォルダが見つかりません")
+        raise HTTPException(404, tr("server.downloads.folderNotFound"))
     return {"ok": True}

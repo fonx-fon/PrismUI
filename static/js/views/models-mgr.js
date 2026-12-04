@@ -1,3 +1,4 @@
+import { t } from '../core/i18n.js';
 import { $, askConfirm, el, postJSON, store, toast } from '../core/dom.js';
 import { appState } from '../core/state.js';
 import { addToPrompt, civModelUrl, openDetail } from '../studio/detail.js';
@@ -8,10 +9,10 @@ import { cv, cvRender } from './downloads.js';
 const KIND_SHORT = { ckpt: 'CKPT', lora: 'LoRA', vae: 'VAE', te: 'TE' };
 const KIND_FULL = { ckpt: 'Checkpoint', lora: 'LoRA', vae: 'VAE', te: 'Text Encoder' };
 const SOURCE_META = {
-  manual: ['手動確定', 'acc'],
+  manual: [t('modelsMgr.manual'), 'acc'],
   civitai: ['Civitai', 'ok'],
-  header: ['ヘッダ推定', ''],
-  unknown: ['未分類', 'warn'],
+  header: [t('modelsMgr.fromHeader'), ''],
+  unknown: [t('modelsMgr.uncategorized'), 'warn'],
 };
 const UNCLASSIFIED = '__unclassified__';
 
@@ -52,7 +53,7 @@ const fmtDateTime = ts => {
   return isNaN(d) ? '—' : d.toLocaleString('ja-JP', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
 };
 const fmtShortTime = ts => {
-  if (!ts) return '未同期';
+  if (!ts) return t('modelsMgr.notSynced');
   const d = new Date(ts * 1000);
   return isNaN(d) ? '—' : d.toLocaleString('ja-JP', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
 };
@@ -149,9 +150,9 @@ export async function loadManagedModels({ silent = true } = {}) {
     const j = await r.json();
     if (!r.ok) throw new Error(j.detail || r.statusText);
     applyRegistryPayload(j);
-    if (!silent) toast(`台帳を読み込みました（${mm.items.length} 件）`, 1600);
+    if (!silent) toast(t('modelsMgr.modelRegistryLoaded', {n: mm.items.length}), 1600);
   } catch (e) {
-    toast('モデル台帳を取得できません: ' + e.message, 4500);
+    toast(t('modelsMgr.canTLoadModelRegistry') + e.message, 4500);
   } finally {
     mm.loading = false;
   }
@@ -161,7 +162,7 @@ export async function syncManagedModels({ silent = false } = {}) {
   if (mm.loading) return;
   mm.loading = true;
   const btn = $('mmSyncBtn');
-  if (btn) { btn.disabled = true; btn.textContent = '同期中…'; }
+  if (btn) { btn.disabled = true; btn.textContent = t('modelsMgr.syncing'); }
   try {
     const r = await postJSON('/api/models/manage/sync', {});
     const j = await r.json();
@@ -170,17 +171,17 @@ export async function syncManagedModels({ silent = false } = {}) {
     const s = j.sync || {};
     if (!silent) {
       const parts = [];
-      if (s.added) parts.push(`新規 ${s.added}`);
-      if (s.updated) parts.push(`更新 ${s.updated}`);
-      if (s.removed) parts.push(`消失 ${s.removed}`);
-      toast(parts.length ? `台帳を同期しました（${parts.join(' · ')}）` : `変更はありません（全 ${s.total ?? mm.items.length} 件）`, 2600);
+      if (s.added) parts.push(t('modelsMgr.new', {added: s.added}));
+      if (s.updated) parts.push(t('modelsMgr.updated', {updated: s.updated}));
+      if (s.removed) parts.push(t('modelsMgr.missing', {removed: s.removed}));
+      toast(parts.length ? t('modelsMgr.registrySynced', {parts: parts.join(' · ')}) : t('modelsMgr.noChangesTotal', {n: s.total ?? mm.items.length}), 2600);
     }
     if ((s.added || s.removed) > 0) await syncStudioLists(null, null);
   } catch (e) {
-    toast('台帳を同期できません: ' + e.message, 4500);
+    toast(t('modelsMgr.canTSyncRegistry') + e.message, 4500);
   } finally {
     mm.loading = false;
-    if (btn) { btn.disabled = false; btn.textContent = '↻ 差分同期'; }
+    if (btn) { btn.disabled = false; btn.textContent = t('modelsMgr.syncChanges'); }
   }
 }
 
@@ -238,7 +239,7 @@ function filteredItems() {
       return fk === mm.folderKey || fk.startsWith(mm.folderKey + '/');
     });
   }
-  if (terms.length) list = list.filter(it => { const h = itemHaystack(it); return terms.every(t => h.includes(t)); });
+  if (terms.length) list = list.filter(it => { const h = itemHaystack(it); return terms.every(tx => h.includes(tx)); });
 
   const out = [...list];
   if (mm.sort === 'size_desc') out.sort((a, b) => (b.total_size - a.total_size) || a.name.localeCompare(b.name, 'ja'));
@@ -251,7 +252,7 @@ function filteredItems() {
 // ---------- 描画 ----------
 function renderAll() {
   $('mmTotalBadge').textContent = mm.items.length;
-  $('mmSyncInfo').textContent = `台帳 ${fmtShortTime(mm.syncedAt)}`;
+  $('mmSyncInfo').textContent = t('modelsMgr.registry', {syncedAt: fmtShortTime(mm.syncedAt)});
   renderBaseFilter();
   renderCounts();
   renderFolderTree();
@@ -288,9 +289,9 @@ function renderBaseFilter() {
   const baseKeys = [...counts.keys()].sort((a, b) => (orderIdx(a) - orderIdx(b)) || a.localeCompare(b, 'ja'));
 
   sel.innerHTML = '';
-  sel.add(new Option(`すべて (${list.length})`, 'all'));
+  sel.add(new Option(t('modelsMgr.all', {n: list.length}), 'all'));
   for (const k of baseKeys) sel.add(new Option(`${k} (${counts.get(k)})`, k));
-  if (uncls > 0) sel.add(new Option(`未分類 (${uncls})`, UNCLASSIFIED));
+  if (uncls > 0) sel.add(new Option(t('modelsMgr.uncategorized2', {uncls}), UNCLASSIFIED));
   sel.value = mm.base;
   sel.classList.toggle('active', mm.base !== 'all');
 }
@@ -320,11 +321,11 @@ function renderCounts() {
   const stSel = $('mmStateSel');
   if (stSel) {
     const labels = {
-      all: `すべて (${scoped.length})`,
-      unclassified: `ベース未分類 (${uncls})`,
-      no_info: `情報なし (${noInfo})`,
-      no_preview: `プレビューなし (${noPrev})`,
-      referenced: `辞書・プリセット参照中 (${refCnt})`,
+      all: t('modelsMgr.all', {n: scoped.length}),
+      unclassified: t('modelsMgr.noBaseModel', {uncls}),
+      no_info: t('modelsMgr.noInfo', {noInfo}),
+      no_preview: t('modelsMgr.noPreview', {noPrev}),
+      referenced: t('modelsMgr.usedDictionaryPresets', {refCnt}),
     };
     for (const opt of stSel.options) {
       if (labels[opt.value]) opt.textContent = labels[opt.value];
@@ -332,17 +333,17 @@ function renderCounts() {
     stSel.value = mm.state;
     stSel.classList.toggle('active', mm.state !== 'all');
   }
-  $('mmTotalSize').textContent = `合計 ${fmtBytes(totalBytes)}`;
+  $('mmTotalSize').textContent = t('modelsMgr.total', {totalBytes: fmtBytes(totalBytes)});
   const batchBtn = $('mmBatchEnrich');
   const unenriched = scoped.filter(it => !it.has_info && !it.has_cm_info && (it.kind === 'ckpt' || it.kind === 'lora')).length;
   batchBtn.disabled = mm.batch.running || unenriched === 0;
-  batchBtn.textContent = mm.batch.running ? '一括補完中…' : `未取得を一括補完 (${unenriched})`;
+  batchBtn.textContent = mm.batch.running ? t('modelsMgr.fetchingInfo') : t('modelsMgr.fetchMissingInfo', {unenriched});
 }
 
 function renderFolderTree() {
   const tree = $('mmTree');
   const list = byBaseAndKindItems();
-  const root = { name: 'すべて', path: '', kids: {}, n: 0 };
+  const root = { name: t('common.all'), path: '', kids: {}, n: 0 };
   for (const it of list) {
     root.n++;
     const fk = itemFolderKey(it);
@@ -364,7 +365,7 @@ function renderFolderTree() {
     const closed = mm.closed.has(node.path);
     const row = el('div', 'node' + (mm.folderKey === node.path ? ' sel' : ''));
     row.style.paddingLeft = (6 + depth * 12) + 'px';
-    row.title = node.path || 'すべて';
+    row.title = node.path || t('common.all');
     const tw = el('span', 'tw', kids.length ? (closed ? '▸' : '▾') : '');
     const nm = el('span', 'nm', node.name);
     const cnt = el('span', 'n', String(node.n));
@@ -397,14 +398,14 @@ function renderErrors() {
 function renderGrid() {
   const list = filteredItems();
   const shownBytes = list.reduce((a, b) => a + (b.total_size || 0), 0);
-  $('mmCount').textContent = `${list.length} 件 · ${fmtBytes(shownBytes)}`;
+  $('mmCount').textContent = t('modelsMgr.text', {n: list.length, shownBytes: fmtBytes(shownBytes)});
 
   const G = $('mmGrid');
   G.innerHTML = '';
   if (!list.length) {
     G.append(el('div', 'none', mm.items.length
-      ? '条件に一致するモデルがありません。\n左側の絞り込みや検索ワードを変更してみてください。'
-      : '管理台帳にモデルがありません。\n⚙ 設定 → モデル・フォルダ を確認して「↻ 差分同期」するか、「＋ Civitaiから追加」からダウンロードしてください。'));
+      ? t('modelsMgr.noModelsMatchTryChanging')
+      : t('modelsMgr.registryHasNoModelsCheck')));
     G.firstChild.style.whiteSpace = 'pre-line';
     return;
   }
@@ -414,7 +415,7 @@ function renderGrid() {
     const isChk = mm.checked.has(it.id);
     const card = el('div', 'mmcard' + (isSel ? ' sel' : '') + (isChk ? ' checked' : ''));
     card.dataset.id = it.id;
-    card.title = `${it.base_model || '未分類'} / ${it.kind_label}\n${it.root_label}/${it.name}\n${fmtBytes(it.total_size)}`;
+    card.title = `${it.base_model || t('modelsMgr.uncategorized')} / ${it.kind_label}\n${it.root_label}/${it.name}\n${fmtBytes(it.total_size)}`;
 
     if (it.preview) {
       const im = el('img');
@@ -434,13 +435,13 @@ function renderGrid() {
     if (it.base_model) {
       tb.append(el('span', 'kb ' + (it.base_source === 'manual' ? 'manual' : 'base'), it.base_model));
     } else if (it.kind === 'ckpt' || it.kind === 'lora') {
-      tb.append(el('span', 'kb warn', '未分類'));
+      tb.append(el('span', 'kb warn', t('modelsMgr.uncategorized')));
     }
     if (!it.has_info && (it.kind === 'ckpt' || it.kind === 'lora')) {
-      tb.append(el('span', 'kb warn', '情報なし'));
+      tb.append(el('span', 'kb warn', t('modelsMgr.noInfo2')));
     }
     if (hasRefs(it)) {
-      tb.append(el('span', 'kb ref', '参照'));
+      tb.append(el('span', 'kb ref', t('modelsMgr.inUse')));
     }
     card.append(tb);
 
@@ -451,7 +452,7 @@ function renderGrid() {
     const cap = el('div', 'cap');
     cap.append(el('div', 'nm', it.info?.model_name || stemOf(it.name)));
     const sub = el('div', 'sub');
-    sub.append(el('span', null, it.folder || it.root_label || '直下'), el('span', null, fmtBytes(it.total_size)));
+    sub.append(el('span', null, it.folder || it.root_label || t('modelsMgr.topLevel')), el('span', null, fmtBytes(it.total_size)));
     cap.append(sub);
     card.append(cap);
 
@@ -481,7 +482,7 @@ function updateSelBar() {
   const n = mm.checked.size;
   let bytes = 0;
   for (const id of mm.checked) bytes += itemById(id)?.total_size || 0;
-  $('mmSelCnt').textContent = n ? `${n}件選択（${fmtBytes(bytes)}）` : '0件選択';
+  $('mmSelCnt').textContent = n ? t('modelsMgr.selected', {n, bytes: fmtBytes(bytes)}) : t('modelsMgr.n0Selected');
   $('mmSelDel').disabled = n === 0;
   $('mmBulkBaseGo').disabled = n === 0;
 }
@@ -500,23 +501,23 @@ function renderSide() {
   const it = itemById(mm.selId);
   if (!it) {
     const empty = el('div', 'mmr-empty');
-    empty.append(el('b', null, 'モデル管理台帳'));
+    empty.append(el('b', null, t('modelsMgr.modelRegistry')));
     const stats = el('div', 'mmr-stats');
     const totalB = mm.items.reduce((a, b) => a + (b.total_size || 0), 0);
     const uncls = mm.items.filter(x => !x.base_model && (x.kind === 'ckpt' || x.kind === 'lora')).length;
     const noInfo = mm.items.filter(x => !x.has_info && (x.kind === 'ckpt' || x.kind === 'lora')).length;
     for (const [val, lbl] of [
-      [String(mm.items.length), '台帳登録モデル数'],
-      [fmtBytes(totalB), '合計ディスク容量'],
-      [String(uncls), 'ベース未分類'],
-      [String(noInfo), '情報なし'],
+      [String(mm.items.length), t('modelsMgr.modelsRegistry')],
+      [fmtBytes(totalB), t('modelsMgr.totalDiskUsage')],
+      [String(uncls), t('modelsMgr.noBaseModel2')],
+      [String(noInfo), t('modelsMgr.noInfo2')],
     ]) {
       const st = el('div', 'mmr-stat');
       st.append(el('b', null, val), el('small', null, lbl));
       stats.append(st);
     }
     empty.append(stats);
-    const addBtn = el('button', 'go', '＋ Civitai からモデルを追加');
+    const addBtn = el('button', 'go', t('modelsMgr.addModelCivitai'));
     addBtn.type = 'button';
     addBtn.onclick = () => setModelsSub('dl');
     empty.append(addBtn);
@@ -530,11 +531,11 @@ function renderSide() {
     const im = el('img');
     im.alt = '';
     im.src = thumbSrc(it);
-    im.title = 'クリックで拡大';
+    im.title = t('modelsMgr.clickEnlarge');
     im.onclick = () => openLb(im.src);
     pv.append(im);
   } else {
-    pv.append(el('span', 'ph', 'プレビュー画像がありません'));
+    pv.append(el('span', 'ph', t('modelsMgr.noPreviewImages')));
   }
   S.append(pv);
 
@@ -544,10 +545,10 @@ function renderSide() {
   head.append(el('div', 'path', `${it.root_label}/${it.name}`));
   const badges = el('div', 'mmr-badges');
   badges.append(el('span', 'mmr-b', KIND_FULL[it.kind] || it.kind));
-  const [srcLbl, srcCls] = SOURCE_META[it.base_source] || ['未分類', 'warn'];
-  badges.append(el('span', 'mmr-b ' + srcCls, it.base_model ? `${it.base_model}（${srcLbl}）` : 'ベース未分類'));
+  const [srcLbl, srcCls] = SOURCE_META[it.base_source] || [t('modelsMgr.uncategorized'), 'warn'];
+  badges.append(el('span', 'mmr-b ' + srcCls, it.base_model ? t('modelsMgr.text2', {base_model: it.base_model, srcLbl}) : t('modelsMgr.noBaseModel2')));
   if (it.info?.version_name) badges.append(el('span', 'mmr-b', it.info.version_name));
-  badges.append(el('span', 'mmr-b ' + (it.has_info ? 'ok' : 'warn'), it.has_info ? '情報あり' : '情報なし'));
+  badges.append(el('span', 'mmr-b ' + (it.has_info ? 'ok' : 'warn'), it.has_info ? t('modelsMgr.hasInfo') : t('modelsMgr.noInfo2')));
   badges.append(el('span', 'mmr-b', fmtBytes(it.total_size)));
   head.append(badges);
   S.append(head);
@@ -557,15 +558,15 @@ function renderSide() {
   if (it.kind === 'ckpt' || it.kind === 'lora') {
     const isLoraActive = it.kind === 'lora' && loraTags()[stemOf(it.name).toLowerCase()] !== undefined;
     const useBtn = el('button', 'go', it.kind === 'lora'
-      ? (isLoraActive ? 'プロンプトから外す' : 'スタジオへ挿入')
-      : 'スタジオで使う');
+      ? (isLoraActive ? t('modelsMgr.removePrompt') : t('modelsMgr.insertIntoStudio'))
+      : t('modelsMgr.useStudio'));
     useBtn.type = 'button';
     useBtn.onclick = async () => {
       const targetProf = it.profiles?.includes(appState.curProfile) ? appState.curProfile : (it.profiles?.[0] || it.profile);
       if (targetProf && targetProf !== appState.curProfile) await switchProfile(targetProf);
       if (it.kind === 'lora') {
         toggleLora(it.name);
-        toast(isLoraActive ? 'プロンプトから外しました' : `スタジオのプロンプトに <lora:${stemOf(it.name)}:1> を追加しました`, 1800);
+        toast(isLoraActive ? t('modelsMgr.removedPrompt') : t('modelsMgr.addedLora1StudioPrompt', {name: stemOf(it.name)}), 1800);
       } else {
         browsers.ckpt.click(it);
       }
@@ -573,9 +574,9 @@ function renderSide() {
     };
     acts.append(useBtn);
 
-    const detBtn = el('button', null, 'サンプル・詳細');
+    const detBtn = el('button', null, t('modelsMgr.samplesDetails'));
     detBtn.type = 'button';
-    detBtn.title = 'Civitai のサンプル画像・ギャラリー・辞書登録を開く';
+    detBtn.title = t('modelsMgr.openCivitaiSamplesGalleryDictionary');
     detBtn.onclick = async () => {
       const targetProf = it.profiles?.includes(appState.curProfile) ? appState.curProfile : (it.profiles?.[0] || it.profile);
       if (targetProf && targetProf !== appState.curProfile) await switchProfile(targetProf);
@@ -593,21 +594,21 @@ function renderSide() {
     a.append(cb);
     acts.append(a);
   }
-  const revBtn = el('button', null, '📂 フォルダ');
+  const revBtn = el('button', null, t('modelsMgr.folder'));
   revBtn.type = 'button';
-  revBtn.title = 'エクスプローラーでファイルを表示';
+  revBtn.title = t('modelsMgr.showFileExplorer');
   revBtn.onclick = async () => {
     const r = await postJSON('/api/models/manage/reveal', { id: it.id });
-    if (!r.ok) toast('フォルダを開けませんでした', 2500);
+    if (!r.ok) toast(t('modelsMgr.couldnTOpenFolder'), 2500);
   };
   acts.append(revBtn);
   S.append(acts);
 
   // 台帳・分類カード（ベースモデル手動確定＆メモ）
   const regCard = el('div', 'mmr-card');
-  const regH = el('h3', null, '分類');
+  const regH = el('h3', null, t('common.category'));
   if (it.base_source === 'manual') {
-    const resetBtn = el('button', 'ghost', '自動判定に戻す');
+    const resetBtn = el('button', 'ghost', t('modelsMgr.resetAuto'));
     resetBtn.type = 'button';
     resetBtn.onclick = () => saveEntryPatch(it, { reset_base: true });
     regH.append(resetBtn);
@@ -617,13 +618,13 @@ function renderSide() {
   const bmRow = el('div', 'mmr-reg-row');
   const bmIn = el('input');
   bmIn.setAttribute('list', 'mmBaseList');
-  bmIn.placeholder = 'ベースモデル（例: QwenImage, Anima, SDXL…）';
+  bmIn.placeholder = t('modelsMgr.baseModelEGQwenImage');
   bmIn.value = it.base_model || '';
   bmIn.spellcheck = false;
-  const bmSave = el('button', 'go', '保存');
+  const bmSave = el('button', 'go', t('common.save'));
   bmSave.type = 'button';
   const memoTa = el('textarea', 'mmr-memo');
-  memoTa.placeholder = 'メモ';
+  memoTa.placeholder = t('common.note');
   memoTa.value = it.memo || '';
 
   const doSaveMeta = () => saveEntryPatch(it, { base_model: bmIn.value, memo: memoTa.value });
@@ -636,25 +637,25 @@ function renderSide() {
   // 辞書・プリセット参照警告（LoRA）
   if (hasRefs(it)) {
     const rc = el('div', 'mmr-card');
-    rc.append(el('h3', null, '辞書・プリセットからの参照'));
+    rc.append(el('h3', null, t('modelsMgr.usedDictionaryPresets2')));
     const chips = el('div', 'mmr-refs');
     for (const d of it.refs.dict || []) chips.append(el('span', 'mmr-refchip', d));
-    for (const p of it.refs.presets || []) chips.append(el('span', 'mmr-refchip pr', 'プリセット: ' + p));
+    for (const p of it.refs.presets || []) chips.append(el('span', 'mmr-refchip pr', t('modelsMgr.preset') + p));
     rc.append(chips);
     S.append(rc);
   }
 
   // Civitai 情報補完カード
   const ec = el('div', 'mmr-card');
-  ec.append(el('h3', null, 'Civitai 情報補完'));
+  ec.append(el('h3', null, t('modelsMgr.civitaiInfo')));
   const busy = mm.enrichBusy === it.id || mm.batch.running;
   const ebtns = el('div', 'mmr-enrich-btns');
-  const autoBtn = el('button', it.has_info ? '' : 'go', busy && mm.enrichBusy === it.id ? '照会中…' : (it.has_cm_info ? 'ハッシュで再取得' : 'ハッシュで自動補完'));
+  const autoBtn = el('button', it.has_info ? '' : 'go', busy && mm.enrichBusy === it.id ? t('modelsMgr.lookingUp') : (it.has_cm_info ? t('modelsMgr.refetchHash') : t('modelsMgr.fetchHash')));
   autoBtn.type = 'button';
   autoBtn.disabled = busy;
   autoBtn.onclick = () => runEnrich(it, 'auto');
 
-  const pvBtn = el('button', null, it.has_preview ? 'プレビュー再取得' : 'プレビューのみ取得');
+  const pvBtn = el('button', null, it.has_preview ? t('modelsMgr.refetchPreview') : t('modelsMgr.fetchPreviewOnly'));
   pvBtn.type = 'button';
   pvBtn.disabled = busy;
   pvBtn.onclick = () => runEnrich(it, 'preview_only');
@@ -664,15 +665,15 @@ function renderSide() {
 
   const refRow = el('div', 'mmr-ref-row');
   const refIn = el('input');
-  refIn.placeholder = 'URL または モデルID で手動紐付け';
+  refIn.placeholder = t('modelsMgr.linkManuallyURLModelID');
   refIn.spellcheck = false;
   refIn.disabled = busy;
-  const refGo = el('button', null, '紐付け');
+  const refGo = el('button', null, t('modelsMgr.link'));
   refGo.type = 'button';
   refGo.disabled = busy;
   const doRef = () => {
     const v = refIn.value.trim();
-    if (!v) { toast('Civitai の URL または モデルID を入力してください'); refIn.focus(); return; }
+    if (!v) { toast(t('modelsMgr.enterCivitaiURLModelID')); refIn.focus(); return; }
     runEnrich(it, 'ref', v);
   };
   refGo.onclick = doRef;
@@ -688,18 +689,18 @@ function renderSide() {
   const tw = it.info?.trained_words || [];
   if (tw.length) {
     const tc = el('div', 'mmr-card');
-    const h = el('h3', null, 'トリガーワード');
-    const allBtn = el('button', 'ghost', 'まとめて追加');
+    const h = el('h3', null, t('modelsMgr.triggerWords'));
+    const allBtn = el('button', 'ghost', t('modelsMgr.addAll'));
     allBtn.type = 'button';
     allBtn.onclick = () => addToPrompt(tw.join(', '));
     h.append(allBtn);
     tc.append(h);
     const box = el('div', 'tags');
     for (const w of tw) {
-      const t = el('span', 'tag', w);
-      t.title = 'クリックでスタジオのプロンプトへ追加';
-      t.onclick = () => addToPrompt(w);
-      box.append(t);
+      const tx = el('span', 'tag', w);
+      tx.title = t('modelsMgr.clickAddStudioPrompt');
+      tx.onclick = () => addToPrompt(w);
+      box.append(tx);
     }
     tc.append(box);
     S.append(tc);
@@ -715,18 +716,18 @@ function renderSide() {
 
   // ファイル情報・付随ファイル一覧
   const fc = el('div', 'mmr-card');
-  fc.append(el('h3', null, `ファイル構成（計 ${1 + (it.sidecars?.length || 0)} ファイル）`));
+  fc.append(el('h3', null, t('modelsMgr.filesTotal', {n: 1 + (it.sidecars?.length || 0)})));
   const fl = el('div', 'mmr-files');
   const mainRow = el('div');
   mainRow.append(el('span', null, it.filename), el('small', null, fmtBytes(it.size)));
   fl.append(mainRow);
   for (const sc of it.sidecars || []) {
     const r = el('div');
-    r.append(el('span', null, sc.split('/').pop()), el('small', null, '付随'));
+    r.append(el('span', null, sc.split('/').pop()), el('small', null, t('modelsMgr.sidecar')));
     fl.append(r);
   }
   const mtRow = el('div');
-  mtRow.append(el('small', null, '更新日時'), el('small', null, fmtDateTime(it.mtime)));
+  mtRow.append(el('small', null, t('modelsMgr.modified')), el('small', null, fmtDateTime(it.mtime)));
   fl.append(mtRow);
   if (it.sha256) {
     const shRow = el('div');
@@ -739,8 +740,8 @@ function renderSide() {
 
   // 危険操作：削除（確認ダイアログ必須）
   const dc = el('div', 'mmr-card mmr-danger');
-  dc.append(el('h3', null, '削除'));
-  const delBtn = el('button', 'danger', `このモデルを削除（${fmtBytes(it.total_size)}）`);
+  dc.append(el('h3', null, t('common.delete')));
+  const delBtn = el('button', 'danger', t('modelsMgr.deleteModel', {total_size: fmtBytes(it.total_size)}));
   delBtn.type = 'button';
   delBtn.disabled = busy;
   delBtn.onclick = () => confirmAndDelete([it]);
@@ -760,9 +761,9 @@ async function saveEntryPatch(it, patch) {
     applyUpdatedItem(it, j.item);
     updateBaseDatalist();
     renderAll();
-    toast(patch.reset_base ? '自動判定に戻しました' : '台帳に保存しました', 1600);
+    toast(patch.reset_base ? t('modelsMgr.resetAuto2') : t('modelsMgr.savedRegistry'), 1600);
   } catch (e) {
-    toast('保存できませんでした: ' + e.message, 4000);
+    toast(t('modelsMgr.couldnTSave') + e.message, 4000);
   }
 }
 
@@ -772,9 +773,9 @@ async function runBulkBase() {
   const val = $('mmBulkBase').value.trim();
   if (!val) {
     const ok = await askConfirm({
-      title: 'ベースモデルを未分類に戻す',
-      message: `選択中の ${ids.length} 件のベースモデルを空（未分類）に戻しますか？`,
-      okLabel: '未分類に戻す',
+      title: t('modelsMgr.clearBaseModel'),
+      message: t('modelsMgr.clearBaseModelSelectedModels', {n: ids.length}),
+      okLabel: t('modelsMgr.clear'),
     });
     if (!ok) return;
   }
@@ -788,9 +789,9 @@ async function runBulkBase() {
     }
     updateBaseDatalist();
     renderAll();
-    toast(val ? `${j.count} 件を「${val}」に設定しました` : `${j.count} 件を未分類に戻しました`, 2400);
+    toast(val ? t('modelsMgr.setTo', {count: j.count, val}) : t('modelsMgr.cleared', {count: j.count}), 2400);
   } catch (e) {
-    toast('一括設定できませんでした: ' + e.message, 4000);
+    toast(t('modelsMgr.couldnTSet') + e.message, 4000);
   }
 }
 
@@ -809,16 +810,16 @@ async function loadSideDetail(it, slot) {
 
   const tr = d.training || {};
   const kv = [
-    ['学習モデル', tr.sd_model_name],
-    ['ベース系統', tr.base_model_version],
-    ['解像度', tr.resolution],
-    ['エポック', tr.epochs],
-    ['学習枚数', tr.images],
+    [t('modelsMgr.trainedOn'), tr.sd_model_name],
+    [t('modelsMgr.baseFamily'), tr.base_model_version],
+    [t('modelsMgr.resolution'), tr.resolution],
+    [t('modelsMgr.epochs'), tr.epochs],
+    [t('modelsMgr.trainingImages'), tr.images],
     ['dim / alpha', tr.network_dim ? `${tr.network_dim} / ${tr.network_alpha ?? '-'}` : null],
   ].filter(([, v]) => v);
   if (kv.length) {
     const c = el('div', 'mmr-card');
-    c.append(el('h3', null, '学習情報'));
+    c.append(el('h3', null, t('modelsMgr.trainingInfo')));
     const dl = el('dl', 'kv');
     for (const [k, v] of kv) dl.append(el('dt', null, k), el('dd', null, String(v)));
     c.append(dl);
@@ -826,13 +827,13 @@ async function loadSideDetail(it, slot) {
   }
   if (tr.tags?.length) {
     const c = el('div', 'mmr-card');
-    c.append(el('h3', null, `学習タグ（上位 ${Math.min(24, tr.tags.length)} / ${tr.tags.length}）`));
+    c.append(el('h3', null, t('modelsMgr.trainingTagsTop', {n: Math.min(24, tr.tags.length), n2: tr.tags.length})));
     const box = el('div', 'tags');
-    for (const [t, n] of tr.tags.slice(0, 24)) {
-      const b = el('span', 'tag', t);
+    for (const [tx, n] of tr.tags.slice(0, 24)) {
+      const b = el('span', 'tag', tx);
       if (n) b.append(el('small', null, String(n)));
-      b.title = 'クリックでスタジオのプロンプトへ追加';
-      b.onclick = () => addToPrompt(t);
+      b.title = t('modelsMgr.clickAddStudioPrompt');
+      b.onclick = () => addToPrompt(tx);
       box.append(b);
     }
     c.append(box);
@@ -840,7 +841,7 @@ async function loadSideDetail(it, slot) {
   }
   if (d.info?.tags?.length) {
     const c = el('div', 'mmr-card');
-    c.append(el('h3', null, 'Civitai タグ'));
+    c.append(el('h3', null, t('modelsMgr.civitaiTags')));
     c.append(el('div', 'hint', d.info.tags.join(', ')));
     slot.append(c);
   }
@@ -851,24 +852,26 @@ async function runEnrich(it, mode, ref = '') {
   let overwrite = false;
   if (mode === 'preview_only' && it.has_preview) {
     const ok = await askConfirm({
-      title: 'プレビュー画像を上書き',
-      message: `「${it.filename}」には既にプレビュー画像があります。\nCivitai / CivArchive から再取得して上書きしますか？\nこの操作は元に戻せません。`,
-      okLabel: '上書きして取得',
+      title: t('modelsMgr.overwritePreview'),
+      message: t('modelsMgr.alreadyHasPreviewImageRefetch', {filename: it.filename}),
+      okLabel: t('modelsMgr.overwrite'),
     });
     if (!ok) return;
     overwrite = true;
   } else if (mode !== 'preview_only' && it.has_cm_info) {
     const ok = await askConfirm({
-      title: '情報ファイルを上書き',
-      message: `「${it.filename}」には既に .cm-info.json があります。\n${mode === 'ref' ? '指定した URL / ID の情報で' : 'ハッシュ照合の結果で'}上書きしますか？\n（プレビュー画像も同時に更新されます。この操作は元に戻せません）`,
-      okLabel: '上書きして取得',
+      title: t('modelsMgr.overwriteInfoFile'),
+      message: mode === 'ref'
+        ? t('modelsMgr.alreadyHasCmInfoJson', {name: it.filename})
+        : t('modelsMgr.alreadyHasCmInfoJsonOverwriteHashLookup', {name: it.filename}),
+      okLabel: t('modelsMgr.overwrite'),
     });
     if (!ok) return;
     overwrite = true;
   }
 
   mm.enrichBusy = it.id;
-  mm.lastStatus.set(it.id, { cls: '', text: mode === 'ref' ? 'Civitai から情報を取得中…' : 'Civitai / CivArchive へ照会中…' });
+  mm.lastStatus.set(it.id, { cls: '', text: mode === 'ref' ? t('modelsMgr.fetchingInfoCivitai') : t('modelsMgr.lookingUpCivitaiCivArchive') });
   renderSide();
   try {
     const r = await postJSON('/api/models/manage/enrich', { id: it.id, mode, ref, overwrite });
@@ -877,14 +880,14 @@ async function runEnrich(it, mode, ref = '') {
     applyUpdatedItem(it, j.item);
     updateBaseDatalist();
     const msg = mode === 'preview_only'
-      ? `${j.source} からプレビュー画像を処理しました（${j.preview_status}）`
-      : `${j.source} から情報を補完しました（プレビュー: ${j.preview_status}）`;
+      ? t('modelsMgr.previewFrom', {source: j.source, preview_status: j.preview_status})
+      : t('modelsMgr.infoFetchedPreview', {source: j.source, preview_status: j.preview_status});
     mm.lastStatus.set(it.id, { cls: 'ok', text: msg });
     toast(msg, 3000);
     await syncStudioLists(new Set([it.kind]), new Set(it.profiles || [it.profile]));
   } catch (e) {
     mm.lastStatus.set(it.id, { cls: 'err', text: e.message });
-    toast('補完できませんでした: ' + e.message, 4500);
+    toast(t('modelsMgr.couldnTFetchInfo') + e.message, 4500);
   } finally {
     mm.enrichBusy = null;
     renderAll();
@@ -906,13 +909,13 @@ async function runBatchEnrich() {
     it => !it.has_info && !it.has_cm_info && (it.kind === 'ckpt' || it.kind === 'lora')
   );
   if (!targets.length) {
-    toast('情報未取得のモデルはありません', 2000);
+    toast(t('modelsMgr.everyModelAlreadyHasInfo'), 2000);
     return;
   }
   const ok = await askConfirm({
-    title: '未取得モデルを一括補完',
-    message: `情報ファイル（.cm-info.json）がない ${targets.length} 件のモデルについて、Civitai / CivArchive から情報とプレビュー画像を順番に取得し、台帳へ反映します。\n\n※ 既存ファイルや手動確定した分類は上書きしません。途中で中断できます。`,
-    okLabel: `${targets.length}件を補完開始`,
+    title: t('modelsMgr.fetchInfoModelsWithout'),
+    message: t('modelsMgr.fetchInfoPreviewImagesCivitai', {n: targets.length}),
+    okLabel: t('modelsMgr.fetch', {n: targets.length}),
   });
   if (!ok) return;
 
@@ -932,7 +935,7 @@ async function runBatchEnrich() {
       const j = await r.json();
       if (!r.ok) throw new Error(j.detail || r.statusText);
       applyUpdatedItem(it, j.item);
-      mm.lastStatus.set(it.id, { cls: 'ok', text: `${j.source} から一括補完（プレビュー: ${j.preview_status}）` });
+      mm.lastStatus.set(it.id, { cls: 'ok', text: t('modelsMgr.fetchedPreview', {source: j.source, preview_status: j.preview_status}) });
       mm.batch.ok++;
       touchedKinds.add(it.kind);
       for (const p of it.profiles || [it.profile]) touchedProfiles.add(p);
@@ -956,17 +959,17 @@ async function runBatchEnrich() {
   renderAll();
   if (okCnt > 0) await syncStudioLists(touchedKinds, touchedProfiles);
   toast(
-    `${stopped ? '一括補完を中断しました' : '一括補完が完了しました'}（成功 ${okCnt} 件 / 未一致・失敗 ${failCnt} 件）`,
+    (stopped ? t('modelsMgr.fetchingStopped') : t('modelsMgr.fetchingFinished')) + t('modelsMgr.succeededUnmatchedFailed', {ok: okCnt, fail: failCnt}),
     4500
   );
 }
 
 function updateBatchUI() {
   const b = mm.batch;
-  $('mmBatchTitle').textContent = b.stop ? '中断処理中…' : 'Civitai / CivArchive 情報を一括補完中…';
-  $('mmBatchStat').textContent = `${b.done} / ${b.total}（成功 ${b.ok} · 失敗 ${b.fail}）`;
+  $('mmBatchTitle').textContent = b.stop ? t('modelsMgr.stopping') : t('modelsMgr.fetchingInfoCivitaiCivArchive');
+  $('mmBatchStat').textContent = t('modelsMgr.okFailed', {done: b.done, total: b.total, ok: b.ok, fail: b.fail});
   $('mmBatchFill').style.width = (b.total ? Math.round((b.done / b.total) * 100) : 0) + '%';
-  $('mmBatchCur').textContent = b.cur ? `処理中: ${b.cur}` : '';
+  $('mmBatchCur').textContent = b.cur ? t('modelsMgr.processing', {cur: b.cur}) : '';
   $('mmBatchStop').disabled = b.stop;
 }
 
@@ -980,37 +983,37 @@ async function confirmAndDelete(targets) {
   for (const it of targets) {
     if (!hasRefs(it)) continue;
     const parts = [];
-    if (it.refs.dict?.length) parts.push('辞書 ' + it.refs.dict.join(', '));
-    if (it.refs.presets?.length) parts.push('プリセット ' + it.refs.presets.join(', '));
-    refWarnings.push(`・${it.filename} → ${parts.join(' / ')}`);
+    if (it.refs.dict?.length) parts.push(t('modelsMgr.dictionary') + it.refs.dict.join(', '));
+    if (it.refs.presets?.length) parts.push(t('modelsMgr.preset2') + it.refs.presets.join(', '));
+    refWarnings.push(`- ${it.filename} → ${parts.join(' / ')}`);
   }
 
   const lines = [];
   if (targets.length === 1) {
-    const t = targets[0];
-    lines.push(`「${t.filename}」と付随ファイル（計 ${fileCnt} ファイル / ${fmtBytes(totalBytes)}）を完全に削除しますか？`);
-    lines.push(`場所: ${t.root_label}/${t.name}`);
+    const tx = targets[0];
+    lines.push(t('modelsMgr.permanentlyDeleteSidecarFilesFiles', {filename: tx.filename, fileCnt, totalBytes: fmtBytes(totalBytes)}));
+    lines.push(t('modelsMgr.location', {root_label: tx.root_label, name: tx.name}));
   } else {
-    lines.push(`選択した ${targets.length} 件のモデル（付随ファイル込み計 ${fileCnt} ファイル / ${fmtBytes(totalBytes)}）を完全に削除しますか？`);
-    const preview = targets.slice(0, 5).map(t => '・' + t.filename);
-    if (targets.length > 5) preview.push(`…ほか ${targets.length - 5} 件`);
+    lines.push(t('modelsMgr.permanentlyDeleteSelectedModelsFiles', {n: targets.length, fileCnt, totalBytes: fmtBytes(totalBytes)}));
+    const preview = targets.slice(0, 5).map(tx => t('modelsMgr.text3') + tx.filename);
+    if (targets.length > 5) preview.push(t('modelsMgr.andMore', {n: targets.length - 5}));
     lines.push('\n' + preview.join('\n'));
   }
   if (refWarnings.length) {
-    lines.push('\n⚠ 以下の辞書・プリセットから参照されています：\n' + refWarnings.slice(0, 5).join('\n') + (refWarnings.length > 5 ? `\n…ほか ${refWarnings.length - 5} 件` : ''));
+    lines.push(t('modelsMgr.usedTheseDictionaryEntriesPresets') + refWarnings.slice(0, 5).join('\n') + (refWarnings.length > 5 ? t('modelsMgr.andMore2', {n: refWarnings.length - 5}) : ''));
   }
-  lines.push('\nこの操作は元に戻せません。');
+  lines.push(t('modelsMgr.canTUndone'));
 
   const ok = await askConfirm({
-    title: targets.length === 1 ? 'モデルを削除' : `${targets.length} 件のモデルを削除`,
+    title: targets.length === 1 ? t('modelsMgr.deleteModel2') : t('modelsMgr.deleteModels', {n: targets.length}),
     message: lines.join('\n'),
-    okLabel: targets.length === 1 ? '削除する' : `${targets.length}件を削除する`,
+    okLabel: targets.length === 1 ? t('common.deleteAction') : t('modelsMgr.delete', {n: targets.length}),
   });
   if (!ok) return;
 
   try {
     const r = await postJSON('/api/models/manage/delete', {
-      ids: targets.map(t => t.id),
+      ids: targets.map(tx => tx.id),
       include_sidecars: true,
     });
     const j = await r.json();
@@ -1019,14 +1022,14 @@ async function confirmAndDelete(targets) {
     const delIds = new Set((j.deleted || []).map(d => d.id));
     const touchedKinds = new Set();
     const touchedProfiles = new Set();
-    for (const t of targets) {
-      if (delIds.has(t.id)) {
-        touchedKinds.add(t.kind);
-        for (const p of t.profiles || [t.profile]) touchedProfiles.add(p);
-        mm.checked.delete(t.id);
-        mm.detailCache.delete(t.id);
-        mm.lastStatus.delete(t.id);
-        if (mm.selId === t.id) mm.selId = null;
+    for (const tx of targets) {
+      if (delIds.has(tx.id)) {
+        touchedKinds.add(tx.kind);
+        for (const p of tx.profiles || [tx.profile]) touchedProfiles.add(p);
+        mm.checked.delete(tx.id);
+        mm.detailCache.delete(tx.id);
+        mm.lastStatus.delete(tx.id);
+        if (mm.selId === tx.id) mm.selId = null;
       }
     }
     mm.items = mm.items.filter(it => !delIds.has(it.id));
@@ -1034,13 +1037,13 @@ async function confirmAndDelete(targets) {
 
     if (j.deleted?.length) {
       await syncStudioLists(touchedKinds, touchedProfiles);
-      toast(`${j.deleted.length} 件のモデルを削除しました（${fmtBytes(j.freed_bytes)} 解放）`, 3500);
+      toast(t('modelsMgr.deletedModelsFreed', {n: j.deleted.length, freed_bytes: fmtBytes(j.freed_bytes)}), 3500);
     }
     if (j.errors?.length) {
-      toast('一部削除できませんでした: ' + j.errors[0], 5500);
+      toast(t('modelsMgr.someCouldnTDeleted') + j.errors[0], 5500);
     }
   } catch (e) {
-    toast('削除できませんでした: ' + e.message, 5000);
+    toast(t('modelsMgr.couldnTDelete') + e.message, 5000);
   }
 }
 

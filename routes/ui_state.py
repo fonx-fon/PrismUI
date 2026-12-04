@@ -9,8 +9,10 @@ import re
 
 from fastapi import APIRouter, HTTPException, Request
 
+import i18n
 from settings import UI_STATE_PATH
 from util import atomic_write_json
+from i18n import tr
 
 router = APIRouter()
 
@@ -40,20 +42,20 @@ async def update_ui_state(request: Request):
     画面を閉じる直前の送信（navigator.sendBeacon）でも使うので POST で受ける"""
     raw = await request.body()
     if len(raw) > MAX_BODY:
-        raise HTTPException(413, "画面の状態が大きすぎます")
+        raise HTTPException(413, tr("server.uiState.uiStateTooLarge"))
     try:
         body = json.loads(raw or b"{}")
     except ValueError:
-        raise HTTPException(400, "画面の状態を読み取れませんでした")
+        raise HTTPException(400, tr("server.uiState.couldNotReadUIState"))
     if not isinstance(body, dict):
-        raise HTTPException(400, "画面の状態の形式が正しくありません")
+        raise HTTPException(400, tr("server.uiState.uiStateHasInvalidFormat"))
     sets = body.get("set") or {}
     dels = body.get("delete") or []
     if not isinstance(sets, dict) or not isinstance(dels, list):
-        raise HTTPException(400, "画面の状態の形式が正しくありません")
+        raise HTTPException(400, tr("server.uiState.uiStateHasInvalidFormat"))
     bad = [k for k in [*sets, *dels] if not isinstance(k, str) or not KEY_RE.match(k)]
     if bad:
-        raise HTTPException(400, f"保存できないキーです: {bad[0]!r}")
+        raise HTTPException(400, tr("server.uiState.keyCanTSaved", name=repr(bad[0])))
 
     # 読み込み〜保存の間に await を挟まないので、同時に届いても混ざらない
     st = _load() or {}
@@ -61,4 +63,5 @@ async def update_ui_state(request: Request):
     for k in dels:
         st.pop(k, None)
     atomic_write_json(UI_STATE_PATH, {"version": 1, "state": st})
+    i18n.set_lang(st.get("lang"))  # サーバーのメッセージの言語も揃える
     return {"ok": True, "count": len(st)}

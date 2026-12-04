@@ -8,6 +8,7 @@ from pydantic import BaseModel
 from services import cleanup_temp_all, gallery, hub, with_ckpt
 from settings import CFG, TEMP_THUMB_DIR, THUMB_DIR, output_root, temp_root
 from util import reveal_in_explorer, safe_image, safe_join, serve_thumb
+from i18n import tr
 
 router = APIRouter()
 
@@ -36,7 +37,7 @@ async def gallery_list(
 async def gallery_item(rel: str, temp: bool = False):
     it = await run_in_threadpool(lambda: gallery.get(rel, is_temp=temp))
     if not it:
-        raise HTTPException(404, "画像が見つかりません")
+        raise HTTPException(404, tr("server.common.imageNotFound"))
     return with_ckpt(it)
 
 
@@ -114,9 +115,9 @@ async def gallery_reveal(req: RevealReq):
     """エクスプローラーで開く（画像を選んだ状態で）"""
     f = safe_join(temp_root() if req.temp else output_root(), req.rel, allow_root=True)
     if not f:
-        raise HTTPException(400, "場所が不正です")
+        raise HTTPException(400, tr("server.common.invalidLocation"))
     if not f.exists():
-        raise HTTPException(404, "見つかりません")
+        raise HTTPException(404, tr("server.common.notFound"))
     reveal_in_explorer(f)
     return {"ok": True}
 
@@ -134,7 +135,7 @@ async def out_thumb(rel: str):
 async def out_file(rel: str):
     f = safe_join(output_root(), rel)
     if not f or not f.is_file():
-        raise HTTPException(404, "画像が見つかりません")
+        raise HTTPException(404, tr("server.common.imageNotFound"))
     return FileResponse(f)
 
 
@@ -151,5 +152,5 @@ async def temp_thumb(rel: str):
 async def temp_file(rel: str):
     f = safe_join(temp_root(), rel)
     if not f or not f.is_file():
-        raise HTTPException(404, "一時画像が見つかりません")
+        raise HTTPException(404, tr("server.images.temporaryImageNotFound"))
     return FileResponse(f, headers={"Cache-Control": "no-cache"})

@@ -1,3 +1,4 @@
+import { t } from '../core/i18n.js';
 import { $, toast } from '../core/dom.js';
 import { A1111_SAMPLER, A1111_SCHED } from '../core/state.js';
 import { applyMeta } from './detail.js';
@@ -27,24 +28,24 @@ async function pngText(buf){
     }else if(type==='iTXt'){
       const z = d.indexOf(0), key = tdL1.decode(d.subarray(0,z)), comp = d[z+1];
       let q = z+3; q = d.indexOf(0,q)+1; q = d.indexOf(0,q)+1;
-      let t = d.subarray(q); if(comp) t = await inflate(t);
-      res[key] = td8.decode(t);
+      let tx = d.subarray(q); if(comp) tx = await inflate(tx);
+      res[key] = td8.decode(tx);
     }else if(type==='IEND') break;
     p += 12 + len;
   }
   return res;
 }
-function userComment(u, t){
-  if(t+8>u.length) return null;
-  const le = u[t]===0x49;
-  const r16 = o => le ? u[t+o]|(u[t+o+1]<<8) : (u[t+o]<<8)|u[t+o+1];
-  const r32 = o => (le ? (u[t+o]|(u[t+o+1]<<8)|(u[t+o+2]<<16)|(u[t+o+3]<<24)) : ((u[t+o]<<24)|(u[t+o+1]<<16)|(u[t+o+2]<<8)|u[t+o+3]))>>>0;
-  const entry = (ifd, tag) => { if(t+ifd+2>u.length) return null; const n = r16(ifd); for(let i=0;i<n;i++){ const e = ifd+2+i*12; if(t+e+12>u.length) return null; if(r16(e)===tag) return {count:r32(e+4), val:r32(e+8)}; } return null; };
+function userComment(u, tx){
+  if(tx+8>u.length) return null;
+  const le = u[tx]===0x49;
+  const r16 = o => le ? u[tx+o]|(u[tx+o+1]<<8) : (u[tx+o]<<8)|u[tx+o+1];
+  const r32 = o => (le ? (u[tx+o]|(u[tx+o+1]<<8)|(u[tx+o+2]<<16)|(u[tx+o+3]<<24)) : ((u[tx+o]<<24)|(u[tx+o+1]<<16)|(u[tx+o+2]<<8)|u[tx+o+3]))>>>0;
+  const entry = (ifd, tag) => { if(tx+ifd+2>u.length) return null; const n = r16(ifd); for(let i=0;i<n;i++){ const e = ifd+2+i*12; if(tx+e+12>u.length) return null; if(r16(e)===tag) return {count:r32(e+4), val:r32(e+8)}; } return null; };
   const ifd0 = r32(4);
   const ex = entry(ifd0, 0x8769); if(!ex) return null;
   const c = entry(ex.val, 0x9286); if(!c) return null;
   const off = c.count>4 ? c.val : null; if(off===null) return null;
-  return u.subarray(t+off, t+off+c.count);
+  return u.subarray(tx+off, tx+off+c.count);
 }
 function exifText(buf){
   const u = new Uint8Array(buf), res = {};
@@ -69,13 +70,13 @@ function exifText(buf){
   }
   return res;
 }
-function parseA1111(t){
-  t = t.trim();
-  const lines = t.split('\n');
+function parseA1111(tx){
+  tx = tx.trim();
+  const lines = tx.split('\n');
   let si = -1;
   for(let i=lines.length-1;i>=0;i--){ if(/^Steps: /.test(lines[i])){ si=i; break; } }
   const settings = si>=0 ? lines.slice(si).join('\n') : '';
-  const body = si>=0 ? lines.slice(0,si).join('\n') : t;
+  const body = si>=0 ? lines.slice(0,si).join('\n') : tx;
   const ni = body.indexOf('Negative prompt:');
   return { pos: (ni>=0 ? body.slice(0,ni) : body).trim(), neg: ni>=0 ? body.slice(ni+16).trim() : '', settings };
 }
@@ -133,7 +134,7 @@ async function extract(buf){
   let meta = {};
   if(u[0]===0x89 && u[1]===0x50) meta = await pngText(buf);
   else meta = exifText(buf);
-  if(meta.parameters) return {src:'A1111系', raw:meta, ...parseA1111(meta.parameters)};
+  if(meta.parameters) return {src:t('studio.pngInfo.a1111Style'), raw:meta, ...parseA1111(meta.parameters)};
   if(meta.prompt || meta.workflow) return {src:'ComfyUI', raw:meta, ...parseComfy(meta.prompt, meta.workflow)};
   if(meta.Comment){
     try{ const c = JSON.parse(meta.Comment); return {src:'NovelAI', pos:c.prompt||meta.Description||'', neg:c.uc||'', settings:['steps','scale','seed','sampler'].filter(k=>c[k]!==undefined).map(k=>k+': '+c[k]).join(', ')}; }catch(e){}
@@ -169,15 +170,15 @@ async function readInfo(file){
   if(!file) return;
   setMode('gen');
   setSubPane('info');
-  $('piOut').hidden = false; $('piDrop').hidden = true; $('piName').textContent = file.name || '貼り付け画像';
-  $('piImg').src = URL.createObjectURL(file); $('piText').textContent = '読み込み中…'; piMeta = null;
+  $('piOut').hidden = false; $('piDrop').hidden = true; $('piName').textContent = file.name || t('studio.pngInfo.pastedImage');
+  $('piImg').src = URL.createObjectURL(file); $('piText').textContent = t('common.loading'); piMeta = null;
   for(const id of ['piUse', 'piAll', 'piCopy']) $(id).disabled = true; $('piTpl').hidden = true;
   try{
     const r = await extract(await file.arrayBuffer());
-    if(!r.src){ $('piSrc').textContent = '情報なし';
-      $('piText').textContent = 'プロンプト情報が見つかりませんでした。' + (r.keys?.length ? `（含まれていたキー: ${r.keys.join(', ')}）` : 'メタデータが消されている可能性があります（SNSやDiscord経由の画像など）。'); return; }
+    if(!r.src){ $('piSrc').textContent = t('studio.pngInfo.noInfo');
+      $('piText').textContent = t('studio.pngInfo.noPromptInformationFound') + (r.keys?.length ? t('studio.pngInfo.keysFound', {keys: r.keys.join(', ')}) : t('studio.pngInfo.metadataMayHaveBeenStripped')); return; }
     $('piSrc').textContent = r.src;
-    if(r.src === 'A1111系'){
+    if(r.src === t('studio.pngInfo.a1111Style')){
       piMeta = {prompt: r.pos, negativePrompt: r.neg, ...parseSettings(r.settings)};
       if(piMeta['CFG scale']) piMeta.cfgScale = piMeta['CFG scale']; if(piMeta.Steps) piMeta.steps = piMeta.Steps;
       if(piMeta.Seed) piMeta.seed = piMeta.Seed; if(piMeta.Sampler) piMeta.sampler = piMeta.Sampler;
@@ -188,13 +189,13 @@ async function readInfo(file){
       $('piText').textContent = [piMeta.prompt, piMeta.negativePrompt && 'Negative prompt: ' + piMeta.negativePrompt,
         [['Steps', piMeta.steps], ['Sampler', A1111_SAMPLER[piMeta.sampler] || piMeta.sampler], ['Schedule type', A1111_SCHED[piMeta['Schedule type']] || piMeta['Schedule type']],
          ['CFG scale', piMeta.cfgScale], ['Seed', piMeta.seed], ['Size', piMeta.Size], ['Model', piMeta.Model]].filter(([, v]) => v !== undefined).map(([k, v]) => `${k}: ${v}`).join(', ')].filter(Boolean).join('\n')
-        + ((!r.pos && r.extra?.length > 1) ? '\n\n（ポジ/ネガを判別できないテキストが複数あります）\n' + r.extra.join('\n---\n') : '');
+        + ((!r.pos && r.extra?.length > 1) ? t('studio.pngInfo.multipleTextsCanTIdentified') + r.extra.join('\n---\n') : '');
     } else {
       piMeta = {prompt: r.pos, negativePrompt: r.neg};
       $('piText').textContent = [r.pos, r.neg && 'Negative prompt: ' + r.neg, r.settings].filter(Boolean).join('\n');
     }
     for(const id of ['piUse', 'piAll', 'piCopy']) $(id).disabled = false;
-  }catch(e){ $('piSrc').textContent = 'エラー'; $('piText').textContent = '読み込みに失敗しました: ' + e.message; }
+  }catch(e){ $('piSrc').textContent = t('studio.pngInfo.error'); $('piText').textContent = t('studio.pngInfo.couldnTLoad') + e.message; }
 }
 const isFileDrag = e => [...(e.dataTransfer?.types || [])].includes('Files');
 
@@ -202,7 +203,7 @@ export function initPngInfo() {
   $('piUse').onclick = () => piMeta && applyMeta(piMeta, false);
   $('piAll').onclick = () => piMeta && applyMeta(piMeta, true);
   $('piTpl').onclick = () => piMeta && applyMeta({...piMeta, prompt: piMeta.Template, negativePrompt: piMeta['Negative Template'] ?? piMeta.negativePrompt}, false);
-  $('piCopy').onclick = () => navigator.clipboard.writeText($('piText').textContent).then(() => toast('コピーしました', 1200));
+  $('piCopy').onclick = () => navigator.clipboard.writeText($('piText').textContent).then(() => toast(t('studio.pngInfo.copied'), 1200));
   $('piPick').onclick = () => $('piFile').click();
   $('piOther').onclick = () => $('piFile').click();
   $('piImg').onclick = () => $('piFile').click();

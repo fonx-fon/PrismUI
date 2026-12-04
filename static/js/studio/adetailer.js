@@ -1,3 +1,4 @@
+import { t } from '../core/i18n.js';
 import { $, el, store, toast } from '../core/dom.js';
 import { syncMaskButtons, updatePipelineUI } from './i2i-canvas.js';
 
@@ -59,15 +60,15 @@ function renderAdModelsSelect(){
   const u = adState.units[adState.activeUnit];
   sel.innerHTML = '';
   if(!adState.models.length){
-    sel.add(new Option('（検出モデルが見つかりません）', ''));
+    sel.add(new Option(t('studio.ad.noDetectionModelsFound'), ''));
   } else {
-    sel.add(new Option('— 選択してください —', ''));
+    sel.add(new Option(t('studio.ad.select'), ''));
     for(const m of adState.models){
       sel.add(new Option(`${m.name} (${m.kind}, ${m.size_mb}MB)`, m.name));
     }
   }
   if(u.model && ![...sel.options].some(o => o.value === u.model)){
-    sel.add(new Option(`${u.model}（未検出）`, u.model));
+    sel.add(new Option(t('studio.ad.notFound', {model: u.model}), u.model));
   }
   sel.value = u.model || '';
 }
@@ -85,7 +86,7 @@ export function renderAdUnit(){
 
   const idx = adState.activeUnit;
   const u = adState.units[idx];
-  $('adUTitle').textContent = '有効';
+  $('adUTitle').textContent = t('common.enabled');
   $('adUEn').checked = !!u.enabled;
   renderAdModelsSelect();
   $('adUPromptMode').value = u.prompt_mode || 'override';
@@ -107,10 +108,10 @@ export function renderAdUnit(){
   const warn = $('adWarn');
   const msgs = [];
   if(adState.runtime && !adState.runtime.available){
-    msgs.push(adState.runtime.error || '検出ライブラリ（ultralytics）が未導入です');
+    msgs.push(adState.runtime.error || t('studio.ad.detectionLibraryUltralyticsIsnT'));
   }
   if(!adState.models.length){
-    msgs.push('検出モデル（.pt / .onnx）が見つかりません。⚙ 設定 → モデル・フォルダ の「After Detailer」欄を確認してください。');
+    msgs.push(t('studio.ad.noDetectionModelsPtOnnx'));
   }
   warn.hidden = msgs.length === 0;
   warn.textContent = msgs.join(' / ');
@@ -195,7 +196,7 @@ export function initAdetailer() {
   }
   $('adEnabled').onchange = e => { adState.enabled = e.target.checked; saveAdState(); renderAdUnit(); };
   $('adKeepBefore').onchange = e => { adState.keep_before = e.target.value; saveAdState(); };
-  $('adRescan').onclick = () => loadAdModels().then(() => toast('検出モデルを再読み込みしました', 1500));
+  $('adRescan').onclick = () => loadAdModels().then(() => toast(t('studio.ad.detectionModelsReloaded'), 1500));
   bindAdUnitField('adUEn', 'enabled', el => el.checked, 'change');
   bindAdUnitField('adUModel', 'model', el => el.value, 'change');
   bindAdUnitField('adUPromptMode', 'prompt_mode', el => el.value, 'change');

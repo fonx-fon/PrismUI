@@ -9,6 +9,7 @@ import detector
 import promptexpand as pexp
 import tagdb
 from util import atomic_write_json
+from i18n import tr
 
 BASE = Path(__file__).parent
 USERDATA_DIR = BASE / "userdata"
@@ -24,7 +25,12 @@ KIND_DIR = {"ckpt": "checkpoint_dir", "lora": "lora_dir", "vae": "vae_dir", "te"
 THUMB_DIR = BASE / ".cache" / "thumbs"
 TEMP_THUMB_DIR = BASE / ".cache" / "thumbs_temp"
 DEFAULT_FORGE = "http://127.0.0.1:7860"
-KIND_LABEL = {"ckpt": "チェックポイント", "lora": "LoRA", "vae": "VAE", "te": "Text Encoder"}
+KIND_LABEL = {
+    "ckpt": "server.models.kindCkpt",
+    "lora": "server.models.kindLora",
+    "vae": "server.models.kindVae",
+    "te": "server.models.kindTe",
+}
 PROFILE_DEFS = {
     "sdxl": {
         "label": "SDXL",
@@ -180,7 +186,7 @@ def active_profile_id() -> str:
 def get_profile(pid: str | None = None) -> tuple[str, dict]:
     key = pid or active_profile_id()
     if key not in CFG["profiles"]:
-        raise HTTPException(400, f"不明なプロファイルです: {key}")
+        raise HTTPException(400, tr("server.common.unknownProfile", name=key))
     return key, CFG["profiles"][key]
 
 

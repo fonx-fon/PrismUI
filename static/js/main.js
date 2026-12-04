@@ -1,4 +1,5 @@
 // エントリポイント：各モジュールの初期化と起動シーケンス
+import './core/i18n.js';  // 最初に読む：画面の固定の文言を訳してから各モジュールが動く
 import { initDom } from './core/dom.js';
 import { initLayoutUi } from './core/layout-ui.js';
 import { initMenus } from './core/menus.js';

@@ -1,3 +1,4 @@
+import { t } from '../core/i18n.js';
 import { $, askConfirm, el, toast } from '../core/dom.js';
 import { appState } from '../core/state.js';
 import { addToPrompt, civModelUrl, isAdult, nsfwOk } from '../studio/detail.js';
@@ -12,11 +13,11 @@ const fmtBytes = b => !b ? '0 B' : b >= 1e9 ? (b / 1e9).toFixed(2) + ' GB' : b >
 const fmtDate = s => { const d = new Date(s || ''); return isNaN(d) ? '—' : d.toLocaleDateString('ja-JP', {year:'numeric', month:'2-digit', day:'2-digit'}); };
 const cvVer = () => cv.model?.versions.find(v => v.id === cv.vid) || cv.model?.versions[0];
 const cvImgs = () => (cvVer()?.images || []).filter(i => i.type === 'image');
-const fileLbl = f => [f.format, f.size, f.fp].filter(Boolean).join(' · ') || (f.type || 'ファイル');
+const fileLbl = f => [f.format, f.size, f.fp].filter(Boolean).join(' · ') || (f.type || t('downloads.file'));
 
 // 保存先の推測はハブ側（organize.py）。プロファイルごとの案が届く
 const cvDest = (v, pid) => v?.dest?.by_profile?.[pid];
-const KIND_LBL = {ckpt: 'チェックポイント', lora: 'LoRA', vae: 'VAE', te: 'Text Encoder'};
+const KIND_LBL = {ckpt: t('downloads.checkpoints'), lora: 'LoRA', vae: 'VAE', te: 'Text Encoder'};
 // ファイルごとの入れ先（同梱の VAE・Text Encoder はそれぞれのフォルダへ。フォルダの推測はモデル本体・LoRA だけ）
 const cvKind = f => f?.kind || cv.model?.kind;
 const cvSubFor = (v, f, pid) => ['ckpt', 'lora'].includes(cvKind(f)) ? (cvDest(v, pid)?.subdir || '') : '';
@@ -30,7 +31,7 @@ function cvPick(vid){
 async function cvFetch(ref){
   const fromArg = ref !== undefined;
   ref = (ref ?? $('cvUrl').value).trim(); if(!ref || cv.busy) return;
-  cv.busy = true; $('cvGo').disabled = true; $('cvGo').textContent = '取得中…'; $('cvErr').hidden = true;
+  cv.busy = true; $('cvGo').disabled = true; $('cvGo').textContent = t('downloads.fetching'); $('cvErr').hidden = true;
   try{
     const r = await fetch('/api/civitai/model?ref=' + encodeURIComponent(ref)); const j = await r.json();
     if(!r.ok) throw new Error(j.detail || r.statusText);
@@ -41,7 +42,7 @@ async function cvFetch(ref){
     if(fromArg || !isModelUrl) $('cvUrl').value = civModelUrl(j.id, hasVid ? j.version_id : null, j.host, j.nsfw);
     cvPick(vid);
   }catch(e){ $('cvErr').textContent = e.message; $('cvErr').hidden = false; }
-  finally{ cv.busy = false; $('cvGo').disabled = false; $('cvGo').textContent = '取得'; cvRender(); }
+  finally{ cv.busy = false; $('cvGo').disabled = false; $('cvGo').textContent = t('downloads.fetch'); cvRender(); }
 }
 export function cvRender(){
   const B = $('cvBody'); B.innerHTML = ''; $('cvClear').hidden = !cv.model;
@@ -62,7 +63,7 @@ export function cvRender(){
   if(m.tags?.length) sub.append(el('span', null, m.tags.slice(0, 6).join(', ')));
   ht.append(sub);
   const act = el('div', 'act'); const a = el('a'); a.target = '_blank'; a.rel = 'noopener'; a.href = civModelUrl(m.id, v?.id, m.host, m.nsfw);
-  const ab = el('button', null, 'Civitaiで開く'); ab.type = 'button'; a.append(ab); act.append(a);
+  const ab = el('button', null, t('downloads.openCivitai')); ab.type = 'button'; a.append(ab); act.append(a);
   head.append(ht, act); B.append(head);
   // バージョン
   if(m.versions.length > 1){
@@ -82,7 +83,7 @@ export function cvRender(){
     im.onclick = () => { if(big.classList.contains('blur')){ big.classList.remove('blur'); return; }
       openLb(cur.url, {list: () => cvImgs().map(i => ({url: i.url})), move: (_h, i) => { cv.img = i; cvRender(); }}); };
     big.append(im); if(imgs.length > 1) big.append(el('span', 'cnt', `${cv.img + 1} / ${imgs.length}`));
-  } else big.append(el('span', 'ph', 'プレビュー画像がありません'));
+  } else big.append(el('span', 'ph', t('downloads.noPreviewImages')));
   pv.append(big);
   if(imgs.length > 1){
     const th = el('div', 'cvthumbs');
@@ -94,80 +95,80 @@ export function cvRender(){
   // 右：情報＋ダウンロード
   const side = el('div', 'cvside');
   const f = v?.files.find(x => x.id === cv.fileId) || v?.files[0];
-  const info = el('div', 'cvcard'); info.append(el('h3', null, '情報'));
+  const info = el('div', 'cvcard'); info.append(el('h3', null, t('downloads.info')));
   const kv = el('dl', 'kv');
-  for(const [k, val] of [['ベースモデル', v?.base_model], ['バージョン', v?.name], ['公開日', fmtDate(v?.published)], ['サイズ', f ? fmtBytes(f.size_kb * 1024) : null],
-                         ['形式', f ? fileLbl(f) : null], ['SHA256', f?.sha256 ? f.sha256.slice(0, 16) + '…' : null]])
+  for(const [k, val] of [[t('downloads.baseModel'), v?.base_model], [t('downloads.version'), v?.name], [t('downloads.published'), fmtDate(v?.published)], [t('downloads.size'), f ? fmtBytes(f.size_kb * 1024) : null],
+                         [t('downloads.format'), f ? fileLbl(f) : null], ['SHA256', f?.sha256 ? f.sha256.slice(0, 16) + '…' : null]])
     if(val) kv.append(el('dt', null, k), el('dd', null, val));
   info.append(kv); side.append(info);
 
-  const dc = el('div', 'cvcard'); dc.append(el('h3', null, 'ダウンロード'));
+  const dc = el('div', 'cvcard'); dc.append(el('h3', null, t('downloads.downloads')));
   const inst = m.installed[v?.id];
-  if(inst){ const ok = el('div', 'cvok'); ok.append('✓ ', el('span', null, '導入済み: ' + inst.join(' / '))); dc.append(ok); }
-  if(v?.early_access) dc.append(el('div', 'cvwarn', '早期アクセス中のバージョンです（購入していないとダウンロードできません）'));
+  if(inst){ const ok = el('div', 'cvok'); ok.append('✓ ', el('span', null, t('downloads.installed') + inst.join(' / '))); dc.append(ok); }
+  if(v?.early_access) dc.append(el('div', 'cvwarn', t('downloads.versionEarlyAccessCanT')));
   if(!m.kind){
-    dc.append(el('div', 'cvwarn', `「${m.type}」は保存先のフォルダがないため、ここからはダウンロードできません（チェックポイント・LoRA・VAE に対応）`));
+    dc.append(el('div', 'cvwarn', t('downloads.hasNoDestinationFolderSo', {type: m.type})));
   } else if(v?.files.length){
     if(v.files.length > 1){
-      const fs = el('div', 'f'); fs.append(el('label', null, 'ファイル'));
-      const sel = el('select'); for(const x of v.files) sel.add(new Option(`${['vae', 'te'].includes(x.kind) ? '[' + KIND_LBL[x.kind] + '] ' : ''}${x.name}（${fileLbl(x)} · ${fmtBytes(x.size_kb * 1024)}）${x.primary ? ' ★' : ''}`, x.id));
+      const fs = el('div', 'f'); fs.append(el('label', null, t('downloads.file')));
+      const sel = el('select'); for(const x of v.files) sel.add(new Option(`${['vae', 'te'].includes(x.kind) ? '[' + KIND_LBL[x.kind] + '] ' : ''}${x.name} (${fileLbl(x)} · ${fmtBytes(x.size_kb * 1024)})${x.primary ? ' ★' : ''}`, x.id));
       sel.value = cv.fileId; sel.onchange = () => { cvSetFile(v, v.files.find(x => x.id === +sel.value)); cvRender(); };
       fs.append(sel); dc.append(fs);
     }
-    if(f && !f.scan_ok) dc.append(el('div', 'cvwarn', '⚠ Civitai のウイルス／ピクルススキャンを通っていないファイルです'));
+    if(f && !f.scan_ok) dc.append(el('div', 'cvwarn', t('downloads.fileHasnTPassedCivitai')));
     // 保存先
-    const pf = el('div', 'f'); pf.append(el('label', null, '保存先'));
+    const pf = el('div', 'f'); pf.append(el('label', null, t('downloads.destination')));
     const seg = el('div', 'seg');
-    for(const p of m.profiles){ const b = el('button', p.id === cv.profile ? 'on' : '', `${p.label}の${KIND_LBL[cvKind(f)] || m.kind_label}`); b.type = 'button';
+    for(const p of m.profiles){ const b = el('button', p.id === cv.profile ? 'on' : '', t('downloads.text', {label: p.label, kind_label: KIND_LBL[cvKind(f)] || m.kind_label})); b.type = 'button';
       b.onclick = () => { cv.profile = p.id; cv.sub = cvSubFor(v, f, p.id); cv.armed = false; cvRender(); }; seg.append(b); }
     pf.append(seg); dc.append(pf);
     const fk = cvKind(f), d = m.dirs[cv.profile]?.[fk] || {};
-    if(fk === 'vae' || fk === 'te') dc.append(el('div', 'hint', `この${KIND_LBL[fk]}はモデルに同梱されているものです。同じものを持っていればダウンロードは要りません`));
-    const sf = el('div', 'f'); sf.append(el('label', null, 'フォルダ'));
-    const si = el('input'); si.value = cv.sub; si.placeholder = '例: Illustrious/Characters'; si.spellcheck = false; si.setAttribute('list', 'cvSubs');
+    if(fk === 'vae' || fk === 'te') dc.append(el('div', 'hint', t('downloads.bundledModelYouDonT', {fk: KIND_LBL[fk]})));
+    const sf = el('div', 'f'); sf.append(el('label', null, t('common.folder')));
+    const si = el('input'); si.value = cv.sub; si.placeholder = t('downloads.eGIllustriousCharacters'); si.spellcheck = false; si.setAttribute('list', 'cvSubs');
     const dlst = el('datalist'); dlst.id = 'cvSubs'; for(const s of d.subdirs || []) dlst.append(new Option(s, s));
     sf.append(si, dlst); dc.append(sf);
     const sg = ['ckpt', 'lora'].includes(fk) ? cvDest(v, cv.profile) : null;
     if(sg){
       const cands = Object.entries(sg.candidates || {});
       if(cands.length > 1){
-        const cb = el('div', 'cvcands'); cb.append(el('span', null, 'カテゴリ:'));
+        const cb = el('div', 'cvcands'); cb.append(el('span', null, t('downloads.category')));
         for(const [c, dir] of cands){ const b = el('button', si.value === dir ? 'on' : '', c); b.type = 'button'; b.title = dir;
           b.onclick = () => { cv.sub = dir; cv.armed = false; cvRender(); }; cb.append(b); }
-        const nb = el('button', si.value === sg.subdir ? 'on' : '', '（なし）'); nb.type = 'button'; nb.title = sg.subdir || '（直下）';
+        const nb = el('button', si.value === sg.subdir ? 'on' : '', t('common.noneParen')); nb.type = 'button'; nb.title = sg.subdir || t('downloads.topLevel');
         nb.onclick = () => { cv.sub = sg.subdir; cv.armed = false; cvRender(); }; cb.append(nb);
         dc.append(cb);
       }
       for(const n of sg.notes || []) dc.append(el('div', 'cvwarn', '⚠ ' + n));
-      const why = [sg.base && `ベース ${sg.base}${sg.sub ? ' / ' + sg.sub : ''}`, sg.category && `カテゴリ ${sg.category}`].filter(Boolean).join(' · ');
-      if(why) dc.append(el('div', 'hint', '推測の根拠: ' + why));
+      const why = [sg.base && t('downloads.base', {base: sg.base + (sg.sub ? ' / ' + sg.sub : '')}), sg.category && t('downloads.category2', {category: sg.category})].filter(Boolean).join(' · ');
+      if(why) dc.append(el('div', 'hint', t('downloads.basedOn') + why));
     }
-    const nf = el('div', 'f'); nf.append(el('label', null, 'ファイル名'));
+    const nf = el('div', 'f'); nf.append(el('label', null, t('downloads.fileName')));
     const ni = el('input'); ni.value = cv.name; ni.spellcheck = false; nf.append(ni); dc.append(nf);
     const dest = el('div', 'cvdest');
     const updDest = () => { const sub = si.value.trim().replace(/[\\/]+/g, '\\').replace(/^\\|\\$/g, ''); dest.innerHTML = '';
-      dest.append((d.root || '（フォルダ未設定）').replace(/[\\/]+/g, '\\').replace(/\\$/, '') + '\\' + (sub ? sub + '\\' : ''), el('b', null, ni.value.trim() || '?')); };
+      dest.append((d.root || t('downloads.folderNotSet')).replace(/[\\/]+/g, '\\').replace(/\\$/, '') + '\\' + (sub ? sub + '\\' : ''), el('b', null, ni.value.trim() || '?')); };
     si.oninput = () => { cv.sub = si.value; cv.armed = false; btn.classList.remove('armed'); btn.textContent = btnText(); updDest(); };
     ni.oninput = () => { cv.name = ni.value; cv.armed = false; btn.classList.remove('armed'); btn.textContent = btnText(); updDest(); };
     dc.append(dest);
-    if(!d.root || !d.ok) dc.append(el('div', 'cvwarn', d.root ? `フォルダが見つかりません: ${d.root}` : '⚙ 設定 → モデル・フォルダ でこのフォルダを設定してください'));
-    if(!m.key_set) dc.append(el('div', 'hint', 'ログインが必要なモデルは ⚙ 設定 → 全般 の Civitai APIキーが要ります'));
-    const btnText = () => cv.armed ? '上書きしてダウンロード' : inst ? 'もう一度ダウンロード' : 'ダウンロード';
+    if(!d.root || !d.ok) dc.append(el('div', 'cvwarn', d.root ? t('downloads.folderNotFound', {root: d.root}) : t('downloads.setFolderSettingsModelsFolders')));
+    if(!m.key_set) dc.append(el('div', 'hint', t('downloads.modelsRequireLoginNeedCivitai')));
+    const btnText = () => cv.armed ? t('downloads.overwriteDownload') : inst ? t('downloads.downloadAgain') : t('downloads.downloads');
     const btn = el('button', 'go' + (cv.armed ? ' armed' : ''), btnText()); btn.type = 'button'; btn.disabled = !d.root || !f;
     btn.onclick = () => cvDownload(v, f, btn);
     updDest(); dc.append(btn);
-  } else dc.append(el('div', 'cvwarn', 'このバージョンにはファイルがありません'));
+  } else dc.append(el('div', 'cvwarn', t('downloads.versionHasNoFiles')));
   side.append(dc);
   if(v?.trained_words?.length){
-    const tw = el('div', 'cvcard'); const all = el('button', 'ghost', 'まとめて追加'); all.type = 'button';
-    all.onclick = () => { addToPrompt(v.trained_words.join(', ')); toast('プロンプトに追加しました', 1500); };
-    const h = el('h3', null, 'トリガーワード'); h.append(all); tw.append(h);
-    const tags = el('div', 'tags'); for(const w of v.trained_words){ const t = el('span', 'tag', w); t.title = 'クリックでプロンプトに追加'; t.onclick = () => { addToPrompt(w); toast('プロンプトに追加しました', 1200); }; tags.append(t); }
+    const tw = el('div', 'cvcard'); const all = el('button', 'ghost', t('downloads.addAll')); all.type = 'button';
+    all.onclick = () => { addToPrompt(v.trained_words.join(', ')); toast(t('downloads.addedPrompt'), 1500); };
+    const h = el('h3', null, t('downloads.triggerWords')); h.append(all); tw.append(h);
+    const tags = el('div', 'tags'); for(const w of v.trained_words){ const tx = el('span', 'tag', w); tx.title = t('downloads.clickAddPrompt'); tx.onclick = () => { addToPrompt(w); toast(t('downloads.addedPrompt'), 1200); }; tags.append(tx); }
     tw.append(tags); side.append(tw);
   }
   grid.append(side); B.append(grid);
-  const desc = [v?.description && v.description.trim() ? '【このバージョン】\n' + v.description.trim() : '', m.description?.trim()].filter(Boolean).join('\n\n');
-  if(desc){ const dd = el('div', 'cvcard'); dd.append(el('h3', null, '説明')); const t = el('div', 'desc', desc); t.style.maxHeight = '420px'; dd.append(t); B.append(dd); }
+  const desc = [v?.description && v.description.trim() ? t('downloads.thisVersion') + v.description.trim() : '', m.description?.trim()].filter(Boolean).join('\n\n');
+  if(desc){ const dd = el('div', 'cvcard'); dd.append(el('h3', null, t('downloads.description'))); const tx = el('div', 'desc', desc); tx.style.maxHeight = '420px'; dd.append(tx); B.append(dd); }
 }
 async function cvDownload(v, f, btn, forceOverwrite = false){
   btn.disabled = true;
@@ -178,63 +179,63 @@ async function cvDownload(v, f, btn, forceOverwrite = false){
     if(r.status === 409 && /もうあります/.test(j.detail || '') && !forceOverwrite){
       btn.disabled = false;
       const ok = await askConfirm({
-        title: '既存ファイルを上書き',
-        message: `${j.detail}\n\n既存のモデルファイルを上書きしてダウンロードしますか？\nこの操作は元に戻せません。`,
-        okLabel: '上書きしてダウンロード',
+        title: t('downloads.overwriteExistingFile'),
+        message: t('downloads.overwriteExistingModelFileDownload', {detail: j.detail}),
+        okLabel: t('downloads.overwriteDownload'),
       });
       if(ok) await cvDownload(v, f, btn, true);
       return;
     }
     if(!r.ok) throw new Error(j.detail || r.statusText);
-    cv.armed = false; dlUpdate(j); toast('ダウンロードを始めました: ' + j.name, 2000);
-  }catch(e){ toast('ダウンロードできません: ' + e.message, 6000); }
+    cv.armed = false; dlUpdate(j); toast(t('downloads.downloadStarted') + j.name, 2000);
+  }catch(e){ toast(t('downloads.canTDownload') + e.message, 6000); }
   finally{ btn.disabled = false; }
 }
 
 // ダウンロード一覧（ハブから WebSocket で進捗が届く）
-const DL_ST = {pending: ['待機中', 'run'], downloading: ['ダウンロード中', 'run'], verifying: ['確認中', 'run'], completed: ['完了', 'ok'], failed: ['失敗', 'ng'], cancelled: ['取り消し', 'ng']};
-const dlActive = t => ['pending', 'downloading', 'verifying'].includes(t.status);
-export function dlUpdate(t){
-  const old = dl.tasks.find(x => x.id === t.id);
-  if(old){ if(old.status !== 'completed' && t.status === 'completed') dlFinished(t); Object.assign(old, t); }
-  else dl.tasks.unshift(t);
+const DL_ST = {pending: [t('downloads.waiting'), 'run'], downloading: [t('downloads.downloading'), 'run'], verifying: [t('downloads.verifying'), 'run'], completed: [t('downloads.done'), 'ok'], failed: [t('downloads.failed'), 'ng'], cancelled: [t('downloads.cancel'), 'ng']};
+const dlActive = tx => ['pending', 'downloading', 'verifying'].includes(tx.status);
+export function dlUpdate(tx){
+  const old = dl.tasks.find(x => x.id === tx.id);
+  if(old){ if(old.status !== 'completed' && tx.status === 'completed') dlFinished(tx); Object.assign(old, tx); }
+  else dl.tasks.unshift(tx);
   dlRender();
 }
-function dlFinished(t){
-  toast('ダウンロードしました: ' + t.name, 3500);
-  if(cv.model && t.version_id){ (cv.model.installed[t.version_id] ||= []).push(t.name); if(!$('dlv').hidden) cvRender(); }
-  if(t.profile === appState.curProfile){ if(t.kind === 'ckpt') loadCheckpoints(); else if(t.kind === 'lora') loadLoras(); else loadComponents(); }
-  window.dispatchEvent(new CustomEvent('hub:models-changed', { detail: t }));
+function dlFinished(tx){
+  toast(t('downloads.downloaded') + tx.name, 3500);
+  if(cv.model && tx.version_id){ (cv.model.installed[tx.version_id] ||= []).push(tx.name); if(!$('dlv').hidden) cvRender(); }
+  if(tx.profile === appState.curProfile){ if(tx.kind === 'ckpt') loadCheckpoints(); else if(tx.kind === 'lora') loadLoras(); else loadComponents(); }
+  window.dispatchEvent(new CustomEvent('hub:models-changed', { detail: tx }));
 }
 export function dlRender(){
   const n = dl.tasks.filter(dlActive).length;
   $('dlBadge').hidden = !n; $('dlBadge').textContent = n;
   const mb = $('mmDlBadge'); if(mb){ mb.hidden = !n; mb.textContent = n; }
-  $('cvqCnt').textContent = dl.tasks.length ? `${n ? n + '件進行中 · ' : ''}${dl.tasks.length}件` : '';
-  $('cvqClear').hidden = !dl.tasks.some(t => !dlActive(t));
+  $('cvqCnt').textContent = dl.tasks.length ? (n ? t('downloads.active', {n}) : '') + t('downloads.text2', {n: dl.tasks.length}) : '';
+  $('cvqClear').hidden = !dl.tasks.some(tx => !dlActive(tx));
   const L = $('cvqList'); L.innerHTML = '';
   if(!dl.tasks.length){ return; }
-  for(const t of dl.tasks){
-    const [stTxt, stCls] = DL_ST[t.status] || [t.status, ''];
-    const row = el('div', 'dli' + (t.status === 'downloading' ? ' run' : t.status === 'completed' ? ' done' : stCls === 'ng' ? ' fail' : '') + (t.status === 'verifying' ? ' verifying' : ''));
-    const th = el('img', 'th'); th.alt = ''; if(t.preview){ th.src = t.preview.replace(/\/width=\d+\//, '/width=120/'); th.loading = 'lazy'; } row.append(th);
+  for(const tx of dl.tasks){
+    const [stTxt, stCls] = DL_ST[tx.status] || [tx.status, ''];
+    const row = el('div', 'dli' + (tx.status === 'downloading' ? ' run' : tx.status === 'completed' ? ' done' : stCls === 'ng' ? ' fail' : '') + (tx.status === 'verifying' ? ' verifying' : ''));
+    const th = el('img', 'th'); th.alt = ''; if(tx.preview){ th.src = tx.preview.replace(/\/width=\d+\//, '/width=120/'); th.loading = 'lazy'; } row.append(th);
     const body = el('div');
-    const top = el('div', 't'); const nm = el('b', null, t.model_name || t.name); nm.title = 'このモデルを開く'; nm.onclick = () => { setMode('dl'); cvFetch(civModelUrl(t.model_id, t.version_id, t.host, t.nsfw)); };
+    const top = el('div', 't'); const nm = el('b', null, tx.model_name || tx.name); nm.title = t('downloads.openModel'); nm.onclick = () => { setMode('dl'); cvFetch(civModelUrl(tx.model_id, tx.version_id, tx.host, tx.nsfw)); };
     top.append(nm);
-    if(t.status === 'completed'){ const o = el('button', 'ghost', '📂'); o.type = 'button'; o.title = 'エクスプローラーで表示'; o.onclick = () => fetch(`/api/downloads/${t.id}/reveal`, {method: 'POST'}).then(r => { if(!r.ok) toast('ファイルが見つかりません'); }); top.append(o); }
-    if(['failed', 'cancelled'].includes(t.status)){ const rt = el('button', 'ghost', '↻'); rt.type = 'button'; rt.title = 'もう一度'; rt.onclick = () => fetch(`/api/downloads/${t.id}/retry`, {method: 'POST'}).then(r => { if(!r.ok) toast('再試行できません。モデルを開き直してください', 4000); }); top.append(rt); }
-    const x = el('button', 'ghost', '×'); x.type = 'button'; x.title = dlActive(t) ? '取り消し' : '一覧から消す（ファイルは残ります）';
-    x.onclick = () => fetch(`/api/downloads/${t.id}`, {method: 'DELETE'}); top.append(x);
+    if(tx.status === 'completed'){ const o = el('button', 'ghost', '📂'); o.type = 'button'; o.title = t('downloads.showExplorer'); o.onclick = () => fetch(`/api/downloads/${tx.id}/reveal`, {method: 'POST'}).then(r => { if(!r.ok) toast(t('downloads.fileNotFound')); }); top.append(o); }
+    if(['failed', 'cancelled'].includes(tx.status)){ const rt = el('button', 'ghost', '↻'); rt.type = 'button'; rt.title = t('downloads.retry'); rt.onclick = () => fetch(`/api/downloads/${tx.id}/retry`, {method: 'POST'}).then(r => { if(!r.ok) toast(t('downloads.canTRetryOpenModel'), 4000); }); top.append(rt); }
+    const x = el('button', 'ghost', '×'); x.type = 'button'; x.title = dlActive(tx) ? t('downloads.cancel') : t('downloads.removeListFileKept');
+    x.onclick = () => fetch(`/api/downloads/${tx.id}`, {method: 'DELETE'}); top.append(x);
     body.append(top);
-    const s = el('div', 's'); s.append(`${t.version_name || ''} · ${(t.profile || '').toUpperCase()} ${t.kind === 'ckpt' ? 'チェックポイント' : t.kind === 'lora' ? 'LoRA' : 'VAE'} · `, el('code', null, t.name)); s.title = t.dest; body.append(s);
-    const pct = t.status === 'completed' ? 100 : t.total ? Math.min(100, Math.round(t.done / t.total * 100)) : 0;
-    const bar = el('div', 'bar2'), bi = el('i'); bi.style.width = (t.status === 'verifying' ? 100 : pct) + '%'; bar.append(bi); body.append(bar);
+    const s = el('div', 's'); s.append(`${tx.version_name || ''} · ${(tx.profile || '').toUpperCase()} ${tx.kind === 'ckpt' ? t('downloads.checkpoints') : tx.kind === 'lora' ? 'LoRA' : 'VAE'} · `, el('code', null, tx.name)); s.title = tx.dest; body.append(s);
+    const pct = tx.status === 'completed' ? 100 : tx.total ? Math.min(100, Math.round(tx.done / tx.total * 100)) : 0;
+    const bar = el('div', 'bar2'), bi = el('i'); bi.style.width = (tx.status === 'verifying' ? 100 : pct) + '%'; bar.append(bi); body.append(bar);
     const p = el('div', 'p');
-    p.append(el('span', null, t.status === 'downloading' ? `${fmtBytes(t.done)} / ${fmtBytes(t.total)}` : fmtBytes(t.total)));
-    if(t.status === 'downloading' && t.speed){ p.append(el('span', null, `${fmtBytes(t.speed)}/s`)); if(t.total) p.append(el('span', null, `残り ${Math.max(0, Math.round((t.total - t.done) / t.speed))}秒`)); }
-    p.append(el('span', 'st ' + stCls, t.status === 'downloading' ? `${pct}%` : stTxt)); body.append(p);
-    if(t.error) body.append(el('div', 'err', t.error));
-    if(t.warning) body.append(el('div', 'cvwarn', '⚠ ' + t.warning));
+    p.append(el('span', null, tx.status === 'downloading' ? `${fmtBytes(tx.done)} / ${fmtBytes(tx.total)}` : fmtBytes(tx.total)));
+    if(tx.status === 'downloading' && tx.speed){ p.append(el('span', null, `${fmtBytes(tx.speed)}/s`)); if(tx.total) p.append(el('span', null, t('downloads.sLeft', {s: Math.max(0, Math.round((tx.total - tx.done) / tx.speed))}))); }
+    p.append(el('span', 'st ' + stCls, tx.status === 'downloading' ? `${pct}%` : stTxt)); body.append(p);
+    if(tx.error) body.append(el('div', 'err', tx.error));
+    if(tx.warning) body.append(el('div', 'cvwarn', '⚠ ' + tx.warning));
     row.append(body); L.append(row);
   }
 }

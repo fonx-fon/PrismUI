@@ -4,6 +4,7 @@ from pathlib import Path
 import modelinfo
 from settings import KIND_DIR, MODEL_EXT, get_profile
 from util import IMG_EXT, safe_join
+from i18n import tr
 
 
 def scan_items(key: str, profile: str | None = None):
@@ -11,10 +12,10 @@ def scan_items(key: str, profile: str | None = None):
     pid, prof = get_profile(profile)
     d = (prof.get(key) or "").strip()
     if not d:
-        return [], f"設定の「{prof.get('label') or pid}」に {key} が設定されていません"
+        return [], tr("server.modelscan.notSetSettings", profile=prof.get('label') or pid, name=key)
     root = Path(d)
     if not root.is_dir():
-        return [], f"フォルダが見つかりません: {d}"
+        return [], tr("server.common.folderNotFound", d=d)
     models_, images, sides = [], {}, {}
     for p in root.rglob("*"):
         if not p.is_file():

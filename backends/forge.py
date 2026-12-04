@@ -24,6 +24,7 @@ from backends.mapping import (
     to_canonical_sampler,
     to_canonical_scheduler,
 )
+from i18n import tr
 
 PROGRESS_POLL_SEC = 0.5
 
@@ -74,7 +75,7 @@ class ForgeBackend(Backend):
     # ---------- 状態・解放 ----------
     async def status(self) -> dict:
         if not self.url():
-            return {"ok": False, "error": "URL未設定"}
+            return {"ok": False, "error": tr("server.common.urlNotSet")}
         total = None
         free = None
         used_self = None
@@ -113,8 +114,8 @@ class ForgeBackend(Backend):
                     # サーバーは応答するが /sdapi が無い ＝ --api / --nowebui なしで起動している
                     return {
                         "ok": False,
-                        "error": "Forge Neo は起動していますが API が無効です。起動引数に --api を付けてください",
-                        "hint": "--api が必要",
+                        "error": tr("server.forge.forgeNeoRunningButAPI"),
+                        "hint": tr("server.forge.apiRequired"),
                     }
                 r.raise_for_status()
             except Exception as e:
@@ -168,7 +169,7 @@ class ForgeBackend(Backend):
             raw_s = [x["name"] for x in rs.json() if isinstance(x, dict) and x.get("name")]
             self._raw_samplers = raw_s
         except Exception as e:
-            raise BackendError(f"Forge Neoからサンプラー一覧を取得できません: {e}", 502)
+            raise BackendError(tr("server.forge.cannotGetSamplerListForge", e=e), 502)
 
         raw_sch: list[dict] = []
         try:
@@ -255,18 +256,17 @@ class ForgeBackend(Backend):
         available_modules=None,
     ) -> tuple[str, dict, int, list[str]]:
         if not self.url():
-            raise BackendError("Forge Neo のURLが設定されていません", 400)
+            raise BackendError(tr("server.forge.forgeNeoURLNotSet"), 400)
 
         forge_ckpt = None
         if params.get("checkpoint"):
             models = available_models if available_models is not None else await self.list_models(profile)
             if models is None:
-                raise BackendError("Forge Neoに接続できません（--api 付きで起動しているか確認してください）", 502)
+                raise BackendError(tr("server.forge.cannotConnectForgeNeoCheck"), 502)
             forge_ckpt = self.resolve_model(params["checkpoint"], models)
             if not forge_ckpt:
                 raise BackendError(
-                    f"Forge Neoから「{params['checkpoint']}」が見えません。"
-                    "Forge Neo側のモデルフォルダ設定を確認してください",
+                    tr("server.forge.forgeNeoCannotSeeCheck", checkpoint=params['checkpoint']),
                     400,
                 )
 
@@ -427,7 +427,7 @@ class ForgeBackend(Backend):
                 if cancel_event and cancel_event.is_set():
                     raise StepInterrupted()
                 if r.status_code != 200:
-                    raise BackendError(f"Forge Neoエラー（{r.status_code}）: {_forge_error(r)}", 502)
+                    raise BackendError(tr("server.forge.forgeNeoError", status_code=r.status_code, detail=_forge_error(r)), 502)
                 data = r.json()
                 info_obj = {}
                 if isinstance(data.get("info"), str):
@@ -448,7 +448,7 @@ class ForgeBackend(Backend):
                     s = all_seeds[idx] if idx < len(all_seeds) and all_seeds[idx] is not None else (seed + idx)
                     out_imgs.append((raw, int(s)))
                 if not out_imgs:
-                    raise BackendError("Forge Neoから画像が返りませんでした", 502)
+                    raise BackendError(tr("server.forge.forgeNeoReturnedNoImage"), 502)
                 return {"images": out_imgs, "seed": seed, "missing": missing}
             except StepInterrupted:
                 raise
@@ -459,7 +459,7 @@ class ForgeBackend(Backend):
             except Exception as e:
                 if cancel_event and cancel_event.is_set():
                     raise StepInterrupted()
-                raise BackendError(f"Forge Neo通信エラー: {e}", 502)
+                raise BackendError(tr("server.forge.forgeNeoConnectionError", e=e), 502)
             finally:
                 prog_task.cancel()
                 if cancel_task:
@@ -550,7 +550,7 @@ class ForgeBackend(Backend):
                 ep = item.get("endpoint") or "/sdapi/v1/txt2img"
                 r = await self.http.post(f"{self.url()}{ep}", json=item["payload"], timeout=timeout)
                 if r.status_code != 200:
-                    await self.hub.on_job_done(jid, "error", f"Forge Neoエラー（{r.status_code}）: {_forge_error(r)}")
+                    await self.hub.on_job_done(jid, "error", tr("server.forge.forgeNeoError", status_code=r.status_code, detail=_forge_error(r)))
                     return
                 data = r.json()
                 info_obj = {}
@@ -581,10 +581,10 @@ class ForgeBackend(Backend):
                     try:
                         await self.hub.save_image(jid, raw, img_params)
                     except Exception as e:
-                        errors.append(f"保存に失敗しました: {e}")
+                        errors.append(tr("server.common.saveFailed", e=e))
 
                 if not images and not errors:
-                    await self.hub.on_job_done(jid, "error", "Forge Neoから画像が返りませんでした")
+                    await self.hub.on_job_done(jid, "error", tr("server.forge.forgeNeoReturnedNoImage"))
                     return
                 err = " / ".join(errors) if errors else None
                 await self.hub.on_job_done(jid, "done", err)
@@ -594,7 +594,7 @@ class ForgeBackend(Backend):
                 if jid in self._interrupted:
                     await self.hub.on_job_done(jid, "interrupted", None)
                 else:
-                    await self.hub.on_job_done(jid, "error", f"Forge Neo通信エラー: {e}")
+                    await self.hub.on_job_done(jid, "error", tr("server.forge.forgeNeoConnectionError", e=e))
             finally:
                 prog_task.cancel()
                 self._running_id = None

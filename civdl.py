@@ -16,6 +16,7 @@ import uuid
 from pathlib import Path
 
 import httpx
+from i18n import tr
 
 CIVITAI_HOSTS = ("civitai.com", "www.civitai.com", "civitai.red", "www.civitai.red", "civitai.green", "www.civitai.green")
 CHUNK = 16 * 1024 * 1024        # 1つの区切りの大きさ
@@ -80,7 +81,7 @@ def safe_subdir(sub: str) -> str:
     """保存先フォルダからの相対パス（.. や絶対パスは不可）"""
     parts = [p for p in re.split(r"[\\/]+", (sub or "").strip()) if p and p != "."]
     if any(p == ".." or ":" in p for p in parts):
-        raise DownloadError("保存先のフォルダ名が正しくありません")
+        raise DownloadError(tr("server.civdl.invalidSaveFolderName"))
     return "/".join(safe_name(p) for p in parts)
 
 
@@ -126,7 +127,7 @@ class Downloader:
         try:
             for t in json.loads(self.state_path.read_text(encoding="utf-8")).get("tasks", []):
                 if t.get("status") in ("downloading", "verifying"):
-                    t["status"], t["error"] = "failed", "ハブの再起動で中断しました"
+                    t["status"], t["error"] = "failed", tr("server.civdl.interruptedHubRestart")
                 self.tasks[t["id"]] = t
         except Exception:
             pass
@@ -244,21 +245,21 @@ class Downloader:
         part = dest.with_name(dest.name + ".part")
         try:
             if not t.get("_url"):
-                raise DownloadError("ダウンロード先のURLがありません。もう一度モデルを開いてダウンロードしてください")
+                raise DownloadError(tr("server.civdl.noDownloadURLOpenModel"))
             dest.parent.mkdir(parents=True, exist_ok=True)
             await self._download(t, part, cancel)
             if cancel.is_set():
                 raise asyncio.CancelledError
             size = part.stat().st_size
             if t["total"] and size != t["total"]:
-                raise DownloadError(f"途中で切れました（{size} / {t['total']} バイト）。もう一度試してください")
+                raise DownloadError(tr("server.civdl.downloadCutOffBytesTry", size=size, total=t['total']))
             t["status"] = "verifying"
             await self._emit(t, True)
             got = await asyncio.to_thread(_sha256, part)
             t["_info"].setdefault("Hashes", {})["SHA256"] = got.upper()  # 実物のハッシュを記録
             if t["_sha256"] and got != t["_sha256"]:
                 # 大きさは合っている → Civitai 側の記録が古い（作者がファイルを差し替えた）ことが多いので残す
-                t["warning"] = "Civitai に記録された SHA256 と違います（作者がファイルを差し替えた可能性があります）"
+                t["warning"] = tr("server.civdl.sha256DiffersOneRecordedCivitai")
             part.replace(dest)
             await self._write_sidecars(t, dest)
             t.update(status="completed", done=t["total"] or t["done"])
@@ -267,9 +268,9 @@ class Downloader:
         except DownloadError as e:
             t.update(status="failed", error=str(e))
         except httpx.HTTPError as e:
-            t.update(status="failed", error=f"通信エラー: {e.__class__.__name__} {e}")
+            t.update(status="failed", error=tr("server.civdl.connectionError", name=e.__class__.__name__, e=e))
         except OSError as e:
-            t.update(status="failed", error=f"保存できません: {e}")
+            t.update(status="failed", error=tr("server.civdl.cannotSave", e=e))
         finally:
             self._cancel.pop(t["id"], None)
             if t["status"] != "completed":
@@ -290,17 +291,17 @@ class Downloader:
         """リダイレクト先（CDN の署名付きURL）・大きさ・Range 対応を調べる"""
         async with client.stream("GET", url, headers={**self._headers(), "Range": "bytes=0-0"}) as r:
             if r.status_code in (401, 403):
-                raise DownloadError("ダウンロードできません（ログインが必要なモデルです）。⚙ 設定 → 全般 で Civitai の APIキーを入れてください"
-                                    if not self.api_key() else "ダウンロードできません（APIキーが無効か、権限がありません）")
+                raise DownloadError(tr("server.civdl.cannotDownloadModelRequiresLogin")
+                                    if not self.api_key() else tr("server.civdl.cannotDownloadAPIKeyInvalid"))
             if r.status_code == 404:
-                raise DownloadError("ファイルが見つかりません（404）")
+                raise DownloadError(tr("server.civdl.fileNotFound404"))
             if r.status_code == 429:
-                raise DownloadError("Civitai の回数制限にかかりました。少し待ってから再試行してください")
+                raise DownloadError(tr("server.civdl.hitCivitaiRateLimitWait"))
             if r.status_code >= 400:
-                raise DownloadError(f"ダウンロードできません（{r.status_code}）")
+                raise DownloadError(tr("server.civdl.cannotDownload", status_code=r.status_code))
             ctype = r.headers.get("content-type", "")
             if "text/html" in ctype:
-                raise DownloadError("ファイルではなくページが返りました（ログインが必要か、早期アクセスのモデルです）")
+                raise DownloadError(tr("server.civdl.gotWebPageInsteadFile"))
             final = str(r.url)
             total = 0
             if r.status_code == 206 and (cr := r.headers.get("content-range", "")) and "/" in cr:
@@ -359,7 +360,7 @@ class Downloader:
                         try:
                             async with client.stream("GET", url, headers={**hdr, "Range": f"bytes={pos}-{end}"}) as r:
                                 if r.status_code != 206:
-                                    raise DownloadError(f"分割ダウンロードに失敗しました（{r.status_code}）")
+                                    raise DownloadError(tr("server.civdl.splitDownloadFailed", status_code=r.status_code))
                                 f.seek(pos)
                                 async for b in r.aiter_bytes(1 << 20):
                                     if cancel.is_set():

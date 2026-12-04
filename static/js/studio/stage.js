@@ -1,3 +1,4 @@
+import { t } from '../core/i18n.js';
 import { $, el, isTempUrl, toast } from '../core/dom.js';
 import { openStageCtx } from '../core/menus.js';
 import { A1111_SAMPLER, A1111_SCHED, appState } from '../core/state.js';
@@ -64,11 +65,11 @@ export function showBatchGrid(src){
   const ar = grp[0].params?.width && grp[0].params?.height ? grp[0].params.width / grp[0].params.height : 1;
   for(let i = 0; i < total; i++){
     const cell = el('div', 'bt'), h = grp[i];
-    if(h){ const im = el('img'); im.src = h.url; im.title = 'クリックで1枚表示'; im.onclick = () => { showImage(h.url, h.params); renderHistory(); };
+    if(h){ const im = el('img'); im.src = h.url; im.title = t('studio.stage.clickViewOne'); im.onclick = () => { showImage(h.url, h.params); renderHistory(); };
       im.oncontextmenu = e => { e.preventDefault(); openStageCtx(e.clientX, e.clientY, h); };
       cell.append(im, el('span', 'bn', `${i + 1}`));
       if(h.temp) cell.append(el('span', 'bt-temp', 'TEMP')); }
-    else { const ph = el('div', 'bp', '生成中…'); ph.style.setProperty('--ar', ar); cell.append(ph); }
+    else { const ph = el('div', 'bp', t('studio.stage.generating')); ph.style.setProperty('--ar', ar); cell.append(ph); }
     G.append(cell);
   }
   $('view').hidden = true; $('viewMaskOv').hidden = true; $('cmpView').hidden = true; if($('xyStage')) $('xyStage').hidden = true; G.hidden = false; bGridOn = true;
@@ -93,7 +94,7 @@ export function infoText(p){
       const slotIdx = (u.unit != null && u.unit >= 1) ? (u.unit - 1) : i;
       const suf = slotIdx === 0 ? '' : (slotIdx === 1 ? ' 2nd' : (slotIdx === 2 ? ' 3rd' : ` ${slotIdx + 1}th`));
       kv.push([`ADetailer model${suf}`, u.model]);
-      if(u.detected === 0) kv.push([`ADetailer status${suf}`, '未検出']);
+      if(u.detected === 0) kv.push([`ADetailer status${suf}`, t('studio.stage.notDetected')]);
       else if(u.detected != null) kv.push([`ADetailer detected${suf}`, u.detected]);
       if(u.prompt) kv.push([`ADetailer prompt${suf}`, JSON.stringify(u.prompt)]);
       if(u.negative_prompt) kv.push([`ADetailer negative prompt${suf}`, JSON.stringify(u.negative_prompt)]);
@@ -112,7 +113,7 @@ export function infoText(p){
 export function renderInfo(p){
   $('infoText').textContent = infoText(p);
   const sum = $('hudSummary'); sum.innerHTML = '';
-  if(appState.shown?.src && isTempUrl(appState.shown.src)) sum.append(el('span', 'hud-pill temp', '一時保存'));
+  if(appState.shown?.src && isTempUrl(appState.shown.src)) sum.append(el('span', 'hud-pill temp', t('studio.stage.temp')));
   const mname = (p.checkpoint || p.model || '').replace(/\\/g,'/').split('/').pop().replace(/\.(safetensors|ckpt|pt)$/i,'');
   if(mname) sum.append(el('span', 'hud-pill model', mname));
   if(p.width && p.height) sum.append(el('span', 'hud-pill', `${p.width}×${p.height}`));
@@ -121,10 +122,10 @@ export function renderInfo(p){
   if(p.denoise != null) sum.append(el('span', 'hud-pill', `Den ${p.denoise}`));
   if(Array.isArray(p.adetailer) && p.adetailer.length){
     const miss = p.adetailer.filter(u => u?.detected === 0).length;
-    const pill = el('span', 'hud-pill', miss > 0 ? `AD×${p.adetailer.length} (未検出${miss})` : `AD×${p.adetailer.length}`);
+    const pill = el('span', 'hud-pill', miss > 0 ? t('studio.stage.adNotDetected', {n: p.adetailer.length, miss}) : `AD×${p.adetailer.length}`);
     pill.title = p.adetailer.map((u, i) => {
       const n = u.unit || (i + 1);
-      const st = u.detected === 0 ? '未検出' : (u.detected != null ? `${u.detected}件` : '適用');
+      const st = u.detected === 0 ? t('studio.stage.notDetected') : (u.detected != null ? t('studio.stage.text', {detected: u.detected}) : t('studio.stage.applied'));
       return `Unit ${n} (${u.model}): ${st}`;
     }).join('\n');
     sum.append(pill);
@@ -148,16 +149,16 @@ export function setProgress(frac, text, err){
 export function renderHistory(){
   const box = $('hist'); box.innerHTML = '';
   $('histCnt').textContent = appState.history.length;
-  if(!appState.history.length){ box.innerHTML = '<span class="none">履歴はまだありません</span>'; return; }
+  if(!appState.history.length){ box.replaceChildren(el('span', 'none', t('common.noHistory'))); return; }
   for(const h of appState.history){
     const wrap = el('div', 'hi' + (h.temp ? ' temp' : ''));
-    const im = document.createElement('img'); im.src = h.url; im.loading='lazy'; im.title = (h.temp ? '[一時保存] ' : '') + (h.params?.positive || '').slice(0,200);
+    const im = document.createElement('img'); im.src = h.url; im.loading='lazy'; im.title = (h.temp ? t('studio.stage.temp2') : '') + (h.params?.positive || '').slice(0,200);
     if(appState.shown && appState.shown.src===h.url) im.className='sel';
     im.onclick = () => { showImage(h.url, h.params); renderHistory(); };
     im.oncontextmenu = e => { e.preventDefault(); openStageCtx(e.clientX, e.clientY, h); };
     im.onerror = () => wrap.remove();
     wrap.append(im);
-    if(h.isBefore) wrap.append(el('span', 'hi-badge before', '元'));
+    if(h.isBefore) wrap.append(el('span', 'hi-badge before', t('studio.stage.orig')));
     else if(h.adApplied || h.params?.adetailer?.length) wrap.append(el('span', 'hi-badge', 'AD'));
     box.append(wrap);
   }
@@ -170,19 +171,19 @@ export async function useParamsOf(p, promptOnly){
     if(p.profile && p.profile !== appState.curProfile && appState.profList.some(x => x.id === p.profile)){
       await switchProfile(p.profile, true);
       const lbl = appState.profList.find(x => x.id === p.profile)?.label || p.profile;
-      notes.push(`プロファイルを「${lbl}」へ切替`);
+      notes.push(t('studio.stage.switchedProfile', {lbl}));
     }
     Object.assign(f, {w:p.width, h:p.height, steps:p.steps, cfg:p.cfg, seed:p.seed, sampler:p.sampler_name, scheduler:p.scheduler, bsize:p.batch_size});
-    if(p.checkpoint) f.ckpt = p.checkpoint; else if(p.model) notes.push(`モデル「${p.model}」は手元にないので、今のチェックポイントのまま`);
+    if(p.checkpoint) f.ckpt = p.checkpoint; else if(p.model) notes.push(t('studio.stage.modelIsnTAvailableLocally', {model: p.model}));
     if(p.denoise != null && typeof setI2iDenoise === 'function') setI2iDenoise(p.denoise);
     if(Array.isArray(p.adetailer) && p.adetailer.length && typeof restoreAdParams === 'function'){
       restoreAdParams(p.adetailer);
-      notes.push('ADetailer設定も復元');
+      notes.push(t('studio.stage.adetailerSettingsRestoredToo'));
     }
   }
   applyForm(f); rememberCkpt(); save(); markCkpt(); browsers.ckpt.mark(); browsers.lora.mark();
-  if(p.template) notes.unshift('元の書き方（コメント・辞書等）で');
-  toast((promptOnly ? 'プロンプトを戻しました' : '設定を戻しました') + (notes.length ? '（' + notes.join(' / ') + '）' : ''), notes.length > 1 ? 5000 : 2000);
+  if(p.template) notes.unshift(t('studio.stage.usingOriginalPromptCommentsDictionary'));
+  toast((promptOnly ? t('studio.stage.promptRestored') : t('studio.stage.settingsRestored')) + (notes.length ? t('studio.stage.text2') + notes.join(' / ') + t('studio.stage.text3') : ''), notes.length > 1 ? 5000 : 2000);
 }
 
 // ---------- 拡大表示（ライトボックス） ----------
@@ -192,7 +193,7 @@ export function lbShow(src){
   lbIdx = list.findIndex(h => h.url === src);
   $('lbImg').src = src; $('lb').classList.remove('full');
   const h = list[lbIdx];
-  $('lbInfo').textContent = lbIdx >= 0 ? `${lbIdx + 1} / ${list.length}　` + (h?.params ? `${h.params.width}x${h.params.height} · Seed ${h.params.seed}` : '') + (h?.temp ? '　[一時保存]' : '') : '';
+  $('lbInfo').textContent = lbIdx >= 0 ? `${lbIdx + 1} / ${list.length}　` + (h?.params ? `${h.params.width}x${h.params.height} · Seed ${h.params.seed}` : '') + (h?.temp ? t('studio.stage.temp3') : '') : '';
   $('lbPrev').hidden = !(lbIdx > 0); $('lbNext').hidden = !(lbIdx >= 0 && lbIdx < list.length - 1);
 }
 export function openLb(src, ctx){ lbCtx = ctx; lbShow(src); lbCtx?.onOpen?.(); if(!$('lb').open) $('lb').showModal(); }

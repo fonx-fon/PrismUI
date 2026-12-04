@@ -33,6 +33,7 @@ from settings import (
     pstore,
     temp_root,
 )
+from i18n import tr
 
 pexp.ensure_starter(pstore())
 
@@ -83,7 +84,7 @@ def get_backend(bid: str | None = None):
     key = bid or active_backend_id()
     b = hub.backends.get(key)
     if not b:
-        raise HTTPException(400, f"不明なバックエンドです: {key}")
+        raise HTTPException(400, tr("server.common.unknownBackend", name=key))
     return b
 
 def _clear_temp_thumbs():
@@ -103,11 +104,11 @@ def startup_cleanup():
             n = gallery.temp_to_trash()
             _clear_temp_thumbs()
             if n:
-                print(f"一時保存の画像 {n}枚をボツ箱へ移しました")
+                print(f"[PrismUI] Moved {n} temporary images to rejects")
         else:
             cleanup_temp_all()
     except Exception as e:
-        print(f"一時保存の片付けに失敗しました: {e}")
+        print(f"[PrismUI] Failed to clean up temporary images: {e}")
     purge_trash()
 
 
@@ -118,10 +119,10 @@ def purge_trash() -> int:
     try:
         n = gallery.purge_trash(days)
     except Exception as e:
-        print(f"ボツ箱の自動削除に失敗しました: {e}")
+        print(f"[PrismUI] Auto-delete of rejects failed: {e}")
         return 0
     if n:
-        print(f"ボツ箱から {days}日を過ぎた画像 {n}枚を削除しました")
+        print(f"[PrismUI] Deleted {n} images older than {days} days from rejects")
     return n
 
 

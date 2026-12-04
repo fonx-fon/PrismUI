@@ -1,4 +1,5 @@
 import { $, el, store, toast } from '../core/dom.js';
+import { LANGS, lang, t } from '../core/i18n.js';
 import { appState } from '../core/state.js';
 import { loadSozai } from '../prompt/sozai-core.js';
 import { addAlias, findTag, hasJp, loadTagIndex, removeAlias, resetTagIndex, tagIndexOff, tagIndexReady, unhideAlias, userAliases } from '../prompt/tagindex.js';
@@ -35,13 +36,13 @@ async function renderAliasLists(){
   try{ u = await userAliases(); }catch{ return; }
   const added = $('c_aliasAdded'), hidden = $('c_aliasHidden');
   added.innerHTML = ''; hidden.innerHTML = '';
-  for(const p of u.added) added.append(aliasRow(p.alias, p.tag, '消す', async () => {
-    try{ await removeAlias(p.alias, p.tag); renderAliasLists(); }catch{ toast('保存できませんでした'); }
+  for(const p of u.added) added.append(aliasRow(p.alias, p.tag, t('settings.clear'), async () => {
+    try{ await removeAlias(p.alias, p.tag); renderAliasLists(); }catch{ toast(t('common.saveFailed')); }
   }));
-  for(const p of u.hidden) hidden.append(aliasRow(p.alias, p.tag, '戻す', async () => {
-    try{ await unhideAlias(p.alias, p.tag); renderAliasLists(); }catch{ toast('保存できませんでした'); }
+  for(const p of u.hidden) hidden.append(aliasRow(p.alias, p.tag, t('settings.restore'), async () => {
+    try{ await unhideAlias(p.alias, p.tag); renderAliasLists(); }catch{ toast(t('common.saveFailed')); }
   }));
-  $('c_aliasHiddenN').textContent = u.hidden.length ? `（${u.hidden.length}件）` : '（なし）';
+  $('c_aliasHiddenN').textContent = u.hidden.length ? t('settings.text', {n: u.hidden.length}) : t('common.noneParen');
 }
 async function submitAlias(){
   const alias = $('c_aliasJp').value.trim();
@@ -52,13 +53,13 @@ async function submitAlias(){
   if(!tagIndexReady() && !tagIndexOff()) await new Promise(r => { loadTagIndex(r); setTimeout(r, 5000); });
   const hit = findTag(tag);
   if(hit) tag = hit.name;
-  else if(tagIndexReady()){ toast(`タグ「${tag}」が見つかりません（Danbooru のタグ名で入力してください）`, 3500); $('c_aliasTag').focus(); return; }
+  else if(tagIndexReady()){ toast(t('settings.tagNotFoundUseDanbooru', {tag}), 3500); $('c_aliasTag').focus(); return; }
   try{
     await addAlias(alias, tag);
     $('c_aliasJp').value = ''; $('c_aliasTag').value = '';
-    toast(`「${alias} → ${tag}」を登録しました`, 2000);
+    toast(t('settings.added', {alias, tag}), 2000);
     renderAliasLists();
-  }catch{ toast('保存できませんでした'); }
+  }catch{ toast(t('common.saveFailed')); }
 }
 
 // ---------- タグ補完：タグ一覧（同梱版／取得済み）と更新 ----------
@@ -67,13 +68,13 @@ const fmtMB = n => (n / 1048576).toFixed(1) + 'MB';
 function showTagSource(j){
   const cur = j.current;
   const now = $('c_tagSrc');
-  if(!cur){ now.textContent = j.error || 'タグ一覧がありません'; }
+  if(!cur){ now.textContent = j.error || t('settings.noTagList'); }
   else{
     const head = cur.src === 'download'
-      ? `取得済み（${cur.fetched_at || '?'} 取得・データは ${cur.data_date || '?'} 時点）`
-      : `同梱版（英字のみ・データは ${cur.data_date || '?'} 時点）`;
-    now.replaceChildren(head + ` ／ ${cur.count.toLocaleString()} タグ`,
-      el('br'), el('span', 'warn', cur.has_alias ? '日本語の別名：あり' : '日本語の別名：なし'));
+      ? t('settings.downloadedDataAs', {fetched: cur.fetched_at || '?', date: cur.data_date || '?'})
+      : t('settings.bundledEnglishOnlyDataAs', {date: cur.data_date || '?'});
+    now.replaceChildren(head + t('settings.tags', {n: cur.count.toLocaleString()}),
+      el('br'), el('span', 'warn', cur.has_alias ? t('settings.japaneseAliasesYes') : t('settings.japaneseAliasesNo')));
     if(cur.min_count_note) now.append(el('br'), el('span', 'warn', cur.min_count_note));
   }
   const links = $('c_tagSrcLinks');
@@ -86,7 +87,7 @@ function showTagSource(j){
   const u = j.update || {};
   const prog = $('c_tagProg'), btn = $('c_tagUpd');
   btn.disabled = !!u.running;
-  btn.textContent = cur?.src === 'download' ? 'タグ一覧を更新' : 'タグ一覧を取得';
+  btn.textContent = cur?.src === 'download' ? t('settings.updateTagList') : t('settings.downloadTagList');
   prog.hidden = !u.running;
   if(u.running){
     const pct = u.total ? Math.min(100, u.done / u.total * 100) : 0;
@@ -108,7 +109,7 @@ async function startTagUpdate(){
   btn.disabled = true;
   let st;
   try{ st = await fetch('/api/tags/update', {method: 'POST'}).then(r => r.json()); }
-  catch{ btn.disabled = false; toast('更新を始められませんでした'); return; }
+  catch{ btn.disabled = false; toast(t('settings.couldnTStartUpdate')); return; }
   if(!st.running && st.error){ btn.disabled = false; toast(st.error, 5000); return; }
   // 終わるまで進み具合を出す
   let j;
@@ -117,9 +118,9 @@ async function startTagUpdate(){
     try{ j = await fetch('/api/tags/source').then(r => r.json()); }catch{ continue; }
     showTagSource(j);
   }while(j?.update?.running);
-  if(j?.update?.error){ toast('タグ一覧を更新できませんでした: ' + j.update.error, 6000); return; }
+  if(j?.update?.error){ toast(t('settings.couldnTUpdateTagList') + j.update.error, 6000); return; }
   resetTagIndex(); loadTagIndex();
-  toast('タグ一覧を更新しました', 2500);
+  toast(t('settings.tagListUpdated'), 2500);
 }
 
 export function initSettings() {
@@ -156,15 +157,16 @@ export function initSettings() {
       $('c_comfy').value = c.comfy || ''; $('c_forge').value = c.forge || ''; $('c_ollama').value = c.ollama || '';
       $('c_out').value = c.output_dir || ''; $('c_wc').value = c.wildcards_dir || '';
       $('c_temp').value = c.temp_dir || '';
-      $('c_temp').placeholder = c.temp_dir_default ? `空欄のときは ${c.temp_dir_default} を使用` : '空欄のときは保存先フォルダ内の _temp を使用';
+      $('c_temp').placeholder = c.temp_dir_default ? t('settings.ifEmptyUses', {temp_dir_default: c.temp_dir_default}) : t('settings.ifEmptyUsesTempInside');
       $('c_nsfw').checked = nsfwOk();
+      $('c_lang').replaceChildren(...LANGS.map(([v, n]) => new Option(n, v, false, v === lang)));
       $('c_autoVram').checked = !!c.auto_vram;
       $('c_tempOnStart').value = c.temp_on_start === 'trash' ? 'trash' : 'delete';
       $('c_trashDays').value = c.trash_keep_days ?? 0;
       $('c_autoVramOllama').checked = c.auto_vram_ollama !== false;
       $('c_autoVramMargin').value = c.auto_vram_margin_gb ?? 2.0;
       syncAutoVramUI();
-      $('c_civ').value = ''; $('c_civ').placeholder = c.civitai_key_set ? '設定済み（変えるときだけ入力 / 消すときは「-」）' : '';
+      $('c_civ').value = ''; $('c_civ').placeholder = c.civitai_key_set ? t('settings.setTypeOnlyChangeRemove') : '';
       $('cfgDotC').className = $('cDot2').className;
       $('cfgDotF').className = $('fDot2').className;
 
@@ -198,13 +200,13 @@ export function initSettings() {
       renderAliasLists();
       refreshTagSource();
       $('cfgDlg').showModal();
-    }catch{ toast('設定を読み込めません'); }
+    }catch{ toast(t('settings.canTLoadSettings')); }
   };
   $('cfgCancel').onclick = $('cfgCloseTop').onclick = () => $('cfgDlg').close();
   $('cfgForm').addEventListener('submit', async e => {
     e.preventDefault();
-    if(!$('c_comfy').value.trim()){ setCfgTab('comfy'); $('c_comfy').focus(); toast('ComfyUI のURLを入力してください', 3000); return; }
-    if(!$('c_ollama').value.trim()){ setCfgTab('common'); $('c_ollama').focus(); toast('Ollama のURLを入力してください', 3000); return; }
+    if(!$('c_comfy').value.trim()){ setCfgTab('comfy'); $('c_comfy').focus(); toast(t('settings.enterComfyUIURL'), 3000); return; }
+    if(!$('c_ollama').value.trim()){ setCfgTab('common'); $('c_ollama').focus(); toast(t('settings.enterOllamaURL'), 3000); return; }
     const tagCfg = pid => ({
       tag_style: {underscore: !$(`t_${pid}_sp`).checked, escape: $(`t_${pid}_esc`).checked},
     });
@@ -242,14 +244,22 @@ export function initSettings() {
       if(!r.ok) throw new Error(j.detail || r.statusText);
       if($('c_nsfw').checked !== nsfwOk()){ store.set('civNsfw', $('c_nsfw').checked); applyNsfw(); }
       $('cfgDlg').close();
-      const purgedMsg = j.purged ? `・期限を過ぎたボツ ${j.purged}枚を削除` : '';
-      toast(j.warnings?.length ? '保存しました' + purgedMsg + '（' + j.warnings.join(' / ') + '）' : '保存しました' + purgedMsg, j.warnings?.length ? 6000 : 2400);
+      if($('c_lang').value !== lang){
+        // 言語は画面全体の文言に関わるので、保存してから読み込み直す
+        store.set('lang', $('c_lang').value);
+        await store.flush().catch(() => {});
+        location.reload();
+        return;
+      }
+      const baseMsg = j.purged ? t('settings.savedDeletedExpiredRejects', {purged: j.purged}) : t('common.saved');
+      const warnMsg = j.warnings?.length ? t('settings.text2', {msg: baseMsg, warnings: j.warnings.join(' / ')}) : baseMsg;
+      toast(warnMsg, j.warnings?.length ? 6000 : 2400);
       resetTagIndex();
       await poll();
       loadCheckpoints(); loadComponents(); loadLoras().then(loadSozai); loadOptions(); loadAdModels();
       window.dispatchEvent(new CustomEvent('hub:models-changed', { detail: { sync: true } }));
       appState.history = []; loadHistory();
       if(!$('gallery').hidden) glLoad();
-    }catch(err){ toast('保存できません: ' + err.message, 5000); }
+    }catch(err){ toast(t('settings.cannotSave', {msg: err.message}), 5000); }
   });
 }

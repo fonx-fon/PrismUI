@@ -28,13 +28,14 @@ from settings import (
     ollama,
     save_cfg,
 )
+from i18n import tr
 
 router = APIRouter()
 
 # ---------- 状態・バックエンド／プロファイル切替 ----------
 async def _ollama_status():
     if not ollama():
-        return {"ok": False, "models": [], "vram_used_self": 0, "error": "URL未設定"}
+        return {"ok": False, "models": [], "vram_used_self": 0, "error": tr("server.common.urlNotSet")}
     try:
         r = await http.get(f"{ollama()}/api/ps", timeout=5)
         r.raise_for_status()
@@ -96,7 +97,7 @@ class BackendSwitchReq(BaseModel):
 @router.put("/api/backend")
 async def switch_backend(req: BackendSwitchReq):
     if req.backend not in hub.backends:
-        raise HTTPException(400, f"不明なバックエンドです: {req.backend}")
+        raise HTTPException(400, tr("server.common.unknownBackend", name=req.backend))
     CFG["backend"] = req.backend
     save_cfg()
     return {"ok": True, **_meta_payload()}
@@ -109,7 +110,7 @@ class ProfileSwitchReq(BaseModel):
 @router.put("/api/profile")
 async def switch_profile(req: ProfileSwitchReq):
     if req.profile not in CFG["profiles"]:
-        raise HTTPException(400, f"不明なプロファイルです: {req.profile}")
+        raise HTTPException(400, tr("server.common.unknownProfile", name=req.profile))
     CFG["profile"] = req.profile
     invalidate_ckpt_map()
     save_cfg()
@@ -133,7 +134,7 @@ async def backend_modules(backend: str | None = None):
 async def view(filename: str, subfolder: str = "", type: str = "output"):
     r = await comfy_backend.view(filename, subfolder, type)
     if r.status_code != 200:
-        raise HTTPException(r.status_code, "画像が見つかりません")
+        raise HTTPException(r.status_code, tr("server.common.imageNotFound"))
     return Response(
         r.content,
         media_type=r.headers.get("content-type", "image/png"),

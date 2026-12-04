@@ -1,3 +1,4 @@
+import { t } from './i18n.js';
 import { $, store, toast } from './dom.js';
 import { replaceRange, syncPromptHl } from '../prompt/highlight.js';
 
@@ -34,11 +35,11 @@ export function initLayoutUi() {
 
   // ポジティブ・ネガティブ欄の折りたたみ & クリア（Ctrl+Z で元に戻せる）
   for(const [boxId, togId, clrId, taId, prevId, key, defOpen, label] of [
-    ['posBox', 'posTog', 'posClr', 'pos', 'posPrev', 'posOpen', true, 'ポジティブ'],
-    ['negBox', 'negTog', 'negClr', 'neg', 'negPrev', 'negOpen', false, 'ネガティブ'],
+    ['posBox', 'posTog', 'posClr', 'pos', 'posPrev', 'posOpen', true, t('nav.positive')],
+    ['negBox', 'negTog', 'negClr', 'neg', 'negPrev', 'negOpen', false, t('nav.negative')],
   ]){
     const box = $(boxId), tog = $(togId), clr = $(clrId), ta = $(taId), prev = $(prevId);
-    const upd = () => { const v = ta.value.replace(/\s+/g, ' ').trim(); prev.textContent = v || '（なし）'; prev.title = ta.value; clr.hidden = !ta.value; syncPromptHl(); };
+    const upd = () => { const v = ta.value.replace(/\s+/g, ' ').trim(); prev.textContent = v || t('common.noneParen'); prev.title = ta.value; clr.hidden = !ta.value; syncPromptHl(); };
     const set = (open, focus) => { box.classList.toggle('closed', !open); tog.setAttribute('aria-expanded', open); store.set(key, open);
       if(open && focus){ ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); } else upd(); };
     const d = Object.getOwnPropertyDescriptor(ta, 'value') || Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value');
@@ -48,7 +49,7 @@ export function initLayoutUi() {
     clr.onclick = () => {
       if(!ta.value) return;
       replaceRange(ta, 0, ta.value.length, '', 0, 0);
-      toast(`${label}をクリアしました（Ctrl+Z で元に戻せます）`, 2200);
+      toast(t('nav.clearedCtrlZUndo', {label}), 2200);
     };
     upd(); set(store.get(key, defOpen));
   }

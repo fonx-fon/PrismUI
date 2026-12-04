@@ -1,3 +1,4 @@
+import { t } from '../core/i18n.js';
 import { $, saveMode, store } from '../core/dom.js';
 import { FIELDS } from '../core/state.js';
 import { syncPromptHl } from '../prompt/highlight.js';
@@ -44,7 +45,7 @@ export function updCanvasUI(){
   const box = $('aspBox');
   box.style.aspectRatio = `${w} / ${h}`;
   box.classList.toggle('tall', h > w);
-  $('aspFrame').title = `比率 ${(rw <= 21 && rh <= 21) ? `${rw}:${rh}` : (w / h).toFixed(2)} (${w}×${h})`;
+  $('aspFrame').title = t('studio.form.ratio', {ratio: (rw <= 21 && rh <= 21) ? `${rw}:${rh}` : (w / h).toFixed(2), w, h});
   for(const b of $('sizePresets').querySelectorAll('button[data-w]')){
     b.classList.toggle('on', +b.dataset.w === w && +b.dataset.h === h);
   }
@@ -52,7 +53,7 @@ export function updCanvasUI(){
     syncXySummaryUI();
   } else {
     const bc = Math.max(1, +$('bcount').value || 1), bs = Math.max(1, +$('bsize').value || 1);
-    $('genMeta').textContent = bc * bs > 1 ? `(${bc * bs}枚)` : '';
+    $('genMeta').textContent = bc * bs > 1 ? t('studio.form.images', {bs: bc * bs}) : '';
   }
 }
 export function applyForm(s){

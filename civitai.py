@@ -2,6 +2,7 @@
 import os
 
 import httpx
+from i18n import tr
 
 API_BASE = os.environ.get("HUB_CIVITAI_API", "https://civitai.com/api/v1")
 
@@ -23,7 +24,7 @@ async def get_json(
     api_key: str | None = None,
     params: dict | None = None,
     api_base: str | None = None,
-    not_found: str = "モデルが見つかりません（削除されたか、非公開です）",
+    not_found: str = "",
     timeout: float = 30,
 ):
     """GET して JSON を返す。失敗したら CivitaiError（status_code は HTTP の返し方の目安）"""
@@ -31,16 +32,16 @@ async def get_json(
     try:
         r = await client.get(url, params=params, headers=auth_headers(api_key), timeout=timeout)
     except httpx.HTTPError as e:
-        raise CivitaiError(f"Civitai に接続できません: {e.__class__.__name__}", 502)
+        raise CivitaiError(tr("server.civitai.cannotConnectCivitai", name=e.__class__.__name__), 502)
     if r.status_code == 404:
-        raise CivitaiError(not_found, 404)
+        raise CivitaiError(not_found or tr("server.civitai.modelNotFoundDeletedPrivate"), 404)
     if r.status_code in (401, 403):
-        raise CivitaiError("Civitai の APIキーが無効か、アクセス権限がありません", 403)
+        raise CivitaiError(tr("server.civitai.civitaiAPIKeyInvalidLacks"), 403)
     if r.status_code == 429:
-        raise CivitaiError("Civitai の回数制限にかかりました。少し待ってから試してください", 429)
+        raise CivitaiError(tr("server.civitai.hitCivitaiRateLimitWait"), 429)
     if r.status_code != 200:
-        raise CivitaiError(f"Civitai から取得できません（HTTP {r.status_code}）", 502)
+        raise CivitaiError(tr("server.civitai.cannotFetchCivitaiHttp", status_code=r.status_code), 502)
     try:
         return r.json()
     except ValueError:
-        raise CivitaiError("Civitai の応答を読み取れませんでした", 502)
+        raise CivitaiError(tr("server.civitai.couldNotReadCivitaiResponse"), 502)

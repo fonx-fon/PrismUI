@@ -1,4 +1,4 @@
-"""LLM 機能（Ollama）：タグ→自然文・日本語から作る・プロンプト整理
+"""LLM 機能（Ollama）：タグ→自然文・説明文から作る・プロンプト整理
 
 - プリセット（モデル・温度・システムプロンプト）は機能ごとに複数持ち、userdata/llm.json に保存する
 - LoRA・$辞書・__ワイルドカード__・{a|b}・コメントは LLM に触らせない（目印 ⟦n⟧ に置き換えて送り、戻す）
@@ -20,6 +20,8 @@ from pydantic import BaseModel
 
 import promptexpand as pexp
 from util import atomic_write_json
+import i18n
+from i18n import tr
 
 router = APIRouter()
 
@@ -32,8 +34,12 @@ def setup(*, http: httpx.AsyncClient, ollama_url: Callable[[], str], userdata: P
 
 
 FUNCS = ("convert", "ja", "organize")
-FUNC_LABEL = {"convert": "自然文に変換", "ja": "日本語から作る", "organize": "整理する"}
-DEFAULT_CATEGORIES = ["品質", "キャラ・外見", "服装", "表情・ポーズ", "構図", "背景・光", "画風"]
+# "ja" は「説明文から作る」（以前は日本語専用だった名残。保存済みのプリセット・画面の状態と合わせるため id は変えない）
+FUNC_LABEL = {"convert": "server.llm.funcConvert", "ja": "server.llm.funcJa", "organize": "server.llm.funcOrganize"}
+DEFAULT_CATEGORIES = [
+    "server.llm.catQuality", "server.llm.catCharacter", "server.llm.catOutfit",
+    "server.llm.catExpression", "server.llm.catComposition", "server.llm.catBackground", "server.llm.catStyle",
+]
 HIST_MAX = 100
 
 DEFAULT_SYSTEM = {
@@ -45,7 +51,7 @@ Rules:
 - Ignore quality tags such as masterpiece or best quality.
 - Tokens like ⟦0⟧ ⟦1⟧ are protected placeholders. If you mention them, copy them exactly. Never translate or change them.
 - Output only the description. No explanations, no quotes, no lists.""",
-    "ja": """You turn a Japanese scene description into a prompt for an anime image model ({{profile}}).
+    "ja": """You turn a scene description (in any language) into a prompt for an anime image model ({{profile}}).
 
 Rules:
 - {{format}}
@@ -56,25 +62,47 @@ Rules:
     "organize": """You classify image prompt tags into categories.
 
 Categories: {{categories}}
-Use "その他" when nothing fits.
+Use "{{other}}" when nothing fits.
 
-You get a numbered list of tags. Reply only with a JSON object that maps every number to one category name, e.g. {"0": "品質", "1": "キャラ・外見"}.
+You get a numbered list of tags. Reply only with a JSON object that maps every number to one category name from the list, e.g. {"0": "<a category>", "1": "{{other}}"}.
 Tags like $name or __name__ are user-defined macros; guess the category from the name.""",
 }
 FORMAT_RULE = {
     "tags": "Output only comma-separated Danbooru tags.",
     "tags_nat": "Output comma-separated Danbooru tags first, then one blank line, then 1-3 natural English sentences describing the scene.",
 }
+# 日本語専用だった頃の既定の文面。保存済みプリセットがこれのままなら、今の既定に置き換える
+_OLD_SYSTEM = {
+    "ja": DEFAULT_SYSTEM["ja"].replace("a scene description (in any language)", "a Japanese scene description"),
+    # 「その他」を日本語で決め打ちしていた頃（英語の画面では分類名も英語になる）
+    "organize": DEFAULT_SYSTEM["organize"].replace(
+        'one category name from the list, e.g. {"0": "<a category>", "1": "{{other}}"}',
+        'one category name, e.g. {"0": "品質", "1": "キャラ・外見"}').replace('"{{other}}"', '"その他"'),
+}
+
+
+def _other() -> str:
+    """どれにも当てはまらないタグの分類名（画面の言語で）"""
+    return tr("server.llm.catOther")
+
+
+def _default_cats() -> list[str]:
+    return [tr(c) for c in DEFAULT_CATEGORIES]
+
+
+def _is_default_cats(cats: list[str]) -> bool:
+    """既定の分類のまま（どの言語の既定でもよい）。言語を切り替えたら、その言語の既定に置き換える"""
+    return all(c in i18n.variants(d) for c, d in zip(cats, DEFAULT_CATEGORIES)) and len(cats) == len(DEFAULT_CATEGORIES)
 
 
 def _default_preset(func: str) -> dict:
-    return {"id": "default", "name": "標準", "model": "", "temperature": 0.2 if func == "organize" else 0.5,
+    return {"id": "default", "name": tr("server.llm.default"), "model": "", "temperature": 0.2 if func == "organize" else 0.5,
             "think": False, "style": "tags_nat" if func == "convert" else "", "system": DEFAULT_SYSTEM[func]}
 
 
 def _defaults() -> dict:
     return {"funcs": {f: {"active": "default", "presets": [_default_preset(f)]} for f in FUNCS},
-            "categories": list(DEFAULT_CATEGORIES)}
+            "categories": _default_cats()}
 
 
 def load_cfg() -> dict:
@@ -90,10 +118,13 @@ def load_cfg() -> dict:
         if pres:
             base = _default_preset(f)
             d["funcs"][f]["presets"] = [{**base, **x} for x in pres]
+            for p in d["funcs"][f]["presets"]:
+                if f in _OLD_SYSTEM and p.get("system", "").strip() == _OLD_SYSTEM[f].strip():
+                    p["system"] = DEFAULT_SYSTEM[f]
             ids = {x["id"] for x in pres}
             d["funcs"][f]["active"] = fr.get("active") if fr.get("active") in ids else pres[0]["id"]
     cats = [str(c).strip() for c in raw.get("categories") or [] if str(c).strip()]
-    if cats:
+    if cats and not _is_default_cats(cats):
         d["categories"] = cats
     return d
 
@@ -234,7 +265,7 @@ def _norm(s: str) -> str:
 
 
 def build_organized(items: list[dict], cats: list[str], mode: str) -> tuple[str, list[dict]]:
-    order = cats + ["LoRA", "その他"]
+    order = cats + ["LoRA", _other()]
     lines: list[str] = []
     groups: dict[str, list[str]] = {}
 
@@ -279,12 +310,12 @@ def build_organized(items: list[dict], cats: list[str], mode: str) -> tuple[str,
 async def list_models() -> list[dict]:
     url = _ctx["url"]()
     if not url:
-        raise HTTPException(400, "Ollama の URL が設定されていません")
+        raise HTTPException(400, tr("server.llm.ollamaURLNotSet"))
     try:
         r = await _ctx["http"].get(f"{url}/api/tags", timeout=8)
         r.raise_for_status()
     except httpx.HTTPError as e:
-        raise HTTPException(502, f"Ollama に接続できません: {e}") from e
+        raise HTTPException(502, tr("server.llm.cannotConnectOllama", e=e)) from e
     out = []
     for m in r.json().get("models", []):
         det = m.get("details") or {}
@@ -308,7 +339,7 @@ async def chat(model: str, system: str, user: str, *, temperature: float, think:
             body.pop("think")  # 考える機能のないモデル
             r = await _ctx["http"].post(f"{url}/api/chat", json=body, timeout=600)
     except httpx.HTTPError as e:
-        raise HTTPException(502, f"Ollama に接続できません: {e}") from e
+        raise HTTPException(502, tr("server.llm.cannotConnectOllama", e=e)) from e
     if r.status_code >= 400:
         try:
             msg = r.json().get("error") or r.text
@@ -347,7 +378,7 @@ async def api_models():
 @router.get("/api/llm/config")
 async def api_get_cfg():
     return {**load_cfg(), "defaults": {f: _default_preset(f) for f in FUNCS},
-            "default_categories": DEFAULT_CATEGORIES, "labels": FUNC_LABEL}
+            "default_categories": _default_cats(), "labels": {k: tr(v) for k, v in FUNC_LABEL.items()}}
 
 
 @router.put("/api/llm/config")
@@ -361,7 +392,7 @@ async def api_put_cfg(req: LlmCfgReq):
                 continue
             p = {**_default_preset(f), **{k: x[k] for k in ("id", "name", "model", "temperature", "think", "style", "system") if k in x}}
             p["id"] = str(p["id"] or uuid.uuid4().hex[:8])
-            p["name"] = str(p["name"] or "無題").strip()[:40]
+            p["name"] = str(p["name"] or tr("server.llm.untitled")).strip()[:40]
             try:
                 p["temperature"] = max(0.0, min(2.0, float(p["temperature"])))
             except (TypeError, ValueError):
@@ -372,7 +403,7 @@ async def api_put_cfg(req: LlmCfgReq):
             ids = [p["id"] for p in pres]
             d["funcs"][f]["active"] = fr.get("active") if fr.get("active") in ids else ids[0]
     cats = [c.strip() for c in req.categories if c and c.strip()]
-    d["categories"] = list(dict.fromkeys(cats)) or list(DEFAULT_CATEGORIES)
+    d["categories"] = list(dict.fromkeys(cats)) or _default_cats()
     save_cfg(d)
     return {"ok": True}
 
@@ -403,13 +434,13 @@ async def api_run(req: RunReq):
     if not model:
         ms = await list_models()
         if not ms:
-            raise HTTPException(400, "Ollama にモデルが入っていません")
+            raise HTTPException(400, tr("server.llm.ollamaHasNoModelsInstalled"))
         model = ms[0]["name"]
     kind = _ctx["profile_kind"](req.profile)
     prof_name = "Anima" if kind == "anima" else "SDXL / Illustrious"
     text = req.text or ""
     if not text.strip():
-        raise HTTPException(400, "入力が空です")
+        raise HTTPException(400, tr("server.llm.inputEmpty"))
     common = dict(temperature=preset.get("temperature", 0.5), think=preset.get("think", False))
     res: dict = {"func": req.func, "model": model, "preset": preset.get("name"), "warnings": []}
 
@@ -437,7 +468,8 @@ async def api_run(req: RunReq):
     else:
         cats = cfg["categories"]
         items = split_items(text)
-        hdr = set(cats) | {"LoRA", "その他"}
+        other = _other()
+        hdr = set(cats) | {"LoRA"} | i18n.variants("server.llm.catOther")
         items = [it for it in items if not (it["kind"] == "comment" and it["text"][2:].strip() in hdr)]
         ask = []
         for it in items:
@@ -451,24 +483,24 @@ async def api_run(req: RunReq):
         r = {"ms": 0, "tokens": 0}
         mapping: dict = {}
         if ask:
-            system = _render(preset["system"], categories=", ".join(cats), profile=prof_name)
+            system = _render(preset["system"], categories=", ".join(cats), profile=prof_name, other=other)
             user = "\n".join(f"{i}: {t}" for i, t in enumerate(ask))
             r = await chat(model, system, user, fmt="json", **common)
             try:
                 mapping = json.loads(_clean_reply(r["text"]))
             except ValueError:
-                res["warnings"].append("LLM の返事を読めなかったので、すべて「その他」にしました")
-        valid = set(cats) | {"その他"}
+                res["warnings"].append(tr("server.llm.couldNotReadLLMS", other=other))
+        valid = set(cats)
         miss = 0
         for it in items:
             if "idx" in it:
                 c = str(mapping.get(str(it["idx"]), "")).strip()
                 if c not in valid:
                     miss += c == ""
-                    c = "その他"
+                    c = other
                 it["cat"] = c
         if miss and mapping:
-            res["warnings"].append(f"{miss}個のタグに分類が付かなかったので「その他」にしました")
+            res["warnings"].append(tr("server.llm.tagsGotNoCategorySo", miss=miss, other=other))
         seen: dict[str, str] = {}
         dups = []
         for it in items:

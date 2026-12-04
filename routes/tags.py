@@ -9,6 +9,7 @@ from pydantic import BaseModel
 import tagdb
 from settings import BASE, CFG, USERDATA_DIR
 from util import atomic_write_json
+from i18n import tr
 
 router = APIRouter()
 
@@ -26,7 +27,7 @@ async def tags_vocab(request: Request):
     """補完用のタグ一覧（gzip 済み）。作れないときは 404 で、画面側はタグ補完だけ無効にする"""
     meta = await run_in_threadpool(tag_vocab.ensure, _tag_min())
     if not meta:
-        raise HTTPException(404, tag_vocab.error or "タグ一覧がありません")
+        raise HTTPException(404, tag_vocab.error or tr("server.tags.noTagList"))
     etag = tagdb.TagVocab.etag(meta)
     headers = {"ETag": etag, "Cache-Control": "no-cache", "Vary": "Accept-Encoding"}
     if request.headers.get("if-none-match") == etag:

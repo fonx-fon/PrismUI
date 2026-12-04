@@ -24,6 +24,7 @@ from pathlib import Path
 from backends.base import BackendError, StepInterrupted
 from backends.mapping import A1111_SAMPLER, A1111_SCHED
 import pipeline as pipe_mod
+from i18n import tr
 
 ACTIVE = ("queued", "waiting", "running")
 PNG_SIG = b"\x89PNG\r\n\x1a\n"
@@ -378,7 +379,7 @@ class Hub:
             "params": saved_params,
             "meta": {"model_sig": list(sig), "model_bytes": int(model_bytes or 0), "save_mode": mode},
             "status": "queued",
-            "wait_msg": "順番待ち",
+            "wait_msg": tr("server.jobs.queued"),
             "managed": True,
             "created": created,
             "misses": 0,
@@ -439,7 +440,7 @@ class Hub:
             "params": saved_params,
             "meta": meta,
             "status": "queued",
-            "wait_msg": "順番待ち",
+            "wait_msg": tr("server.jobs.queued"),
             "stage_msg": "",
             "managed": True,
             "pipeline": True,
@@ -577,7 +578,7 @@ class Hub:
     async def _wait_for_submitted_clear(self, temp_id: str) -> bool:
         """すでに他バックエンド等で投入済みのジョブがあれば完了まで待つ。キャンセル時は False"""
         while self._has_other_submitted_jobs(temp_id):
-            await self._set_wait(temp_id, "前の生成の完了を待機中…")
+            await self._set_wait(temp_id, tr("server.jobs.waitingPreviousGenerationFinish"))
             if self._is_cancelled(temp_id):
                 return False
             self._any_done_event.clear()
@@ -617,7 +618,7 @@ class Hub:
 
         # 1. 保険：対象バックエンド自身が外部UI等で稼働中なら終わるまで待つ
         while await target.is_busy():
-            await self._set_wait(temp_id, f"{target.label}（外部）の生成終了を待機中…")
+            await self._set_wait(temp_id, tr("server.jobs.waitingExternalFinishGenerating", label=target.label))
             if await self._sleep_cancelable(temp_id, 2.0):
                 return False
 
@@ -669,16 +670,16 @@ class Hub:
 
             # 保険：他方が外部UI等で生成中なら絶対に邪魔せず終了を待つ
             while await other.is_busy():
-                await self._set_wait(temp_id, f"{other.label} の終了を待機中…")
+                await self._set_wait(temp_id, tr("server.jobs.waitingFinish", label=other.label))
                 if await self._sleep_cancelable(temp_id, 2.0):
                     return False
 
-            await self._set_wait(temp_id, f"VRAM確保のため {other.label} を解放中…")
+            await self._set_wait(temp_id, tr("server.jobs.freeingMakeRoomVram", label=other.label))
             try:
                 await other.free_memory()
             except Exception:
                 continue
-            await self.notify(f"VRAM確保のため {other.label} のメモリを解放しました")
+            await self.notify(tr("server.jobs.freedSMemoryMakeRoom", label=other.label))
 
             # 解放が VRAM 空き容量に反映されるまで少し確認（最大3秒）
             for _ in range(6):
@@ -698,13 +699,13 @@ class Hub:
         if effective_free < needed and vram_cfg.get("ollama", True) and self.free_ollama_fn:
             if self._is_cancelled(temp_id):
                 return False
-            await self._set_wait(temp_id, "VRAM確保のため Ollama を解放中…")
+            await self._set_wait(temp_id, tr("server.jobs.unloadingOllamaFreeVram"))
             try:
                 unloaded = await self.free_ollama_fn()
             except Exception:
                 unloaded = []
             if unloaded:
-                await self.notify(f"VRAM確保のため Ollama（{', '.join(unloaded)}）を解放しました")
+                await self.notify(tr("server.jobs.unloadedOllamaFreeVram", models=', '.join(unloaded)))
                 if await self._sleep_cancelable(temp_id, 0.8):
                     return False
 
@@ -730,14 +731,14 @@ class Hub:
 
             backend = self.backends.get(item["backend_id"])
             if not backend:
-                await self.on_job_done(temp_id, "error", f"不明なバックエンドです: {item['backend_id']}")
+                await self.on_job_done(temp_id, "error", tr("server.common.unknownBackend", name=item['backend_id']))
                 return
 
             if item.get("pipeline"):
                 await self._run_pipeline_job(temp_id, backend, item)
                 return
 
-            await self._set_wait(temp_id, f"{backend.label} へ送信中…")
+            await self._set_wait(temp_id, tr("server.jobs.sendingTo", label=backend.label))
             if self._is_cancelled(temp_id):
                 return
 
@@ -778,7 +779,7 @@ class Hub:
                 await self.on_job_done(temp_id, "error", str(e))
                 return
             except Exception as e:
-                await self.on_job_done(temp_id, "error", f"投入エラー: {e}")
+                await self.on_job_done(temp_id, "error", tr("server.jobs.submitError", e=e))
                 return
 
             self._waiting_id = None
@@ -913,7 +914,7 @@ class Hub:
         except asyncio.CancelledError:
             raise
         except Exception as e:
-            await self.on_job_done(job_id, "error", f"パイプラインエラー: {e}")
+            await self.on_job_done(job_id, "error", tr("server.jobs.pipelineError", e=e))
         finally:
             self._pipeline_cancels.pop(job_id, None)
 

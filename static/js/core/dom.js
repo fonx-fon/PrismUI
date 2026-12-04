@@ -1,3 +1,4 @@
+import { VALID_LANGS, lang, t } from './i18n.js';
 export const $ = id => document.getElementById(id);
 
 // ---------- 画面の状態の保存（store） ----------
@@ -5,7 +6,7 @@ export const $ = id => document.getElementById(id);
 // 消えると困るもの（SYNC_KEYS）はサーバーの userdata/ui_state.json にも保存し、どのブラウザで開いても同じ状態にする。
 // パネル幅・開閉・一覧の絞り込みなど、ブラウザごとに違っても困らない表示の好みは localStorage だけに置く。
 const SYNC_KEYS = new Set([
-  'form', 'genByProfile', 'ckptByProfile', 'adetailer', 'xyplot', 'saveMode', 'theme', 'lastSeed', 'tagAc', 'civNsfw',
+  'lang', 'form', 'genByProfile', 'ckptByProfile', 'adetailer', 'xyplot', 'saveMode', 'theme', 'lastSeed', 'tagAc', 'civNsfw',
   'llmConvStyle', 'llmOrgMode', 'llmJaMode', 'llmJaLast',
   'maskColor', 'maskOpacity', 'autoMaskMode', 'autoMaskConf', 'autoMaskModel', 'autoMaskSam', 'autoMaskSamModel', 'autoMaskSamThr',
 ]);
@@ -21,12 +22,12 @@ const pending = new Map();
 let flushTimer = null;
 function flushState(beacon = false){
   clearTimeout(flushTimer); flushTimer = null;
-  if(!pending.size) return;
+  if(!pending.size) return Promise.resolve();
   const body = JSON.stringify({set: Object.fromEntries(pending), delete: []});
   pending.clear();
   // 画面を閉じる直前は fetch が途中で切られることがあるので sendBeacon で送る
-  if(beacon && navigator.sendBeacon && navigator.sendBeacon(UI_STATE_URL, new Blob([body], {type: 'application/json'}))) return;
-  fetch(UI_STATE_URL, {method: 'POST', headers: {'Content-Type': 'application/json'}, body, keepalive: body.length < 60000}).catch(() => {});
+  if(beacon && navigator.sendBeacon && navigator.sendBeacon(UI_STATE_URL, new Blob([body], {type: 'application/json'}))) return Promise.resolve();
+  return fetch(UI_STATE_URL, {method: 'POST', headers: {'Content-Type': 'application/json'}, body, keepalive: body.length < 60000}).catch(() => {});
 }
 try{
   const r = await fetch(UI_STATE_URL, {cache: 'no-store'});
@@ -41,6 +42,10 @@ try{
     }
     // 次にサーバーへ繋がらなかったときのため、ブラウザ側の控えも揃えておく
     for(const k of SYNC_KEYS) if(k in synced) lsSet(k, synced[k]);
+    // 言語はこのブラウザの控えから先に決めているので、サーバー側と違ったら読み込み直して揃える（対応外の値なら無視して無限リロードを防ぐ）
+    if(synced.lang && VALID_LANGS.has(synced.lang) && synced.lang !== lang) location.reload();
+    // サーバーのメッセージも同じ言語で返すよう、まだ決めていなければ今の言語（ブラウザの言語）を伝える
+    else if(!synced.lang || !VALID_LANGS.has(synced.lang)){ synced.lang = lang; pending.set('lang', lang); flushState(); }
   }
 }catch{ synced = null; }
 addEventListener('pagehide', () => flushState(true));
@@ -59,8 +64,9 @@ export const store = {
       clearTimeout(flushTimer); flushTimer = setTimeout(flushState, 800);  // 入力のたびには送らずまとめる
     }
   },
+  flush: () => flushState(),  // 読み込み直す前など、サーバーへの保存を待ちたいとき
 };
-export function toast(msg, ms=3000){ const t=$('toast'); t.textContent=msg; t.classList.add('on'); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove('on'), ms); }
+export function toast(msg, ms=3000){ const tx=$('toast'); tx.textContent=msg; tx.classList.add('on'); clearTimeout(tx._h); tx._h=setTimeout(()=>tx.classList.remove('on'), ms); }
 export function el(tag, cls, text){ const e = document.createElement(tag); if(cls) e.className = cls; if(text != null) e.textContent = text; return e; }
 export const isTempUrl = u => typeof u === 'string' && u.startsWith('/api/temp/');
 export const relFromUrl = u => {
@@ -71,7 +77,7 @@ export const relFromUrl = u => {
 };
 
 // 確認ダイアログ（Promise<boolean>）
-export function askConfirm({title='確認', message='', okLabel='削除する'}){
+export function askConfirm({title=t('common.confirm'), message='', okLabel=t('common.deleteAction')}){
   return new Promise(resolve => {
     const dlg = $('cfmDlg');
     $('cfmTitle').textContent = title;
@@ -108,17 +114,17 @@ function applySaveMode(mode){
     b.classList.toggle('on', b.dataset.save === saveMode);
   }
   const lbl = $('saveModeLbl')?.querySelector('span:last-child');
-  if(lbl) lbl.textContent = isTemp ? '一時フォルダへ仮保存（起動時削除）' : '通常フォルダへ保存';
+  if(lbl) lbl.textContent = isTemp ? t('core.dom.savingTempFolderDeletedStartup') : t('core.dom.saveOutputFolder');
   const glbl = $('genLbl');
-  if(glbl) glbl.textContent = isTemp ? '一時生成' : '生成';
+  if(glbl) glbl.textContent = isTemp ? t('core.dom.generateTemp') : t('core.dom.generate');
   window.dispatchEvent(new Event('savemodechange'));
 }
 
 // ---------- テーマ切替（Slate Dark / Warm Stone Light） ----------
-function applyTheme(t){
-  document.documentElement.dataset.theme = t;
-  store.set('theme', t);
-  $('themeIcon').innerHTML = t === 'light'
+function applyTheme(tx){
+  document.documentElement.dataset.theme = tx;
+  store.set('theme', tx);
+  $('themeIcon').innerHTML = tx === 'light'
     ? '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>'
     : '<circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>';
 }
@@ -132,13 +138,13 @@ function setFilmstrip(collapsed){
 export const postJSON = (url, body) => fetch(url, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
 
 // ---------- クリップボード & 画像コピー ----------
-export async function copyText(text, label = 'テキスト'){
+export async function copyText(text, label = t('core.dom.text')){
   if(text == null || text === '') return;
   try{
     await navigator.clipboard.writeText(String(text));
-    toast(`${label}をコピーしました`, 1400);
+    toast(t('core.dom.copied', {label}), 1400);
   }catch{
-    toast('コピーできませんでした（Ctrl+C を使ってください）', 2400);
+    toast(t('core.dom.couldnTCopyUseCtrl'), 2400);
   }
 }
 export async function copyImageToClipboard(url){
@@ -155,9 +161,9 @@ export async function copyImageToClipboard(url){
       bmp.close?.();
     }
     await navigator.clipboard.write([new ClipboardItem({'image/png': blob})]);
-    toast('画像をコピーしました', 1500);
+    toast(t('core.dom.imageCopied'), 1500);
   }catch{
-    toast('画像をコピーできませんでした', 2500);
+    toast(t('core.dom.couldnTCopyImage'), 2500);
   }
 }
 

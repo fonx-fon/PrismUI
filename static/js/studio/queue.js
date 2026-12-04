@@ -1,3 +1,4 @@
+import { t } from '../core/i18n.js';
 import { $, askConfirm, el, isTempUrl, relFromUrl, store, toast } from '../core/dom.js';
 import { appState } from '../core/state.js';
 import { collect } from './form.js';
@@ -31,7 +32,7 @@ function onBinary(buf){
   previewUrl = URL.createObjectURL(new Blob([buf]));
   showImage(previewUrl, null);   // 生成中は途中経過を1枚で大きく（バッチは終わったら並べて表示）
 }
-function restTag(){ const n = jobs.length - 1; return n > 0 ? `[あと${n}件] ` : ''; }
+function restTag(){ const n = jobs.length - 1; return n > 0 ? t('studio.queue.more', {n}) : ''; }
 function onMsg(m){
   const d = m.data || {};
   if(m.type==='hub_queue') onQueue(d.jobs || []);
@@ -42,7 +43,7 @@ function onMsg(m){
   else if(m.type==='xy_cell') onXyCell(d);
   else if(m.type==='xy_grid') onXyGrid(d);
   else if(m.type==='dl') dlUpdate(d);
-  else if(m.type==='dl_removed'){ dl.tasks = dl.tasks.filter(t => t.id !== d.id); dlRender(); }
+  else if(m.type==='dl_removed'){ dl.tasks = dl.tasks.filter(tx => tx.id !== d.id); dlRender(); }
   else if(m.type==='dl_list'){ dl.tasks = m.data || []; dlRender(); }
   else if(m.type==='progress' && runningId && (!d.prompt_id || d.prompt_id===runningId)){
     const st = d.stage ? `${d.stage} ` : '';
@@ -54,12 +55,12 @@ function onQueue(list){
   jobs = list;
   const run = jobs.find(j => j.status === 'running');
   const wait = jobs.find(j => j.status === 'waiting');
-  if(run && run.id !== runningId){ renderInfo(run.params); setProgress(0.02, restTag() + (run.stage_msg || '開始…')); }
+  if(run && run.id !== runningId){ renderInfo(run.params); setProgress(0.02, restTag() + (run.stage_msg || t('studio.queue.starting'))); }
   else if(run && run.stage_msg && $('counter').classList.contains('on') === false){ setProgress(0.02, restTag() + run.stage_msg); }
   runningId = run ? run.id : null;
   document.body.classList.toggle('busy', !!runningId);
-  if(!run && wait) setProgress(0.01, restTag() + (wait.wait_msg || '待機中…'));
-  else if(!run && jobs.length) setProgress(0.01, restTag() + (jobs[0].wait_msg || '待機中…'));
+  if(!run && wait) setProgress(0.01, restTag() + (wait.wait_msg || t('studio.queue.waiting')));
+  else if(!run && jobs.length) setProgress(0.01, restTag() + (jobs[0].wait_msg || t('studio.queue.waiting')));
   $('stop').disabled = !runningId;
   renderQueue();
   if(hadJobs !== (jobs.length > 0)) schedulePoll();
@@ -89,7 +90,7 @@ function onSaved(d){
   renderHistory();
 }
 function onDone(d){
-  const msg = d.error || (d.status === 'interrupted' ? '中断しました' : '');
+  const msg = d.error || (d.status === 'interrupted' ? t('studio.queue.interrupted') : '');
   if(msg){ setProgress(0, msg, true); if(d.status !== 'interrupted') toast(msg, 6000); }
   else if(!jobs.some(j => j.id !== d.id)){ setProgress(1, ''); setTimeout(() => { if(!jobs.length) setProgress(0, ''); }, 400); }
   pollSoon(500);
@@ -97,19 +98,19 @@ function onDone(d){
 function renderQueue(){
   $('queue').hidden = !jobs.length;
   const waitJob = jobs.find(j => j.status === 'waiting');
-  $('qCount').textContent = waitJob ? `キュー ${jobs.length}件（待機中）` : `キュー ${jobs.length}件`;
+  $('qCount').textContent = waitJob ? t('studio.queue.queueWaiting', {n: jobs.length}) : t('studio.queue.queue', {n: jobs.length});
   const ol = $('qList'); ol.innerHTML = '';
   for(const j of jobs){
     const cls = j.status === 'running' ? 'run' : (j.status === 'waiting' ? 'wait' : '');
     const li = el('li', cls);
-    const txt = el('span', 'qt', j.positive.replace(LORA_RE, '').replace(/\s*,\s*(,\s*)+/g, ', ').replace(/^[\s,]+|[\s,]+$/g, '') || '（空）');
+    const txt = el('span', 'qt', j.positive.replace(LORA_RE, '').replace(/\s*,\s*(,\s*)+/g, ', ').replace(/^[\s,]+|[\s,]+$/g, '') || t('common.emptyParen'));
     txt.title = j.positive;
     const btag = j.backend === 'forge' ? 'Forge · ' : (j.backend === 'comfy' ? 'Comfy · ' : '');
     const modeTag = j.mode && j.mode !== 'txt2img' ? `${j.mode} · ` : '';
-    const mtag = j.save_mode === 'temp' ? '一時 · ' : '';
-    const stTag = j.status === 'running' ? ((j.stage_msg || '生成中') + ' · ') : (j.status === 'waiting' ? '' : (j.wait_msg ? `${j.wait_msg} · ` : '待機中 · '));
+    const mtag = j.save_mode === 'temp' ? t('studio.queue.temp') : '';
+    const stTag = j.status === 'running' ? ((j.stage_msg || t('studio.queue.generating')) + ' · ') : (j.status === 'waiting' ? '' : (j.wait_msg ? `${j.wait_msg} · ` : t('studio.queue.waiting2')));
     const meta = el('small', null, `${stTag}${modeTag}${mtag}${btag}${j.width}×${j.height}${j.batch_size > 1 ? ' ×' + j.batch_size : ''} · ${j.seed}`);
-    const x = el('button', 'ghost', '×'); x.type = 'button'; x.title = j.status === 'running' ? '中断' : '取り消し';
+    const x = el('button', 'ghost', '×'); x.type = 'button'; x.title = j.status === 'running' ? t('studio.queue.interrupt') : t('studio.queue.cancel');
     x.onclick = () => fetch('/api/queue/' + encodeURIComponent(j.id), {method:'DELETE'}).catch(() => {});
     const body = el('div');
     body.append(txt);
@@ -127,34 +128,34 @@ function renderQueue(){
 let sending = false;
 export async function generate(overridePayload){
   if(sending) return;
-  if(!$('ckpt').value){ toast('チェックポイントを選んでください'); return; }
+  if(!$('ckpt').value){ toast(t('studio.queue.chooseCheckpoint')); return; }
   if(isXyActive()){
     const total = xyTotalCount();
-    if(total <= 0){ toast('XYZ Plot の軸に値を設定してください'); return; }
+    if(total <= 0){ toast(t('studio.queue.setValuesXYZPlotAxes')); return; }
     if(total > 25){
       const ok = await askConfirm({
-        title: `XYZ Plot を実行（${total}枚）`,
-        message: `合計 ${total} 枚の画像を連続生成します。実行してよろしいですか？`,
-        okLabel: '生成を開始',
+        title: t('studio.queue.runXYZPlotImages', {total}),
+        message: t('studio.queue.willGenerateImagesRowContinue', {total}),
+        okLabel: t('studio.queue.start'),
       });
       if(!ok) return;
     }
   }
   const count = overridePayload?.count ?? Math.max(1, +$('bcount').value || 1);
   sending = true; $('gen').disabled = true;
-  if(!jobs.length) setProgress(0.01, '送信中…');
+  if(!jobs.length) setProgress(0.01, t('studio.queue.sending'));
   try{
     const payload = overridePayload ? {...collect(), ...overridePayload, count} : {...collect(), count};
     if(payload.mode === 'img2img' || payload.mode === 'inpaint' || payload.mode === 'adetailer'){
-      if(!payload.i2i?.image_id) throw new Error(payload.mode === 'adetailer' ? 'ADetailer を掛ける対象画像を選んでください' : '入力画像を選んでください');
+      if(!payload.i2i?.image_id) throw new Error(payload.mode === 'adetailer' ? t('studio.queue.chooseTargetImageADetailer') : t('studio.queue.chooseInputImage'));
     }
     if(payload.mode === 'adetailer'){
       const activeAd = (payload.adetailer?.units || []).filter(u => u.enabled && u.model);
-      if(!activeAd.length) throw new Error('ADetailer タブで有効な Unit（検出モデル）を選んでください');
+      if(!activeAd.length) throw new Error(t('studio.queue.enableUnitDetectionModelADetailer'));
     }
     if(payload.mode === 'inpaint'){
       const maskId = await ensureUploadedMask();
-      if(!maskId) throw new Error('マスクが描かれていません。修正したい箇所を塗るか「マスクを使う」を OFF にしてください');
+      if(!maskId) throw new Error(t('studio.queue.noMaskPaintedPaintArea'));
       payload.i2i.mask_id = maskId;
     }
     const r = await fetch('/api/generate', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)});
@@ -162,9 +163,9 @@ export async function generate(overridePayload){
     if(!r.ok) throw new Error(j.detail || r.statusText);
     if(j.seed != null) store.set('lastSeed', j.seed);
     const notes = [...(j.warnings || [])];
-    if(j.missing?.length) notes.push('見つからないLoRAはスキップしました: ' + j.missing.join(', '));
+    if(j.missing?.length) notes.push(t('studio.queue.skippedMissingLoRAs') + j.missing.join(', '));
     if(notes.length) toast(notes.join(' / '), 6000);
-    else if(jobs.length > j.jobs.length) toast(`キューに${j.jobs.length}件追加しました`, 1500);
+    else if(jobs.length > j.jobs.length) toast(t('studio.queue.addedQueue', {n: j.jobs.length}), 1500);
   }catch(e){
     if(!jobs.length) setProgress(0, e.message, true);
     toast(e.message, 6000);
@@ -189,20 +190,20 @@ function applySvcInfo(st, dot1, dot2, infoEl){
   if(sb && label){
     sb.dataset.name ??= sb.title;
     sb.dataset.label ??= label.textContent;
-    label.textContent = st?.hint ? `${sb.dataset.label}（${st.hint}）` : sb.dataset.label;
+    label.textContent = st?.hint ? t('studio.queue.text', {label: sb.dataset.label, hint: st.hint}) : sb.dataset.label;
     sb.title = st?.ok || !st?.error ? sb.dataset.name : `${sb.dataset.name}: ${st.error}`;
   }
   if(!st?.ok){
-    infoEl.textContent = st?.hint ? `未接続（${st.hint}）` : '未接続';
+    infoEl.textContent = st?.hint ? t('studio.queue.notConnected', {hint: st.hint}) : t('studio.queue.notConnected2');
     return;
   }
   const u = st.vram_used_self;
   if(u != null){
-    if(u >= 512 * 1024 * 1024) infoEl.textContent = `確保中 ${gb(u)} GB`;
-    else if(u >= 50 * 1024 * 1024) infoEl.textContent = `待機中（${gb(u)} GB）`;
-    else infoEl.textContent = '接続中（モデル未ロード）';
+    if(u >= 512 * 1024 * 1024) infoEl.textContent = t('studio.queue.holdingGB', {u: gb(u)});
+    else if(u >= 50 * 1024 * 1024) infoEl.textContent = t('studio.queue.idleGB', {u: gb(u)});
+    else infoEl.textContent = t('studio.queue.connectedNoModelLoaded');
   } else {
-    infoEl.textContent = '接続中';
+    infoEl.textContent = t('studio.queue.connected');
   }
 }
 let pollTimer = null, pollBusy = false, pollSoonTimer = null;
@@ -240,8 +241,8 @@ export async function poll(){
     $('oDot').className = $('oDot2').className = oCls;
     const uO = s.ollama?.ok ? (s.ollama.vram_used_self || 0) : 0;
     $('oInfo2').textContent = s.ollama.ok
-      ? (s.ollama.models.length ? `${s.ollama.models.join(', ')}${uO >= 50*1024*1024 ? ` (${gb(uO)} GB)` : ''}` : '読み込みなし')
-      : '未接続';
+      ? (s.ollama.models.length ? `${s.ollama.models.join(', ')}${uO >= 50*1024*1024 ? ` (${gb(uO)} GB)` : ''}` : t('studio.queue.nothingLoaded'))
+      : t('studio.queue.notConnected2');
 
     // GPU VRAM 合算表示（Comfy + Forge + Ollama + その他）
     const gpu = s.gpu || null;
@@ -274,8 +275,8 @@ export async function poll(){
       $('vSegO2').style.width = pcts.o.toFixed(2) + '%';
       $('vSegX2').style.width = pcts.x.toFixed(2) + '%';
       $('vramTotalTxt').textContent = `${gb(used)}/${gb(total)}G`;
-      $('vramFreeTxt').textContent = `空き${gb(free)}G`;
-      $('vramSumTxt').textContent = `${gb(used)} / ${gb(total)} GB (${pct.toFixed(0)}%) · 空き ${gb(free)}G`;
+      $('vramFreeTxt').textContent = t('studio.queue.gFree', {free: gb(free)});
+      $('vramSumTxt').textContent = t('studio.queue.gbGFree', {used: gb(used), total: gb(total), pct: pct.toFixed(0), free: gb(free)});
       $('vLegC').textContent = `${gb(uC)}G`;
       $('vLegF').textContent = `${gb(uF)}G`;
       $('vLegO').textContent = `${gb(uO)}G`;
@@ -285,9 +286,9 @@ export async function poll(){
       setStack('vSeg', zero);
       $('vSegC2').style.width = $('vSegF2').style.width = $('vSegO2').style.width = $('vSegX2').style.width = '0%';
       const anyOk = !!(s.comfy?.ok || s.forge?.ok || s.gpu);
-      $('vramTotalTxt').textContent = anyOk ? '取得不可' : '未接続';
+      $('vramTotalTxt').textContent = anyOk ? t('studio.queue.unavailable') : t('studio.queue.notConnected2');
       $('vramFreeTxt').textContent = '';
-      $('vramSumTxt').textContent = anyOk ? 'VRAM情報を取得できません' : 'バックエンド未接続';
+      $('vramSumTxt').textContent = anyOk ? t('studio.queue.canTGetVramInfo') : t('studio.queue.backendNotConnected');
       $('vLegC').textContent = $('vLegF').textContent = $('vLegO').textContent = $('vLegX').textContent = '—';
     }
 
@@ -298,10 +299,10 @@ export async function poll(){
     }
   }catch{
     for(const id of ['cDot', 'fDot', 'oDot', 'cDot2', 'fDot2', 'oDot2']) $(id).className = 'dot ng';
-    $('vramTotalTxt').textContent = 'オフライン';
+    $('vramTotalTxt').textContent = t('studio.queue.offline');
     $('vramFreeTxt').textContent = '';
-    $('vramSumTxt').textContent = 'サーバー未接続';
-    $('cInfo2').textContent = $('fInfo2').textContent = $('oInfo2').textContent = 'サーバー未接続';
+    $('vramSumTxt').textContent = t('studio.queue.serverNotConnected');
+    $('cInfo2').textContent = $('fInfo2').textContent = $('oInfo2').textContent = t('studio.queue.serverNotConnected');
   }finally{
     pollBusy = false;
     schedulePoll();
@@ -324,10 +325,10 @@ export function initQueue() {
     if(document.hidden){ clearTimeout(pollTimer); pollTimer = null; }
     else poll();
   });
-  $('freeC').onclick = async () => { await fetch('/api/free/comfy', {method:'POST'}).catch(()=>{}); toast('ComfyUIのモデルを解放しました'); pollSoon(800); };
-  $('freeF').onclick = async () => { await fetch('/api/free/forge', {method:'POST'}).catch(()=>{}); toast('Forge Neoのモデルを解放しました'); pollSoon(800); };
+  $('freeC').onclick = async () => { await fetch('/api/free/comfy', {method:'POST'}).catch(()=>{}); toast(t('studio.queue.unloadedComfyUIModels')); pollSoon(800); };
+  $('freeF').onclick = async () => { await fetch('/api/free/forge', {method:'POST'}).catch(()=>{}); toast(t('studio.queue.unloadedForgeNeoModels')); pollSoon(800); };
   $('freeO').onclick = async () => {
-    try{ const j = await (await fetch('/api/free/ollama', {method:'POST'})).json(); toast(j.unloaded?.length ? '解放: '+j.unloaded.join(', ') : '読み込まれているLLMはありません'); }catch{ toast('Ollamaに接続できません'); }
+    try{ const j = await (await fetch('/api/free/ollama', {method:'POST'})).json(); toast(j.unloaded?.length ? t('studio.queue.unloaded')+j.unloaded.join(', ') : t('studio.queue.noLLMLoaded')); }catch{ toast(t('studio.queue.canTConnectOllama')); }
     pollSoon(800);
   };
 }

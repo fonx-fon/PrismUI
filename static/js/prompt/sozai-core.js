@@ -1,3 +1,4 @@
+import { t } from '../core/i18n.js';
 import { $, el, toast } from '../core/dom.js';
 import { attachPromptCtx } from '../core/menus.js';
 import { appState } from '../core/state.js';
@@ -14,14 +15,14 @@ export const dictNames = () => new Set(sz.dict.map(e => e.name));
 export const wildNames = () => sz.wildcards.map(w => w.name);
 export const globRe = g => new RegExp('^' + g.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$');
 export const wildExists = n => /[*?]/.test(n) ? wildNames().some(x => globRe(n).test(x)) : wildNames().includes(n);
-export const refsOf = t => { const c = maskComments(t); return {dict: [...c.matchAll(DICT_TOKEN)].map(m => m[1]), wild: [...c.matchAll(WILD_TOKEN)].map(m => m[1])}; };
+export const refsOf = tx => { const c = maskComments(tx); return {dict: [...c.matchAll(DICT_TOKEN)].map(m => m[1]), wild: [...c.matchAll(WILD_TOKEN)].map(m => m[1])}; };
 export const loraByStem = stem => { const hit = findLoraName(stem); return hit ? browsers.lora.items().find(i => i.name === hit) : undefined; };
 export const thumbUrl = (kind, it) => it?.preview ? `/api/thumb/${kind}/` + it.preview.split('/').map(encodeURIComponent).join('/') + '?profile=' + encodeURIComponent(appState.curProfile) : null;
 
 export async function loadSozai(){
   try{ const j = await (await fetch('/api/sozai')).json(); Object.assign(sz, j, {loaded: true}); }
-  catch{ toast('辞書・ワイルドカードを読み込めません'); }
-  const cats = [...new Set(['キャラ', '服装', '画風', '品質', 'ポーズ', '背景', ...sz.dict.map(e => e.category).filter(Boolean)])];
+  catch{ toast(t('prompt.sozai.canTLoadDictionaryWildcards')); }
+  const cats = [...new Set([t('prompt.sozai.character'), t('prompt.sozai.outfit'), t('prompt.sozai.style'), t('prompt.sozai.quality'), t('prompt.sozai.pose'), t('prompt.sozai.background'), ...sz.dict.map(e => e.category).filter(Boolean)])];
   $('catList').innerHTML = ''; for(const c of cats) $('catList').append(new Option(c));
   renderChips(); syncPromptHl();
   if(!$('sozai').hidden){ renderSzTree(); if(!appState.szSel) renderSzEmpty(); }

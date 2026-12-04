@@ -18,6 +18,7 @@ import vram
 from backends.base import Backend, BackendError, StepInterrupted
 from backends.mapping import match_backend_model
 from workflow import WorkflowError, build_workflow, clip_loader_info, model_loader_info
+from i18n import tr
 
 POLL_SEC = 2.0
 LOST_AFTER = 3
@@ -79,10 +80,10 @@ class ComfyBackend(Backend):
     # ---------- ワークフロー読み込み ----------
     def _load_workflow(self, name: str) -> dict:
         if not re.fullmatch(r"[\w\-]+", name or ""):
-            raise BackendError("ワークフロー名が不正です", 400)
+            raise BackendError(tr("server.comfy.invalidWorkflowName"), 400)
         path = self.workflows_dir / f"{name}.json"
         if not path.exists():
-            raise BackendError(f"workflows/{name}.json がありません", 404)
+            raise BackendError(tr("server.comfy.workflowsJsonDoesNotExist", name=name), 404)
         return json.loads(path.read_text(encoding="utf-8"))
 
     async def _node_inputs(self, cls: str) -> dict:
@@ -93,7 +94,7 @@ class ComfyBackend(Backend):
     # ---------- 状態・オプション・モデル一覧 ----------
     async def status(self) -> dict:
         if not self.url():
-            return {"ok": False, "error": "URL未設定"}
+            return {"ok": False, "error": tr("server.common.urlNotSet")}
         try:
             r = await self.http.get(f"{self.url()}/system_stats", timeout=5)
             r.raise_for_status()
@@ -141,7 +142,7 @@ class ComfyBackend(Backend):
             req = await self._node_inputs("KSampler")
             return {"samplers": _combo(req["sampler_name"]), "schedulers": _combo(req["scheduler"])}
         except Exception as e:
-            raise BackendError(f"ComfyUIからサンプラー一覧を取得できません: {e}", 502)
+            raise BackendError(tr("server.comfy.cannotGetSamplerListComfyUI", e=e), 502)
 
     async def list_models(self, profile: dict):
         cls, key = "CheckpointLoaderSimple", "ckpt_name"
@@ -195,7 +196,7 @@ class ComfyBackend(Backend):
     async def upload_image(self, raw_bytes: bytes, filename: str) -> str:
         """ComfyUI の input フォルダ直下へ一時画像をアップロードし、LoadImage に渡すファイル名を返す"""
         if not self.url():
-            raise BackendError("ComfyUI のURLが設定されていません", 400)
+            raise BackendError(tr("server.comfy.comfyuiURLNotSet"), 400)
         try:
             r = await self.http.post(
                 f"{self.url()}/upload/image",
@@ -204,9 +205,9 @@ class ComfyBackend(Backend):
                 timeout=30,
             )
         except Exception as e:
-            raise BackendError(f"ComfyUIへの画像アップロードに失敗しました: {e}", 502)
+            raise BackendError(tr("server.comfy.imageUploadComfyUIFailed", e=e), 502)
         if r.status_code != 200:
-            raise BackendError(f"ComfyUIへの画像アップロードが拒否されました: {_comfy_error(r)}", 502)
+            raise BackendError(tr("server.comfy.comfyuiRejectedImageUpload", detail=_comfy_error(r)), 502)
         res = r.json()
         name = res.get("name") or filename
         sub = (res.get("subfolder") or "").strip("/")
@@ -228,8 +229,7 @@ class ComfyBackend(Backend):
             comfy_ckpt = self.resolve_model(params["checkpoint"], models)
             if not comfy_ckpt:
                 raise BackendError(
-                    f"ComfyUIから「{params['checkpoint']}」が見えません。"
-                    "ComfyUIのモデルフォルダ設定（extra_model_paths.yaml）やワークフローを確認してください",
+                    tr("server.comfy.comfyuiCannotSeeCheckComfyUI", checkpoint=params['checkpoint']),
                     400,
                 )
         comfy_vae = None
@@ -239,7 +239,7 @@ class ComfyBackend(Backend):
             if vaes is not None:
                 comfy_vae = match_backend_model(req_vae, vaes)
                 if not comfy_vae:
-                    raise BackendError(f"ComfyUIからVAE「{req_vae}」が見えません。設定のVAE名やフォルダを確認してください", 400)
+                    raise BackendError(tr("server.comfy.comfyuiCannotSeeVAECheck", req_vae=req_vae), 400)
             else:
                 comfy_vae = req_vae
 
@@ -251,7 +251,7 @@ class ComfyBackend(Backend):
                 comfy_clip = match_backend_model(req_clip, clips)
                 if not comfy_clip:
                     raise BackendError(
-                        f"ComfyUIからText Encoder「{req_clip}」が見えません。設定のText Encoder名やフォルダを確認してください",
+                        tr("server.comfy.comfyuiCannotSeeTextEncoder", req_clip=req_clip),
                         400,
                     )
             else:
@@ -292,10 +292,10 @@ class ComfyBackend(Backend):
                 timeout=30,
             )
         except Exception as e:
-            raise BackendError(f"ComfyUIに接続できません: {e}", 502)
+            raise BackendError(tr("server.comfy.cannotConnectComfyUI", e=e), 502)
 
         if r.status_code != 200:
-            raise BackendError(f"ComfyUIに拒否されました: {_comfy_error(r)}", 502)
+            raise BackendError(tr("server.comfy.rejectedComfyUI", detail=_comfy_error(r)), 502)
 
         res = r.json()
         pid = res["prompt_id"]
@@ -344,10 +344,10 @@ class ComfyBackend(Backend):
                 timeout=30,
             )
         except Exception as e:
-            raise BackendError(f"ComfyUIに接続できません: {e}", 502)
+            raise BackendError(tr("server.comfy.cannotConnectComfyUI", e=e), 502)
 
         if r.status_code != 200:
-            raise BackendError(f"ComfyUIに拒否されました: {_comfy_error(r)}", 502)
+            raise BackendError(tr("server.comfy.rejectedComfyUI", detail=_comfy_error(r)), 502)
 
         pid = r.json()["prompt_id"]
         loop = asyncio.get_running_loop()
@@ -450,8 +450,8 @@ class ComfyBackend(Backend):
                         img_r.raise_for_status()
                         await self.hub.save_image(prompt_id, img_r.content)
                     except Exception as e:
-                        errors.append(f"保存に失敗しました: {e}")
-            err = j.get("error") or ("エラーが発生しました（ComfyUIのログを確認）" if status == "error" else None)
+                        errors.append(tr("server.common.saveFailed", e=e))
+            err = j.get("error") or (tr("server.comfy.errorOccurredCheckComfyUILog") if status == "error" else None)
             if errors:
                 err = " / ".join(([err] if err else []) + errors)
             await self.hub.on_job_done(prompt_id, status, err)
@@ -481,7 +481,7 @@ class ComfyBackend(Backend):
                     w["future"].set_exception(StepInterrupted())
                 return
             if st.get("status_str") == "error":
-                err = w.get("error") or "エラーが発生しました（ComfyUIのログを確認）"
+                err = w.get("error") or tr("server.comfy.errorOccurredCheckComfyUILog")
                 if not w["future"].done():
                     w["future"].set_exception(BackendError(err, 502))
                 return
@@ -501,13 +501,13 @@ class ComfyBackend(Backend):
                     images.append((img_r.content, w["seed"]))
             if not images:
                 if not w["future"].done():
-                    w["future"].set_exception(BackendError("ComfyUIから画像が返りませんでした", 502))
+                    w["future"].set_exception(BackendError(tr("server.comfy.comfyuiReturnedNoImage"), 502))
                 return
             if not w["future"].done():
                 w["future"].set_result({"images": images, "seed": w["seed"], "missing": w["missing"]})
         except Exception as e:
             if not w["future"].done():
-                w["future"].set_exception(BackendError(f"ComfyUI結果の取得に失敗しました: {e}", 502))
+                w["future"].set_exception(BackendError(tr("server.comfy.failedGetComfyUIResult", e=e), 502))
         finally:
             w["finalizing"] = False
 
@@ -529,7 +529,7 @@ class ComfyBackend(Backend):
             if t in ("execution_start", "execution_cached") or (t == "executing" and d.get("node") is not None):
                 self._active_step_id = pid
             elif t == "execution_error":
-                w["error"] = f"エラー: {d.get('exception_message') or d.get('exception_type')}"
+                w["error"] = tr("server.comfy.error", detail=d.get('exception_message') or d.get('exception_type'))
             elif t == "execution_interrupted":
                 w["interrupted"] = True
             if (t == "executing" and d.get("node") is None) or t in (
@@ -551,7 +551,7 @@ class ComfyBackend(Backend):
         if t in ("execution_start", "execution_cached") or (t == "executing" and d.get("node") is not None):
             await self.hub.on_job_status(pid, "running")
         elif t == "execution_error":
-            j["error"] = f"エラー: {d.get('exception_message') or d.get('exception_type')}"
+            j["error"] = tr("server.comfy.error", detail=d.get('exception_message') or d.get('exception_type'))
         elif t == "execution_interrupted":
             j["interrupted"] = True
         if (t == "executing" and d.get("node") is None) or t in (
@@ -617,7 +617,7 @@ class ComfyBackend(Backend):
                     if not w["future"].done() and not w["finalizing"]:
                         w["misses"] += 1
                         if w["misses"] >= LOST_AFTER:
-                            w["future"].set_exception(BackendError("ComfyUIのキューから消えました（再起動した？）", 502))
+                            w["future"].set_exception(BackendError(tr("server.comfy.disappearedComfyUIQueueRestarted"), 502))
             for j in list(jobs):
                 pid = j["id"]
                 if pid in running:
@@ -632,7 +632,7 @@ class ComfyBackend(Backend):
                         cur["misses"] = cur.get("misses", 0) + 1
                         if cur["misses"] >= LOST_AFTER:
                             await self.hub.on_job_done(
-                                pid, "lost", "ComfyUIのキューから消えました（再起動した？）"
+                                pid, "lost", tr("server.comfy.disappearedComfyUIQueueRestarted")
                             )
 
     async def reconnect(self):

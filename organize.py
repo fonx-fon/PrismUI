@@ -9,6 +9,7 @@ base に合うプロファイルを選び、パターンの {base_model} の階�
 フォルダ名は今あるものの綴りに寄せる（Character → Characters など）。
 """
 import re
+from i18n import tr
 
 RULES = {
     "path_template": {
@@ -110,20 +111,20 @@ def suggest(kind: str, base_model: str | None, tags: list, profiles: dict, subdi
     category = cands[0] if len(cands) == 1 else None
     notes = []
     if not base:
-        notes.append("ベースモデルが不明です")
+        notes.append(tr("server.organize.unknownBaseModel"))
     elif not registered:
-        notes.append(f"未登録のベースモデル: {base_model}")
+        notes.append(tr("server.organize.unlistedBaseModel", base_model=base_model))
     if kind == "lora" and len(cands) > 1:
-        notes.append("カテゴリが曖昧です（候補から選んでください）")
+        notes.append(tr("server.organize.categoryAmbiguousPickCandidates"))
     elif kind == "lora" and not cands:
-        notes.append("カテゴリが判定できません")
+        notes.append(tr("server.organize.couldNotDetermineCategory"))
 
     # base に合うプロファイル（SDXL → sdxl、Anima → anima）。合えばその中では {base_model} の階層を省く
     is_base = lambda k: bool(base) and base.lower() in (k.lower(), str(profiles[k]).lower())
     matched = next((k for k in profiles if is_base(k)), None)
     pid = pid if pid in profiles else (matched or next(iter(profiles)))
     if base and not is_base(pid):
-        notes.append(f"ベースモデル「{base}」はこのプロファイル（{profiles[pid]}）用ではありません")
+        notes.append(tr("server.organize.baseModelNotProfile", base=base, profile=profiles[pid]))
     tpl = r["path_template"]["LoRA" if kind == "lora" else "Checkpoint"]
     skip = {"base_model"} if is_base(pid) else set()
     have = subdirs.get(pid) or []

@@ -22,6 +22,7 @@ from settings import (
     save_cfg,
 )
 from util import safe_image, serve_thumb
+from i18n import tr
 
 router = APIRouter()
 
@@ -31,7 +32,7 @@ def _scan_plain(d: str):
         return [], None
     root = Path(d)
     if not root.is_dir():
-        return [], f"フォルダが見つかりません: {d}"
+        return [], tr("server.common.folderNotFound", d=d)
     files = sorted((p.relative_to(root).as_posix() for p in root.rglob("*")
                     if p.is_file() and p.suffix.lower() in MODEL_EXT + (".gguf",)), key=str.lower)
     return files, None
@@ -109,7 +110,7 @@ async def model_detail(kind: str, rel: str, profile: str | None = None):
     """カードの詳細: 情報ファイルの中身＋safetensorsの学習情報（Training dataset tags）＋ファイルメタ"""
     root, f = model_path(kind, rel, profile)
     if not f or not root:
-        raise HTTPException(404, "モデルが見つかりません")
+        raise HTTPException(404, tr("server.models.modelNotFound"))
     stem = str(f.with_suffix(""))
     sides = {sc: Path(stem + sc) for sc in modelinfo.SIDECARS if Path(stem + sc).is_file()}
     info = modelinfo.sidecar_info(sides)

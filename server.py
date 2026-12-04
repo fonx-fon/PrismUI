@@ -107,9 +107,6 @@ app.mount("/", NoCacheStaticFiles(directory=BASE / "static", html=True), name="s
 
 if __name__ == "__main__":
     host, port = CFG.get("host", "127.0.0.1"), CFG.get("port", 7870)
-    # この PC だけで使う設定なら localhost で案内する（上の転送と同じ理由。下に出る uvicorn の 127.0.0.1 も転送される）
-    shown = "localhost" if host in ("127.0.0.1", "localhost") else host
-    print(f"PrismUI: http://{shown}:{port}  ← ここを開いてください")
     # アクセスログ（1リクエスト1行）は画面を開いているだけで流れ続け、エラーが埋もれるので標準では出さない。
     # 調べたいときは userdata/config.json に "access_log": true を書く（エラーと起動時の案内はどちらでも出る）
     uvicorn.run(app, host=host, port=port, access_log=bool(CFG.get("access_log", False)))

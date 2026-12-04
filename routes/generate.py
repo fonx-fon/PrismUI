@@ -13,6 +13,7 @@ from jobs import model_sig
 from modelscan import estimate_model_bytes
 from services import get_backend, hub, input_store
 from settings import CFG, adetailer_dirs, get_profile, pstore
+from i18n import tr
 
 router = APIRouter()
 
@@ -49,7 +50,7 @@ async def generate(req: GenReq):
     save_mode = "temp" if base.pop("save_mode", "save") == "temp" else "save"
     gen_mode = (base.pop("mode", "txt2img") or "txt2img").lower()
     if gen_mode not in ("txt2img", "img2img", "inpaint", "adetailer"):
-        raise HTTPException(400, f"不明な生成モードです: {gen_mode}")
+        raise HTTPException(400, tr("server.generate.unknownGenerationMode", gen_mode=gen_mode))
     i2i_req = dict(base.pop("i2i", None) or {})
     ad_req = dict(base.pop("adetailer", None) or {})
     xy_req = dict(base.pop("xyplot", None) or {})
@@ -68,24 +69,23 @@ async def generate(req: GenReq):
     # 入力画像・マスク・ADetailer モデルの事前チェック（キューに積む前に即時エラー返却）
     if gen_mode in ("img2img", "inpaint", "adetailer"):
         if not i2i_req.get("image_id") or not input_store.get_path(i2i_req.get("image_id")):
-            raise HTTPException(400, "入力画像が設定されていません")
+            raise HTTPException(400, tr("server.generate.noInputImageSet"))
     if gen_mode == "inpaint":
         if not i2i_req.get("mask_id") or not input_store.get_path(i2i_req.get("mask_id")):
-            raise HTTPException(400, "マスクが描かれていません。キャンバス上で修正したい箇所を塗ってください")
+            raise HTTPException(400, tr("server.generate.noMaskDrawnPaintArea"))
     if gen_mode == "adetailer" and not ad_active:
-        raise HTTPException(400, "After Detailer の有効なユニット（検出モデル）がありません")
+        raise HTTPException(400, tr("server.common.afterDetailerHasNoEnabled"))
     if ad_active:
         rt = detector.runtime_status()
         if not rt["available"]:
-            raise HTTPException(400, rt["error"] or "After Detailer の検出ランタイムが利用できません")
+            raise HTTPException(400, rt["error"] or tr("server.generate.afterDetailerDetectionRuntimeNot"))
         dirs = adetailer_dirs()
         for u in ad_units_in:
             if u.get("enabled") and (u.get("model") or "").strip():
                 if not detector.find_model_path(u["model"], dirs):
                     raise HTTPException(
                         400,
-                        f"After Detailer の検出モデル「{u['model']}」が見つかりません。"
-                        "設定の「モデル・フォルダ」を確認してください",
+                        tr("server.generate.afterDetailerDetectionModelNot", model=u['model']),
                     )
 
     # ---------- X/Y/Z Plot 専用パス ----------
@@ -122,12 +122,12 @@ async def generate(req: GenReq):
             t_models = await tb.list_models(prof) if used_ckpts else None
             if used_ckpts:
                 if t_models is None:
-                    raise HTTPException(502, f"{tb.label}に接続できません（起動状態やURLを確認してください）")
+                    raise HTTPException(502, tr("server.generate.cannotConnectCheckRunningURL", label=tb.label))
                 for ck in used_ckpts:
                     if not tb.resolve_model(ck, t_models):
                         raise HTTPException(
                             400,
-                            f"{tb.label}から「{ck}」が見えません。モデルフォルダ設定を確認してください",
+                            tr("server.generate.cannotSeeCheckModelFolder", label=tb.label, checkpoint=ck),
                         )
             t_loras = await tb.list_loras()
             need_mods = tb.id == "forge" and (bool(prof.get("vae") or prof.get("text_encoder")) or has_vae_axis)
@@ -237,11 +237,11 @@ async def generate(req: GenReq):
     managed = bool(CFG.get("auto_vram", False))
     if (managed or use_pipeline) and req.checkpoint:
         if avail_models is None:
-            raise HTTPException(502, f"{b.label}に接続できません（起動状態やURLを確認してください）")
+            raise HTTPException(502, tr("server.generate.cannotConnectCheckRunningURL", label=b.label))
         if not b.resolve_model(req.checkpoint, avail_models):
             raise HTTPException(
                 400,
-                f"{b.label}から「{req.checkpoint}」が見えません。モデルフォルダ設定を確認してください",
+                tr("server.generate.cannotSeeCheckModelFolder", label=b.label, checkpoint=req.checkpoint),
             )
 
     sig = model_sig(pid, base, prof)
@@ -374,7 +374,7 @@ async def generate(req: GenReq):
         except BackendError as e:
             if not jobs_out:
                 raise HTTPException(e.status_code, str(e))
-            warnings.append(f"{i + 1}件目以降を積めませんでした: {e}")
+            warnings.append(tr("server.generate.couldNotQueueItemLater", n=i + 1, e=e))
             break
 
         if first_seed is None:
@@ -403,7 +403,7 @@ async def get_queue():
 @router.delete("/api/queue/{prompt_id}")
 async def cancel_job(prompt_id: str):
     if not await hub.cancel(prompt_id):
-        raise HTTPException(404, "もう終わっています")
+        raise HTTPException(404, tr("server.generate.alreadyFinished"))
     return {"ok": True}
 
 

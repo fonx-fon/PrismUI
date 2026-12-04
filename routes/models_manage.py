@@ -18,6 +18,7 @@ from settings import (
     pstore,
 )
 from util import reveal_in_explorer, safe_image, safe_join, serve_thumb
+from i18n import tr
 
 router = APIRouter()
 
@@ -30,7 +31,7 @@ def _present_managed_entry(e: dict, ref_idx: dict) -> dict:
         **e,
         "profile": primary_prof,
         "profile_label": plbl,
-        "kind_label": KIND_LABEL.get(e["kind"], e["kind"]),
+        "kind_label": tr(KIND_LABEL.get(e["kind"], e["kind"])),
         "refs": ref_idx.get(modelmgr._model_stem_norm(e["name"]), {"dict": [], "presets": []})
         if e["kind"] == "lora"
         else {"dict": [], "presets": []},
@@ -121,10 +122,10 @@ async def models_manage_detail(id: str):
     """台帳エントリの詳細（サイドカー全文・safetensors 学習タグ等）"""
     e = model_registry.get(id)
     if not e:
-        raise HTTPException(404, "台帳にモデルが見つかりません")
+        raise HTTPException(404, tr("server.modelsManage.modelNotFoundModelRegistry"))
     f = safe_join(e["root"], e["name"])
     if not f or not f.is_file():
-        raise HTTPException(404, "モデルファイルが見つかりません（同期をお試しください）")
+        raise HTTPException(404, tr("server.modelsManage.modelFileNotFoundTry"))
     stem = str(f.with_suffix(""))
     sides = {sc: Path(stem + sc) for sc in modelinfo.SIDECARS if Path(stem + sc).is_file()}
     info = modelinfo.sidecar_info(sides)
@@ -164,7 +165,7 @@ class ModelBulkBaseReq(BaseModel):
 @router.post("/api/models/manage/bulk-base")
 async def models_manage_bulk_base(req: ModelBulkBaseReq):
     if not req.ids:
-        raise HTTPException(400, "対象モデルが指定されていません")
+        raise HTTPException(400, tr("server.modelsManage.noModelSpecified"))
     updated = await run_in_threadpool(model_registry.bulk_update_base, req.ids, req.base_model)
     ref_idx = await run_in_threadpool(modelmgr.build_lora_ref_index, pstore().load_dict(), load_presets())
     return {"ok": True, "count": len(updated), "items": [_present_managed_entry(e, ref_idx) for e in updated]}
@@ -182,7 +183,7 @@ class ModelDeleteReq(BaseModel):
 @router.post("/api/models/manage/delete")
 async def models_manage_delete(req: ModelDeleteReq):
     if not req.ids:
-        raise HTTPException(400, "削除対象が指定されていません")
+        raise HTTPException(400, tr("server.modelsManage.nothingDeleteSpecified"))
     deleted: list[dict] = []
     deleted_ids: list[str] = []
     errors: list[str] = []
@@ -192,7 +193,7 @@ async def models_manage_delete(req: ModelDeleteReq):
     for eid in req.ids:
         e = model_registry.get(eid)
         if not e:
-            errors.append(f"{eid}: 台帳に見つかりません")
+            errors.append(tr("server.modelsManage.notModelRegistry", eid=eid))
             continue
         try:
             res = await run_in_threadpool(
@@ -221,12 +222,12 @@ async def models_manage_delete(req: ModelDeleteReq):
 async def models_manage_reveal(req: ModelIdReq):
     e = model_registry.get(req.id)
     if not e:
-        raise HTTPException(404, "台帳にモデルが見つかりません")
+        raise HTTPException(404, tr("server.modelsManage.modelNotFoundModelRegistry"))
     f = safe_join(e["root"], e["name"])
     if not f:
-        raise HTTPException(400, "場所が不正です")
+        raise HTTPException(400, tr("server.common.invalidLocation"))
     if not reveal_in_explorer(f):
-        raise HTTPException(404, "ファイルが見つかりません")
+        raise HTTPException(404, tr("server.common.fileNotFound"))
     return {"ok": True}
 
 
@@ -240,10 +241,10 @@ class ModelEnrichReq(BaseModel):
 @router.post("/api/models/manage/enrich")
 async def models_manage_enrich(req: ModelEnrichReq):
     if req.mode not in ("auto", "ref", "preview_only"):
-        raise HTTPException(400, f"不明な補完モードです: {req.mode}")
+        raise HTTPException(400, tr("server.modelsManage.unknownFillMode", mode=req.mode))
     e = model_registry.get(req.id)
     if not e:
-        raise HTTPException(404, "台帳にモデルが見つかりません")
+        raise HTTPException(404, tr("server.modelsManage.modelNotFoundModelRegistry"))
     root = Path(e["root"])
     try:
         res = await modelmgr.enrich_model(

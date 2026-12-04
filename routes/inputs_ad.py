@@ -10,6 +10,7 @@ import detector
 from services import hub, input_store
 from settings import CFG, adetailer_dirs, output_root, sam_dirs, temp_root
 from util import safe_join
+from i18n import tr
 
 router = APIRouter()
 
@@ -30,11 +31,11 @@ async def upload_input(request: Request, as_mask: bool = False):
         try:
             raw = base64.b64decode(data_url)
         except Exception:
-            raise HTTPException(400, "画像データのデコードに失敗しました")
+            raise HTTPException(400, tr("server.ad.failedDecodeImageData"))
     else:
         raw = await request.body()
     if not raw:
-        raise HTTPException(400, "画像データが空です")
+        raise HTTPException(400, tr("server.ad.imageDataEmpty"))
     try:
         info = await run_in_threadpool(
             input_store.save_bytes,
@@ -43,7 +44,7 @@ async def upload_input(request: Request, as_mask: bool = False):
             as_mask=mask_flag,
         )
     except Exception as e:
-        raise HTTPException(400, f"画像を読み込めませんでした: {e}")
+        raise HTTPException(400, tr("server.ad.couldNotReadImage", e=e))
     input_store.cleanup(keep_ids=hub.active_input_ids() | {info["id"]})
     return info
 
@@ -58,11 +59,11 @@ async def input_from_gallery(req: InputFromGalleryReq):
     """保存済み画像・一時保存画像を直接入力キャッシュへ登録する"""
     src = safe_join(temp_root() if req.temp else output_root(), req.rel)
     if not src or not src.is_file():
-        raise HTTPException(404, "画像が見つかりません")
+        raise HTTPException(404, tr("server.common.imageNotFound"))
     try:
         info = await run_in_threadpool(input_store.save_from_path, src, prefix="inp")
     except Exception as e:
-        raise HTTPException(400, f"画像を読み込めませんでした: {e}")
+        raise HTTPException(400, tr("server.ad.couldNotReadImage", e=e))
     input_store.cleanup(keep_ids=hub.active_input_ids() | {info["id"]})
     return info
 
@@ -71,7 +72,7 @@ async def input_from_gallery(req: InputFromGalleryReq):
 async def get_input(input_id: str):
     p = input_store.get_path(input_id)
     if not p:
-        raise HTTPException(404, "入力画像が見つかりません")
+        raise HTTPException(404, tr("server.ad.inputImageNotFound"))
     return FileResponse(p, headers={"Cache-Control": "no-cache"})
 
 
@@ -109,15 +110,15 @@ async def adetailer_preview_mask(req: AdPreviewMaskReq):
     """対象画像から YOLO 検出（任意で SAM 2.1 輪郭仕上げ）を実行し、合成マスク ID と検出枠を返す"""
     rt = detector.runtime_status()
     if not rt["available"]:
-        raise HTTPException(400, rt["error"] or "検出ランタイムが利用できません")
+        raise HTTPException(400, rt["error"] or tr("server.common.detectionRuntimeNotAvailable"))
     dirs = adetailer_dirs()
     mp = detector.find_model_path(req.model, dirs)
     if not mp:
-        raise HTTPException(404, f"検出モデル「{req.model}」が見つかりません")
+        raise HTTPException(404, tr("server.ad.detectionModelNotFound", model=req.model))
     try:
         img = await run_in_threadpool(input_store.load_image, req.image_id)
     except FileNotFoundError:
-        raise HTTPException(404, "入力画像が見つかりません")
+        raise HTTPException(404, tr("server.ad.inputImageNotFound"))
     try:
         dets = await run_in_threadpool(
             detector.detect,
@@ -129,7 +130,7 @@ async def adetailer_preview_mask(req: AdPreviewMaskReq):
             min_area_ratio=req.min_area_ratio,
         )
     except Exception as e:
-        raise HTTPException(500, f"検出に失敗しました: {e}")
+        raise HTTPException(500, tr("server.ad.detectionFailed", e=e))
     if not dets:
         return {"count": 0, "mask": None, "boxes": [], "sam_used": False}
 
@@ -148,7 +149,7 @@ async def adetailer_preview_mask(req: AdPreviewMaskReq):
         except ValueError as e:
             raise HTTPException(400, str(e))
         except Exception as e:
-            raise HTTPException(500, f"SAM 輪郭仕上げに失敗しました: {e}")
+            raise HTTPException(500, tr("server.ad.samEdgeRefinementFailed", e=e))
 
     merged = detector.combine_masks(img.size, dets)
     mask_info = await run_in_threadpool(input_store.save_image, merged, prefix="mask", as_mask=True)

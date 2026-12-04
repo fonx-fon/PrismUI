@@ -1,3 +1,4 @@
+import { t } from '../core/i18n.js';
 import { $, el, store, toast } from '../core/dom.js';
 import { closePop, pick } from '../core/menus.js';
 import { DEF, FIELDS, GEN_KEYS, appState } from '../core/state.js';
@@ -12,15 +13,18 @@ export let loras = [];
 // ---------- チェックポイント / LoRA の一覧 ----------
 function makeBrowser(kind, opts){
   const pane = $('pane-' + kind);
-  pane.innerHTML = `<div class="mbtool"><input type="search" placeholder="名前・タグで検索" autocomplete="off"><span class="cnt"></span>
-    <button class="ghost" type="button" title="フォルダを読み直す">↻ 読み直す</button></div>
-    <div class="mbbody"><nav class="tree"></nav><div class="cards"></div></div>`;
-  const q = pane.querySelector('input'), cnt = pane.querySelector('.cnt'), tree = pane.querySelector('.tree'), cards = pane.querySelector('.cards');
+  const q = el('input'); q.type = 'search'; q.placeholder = t('studio.models.searchNameTag'); q.autocomplete = 'off';
+  const cnt = el('span', 'cnt');
+  const reloadBtn = el('button', 'ghost', t('studio.models.rescan')); reloadBtn.type = 'button'; reloadBtn.title = t('studio.models.rescanFolders');
+  const tool = el('div', 'mbtool'); tool.append(q, cnt, reloadBtn);
+  const tree = el('nav', 'tree'), cards = el('div', 'cards');
+  const body = el('div', 'mbbody'); body.append(tree, cards);
+  pane.replaceChildren(tool, body);
   const st = store.get('browser:' + kind, {folder:'', closed:[]});
   let items = [];
   const save_ = () => store.set('browser:' + kind, st);
   function buildTree(){
-    const root = {name:'すべて', path:'', kids:{}, n:0};
+    const root = {name:t('common.all'), path:'', kids:{}, n:0};
     for(const it of items){
       root.n++; let node = root; const parts = it.name.split('/').slice(0, -1), acc = [];
       for(const part of parts){ acc.push(part); node = node.kids[part] ??= {name:part, path:acc.join('/'), kids:{}, n:0}; node.n++; }
@@ -30,7 +34,7 @@ function makeBrowser(kind, opts){
       const kids = Object.values(node.kids).sort((a,b) => a.name.localeCompare(b.name, 'ja'));
       const closed = st.closed.includes(node.path);
       const elNode = document.createElement('div'); elNode.className = 'node' + (st.folder === node.path ? ' sel' : '');
-      elNode.style.paddingLeft = (6 + depth * 12) + 'px'; elNode.title = node.path || 'すべて';
+      elNode.style.paddingLeft = (6 + depth * 12) + 'px'; elNode.title = node.path || t('common.all');
       elNode.innerHTML = `<span class="tw">${kids.length ? (closed ? '▸' : '▾') : ''}</span><span class="nm"></span><span class="n">${node.n}</span>`;
       elNode.querySelector('.nm').textContent = node.name;
       elNode.querySelector('.tw').onclick = e => { if(!kids.length) return; e.stopPropagation();
@@ -46,9 +50,9 @@ function makeBrowser(kind, opts){
     const hay = it => (it._hay ??= [it.name, it.info?.model_name, it.info?.version_name, it.info?.base_model,
       ...(it.info?.tags || []), ...(it.info?.trained_words || [])].filter(Boolean).join('\n').toLowerCase());
     const hit = items.filter(it => (!f || it.name.startsWith(f + '/')) && (!word || hay(it).includes(word)));
-    cnt.textContent = `${hit.length} 件`;
+    cnt.textContent = t('studio.models.text', {n: hit.length});
     cards.innerHTML = '';
-    if(!hit.length){ cards.innerHTML = `<div class="none">${items.length ? '該当なし' : opts.empty}</div>`; return; }
+    if(!hit.length){ cards.innerHTML = `<div class="none">${items.length ? t('studio.models.noMatches') : opts.empty}</div>`; return; }
     for(const it of hit){
       const c = document.createElement('div'); c.className = 'card' + (opts.bad?.(it) ? ' bad' : ''); c.dataset.name = it.name; c.title = it.name;
       if(it.preview){ const im = document.createElement('img'); im.loading = 'lazy'; im.alt = '';
@@ -56,7 +60,7 @@ function makeBrowser(kind, opts){
       else { const ph = document.createElement('div'); ph.className = 'ph'; ph.textContent = stemOf(it.name).slice(0, 2).toUpperCase(); c.append(ph); }
       const cap = document.createElement('div'); cap.className = 'cap'; cap.append(el('span', null, it.info?.model_name || stemOf(it.name))); c.append(cap);
       if(it.info?.base_model){ const bm = document.createElement('span'); bm.className = 'bm'; bm.textContent = it.info.base_model; c.append(bm); }
-      const ib = document.createElement('button'); ib.type = 'button'; ib.className = 'ib'; ib.textContent = 'i'; ib.title = '詳細・サンプル画像';
+      const ib = document.createElement('button'); ib.type = 'button'; ib.className = 'ib'; ib.textContent = 'i'; ib.title = t('studio.models.detailsSamples');
       ib.onclick = e => { e.stopPropagation(); openDetail(kind, it); }; c.append(ib);
       c.onclick = () => opts.click(it);
       cards.append(c);
@@ -66,7 +70,7 @@ function makeBrowser(kind, opts){
   function mark(){ for(const c of cards.querySelectorAll('.card')){ const r = opts.state(c.dataset.name); c.classList.toggle('on', !!r);
     let w = c.querySelector('.wt'); if(typeof r === 'string'){ if(!w){ w = document.createElement('span'); w.className = 'wt'; c.append(w); } w.textContent = r; } else w?.remove(); } }
   q.addEventListener('input', render);
-  pane.querySelector('.mbtool button').onclick = () => opts.reload().then(() => toast('フォルダを読み直しました', 1500));
+  pane.querySelector('.mbtool button').onclick = () => opts.reload().then(() => toast(t('studio.models.foldersRescanned'), 1500));
   return { items: () => items, click: it => opts.click(it), set(list){ items = list; if(st.folder && !items.some(i => i.name.startsWith(st.folder + '/'))) st.folder = ''; buildTree(); render(); }, mark };
 }
 const ckptByProf = () => store.get('ckptByProfile', {});
@@ -86,7 +90,7 @@ function restoreGen(pid){
 // 初回だけ: まだ何も覚えていなければ、今のプロファイルが標準値を持つもの（Anima など SDXL 以外）は標準値に合わせる
 export function initGenByProfile(){
   if(Object.keys(store.get('genByProfile', {})).length) return;
-  if(appState.curProfile && appState.curProfile !== 'sdxl'){ const g = restoreGen(appState.curProfile); if(g) toast(`${appState.profList.find(p => p.id === appState.curProfile)?.label || appState.curProfile} の標準の設定にしました（${g.vals.sampler} / ${g.vals.scheduler} / CFG ${g.vals.cfg} / ${g.vals.steps}ステップ）`, 4000); }
+  if(appState.curProfile && appState.curProfile !== 'sdxl'){ const g = restoreGen(appState.curProfile); if(g) toast(t('studio.models.appliedDefaultsCFGSteps', {curProfile: appState.profList.find(p => p.id === appState.curProfile)?.label || appState.curProfile, sampler: g.vals.sampler, scheduler: g.vals.scheduler, cfg: g.vals.cfg, steps: g.vals.steps}), 4000); }
   rememberGen();
 }
 
@@ -109,8 +113,8 @@ async function switchBackend(bid){
     appState.curBackend = j.backend; appState.profList = j.profiles || appState.profList;
     renderBackendProfileUI();
     await Promise.all([loadCheckpoints(), loadOptions(), poll()]);
-    toast('バックエンド: ' + (bid === 'forge' ? 'Forge Neo' : 'ComfyUI'), 1600);
-  }catch(e){ toast('切替できません: ' + e.message, 4000); }
+    toast(t('studio.models.backend') + (bid === 'forge' ? 'Forge Neo' : 'ComfyUI'), 1600);
+  }catch(e){ toast(t('studio.models.canTSwitch') + e.message, 4000); }
 }
 export async function switchProfile(pid, silent){
   if(pid === appState.curProfile) return;
@@ -125,10 +129,10 @@ export async function switchProfile(pid, silent){
     await Promise.all([loadCheckpoints(), loadLoras(), loadComponents()]);
     if(!silent){
       const lbl = appState.profList.find(x => x.id === appState.curProfile)?.label || appState.curProfile;
-      const gs = g ? `（${g.vals.sampler} / ${g.vals.scheduler} / CFG ${g.vals.cfg} / ${g.vals.steps}ステップ${g.isDefault ? '・標準値' : ''}）` : '';
-      toast('プロファイル: ' + lbl + gs, g ? 3000 : 1600);
+      const gs = g ? t('studio.models.cfgSteps', {...g.vals, def: g.isDefault ? t('studio.models.defaults') : ''}) : '';
+      toast(t('studio.models.profile') + lbl + gs, g ? 3000 : 1600);
     }
-  }catch(e){ toast('切替できません: ' + e.message, 4000); }
+  }catch(e){ toast(t('studio.models.canTSwitch') + e.message, 4000); }
 }
 
 export const browsers = {};
@@ -156,14 +160,14 @@ export async function loadCheckpoints(){
     if(j.profile) appState.curProfile = j.profile;
     const savedForProf = ckptByProf()[appState.curProfile] || '';
     const cur = (sel.value && [...sel.options].some(o => o.value === sel.value) ? sel.value : '') || savedForProf || store.get('form', {}).ckpt || '';
-    const lbl = j.backend_label || 'バックエンド';
+    const lbl = j.backend_label || t('studio.models.backends');
     const ok = j.backend_ok ?? j.comfy_ok;
     sel.innerHTML = '';
     if(j.error){ toast(j.error, 6000); }
-    if(!j.items.length) sel.add(new Option('（チェックポイントがありません）', ''));
+    if(!j.items.length) sel.add(new Option(t('studio.models.noCheckpoints'), ''));
     for(const it of j.items){
       const resolved = it.backend_name ?? it.comfy;
-      const o = new Option(it.name.replace(/\.(safetensors|ckpt|pt)$/i, '') + (ok && !resolved ? `　※${lbl}から見えません` : ''), it.name);
+      const o = new Option(it.name.replace(/\.(safetensors|ckpt|pt)$/i, '') + (ok && !resolved ? t('studio.models.notVisible', {lbl}) : ''), it.name);
       if(ok && !resolved) o.dataset.bad = '1';
       sel.add(o);
     }
@@ -171,7 +175,7 @@ export async function loadCheckpoints(){
     else if(cur && [...sel.options].some(o => o.value === cur)) sel.value = cur;
     markCkpt(); rememberCkpt(); save();
     ckptInfo = {...j, backend_ok: ok}; browsers.ckpt.set(j.items || []);
-  }catch{ toast('チェックポイント一覧を取得できません'); }
+  }catch{ toast(t('studio.models.canTGetCheckpointList')); }
 }
 export function markCkpt(){ const o = $('ckpt').selectedOptions[0]; $('ckpt').classList.toggle('bad', !!o?.dataset.bad); }
 
@@ -184,16 +188,16 @@ export async function loadComponents(){
   updCompChips();
 }
 function updCompChips(){
-  const v = $('cmpVae'), t = $('cmpTe');
+  const v = $('cmpVae'), tx = $('cmpTe');
   const vae = comps.vae || '', te = comps.text_encoder || '';
   v.classList.toggle('auto', !vae);
-  $('cmpVaeV').textContent = vae ? compStem(vae) : (comps.default_vae ? '標準' : '自動');
-  v.title = vae ? `VAE: ${vae}` : (comps.default_vae ? `VAE: ワークフローの標準（${comps.default_vae}）` : 'VAE: 自動');
+  $('cmpVaeV').textContent = vae ? compStem(vae) : (comps.default_vae ? t('studio.models.default') : t('common.auto'));
+  v.title = vae ? `VAE: ${vae}` : (comps.default_vae ? t('studio.models.vaeWorkflowDefault', {default_vae: comps.default_vae}) : t('studio.models.vaeAuto'));
   v.classList.toggle('bad', !!vae && comps.vaes?.length > 0 && !comps.vaes.some(x => compStem(x).toLowerCase() === compStem(vae).toLowerCase()));
-  t.hidden = !comps.needs_text_encoder;
-  $('cmpTeV').textContent = te ? compStem(te) : '標準';
-  t.title = te ? `Text Encoder: ${te}` : `Text Encoder: ワークフローの標準（${comps.default_text_encoder || '-'}）`;
-  t.classList.toggle('bad', !!te && comps.text_encoders?.length > 0 && !comps.text_encoders.some(x => compStem(x).toLowerCase() === compStem(te).toLowerCase()));
+  tx.hidden = !comps.needs_text_encoder;
+  $('cmpTeV').textContent = te ? compStem(te) : t('studio.models.default');
+  tx.title = te ? `Text Encoder: ${te}` : t('studio.models.textEncoderWorkflowDefault', {te: comps.default_text_encoder || '-'});
+  tx.classList.toggle('bad', !!te && comps.text_encoders?.length > 0 && !comps.text_encoders.some(x => compStem(x).toLowerCase() === compStem(te).toLowerCase()));
 }
 async function setComponent(kind, value){
   try{
@@ -201,16 +205,16 @@ async function setComponent(kind, value){
     const j = await r.json(); if(!r.ok) throw new Error(j.detail || r.statusText);
     comps.vae = j.vae; comps.text_encoder = j.text_encoder; updCompChips();
     const p = appState.profList.find(x => x.id === appState.curProfile); if(p){ p.vae = j.vae; p.text_encoder = j.text_encoder; }
-  }catch(e){ toast('変更できません: ' + e.message, 4000); }
+  }catch(e){ toast(t('studio.models.canTChange') + e.message, 4000); }
 }
 function openCompPicker(kind){
   const isVae = kind === 'vae', btn = isVae ? $('cmpVae') : $('cmpTe');
   const list = (isVae ? comps.vaes : comps.text_encoders) || [], cur = (isVae ? comps.vae : comps.text_encoder) || '';
   const def = isVae ? comps.default_vae : comps.default_text_encoder;
-  const items = [{label: def ? `標準（${compStem(def)}）` : '自動', value: '', on: !cur}]
+  const items = [{label: def ? t('studio.models.default2', {def: compStem(def)}) : t('common.auto'), value: '', on: !cur}]
     .concat(list.map(f => ({label: compStem(f), sub: f, value: f, on: compStem(f).toLowerCase() === compStem(cur).toLowerCase()})));
-  pick(btn, items, it => setComponent(kind, it.value), {placeholder: isVae ? 'VAE を検索' : 'Text Encoder を検索',
-    empty: (comps.errors || []).join(' / ') || 'フォルダに見つかりません'});
+  pick(btn, items, it => setComponent(kind, it.value), {placeholder: isVae ? t('studio.models.searchVAEs') : t('studio.models.searchTextEncoders'),
+    empty: (comps.errors || []).join(' / ') || t('studio.models.notFoundFolder')});
   // 選択中の印と、どのフォルダから読んでいるか
   const pop = appState.popEl; if(!pop) return;
   pop.classList.add('cmp-pop');
@@ -219,8 +223,8 @@ function openCompPicker(kind){
     pop.querySelectorAll('.pi').forEach((row, i) => row.classList.toggle('on', !!shownItems[i]?.on)); };
   mark(); pop.querySelector('input').addEventListener('input', () => setTimeout(mark));
   const src = el('div', 'cmp-src'); const dir = isVae ? comps.vae_dir : comps.text_encoder_dir;
-  src.append(el('code', null, 'フォルダ: ' + (dir || '（設定で指定）'))); src.querySelector('code').title = dir || '';
-  const rb = el('button', 'ghost', '↻ 読み直す'); rb.type = 'button';
+  src.append(el('code', null, t('studio.models.folder') + (dir || t('studio.models.setSettings')))); src.querySelector('code').title = dir || '';
+  const rb = el('button', 'ghost', t('studio.models.rescan')); rb.type = 'button';
   rb.onmousedown = async e => { e.preventDefault(); closePop(); await loadComponents(); openCompPicker(kind); };
   src.append(rb); pop.append(src);
 }
@@ -277,9 +281,9 @@ export function renderChips(){
   loraMatches.forEach(m => {
     if(!loras.length || known(m[1])) return;
     const c = el('span', 'chip');
-    c.title = 'このLoRAは見つかりません（生成では読み飛ばします）';
-    c.append(el('small', null, '⚠ LoRA未検出'), document.createTextNode(m[1]));
-    const x = el('button', 'x', '×'); x.type = 'button'; x.title = 'プロンプトから外す';
+    c.title = t('studio.models.loraNotFoundSkippedWhen');
+    c.append(el('small', null, t('studio.models.loraMissing')), document.createTextNode(m[1]));
+    const x = el('button', 'x', '×'); x.type = 'button'; x.title = t('studio.models.removePrompt');
     x.onclick = () => { removePosRange(m.index, m[0].length); renderChips(); syncPromptHl(); save(); browsers?.lora?.mark(); };
     c.append(x); box.append(c);
   });
@@ -288,22 +292,22 @@ export function renderChips(){
   [...masked.matchAll(DICT_TOKEN)].forEach(m => {
     if(dn.has(m[1])) return;
     const c = el('span', 'chip');
-    c.title = '辞書にありません（クリックして作成）';
+    c.title = t('studio.models.notDictionaryClickCreate');
     const nm = el('span', 'nm', '$' + m[1]);
     nm.onclick = () => openToken({type: 'dict', name: m[1]});
-    const x = el('button', 'x', '×'); x.type = 'button'; x.title = 'プロンプトから外す';
+    const x = el('button', 'x', '×'); x.type = 'button'; x.title = t('studio.models.removePrompt');
     x.onclick = () => { removePosRange(m.index, m[0].length); renderChips(); syncPromptHl(); save(); };
-    c.append(el('small', null, '⚠ 未定義'), nm, x); box.append(c);
+    c.append(el('small', null, t('studio.models.undefined')), nm, x); box.append(c);
   });
   [...masked.matchAll(WILD_TOKEN)].forEach(m => {
     if(wildExists(m[1])) return;
     const c = el('span', 'chip');
-    c.title = 'ワイルドカードがありません（クリックして作成）';
+    c.title = t('studio.models.wildcardDoesnTExistClick');
     const nm = el('span', 'nm', `__${m[1]}__`);
     nm.onclick = () => openToken({type: 'wild', name: m[1]});
-    const x = el('button', 'x', '×'); x.type = 'button'; x.title = 'プロンプトから外す';
+    const x = el('button', 'x', '×'); x.type = 'button'; x.title = t('studio.models.removePrompt');
     x.onclick = () => { removePosRange(m.index, m[0].length); renderChips(); syncPromptHl(); save(); };
-    c.append(el('small', null, '⚠ 未定義'), nm, x); box.append(c);
+    c.append(el('small', null, t('studio.models.undefined')), nm, x); box.append(c);
   });
 }
 
@@ -336,12 +340,12 @@ export function initModels() {
   GEN_KEYS.forEach(k => { $(k).addEventListener('change', rememberGen); $(k).addEventListener('input', rememberGen); });
   for(const b of $('backendSw').querySelectorAll('button')) b.onclick = () => switchBackend(b.dataset.backend);
   Object.assign(browsers, {
-    ckpt: makeBrowser('ckpt', {empty:'チェックポイントが見つかりません（設定のフォルダを確認）',
+    ckpt: makeBrowser('ckpt', {empty:t('studio.models.noCheckpointsFoundCheckFolders'),
       bad: it => ckptInfo.backend_ok && !it.backend_name,
       state: name => $('ckpt').value === name,
-      click: it => { $('ckpt').value = it.name; markCkpt(); rememberCkpt(); save(); browsers.ckpt.mark(); toast('チェックポイント: ' + stemOf(it.name), 1500); },
+      click: it => { $('ckpt').value = it.name; markCkpt(); rememberCkpt(); save(); browsers.ckpt.mark(); toast(t('studio.models.checkpoint') + stemOf(it.name), 1500); },
       reload: () => loadCheckpoints()}),
-    lora: makeBrowser('lora', {empty:'LoRAが見つかりません（設定のフォルダを確認）',
+    lora: makeBrowser('lora', {empty:t('studio.models.noLoRAsFoundCheckFolders'),
       state: name => loraTags()[stemOf(name).toLowerCase()],
       click: it => toggleLora(it.name),
       reload: () => loadLoras()}),
@@ -349,14 +353,14 @@ export function initModels() {
   for(const b of $('subtabs').querySelectorAll('button')) b.onclick = () => setSubPane(curPane === b.dataset.pane ? 'gen' : b.dataset.pane);
   $('paneBack').onclick = () => setSubPane('gen');
   $('ckpt').addEventListener('change', () => { markCkpt(); rememberCkpt(); browsers.ckpt.mark(); });
-  $('rescan').onclick = () => { loadCheckpoints(); loadComponents(); loadLoras().then(() => toast('フォルダを読み直しました')); };
+  $('rescan').onclick = () => { loadCheckpoints(); loadComponents(); loadLoras().then(() => toast(t('studio.models.foldersRescanned'))); };
   $('cmpVae').onclick = () => openCompPicker('vae');
   $('cmpTe').onclick = () => openCompPicker('text_encoder');
   FIELDS.forEach(f => { $(f).addEventListener('input', save); $(f).addEventListener('change', save); });
 
   $('swap').onclick = () => { [$('w').value, $('h').value] = [$('h').value, $('w').value]; updCanvasUI(); save(); };
   $('seedRand').onclick = () => { $('seed').value = -1; save(); };
-  $('seedLast').onclick = () => { const s = store.get('lastSeed', null); if(s!=null){ $('seed').value = s; save(); } else toast('まだ生成していません'); };
+  $('seedLast').onclick = () => { const s = store.get('lastSeed', null); if(s!=null){ $('seed').value = s; save(); } else toast(t('studio.models.nothingGeneratedYet')); };
   $('pos').addEventListener('input', () => { renderChips(); browsers?.lora?.mark(); });
   applyForm({...DEF, ...store.get('form', {})});
 }

@@ -14,6 +14,7 @@ import zlib
 from pathlib import Path
 
 from jobs import A1111_SAMPLER, A1111_SCHED
+from i18n import tr
 
 TRASH = "_trash"
 IMG_EXT = (".png", ".jpg", ".jpeg", ".webp")
@@ -150,14 +151,14 @@ def is_safe_temp_dir(troot: Path, oroot: Path) -> bool:
     try:
         t = troot.resolve()
         o = oroot.resolve()
-        tr = (o / TRASH).resolve()
+        trash = (o / TRASH).resolve()
     except Exception:
         return False
     if t == t.parent:
         return False
     if t == o or t in o.parents:
         return False
-    if t == tr or tr in t.parents or t in tr.parents:
+    if t == trash or trash in t.parents or t in trash.parents:
         return False
     return True
 
@@ -384,17 +385,17 @@ class Gallery:
         root = Path(self.root_fn()).resolve()
         f = (root / rel).resolve()
         if root not in f.parents:
-            raise ValueError("場所が不正です")
+            raise ValueError(tr("server.common.invalidLocation"))
         return root, f
 
     def temp_path(self, rel):
         root = Path(self.temp_root_fn()).resolve()
         oroot = Path(self.root_fn()).resolve()
         if not is_safe_temp_dir(root, oroot):
-            raise ValueError("一時保存フォルダの設定が不正です")
+            raise ValueError(tr("server.gallery.invalidTemporaryFolderSetting"))
         f = (root / rel).resolve()
         if root not in f.parents:
-            raise ValueError("場所が不正です")
+            raise ValueError(tr("server.common.invalidLocation"))
         return root, f
 
     def move(self, rel, to_trash: bool):

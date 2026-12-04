@@ -13,23 +13,24 @@ from PIL import Image, ImageDraw, ImageFont
 
 from backends.mapping import A1111_SAMPLER, A1111_SCHED
 from workflow import LORA_RE
+from i18n import tr
 
 MAX_CELLS = 100
 
 AXIS_LABELS: dict[str, str] = {
-    "none": "なし",
-    "prompt_sr": "Prompt S/R",
-    "prompt_add": "Prompt 追記",
-    "cfg": "CFG",
-    "steps": "Steps",
-    "seed": "Seed",
-    "sampler": "Sampler",
-    "scheduler": "Scheduler",
-    "checkpoint": "Checkpoint",
-    "vae": "VAE",
-    "denoise": "Denoising",
-    "lora_weight": "LoRA 重み",
-    "backend": "バックエンド",
+    "none": "server.xyplot.axisNone",
+    "prompt_sr": "server.xyplot.axisPromptSr",
+    "prompt_add": "server.xyplot.axisPromptAdd",
+    "cfg": "server.xyplot.axisCfg",
+    "steps": "server.xyplot.axisSteps",
+    "seed": "server.xyplot.axisSeed",
+    "sampler": "server.xyplot.axisSampler",
+    "scheduler": "server.xyplot.axisScheduler",
+    "checkpoint": "server.xyplot.axisCheckpoint",
+    "vae": "server.xyplot.axisVae",
+    "denoise": "server.xyplot.axisDenoise",
+    "lora_weight": "server.xyplot.axisLoraWeight",
+    "backend": "server.xyplot.axisBackend",
 }
 
 # 実行ループの外側優先度（値が小さいほど外側にしてロード・VRAM切替回数を最小化）
@@ -76,16 +77,16 @@ def format_axis_value(axis_type: str, raw_val: Any, target: str = "") -> str:
     if axis_type == "scheduler":
         return A1111_SCHED.get(s, s)
     if axis_type in ("checkpoint", "vae"):
-        return _short_stem(s) or "自動"
+        return _short_stem(s) or tr("server.xyplot.auto")
     if axis_type == "prompt_sr":
-        return s if s else "（削除）"
+        return s if s else tr("server.xyplot.removed")
     if axis_type == "prompt_add":
-        return s if s else "（なし）"
+        return s if s else tr("server.xyplot.none")
     return s
 
 
 def format_axis_title(axis_type: str, target: str = "") -> str:
-    base = AXIS_LABELS.get(axis_type, axis_type)
+    base = tr(AXIS_LABELS.get(axis_type, axis_type))
     if axis_type == "lora_weight" and target:
         return f"LoRA({_short_stem(target)})"
     if axis_type == "prompt_sr" and target == "negative":
@@ -128,7 +129,7 @@ def parse_axis_values(
                 elif tl in ("forge", "forge neo", "forgeneo"):
                     out.append("forge")
                 else:
-                    raise ValueError(f"未対応のバックエンド指定です: {t}")
+                    raise ValueError(tr("server.xyplot.unsupportedBackend", t=t))
             return out
         return tokens
 
@@ -148,7 +149,7 @@ def parse_axis_values(
         if m_step:
             a, b, step = float(m_step.group(1)), float(m_step.group(2)), float(m_step.group(3))
             if step <= 0:
-                raise ValueError(f"ステップ幅は正の数で指定してください: {tok}")
+                raise ValueError(tr("server.xyplot.stepMustPositiveNumber", tok=tok))
             if b < a:
                 step = -step
             cur = a
@@ -162,7 +163,7 @@ def parse_axis_values(
         if m_cnt:
             a, b, cnt = float(m_cnt.group(1)), float(m_cnt.group(2)), int(m_cnt.group(3))
             if cnt < 1 or cnt > MAX_CELLS:
-                raise ValueError(f"分割数は 1〜{MAX_CELLS} の範囲で指定してください: {tok}")
+                raise ValueError(tr("server.xyplot.countMustBetween1", MAX_CELLS=MAX_CELLS, tok=tok))
             if cnt == 1:
                 out_vals.append(_fmt_num(a, is_int))
             else:
@@ -173,7 +174,7 @@ def parse_axis_values(
         try:
             v = float(tok)
         except ValueError:
-            raise ValueError(f"{AXIS_LABELS.get(axis_type, axis_type)} に数値以外が含まれています: {tok}")
+            raise ValueError(tr("server.xyplot.containsNonNumber", label=tr(AXIS_LABELS.get(axis_type, axis_type)), tok=tok))
         if is_int:
             out_vals.append(str(int(round(v))))
         else:
@@ -198,15 +199,15 @@ def build_plan(xy_cfg: dict, *, base_seed: int = 0) -> dict:
         raw_ax = xy_cfg.get(key) or {}
         atype = str(raw_ax.get("type") or "none").strip().lower()
         if atype not in AXIS_LABELS:
-            raise ValueError(f"{key.upper()}軸の種類が不正です: {atype}")
+            raise ValueError(tr("server.xyplot.invalidAxisType", axis=key.upper(), atype=atype))
         target = str(raw_ax.get("target") or "").strip()
         vals = parse_axis_values(atype, raw_ax.get("values"), base_seed=base_seed)
         if atype != "none" and not vals:
-            raise ValueError(f"{key.upper()}軸（{AXIS_LABELS[atype]}）の値が空です")
+            raise ValueError(tr("server.xyplot.axisHasNoValues", axis=key.upper(), label=tr(AXIS_LABELS[atype])))
         if atype == "lora_weight" and not target:
-            raise ValueError(f"{key.upper()}軸（LoRA 重み）の対象 LoRA を指定してください")
+            raise ValueError(tr("server.xyplot.chooseLoRAAxisLoRAWeight", axis=key.upper()))
         if atype == "prompt_sr" and len(vals) < 2:
-            raise ValueError(f"{key.upper()}軸（Prompt S/R）は検索語と置換語の2つ以上を指定してください")
+            raise ValueError(tr("server.xyplot.axisPromptSRNeeds", axis=key.upper()))
         labels = [format_axis_value(atype, v, target) for v in vals]
         axes[key] = {
             "key": key,
@@ -219,14 +220,14 @@ def build_plan(xy_cfg: dict, *, base_seed: int = 0) -> dict:
 
     active_axes = [axes[k] for k in ("x", "y", "z") if axes[k]["type"] != "none"]
     if not active_axes:
-        raise ValueError("X / Y / Z 軸のいずれかに比較項目を設定してください")
+        raise ValueError(tr("server.xyplot.setSomethingCompareXY"))
 
     nx = max(1, len(axes["x"]["values"]))
     ny = max(1, len(axes["y"]["values"]))
     nz = max(1, len(axes["z"]["values"]))
     total = nx * ny * nz
     if total > MAX_CELLS:
-        raise ValueError(f"組み合わせが多すぎます（{total}枚）。上限は {MAX_CELLS}枚 です")
+        raise ValueError(tr("server.xyplot.tooManyCombinationsImagesLimit", total=total, MAX_CELLS=MAX_CELLS))
 
     # 実行順の最適化: 重い軸（backend > checkpoint > vae > その他）を外側ループにする
     # 同優先度なら z -> y -> x の自然な順番
@@ -438,7 +439,7 @@ def render_grid_image(
     ny = len(grid_images)
     nx = len(grid_images[0]) if ny else 0
     if nx == 0 or ny == 0:
-        raise ValueError("合成する画像がありません")
+        raise ValueError(tr("server.xyplot.noImagesCompose"))
 
     # 基準セルサイズを決定（最初に見つかった実画像サイズ）
     cell_w, cell_h = 512, 512
@@ -571,7 +572,7 @@ def render_grid_image(
             im = grid_images[yi][xi]
             if im is None:
                 draw.rectangle([px, py, px + cell_w - 1, py + cell_h - 1], fill=(228, 231, 236), outline=(205, 210, 218))
-                ph = "未生成"
+                ph = tr("server.xyplot.notGenerated")
                 bb = draw.textbbox((0, 0), ph, font=font)
                 draw.text(
                     (px + (cell_w - (bb[2] - bb[0])) // 2, py + (cell_h - (bb[3] - bb[1])) // 2),

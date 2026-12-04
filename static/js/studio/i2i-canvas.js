@@ -1,3 +1,4 @@
+import { t } from '../core/i18n.js';
 import { $, el, isTempUrl, relFromUrl, saveMode, store, toast } from '../core/dom.js';
 import { closePop } from '../core/menus.js';
 import { appState } from '../core/state.js';
@@ -119,10 +120,10 @@ export function updateGenButtonLabel(){
   if(!glbl) return;
   const isTemp = saveMode === 'temp';
   const m = effectiveGenMode();
-  if(m === 'adetailer') glbl.textContent = isTemp ? 'ADetailer 一時実行' : 'ADetailer 実行';
-  else if(m === 'inpaint') glbl.textContent = isTemp ? 'inpaint 一時生成' : 'inpaint 生成';
-  else if(m === 'img2img') glbl.textContent = isTemp ? 'img2img 一時生成' : 'img2img 生成';
-  else glbl.textContent = isTemp ? '一時生成' : '生成';
+  if(m === 'adetailer') glbl.textContent = isTemp ? t('studio.i2i.runADetailerTemp') : t('studio.i2i.runADetailer');
+  else if(m === 'inpaint') glbl.textContent = isTemp ? t('studio.i2i.inpaintTemp') : t('studio.i2i.inpaint');
+  else if(m === 'img2img') glbl.textContent = isTemp ? t('studio.i2i.img2imgTemp') : t('studio.i2i.img2img');
+  else glbl.textContent = isTemp ? t('studio.i2i.generateTemp') : t('studio.i2i.generate');
 }
 
 export function updatePipelineUI(){
@@ -136,12 +137,12 @@ export function updatePipelineUI(){
   const effMode = effectiveGenMode();
   const short = s => s.replace(/\\/g, '/').split('/').pop().replace(/\.(pt|onnx)$/i, '').replace(/_yolov\d+[a-z0-9-]*/i, '');
   if(isAdOnly){
-    tag.textContent = active.length ? ('ADetailer(' + active.map(u => short(u.model) || '検出').join('・') + ')') : 'ADetailer（Unit未選択）';
+    tag.textContent = active.length ? ('ADetailer(' + active.map(u => short(u.model) || t('studio.i2i.detect')).join(t('studio.i2i.text')) + ')') : t('studio.i2i.adetailerNoUnitSelected');
     tag.title = tag.textContent;
     tag.hidden = false;
   } else if(effMode !== 'txt2img' || onCount > 0){
     const parts = [effMode];
-    if(onCount > 0) parts.push('AD(' + active.map(u => short(u.model) || '検出').join('・') + ')');
+    if(onCount > 0) parts.push('AD(' + active.map(u => short(u.model) || t('studio.i2i.detect')).join(t('studio.i2i.text')) + ')');
     tag.textContent = parts.join(' → ');
     tag.title = tag.textContent;
     tag.hidden = false;
@@ -158,7 +159,7 @@ function setMaskEnabled(enabled){
   if(chk) chk.checked = i2iState.maskEnabled;
   const isInp = isInpaintActive();
   $('i2iInpaintOpts').hidden = !isInp;
-  $('i2iTitle').textContent = '入力画像';
+  $('i2iTitle').textContent = t('studio.i2i.inputImage');
   if(isInp){
     appState.inpView = 'edit';
   }
@@ -192,8 +193,8 @@ function setGenMode(mode){
   const isInp = isInpaintActive();
   $('i2iInpaintOpts').hidden = !isInp;
   $('i2iTitle').textContent = isAd
-    ? '対象画像'
-    : ('入力画像');
+    ? t('studio.i2i.targetImage')
+    : (t('studio.i2i.inputImage'));
   if(isInp){
     appState.inpView = 'edit';
   }
@@ -369,8 +370,8 @@ export async function uploadInputFile(file){
     const j = await r.json().catch(() => ({}));
     if(!r.ok) throw new Error(j.detail || r.statusText);
     setI2IImage(j, '');
-    toast(`入力画像をセットしました（${j.width}×${j.height}）`, 1800);
-  }catch(e){ toast('入力画像の読み込みに失敗しました: ' + e.message, 5000); }
+    toast(t('studio.i2i.inputImageSet', {width: j.width, height: j.height}), 1800);
+  }catch(e){ toast(t('studio.i2i.couldnTLoadInputImage') + e.message, 5000); }
 }
 
 async function registerGalleryAsInput(rel, temp){
@@ -387,7 +388,7 @@ async function registerGalleryAsInput(rel, temp){
 export async function sendItemToI2I(item, switchToStudio){
   if(!item) return;
   const rel = item.rel || relFromUrl(item.url);
-  if(!rel){ toast('この画像は送信できません', 2500); return; }
+  if(!rel){ toast(t('studio.i2i.imageCanTSent'), 2500); return; }
   const temp = !!item.temp || isTempUrl(item.url);
   try{
     const info = await registerGalleryAsInput(rel, temp);
@@ -395,22 +396,22 @@ export async function sendItemToI2I(item, switchToStudio){
     setGenMode('img2img');
     setI2IImage(info, item.url);
     if(i2iState.maskEnabled) setInpaintStageView('edit');
-    toast('img2img の入力にセットしました', 1800);
-  }catch(e){ toast('送信できませんでした: ' + e.message, 5000); }
+    toast(t('studio.i2i.setAsImg2imgInput'), 1800);
+  }catch(e){ toast(t('studio.i2i.couldnTSend') + e.message, 5000); }
 }
 
 export async function runAdOnlyOnItem(item, switchToStudio){
   if(!item) return;
   const rel = item.rel || relFromUrl(item.url);
-  if(!rel){ toast('この画像は送信できません', 2500); return; }
+  if(!rel){ toast(t('studio.i2i.imageCanTSent'), 2500); return; }
   const temp = !!item.temp || isTempUrl(item.url);
   try{
     const info = await registerGalleryAsInput(rel, temp);
     if(switchToStudio) setMode('gen');
     setGenMode('adetailer');
     setI2IImage(info, item.url);
-    toast('ADetailer の対象画像にセットしました', 1800);
-  }catch(e){ toast('送信できませんでした: ' + e.message, 5000); }
+    toast(t('studio.i2i.setAsADetailerTarget'), 1800);
+  }catch(e){ toast(t('studio.i2i.couldnTSend') + e.message, 5000); }
 }
 
 export async function ensureUploadedMask(){
@@ -435,7 +436,7 @@ export async function ensureUploadedMask(){
   const blob = await new Promise(res => out.toBlob(res, 'image/png'));
   const r = await fetch('/api/inputs?as_mask=true', {method:'POST', headers:{'Content-Type':'image/png'}, body: blob});
   const j = await r.json().catch(() => ({}));
-  if(!r.ok) throw new Error(j.detail || 'マスクの送信に失敗しました');
+  if(!r.ok) throw new Error(j.detail || t('studio.i2i.couldnTSendMask'));
   i2iState.maskId = j.id;
   i2iState.maskDirty = false;
   i2iState.hasMask = true;
@@ -627,12 +628,12 @@ function renderBaLegend(layers, showAll){
     if(isMiss) dot.style.borderColor = layerColor(l);
     else dot.style.background = layerColor(l);
     const lbl = l.label || `Unit ${l.unit}`;
-    b.append(dot, isMiss ? `${lbl} 未検出` : lbl);
+    b.append(dot, isMiss ? t('studio.i2i.notDetected', {lbl}) : lbl);
     if(isMiss){
       b.disabled = true;
-      b.title = `${lbl}${l.model ? ` (${l.model})` : ''} · 有効でしたが対象を検出できませんでした`;
+      b.title = `${lbl}${l.model ? ` (${l.model})` : ''} · ` + t('studio.i2i.enabledButNothingDetected');
     } else {
-      b.title = `${lbl}${l.model ? ` (${l.model})` : ''}${l.detected ? ` · ${l.detected}箇所` : ''} · クリックで表示切替`;
+      b.title = `${lbl}${l.model ? ` (${l.model})` : ''}${l.detected ? t('studio.i2i.found', {detected: l.detected}) : ''} · ` + t('studio.i2i.clickToggle');
       b.onclick = () => {
         if(baHiddenUnits.has(l.unit)) baHiddenUnits.delete(l.unit);
         else baHiddenUnits.add(l.unit);
@@ -885,12 +886,12 @@ export function initI2iCanvas() {
   };
   const guessPartLabel = name => {
     const s = (name || '').toLowerCase();
-    if(/eye/.test(s)) return '目';
-    if(/hair/.test(s)) return '髪';
-    if(/face/.test(s)) return '顔';
-    if(/hand/.test(s)) return '手';
-    if(/person|body/.test(s)) return '人物';
-    if(/breast/.test(s)) return '胸';
+    if(/eye/.test(s)) return t('studio.i2i.eyes');
+    if(/hair/.test(s)) return t('studio.i2i.hair');
+    if(/face/.test(s)) return t('studio.i2i.face');
+    if(/hand/.test(s)) return t('studio.i2i.hands');
+    if(/person|body/.test(s)) return t('studio.i2i.person');
+    if(/breast/.test(s)) return t('studio.i2i.breasts');
     return null;
   };
 
@@ -901,7 +902,7 @@ export function initI2iCanvas() {
     const btn = $('inpAutoMask');
     btn.disabled = true;
     const origText = btn.textContent;
-    btn.textContent = autoMaskOpt.useSam ? 'SAM仕上げ中…' : '検出中…';
+    btn.textContent = autoMaskOpt.useSam ? t('studio.i2i.refiningSAM') : t('studio.i2i.detecting');
     try{
       const r = await fetch('/api/adetailer/preview-mask', {
         method: 'POST',
@@ -919,7 +920,7 @@ export function initI2iCanvas() {
       });
       const j = await r.json().catch(() => ({}));
       if(!r.ok) throw new Error(j.detail || r.statusText);
-      if(!j.count || !j.mask?.url){ toast(`「${modelName}」では対象を検出できませんでした`, 2600); return; }
+      if(!j.count || !j.mask?.url){ toast(t('studio.i2i.detectedNothing', {modelName}), 2600); return; }
       const im = new Image();
       await new Promise((res, rej) => { im.onload = res; im.onerror = rej; im.src = j.mask.url; });
       const c = $('maskCanvas');
@@ -949,10 +950,14 @@ export function initI2iCanvas() {
       i2iState.maskDirty = true;
       i2iState.hasMask = checkMaskHasPixels();
       if(maskHidden){ maskHidden = false; syncMaskStyleUI(); }
-      const verb = autoMaskOpt.mode === 'add' ? '追加' : (autoMaskOpt.mode === 'sub' ? '除外' : '適用');
-      const samNote = j.sam_used ? '（SAM仕上げ）' : '';
-      toast(`${j.count} 箇所を検出${samNote}してマスクから${verb}しました`.replace('から追加', 'に追加').replace('から適用', 'に適用'), 2400);
-    }catch(e){ toast('自動マスクエラー: ' + e.message, 5000); }
+      const samNote = j.sam_used ? t('studio.i2i.samRefined') : '';
+      const msg = autoMaskOpt.mode === 'add'
+        ? t('studio.i2i.detectedAddedMask', {count: j.count, samNote})
+        : autoMaskOpt.mode === 'sub'
+          ? t('studio.i2i.detectedSubtractedMask', {count: j.count, samNote})
+          : t('studio.i2i.detectedAppliedAsMask', {count: j.count, samNote});
+      toast(msg, 2400);
+    }catch(e){ toast(t('studio.i2i.autoMaskError', {msg: e.message}), 5000); }
     finally{
       btn.textContent = origText;
       syncMaskButtons();
@@ -974,13 +979,13 @@ export function initI2iCanvas() {
     }
     const head = el('div', 'am-pop-head');
     const seg = el('div', 'am-seg');
-    const bRep = el('button', autoMaskOpt.mode === 'replace' ? 'on' : '', '置換'); bRep.type = 'button'; bRep.title = '現在のマスクを置き換える';
-    const bAdd = el('button', autoMaskOpt.mode === 'add' ? 'on' : '', '追加'); bAdd.type = 'button'; bAdd.title = '現在のマスクに重ねて追加する';
-    const bSub = el('button', autoMaskOpt.mode === 'sub' ? 'on' : '', '除外'); bSub.type = 'button';
+    const bRep = el('button', autoMaskOpt.mode === 'replace' ? 'on' : '', t('studio.i2i.replace')); bRep.type = 'button'; bRep.title = t('studio.i2i.replaceCurrentMask');
+    const bAdd = el('button', autoMaskOpt.mode === 'add' ? 'on' : '', t('common.add')); bAdd.type = 'button'; bAdd.title = t('studio.i2i.addTopCurrentMask');
+    const bSub = el('button', autoMaskOpt.mode === 'sub' ? 'on' : '', t('studio.i2i.subtract')); bSub.type = 'button';
     bSub.disabled = !hasMask;
     bSub.title = hasMask
-      ? '現在のマスクから検出領域を引く（例: 髪 − 顔）'
-      : 'マスクが塗られていないため「除外」は使えません';
+      ? t('studio.i2i.subtractDetectedAreasCurrentMask')
+      : t('studio.i2i.subtractNeedsPaintedMask');
     const setAmMode = m => {
       if(m === 'sub' && !hasMask) return;
       autoMaskOpt.mode = m;
@@ -995,7 +1000,7 @@ export function initI2iCanvas() {
     seg.append(bRep, bAdd, bSub);
 
     const confWrap = el('label', 'am-conf');
-    confWrap.append('信頼度 ');
+    confWrap.append(t('studio.i2i.confidence'));
     const confIn = el('input');
     confIn.type = 'number'; confIn.min = '0.05'; confIn.max = '0.95'; confIn.step = '0.05';
     confIn.value = autoMaskOpt.conf.toFixed(2);
@@ -1017,7 +1022,7 @@ export function initI2iCanvas() {
     const samChk = el('input');
     samChk.type = 'checkbox';
     samChk.checked = autoMaskOpt.useSam;
-    samLbl.append(samChk, 'SAM で輪郭を仕上げる');
+    samLbl.append(samChk, t('studio.i2i.refineEdgesSAM'));
 
     const samSel = el('select');
     const samOpts = adState.samModels?.length
@@ -1028,7 +1033,7 @@ export function initI2iCanvas() {
           {name: 'sam2.1_b.pt', label: 'SAM 2.1 Base', downloaded: false},
         ];
     for(const sm of samOpts){
-      samSel.add(new Option(sm.downloaded ? sm.label : `${sm.label} · 初回DL`, sm.name));
+      samSel.add(new Option(sm.downloaded ? sm.label : t('studio.i2i.downloadsFirstUse', {label: sm.label}), sm.name));
     }
     if(autoMaskOpt.samModel && ![...samSel.options].some(o => o.value === autoMaskOpt.samModel)){
       samSel.add(new Option(autoMaskOpt.samModel, autoMaskOpt.samModel));
@@ -1041,7 +1046,7 @@ export function initI2iCanvas() {
     const samThrRow = el('div', 'am-sam-thr');
     samThrRow.hidden = !autoMaskOpt.useSam;
     const thrLbl = el('span', 'am-sam-thr-lbl', 'mask_threshold');
-    thrLbl.title = '高: ノイズ減 / 低: 細部まで（ダブルクリックでリセット）';
+    thrLbl.title = t('studio.i2i.highLessNoiseLowMore');
     const thrRng = el('input');
     thrRng.type = 'range'; thrRng.min = '-4'; thrRng.max = '4'; thrRng.step = '0.1';
     thrRng.value = Math.max(-4, Math.min(4, autoMaskOpt.samThreshold));
@@ -1049,7 +1054,7 @@ export function initI2iCanvas() {
     const thrNum = el('input', 'am-sam-thr-num');
     thrNum.type = 'number'; thrNum.min = '-8'; thrNum.max = '8'; thrNum.step = '0.1';
     thrNum.value = autoMaskOpt.samThreshold.toFixed(1);
-    const logitToProb = t => Math.round(100 / (1 + Math.exp(-t)));
+    const logitToProb = tx => Math.round(100 / (1 + Math.exp(-tx)));
     const syncSamThr = (val, fromNum) => {
       const n = parseFloat(val);
       if(Number.isNaN(n)) return;
@@ -1060,7 +1065,7 @@ export function initI2iCanvas() {
       if(!fromNum) thrNum.value = v.toFixed(1);
       const p = logitToProb(v);
       thrProb.textContent = `${p}%`;
-      thrProb.title = `確率換算: 約 ${p}%（logit ${v >= 0 ? '+' : ''}${v.toFixed(1)}）`;
+      thrProb.title = t('studio.i2i.probabilityLogit', {p, logit: (v >= 0 ? '+' : '') + v.toFixed(1)});
     };
     syncSamThr(autoMaskOpt.samThreshold, false);
     thrRng.oninput = () => syncSamThr(thrRng.value, false);
@@ -1085,12 +1090,12 @@ export function initI2iCanvas() {
     // モデル一覧
     const list = el('div', 'am-list');
     if(!adState.runtime.available){
-      const em = el('div', 'am-empty', adState.runtime.error || '検出ライブラリ（ultralytics）が未導入です');
+      const em = el('div', 'am-empty', adState.runtime.error || t('studio.i2i.detectionLibraryUltralyticsIsnT'));
       list.append(em);
     } else if(!adState.models.length){
       const em = el('div', 'am-empty');
-      em.append(el('div', null, '検出モデル（.pt / .onnx）が見つかりません。設定 → モデル・フォルダ の After Detailer 欄を確認してください。'));
-      const rbtn = el('button', 'ib-btn', '↻ 再読み込み'); rbtn.type = 'button';
+      em.append(el('div', null, t('studio.i2i.noDetectionModelsPtOnnx')));
+      const rbtn = el('button', 'ib-btn', t('studio.i2i.reload')); rbtn.type = 'button';
       rbtn.onclick = async () => { await loadAdModels(); closePop(); openAutoMaskPop(); };
       em.append(rbtn);
       list.append(em);
@@ -1103,7 +1108,7 @@ export function initI2iCanvas() {
         row.append(el('span', 'am-tag' + (m.kind === 'seg' ? ' seg' : ''), m.kind));
         row.append(el('span', 'am-name', m.name));
         row.append(el('span', 'am-meta', `${m.size_mb}MB`));
-        row.title = `${m.name} で自動マスクを生成`;
+        row.title = t('studio.i2i.autoMask', {name: m.name});
         row.onclick = () => { closePop(); runAutoMaskWithModel(m.name); };
         list.append(row);
       }
@@ -1165,7 +1170,7 @@ export function initI2iCanvas() {
   $('i2iFile').onchange = () => { uploadInputFile($('i2iFile').files[0]); $('i2iFile').value = ''; };
   $('i2iClear').onclick = clearI2IImage;
   $('i2iUseCur').onclick = () => {
-    if(!appState.shown?.src){ toast('表示中の画像がありません', 2000); return; }
+    if(!appState.shown?.src){ toast(t('studio.i2i.noImageShown'), 2000); return; }
     const h = appState.history.find(x => x.url === appState.shown.src) || {url: appState.shown.src, rel: relFromUrl(appState.shown.src), temp: isTempUrl(appState.shown.src), params: appState.shown.params};
     if(genMode === 'adetailer') runAdOnlyOnItem(h, false);
     else sendItemToI2I(h, false);

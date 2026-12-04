@@ -13,6 +13,7 @@ LoRAは SAMPLER の model 入力と POSITIVE の clip 入力の参照元を調�
 import copy
 import random
 import re
+from i18n import tr
 
 LORA_RE = re.compile(r"<lora:([^:>]+)(?::\s*([-\d.]+))?(?::\s*([-\d.]+))?\s*>", re.I)
 LORA_PREFIX = "hub_lora_"
@@ -32,7 +33,7 @@ def find_title(wf, title):
 def need(wf, title):
     k = find_title(wf, title)
     if k is None:
-        raise WorkflowError(f"タイトル「{title}」のノードがワークフローにありません")
+        raise WorkflowError(tr("server.workflow.workflowHasNoNodeTitled", title=title))
     return k
 
 
@@ -194,7 +195,7 @@ def build_workflow(template, p, available_loras):
     if p.get("checkpoint"):
         ck, _cls, ck_key = model_loader_info(wf)
         if ck is None:
-            raise WorkflowError("チェックポイント（またはモデル）を読み込むノードがワークフローにありません")
+            raise WorkflowError(tr("server.workflow.workflowHasNoNodeLoads"))
         wf[ck]["inputs"][ck_key] = p["checkpoint"]
 
     if p.get("vae"):
@@ -220,7 +221,7 @@ def build_workflow(template, p, available_loras):
     if mode in ("img2img", "inpaint") and comfy_img:
         vae_ref = _find_vae_ref(wf)
         if not vae_ref:
-            raise WorkflowError("I2I 用の VAE 接続先がワークフローに見つかりません")
+            raise WorkflowError(tr("server.workflow.workflowHasNoVAEConnection"))
         wf["hub_load_img"] = {
             "class_type": "LoadImage",
             "inputs": {"image": comfy_img},
@@ -294,7 +295,7 @@ def build_workflow(template, p, available_loras):
         model_ref = si.get("model")
         clip_ref = wf[pos_id]["inputs"].get("clip")
         if not isinstance(model_ref, list):
-            raise WorkflowError("SAMPLER の model 入力がノードにつながっていません")
+            raise WorkflowError(tr("server.workflow.samplerSModelInputNot"))
         clip_ref = clip_ref if isinstance(clip_ref, list) else None
         cur_m, cur_c = list(model_ref), (list(clip_ref) if clip_ref else None)
 

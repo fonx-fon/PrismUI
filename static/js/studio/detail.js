@@ -1,3 +1,4 @@
+import { t } from '../core/i18n.js';
 import { $, el, store, toast } from '../core/dom.js';
 import { A1111_SAMPLER, A1111_SAMPLER_REV, A1111_SCHED, A1111_SCHED_REV, appState } from '../core/state.js';
 import { syncPromptHl } from '../prompt/highlight.js';
@@ -13,13 +14,13 @@ export const civModelUrl = (mid, vid, host, nsfw) => `https://${civHost(host, ns
 let det = null;
 export function addToPrompt(text){
   const ta = $('pos'), v = ta.value.replace(/\s+$/, '');
-  ta.value = v + (v && !/,$/.test(v) ? ', ' : (v ? ' ' : '')) + text; renderChips(); syncPromptHl(); save(); browsers.lora.mark(); toast('追加: ' + text, 1200);
+  ta.value = v + (v && !/,$/.test(v) ? ', ' : (v ? ' ' : '')) + text; renderChips(); syncPromptHl(); save(); browsers.lora.mark(); toast(t('studio.detail.added') + text, 1200);
 }
 function tagList(words, withCount){
   const box = el('div', 'tags');
-  for(const w of words){ const [t, n] = withCount ? w : [w];
-    const b = el('span', 'tag', t); if(n) b.append(el('small', null, n));
-    b.onclick = () => { if(reg){ insertAt(reg.ed.ta, t); markRegTags(); } else addToPrompt(t); }; box.append(b); }
+  for(const w of words){ const [tx, n] = withCount ? w : [w];
+    const b = el('span', 'tag', tx); if(n) b.append(el('small', null, n));
+    b.onclick = () => { if(reg){ insertAt(reg.ed.ta, tx); markRegTags(); } else addToPrompt(tx); }; box.append(b); }
   return box;
 }
 function section(title, body, extra){ const d = el('div'); const h = el('h3', null, title); if(extra) h.append(extra); d.append(h, body); return d; }
@@ -33,10 +34,10 @@ export async function openDetail(kind, it){
     if(inf?.model_id) $('dLink').href = civModelUrl(inf.model_id, inf.version_id, inf.host, inf.nsfw);
   };
   setDLink(info0);
-  const updUse = () => { $('dUse').textContent = kind === 'lora' ? (loraTags()[stemOf(it.name).toLowerCase()] !== undefined ? 'プロンプトから外す' : 'プロンプトに追加') : 'このモデルを使う'; };
+  const updUse = () => { $('dUse').textContent = kind === 'lora' ? (loraTags()[stemOf(it.name).toLowerCase()] !== undefined ? t('studio.detail.removePrompt') : t('studio.detail.addPrompt')) : t('studio.detail.useModel'); };
   $('dUse').onclick = () => { kind === 'lora' ? toggleLora(it.name) : browsers.ckpt.click(it); updUse(); };
   updUse();
-  $('dLeft').innerHTML = '<div class="hint">読み込み中…</div>';
+  $('dLeft').replaceChildren(el('div', 'hint', t('common.loading')));
   $('dGal').innerHTML = '';
   $('det').showModal();
   let d;
@@ -47,20 +48,20 @@ export async function openDetail(kind, it){
   const L = $('dLeft'); L.innerHTML = '';
   if(it.preview){ const im = el('img', 'pv'); im.src = `/api/thumb/${kind}/` + it.preview.split('/').map(encodeURIComponent).join('/') + '?profile=' + encodeURIComponent(appState.curProfile); L.append(im); }
   const tw = det.info.trained_words || [];
-  if(tw.length){ const all = el('button', 'ghost', 'まとめて追加'); all.type = 'button'; all.onclick = () => addToPrompt(tw.join(', '));
-    L.append(section('トリガーワード', tagList(tw), all)); }
+  if(tw.length){ const all = el('button', 'ghost', t('studio.detail.addAll')); all.type = 'button'; all.onclick = () => addToPrompt(tw.join(', '));
+    L.append(section(t('studio.detail.triggerWords'), tagList(tw), all)); }
   const tr = d.training || {};
   if(tr.tags?.length){
     let n = 60; const body = el('div'); const draw = () => { body.innerHTML = ''; body.append(tagList(tr.tags.slice(0, n), true));
-      if(tr.tags.length > n){ const m = el('button', 'ghost', `ほか ${tr.tags.length - n} 件を表示`); m.type = 'button'; m.onclick = () => { n = tr.tags.length; draw(); }; body.append(m); } };
-    draw(); L.append(section('学習タグ', body));
+      if(tr.tags.length > n){ const m = el('button', 'ghost', t('studio.detail.showMore', {n: tr.tags.length - n})); m.type = 'button'; m.onclick = () => { n = tr.tags.length; draw(); }; body.append(m); } };
+    draw(); L.append(section(t('studio.detail.trainingTags'), body));
   }
-  const kv = [['ベースモデル', det.info.base_model], ['学習時のモデル', tr.sd_model_name], ['ベース系統', tr.base_model_version], ['解像度', tr.resolution],
-              ['エポック数', tr.epochs], ['学習画像数', tr.images], ['dim / alpha', tr.network_dim ? `${tr.network_dim} / ${tr.network_alpha ?? '-'}` : null]].filter(([, v]) => v);
-  if(kv.length){ const dl = el('dl', 'kv'); for(const [k, v] of kv) dl.append(el('dt', null, k), el('dd', null, v)); L.append(section('学習情報', dl)); }
-  if(det.info.description) L.append(section('説明', el('div', 'desc', det.info.description)));
-  if(det.info.tags?.length) L.append(section('Civitaiのタグ', el('div', 'hint', det.info.tags.join(', '))));
-  if(!tw.length && !tr.tags?.length && !kv.length) L.append(el('div', 'hint', 'このモデルの情報ファイル（.cm-info.json など）が見つかりませんでした'));
+  const kv = [[t('studio.detail.baseModel'), det.info.base_model], [t('studio.detail.trainedOn'), tr.sd_model_name], [t('studio.detail.baseFamily'), tr.base_model_version], [t('studio.detail.resolution'), tr.resolution],
+              [t('studio.detail.epochs'), tr.epochs], [t('studio.detail.trainingImages'), tr.images], ['dim / alpha', tr.network_dim ? `${tr.network_dim} / ${tr.network_alpha ?? '-'}` : null]].filter(([, v]) => v);
+  if(kv.length){ const dl = el('dl', 'kv'); for(const [k, v] of kv) dl.append(el('dt', null, k), el('dd', null, v)); L.append(section(t('studio.detail.trainingInfo'), dl)); }
+  if(det.info.description) L.append(section(t('studio.detail.description'), el('div', 'desc', det.info.description)));
+  if(det.info.tags?.length) L.append(section(t('studio.detail.civitaiTags'), el('div', 'hint', det.info.tags.join(', '))));
+  if(!tw.length && !tr.tags?.length && !kv.length) L.append(el('div', 'hint', t('studio.detail.noInfoFileCmInfo')));
   updRegBtn();
   loadGallery();
 }
@@ -74,23 +75,23 @@ export const isAdult = n => typeof n === 'number' ? n >= 4 : /mature|x/i.test(St
 const civThumb = u => (u || '').replace(/\/(width=\d+|original=true)\//, '/width=400/');
 async function loadGallery(){
   const G = $('dGal'), vid = det.info?.version_id;
-  if(!vid){ G.className = 'gal'; G.innerHTML = '<div class="msg">CivitaiのバージョンIDがわからないため、サンプル画像は取得できません（.cm-info.json がないモデル）</div>'; return; }
+  if(!vid){ G.className = 'gal'; G.replaceChildren(el('div', 'msg', t('studio.detail.cannotFetchSampleImagesBecause'))); return; }
   G.className = 'gal';
-  const loading = el('div', 'msg', '読み込み中…'); G.querySelector('.more')?.remove(); G.append(loading);
+  const loading = el('div', 'msg', t('common.loading')); G.querySelector('.more')?.remove(); G.append(loading);
   try{
     const url = det.gtab === 'samples' ? `/api/civitai/samples/${vid}` : `/api/civitai/gallery/${vid}` + (det.next ? `?cursor=${encodeURIComponent(det.next)}` : '');
     const r = await fetch(url); const j = await r.json(); if(!r.ok) throw new Error(j.detail || r.statusText);
     loading.remove();
-    if(!j.images.length && !G.querySelector('.gi')){ G.append(el('div', 'msg', '画像がありません')); return; }
+    if(!j.images.length && !G.querySelector('.gi')){ G.append(el('div', 'msg', t('studio.detail.noImages'))); return; }
     for(const im of j.images){
       const g = el('div', 'gi'); g.dataset.adult = isAdult(im.nsfw) ? '1' : ''; g.classList.toggle('blur', !nsfwOk() && g.dataset.adult === '1');
       const i = el('img'); i.loading = 'lazy'; i.src = civThumb(im.url); g.append(i);
-      if(!Object.keys(im.meta || {}).length) g.append(el('span', 'nm', 'パラメータなし'));
+      if(!Object.keys(im.meta || {}).length) g.append(el('span', 'nm', t('studio.detail.noParameters')));
       g.onclick = () => showOne(im); G.append(g);
     }
     det.next = j.next || null;
-    if(det.gtab === 'gallery' && det.next){ const m = el('button', 'more', 'さらに読み込む'); m.type = 'button'; m.onclick = loadGallery; G.append(m); }
-  }catch(e){ loading.textContent = '取得できませんでした: ' + e.message; }
+    if(det.gtab === 'gallery' && det.next){ const m = el('button', 'more', t('studio.detail.loadMore')); m.type = 'button'; m.onclick = loadGallery; G.append(m); }
+  }catch(e){ loading.textContent = t('studio.detail.couldnTFetch') + e.message; }
 }
 function metaText(m){
   const skip = new Set(['prompt', 'negativePrompt', 'resources', 'hashes', 'civitaiResources', 'comfy', 'workflow', 'additionalResources', 'TI hashes', 'Lora hashes']);
@@ -105,16 +106,16 @@ function showOne(im){
   G.className = 'one'; G.innerHTML = '';
   const big = el('img'); big.src = im.url; if(!nsfwOk() && isAdult(im.nsfw)) big.style.filter = 'blur(18px)';
   const side = el('div', 'meta');
-  const back = el('button', null, '← 一覧に戻る'); back.type = 'button';
+  const back = el('button', null, t('studio.detail.backList')); back.type = 'button';
   back.onclick = () => { det.next = null; G.innerHTML = ''; loadGallery(); };
   const btns = el('div', 'btns');
   if(Object.keys(m).length){
-    const pr = el('button', 'go', 'プロンプトを使う'); pr.type = 'button'; pr.onclick = () => applyMeta(m, false, detCtx());
-    const all = el('button', null, '設定もすべて合わせる'); all.type = 'button'; all.title = 'ステップ・CFG・シード・サイズ・サンプラー・モデルも合わせる'; all.onclick = () => applyMeta(m, true, detCtx());
-    const cp = el('button', null, 'コピー'); cp.type = 'button'; cp.onclick = () => navigator.clipboard.writeText(metaText(m)).then(() => toast('コピーしました', 1200));
+    const pr = el('button', 'go', t('studio.detail.usePrompt')); pr.type = 'button'; pr.onclick = () => applyMeta(m, false, detCtx());
+    const all = el('button', null, t('studio.detail.useAllSettings')); all.type = 'button'; all.title = t('studio.detail.alsoApplyStepsCFGSeed'); all.onclick = () => applyMeta(m, true, detCtx());
+    const cp = el('button', null, t('common.copy')); cp.type = 'button'; cp.onclick = () => navigator.clipboard.writeText(metaText(m)).then(() => toast(t('studio.detail.copied'), 1200));
     btns.append(pr, all, cp);
   }
-  side.append(back, btns, el('pre', null, Object.keys(m).length ? metaText(m) : 'この画像には生成パラメータが付いていません'));
+  side.append(back, btns, el('pre', null, Object.keys(m).length ? metaText(m) : t('studio.detail.imageHasNoGenerationParameters')));
   G.append(big, side);
 }
 export function applyMeta(m, all, ctx = {}){
@@ -132,27 +133,27 @@ export function applyMeta(m, all, ctx = {}){
     if(smp && !A1111_SAMPLER_REV[smp.toLowerCase()]){
       for(const suf of ['Karras', 'Exponential', 'SGM Uniform', 'Simple', 'Normal', 'Beta']) if(smp.endsWith(' ' + suf)){ sch ||= suf; smp = smp.slice(0, -suf.length - 1); break; }
     }
-    if(smp){ const v = A1111_SAMPLER_REV[smp.toLowerCase()]; v ? f.sampler = v : notes.push(`サンプラー「${smp}」はそのままでは使えません`); }
+    if(smp){ const v = A1111_SAMPLER_REV[smp.toLowerCase()]; v ? f.sampler = v : notes.push(t('studio.detail.samplerCanTUsedAs', {smp})); }
     if(sch && sch.toLowerCase() !== 'automatic'){ const v = A1111_SCHED_REV[sch.toLowerCase()]; if(v) f.scheduler = v; }
     else if(smp) f.scheduler = 'normal';
     if(ctx.ckpt) f.ckpt = ctx.ckpt;
     else if(m.Model){
       const want = String(m.Model).toLowerCase();
       const hit = [...$('ckpt').options].find(o => stemOf(o.value).toLowerCase() === want) || [...$('ckpt').options].find(o => o.value && stemOf(o.value).toLowerCase().includes(want));
-      if(hit){ f.ckpt = hit.value; } else notes.push(`モデル「${m.Model}」は手元にないので、今のチェックポイントのまま`);
+      if(hit){ f.ckpt = hit.value; } else notes.push(t('studio.detail.modelIsnTAvailableLocally', {Model: m.Model}));
     }
   }
   applyForm(f); save(); markCkpt(); browsers.ckpt.mark(); browsers.lora.mark();
   if($('det').open) $('det').close();
   setSubPane('gen');
-  if(fx.fixed.length) notes.push('LoRAの名前を手元のファイルに合わせました: ' + fx.fixed.join(', '));
-  toast((all ? '設定を反映しました' : 'プロンプトを反映しました') + (notes.length ? '（' + notes.join(' / ') + '）' : ''), notes.length ? 7000 : 2000);
+  if(fx.fixed.length) notes.push(t('studio.detail.matchedLoRANamesLocalFiles') + fx.fixed.join(', '));
+  toast((all ? t('studio.detail.settingsApplied') : t('studio.detail.promptApplied')) + (notes.length ? t('studio.detail.text') + notes.join(' / ') + t('studio.detail.text2') : ''), notes.length ? 7000 : 2000);
 }
 
 
 // LoRA詳細 → 辞書に登録
-const CAT_GUESS = [[/character|characters|chara|キャラ/i, 'キャラ'], [/cloth|outfit|costume|服/i, '服装'], [/style|artstyle|画風/i, '画風'],
-  [/pose|ポーズ/i, 'ポーズ'], [/background|背景/i, '背景'], [/concept/i, 'コンセプト']];
+const CAT_GUESS = [[/character|characters|chara|キャラ/i, t('studio.detail.character')], [/cloth|outfit|costume|服/i, t('studio.detail.outfit')], [/style|artstyle|画風/i, t('studio.detail.style')],
+  [/pose|ポーズ/i, t('studio.detail.pose')], [/background|背景/i, t('studio.detail.background')], [/concept/i, t('studio.detail.concept')]];
 function guessCategory(it){
   const hay = [it.name.split('/').slice(0, -1).join(' '), ...(it.info?.tags || [])].join(' ');
   for(const [re, c] of CAT_GUESS) if(re.test(hay)) return c;
@@ -173,30 +174,30 @@ function updRegBtn(){
   const b = $('dReg'); if(!det || det.kind !== 'lora'){ b.hidden = true; return; } b.hidden = false;
   const ents = loraEntries(det.it);
   b.classList.toggle('open', !!reg);
-  b.textContent = reg ? '辞書に登録 ▾' : (ents.length ? '辞書: ' + ents.map(e => '$' + e.name).join(' ') : '＋ 辞書に登録');
-  b.title = ents.length && !reg ? '押すとプロンプト管理で開きます（Shift+クリックで新しく登録）' : '';
+  b.textContent = reg ? t('studio.detail.addDictionary') : (ents.length ? t('studio.detail.dictionary') + ents.map(e => '$' + e.name).join(' ') : t('studio.detail.addDictionary2'));
+  b.title = ents.length && !reg ? t('studio.detail.clickOpenPromptsShiftClick') : '';
 }
 function markRegTags(){
   const have = new Set((reg?.ed.value || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean));
-  for(const t of $('dLeft').querySelectorAll('.tag')){ const k = t.firstChild.textContent.trim().toLowerCase(); t.classList.toggle('in', !!reg && have.has(k)); }
+  for(const tx of $('dLeft').querySelectorAll('.tag')){ const k = tx.firstChild.textContent.trim().toLowerCase(); tx.classList.toggle('in', !!reg && have.has(k)); }
 }
 function openReg(){
   const it = det.it; const L = $('dLeft');
   const p = el('div', 'regp');
-  const h = el('div', 'rh'); h.append(el('b', null, '辞書に登録')); const x = el('button', 'ghost', '×'); x.type = 'button'; x.title = '登録欄を閉じる'; x.onclick = closeReg; h.append(x);
+  const h = el('div', 'rh'); h.append(el('b', null, t('studio.detail.addDictionary3'))); const x = el('button', 'ghost', '×'); x.type = 'button'; x.title = t('studio.detail.close'); x.onclick = closeReg; h.append(x);
   const cands = nameCandidates(it);
-  const r1 = el('div', 'row2'); const nm = el('input', 'nmin'); nm.value = '$' + (cands[0] || ''); nm.placeholder = '$名前';
-  const cat = el('input'); cat.value = guessCategory(it); cat.placeholder = '分類'; cat.style.width = '120px'; cat.setAttribute('list', 'catList'); r1.append(nm, cat);
+  const r1 = el('div', 'row2'); const nm = el('input', 'nmin'); nm.value = '$' + (cands[0] || ''); nm.placeholder = t('studio.detail.name');
+  const cat = el('input'); cat.value = guessCategory(it); cat.placeholder = t('common.category'); cat.style.width = '120px'; cat.setAttribute('list', 'catList'); r1.append(nm, cat);
   const ed = makeEditor(true); ed.value = [`<lora:${stemOf(it.name)}:1>`, ...(det.info?.trained_words || [])].join(', ');
   ed.ta.addEventListener('input', markRegTags);
-  const r2 = el('div', 'row2'); const cn = el('span', 'hint'); cn.textContent = cands.length ? '候補名: ' + cands.map(c => '$' + c).join(' / ') : '';
-  const go = el('button', 'go', '登録'); go.type = 'button'; r2.append(cn, go);
+  const r2 = el('div', 'row2'); const cn = el('span', 'hint'); cn.textContent = cands.length ? t('studio.detail.suggestions') + cands.map(c => '$' + c).join(' / ') : '';
+  const go = el('button', 'go', t('studio.detail.add')); go.type = 'button'; r2.append(cn, go);
   go.onclick = async () => {
-    const name = nm.value.trim().replace(/^\$/, ''); if(!name){ toast('名前を入れてください'); nm.focus(); return; }
+    const name = nm.value.trim().replace(/^\$/, ''); if(!name){ toast(t('studio.detail.enterName')); nm.focus(); return; }
     try{ const r = await fetch('/api/dict', {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({name, category: cat.value, content: ed.value, memo: ''})});
       const j = await r.json(); if(!r.ok) throw new Error(j.detail || r.statusText);
-      await loadSozai(); closeReg(); toast(`$${j.name} を登録しました`, 2000);
-    }catch(e){ toast('登録できません: ' + e.message, 5000); }
+      await loadSozai(); closeReg(); toast(t('studio.detail.added2', {name: j.name}), 2000);
+    }catch(e){ toast(t('studio.detail.canTAdd') + e.message, 5000); }
   };
   p.append(h, r1, ed.el, r2);
   L.querySelector('.pv')?.setAttribute('hidden', ''); L.prepend(p);

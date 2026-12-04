@@ -1,3 +1,4 @@
+import { t } from '../core/i18n.js';
 import { $, askConfirm, el, isTempUrl, postJSON, toast } from '../core/dom.js';
 import { applyPromotedToHistory, openGalleryCtx, removeFromStageHistory } from '../core/menus.js';
 import { appState } from '../core/state.js';
@@ -25,7 +26,7 @@ function glQuery(offset){
 }
 export async function glLoad(keep){
   const keepRel = keep ? gl.items[gl.sel]?.rel : null;
-  let r; try{ r = await (await fetch(glQuery(0))).json(); }catch{ toast('一覧を読めません'); return; }
+  let r; try{ r = await (await fetch(glQuery(0))).json(); }catch{ toast(t('gallery.canTLoadList')); return; }
   gl.items = r.items; gl.total = r.total;
   if(r.counts) gl.counts = r.counts;
   gl.keepDays = r.trash_keep_days || 0;
@@ -51,25 +52,29 @@ function glScopeCounts(){
   $('glCntTrash').textContent = gl.counts.trash ?? 0;
 }
 function glCount(){
-  const suf = gl.scope === 'temp' ? '（一時保存）' : (gl.scope === 'trash' ? '（ボツ箱）' : '');
-  $('glCount').textContent = `${gl.total}枚${suf}`;
+  const suf = gl.scope === 'temp' ? t('gallery.temp') : (gl.scope === 'trash' ? t('gallery.rejects') : '');
+  $('glCount').textContent = t('gallery.images', {total: gl.total, suf});
   const clearBtn = $('glClearAll');
   const scopeTotal = gl.scope === 'temp' ? (gl.counts.temp ?? gl.total) : (gl.scope === 'trash' ? (gl.counts.trash ?? gl.total) : 0);
   clearBtn.hidden = !(gl.scope === 'temp' || gl.scope === 'trash') || scopeTotal <= 0;
-  clearBtn.textContent = gl.scope === 'temp' ? '一時保存をすべて削除' : 'ボツ箱を空にする';
+  clearBtn.textContent = gl.scope === 'temp' ? t('gallery.deleteAllTempImages') : t('gallery.emptyRejects');
   $('glDayWrap').hidden = gl.scope === 'temp';
   const hint = $('glHint');
-  if(gl.scope === 'temp') hint.innerHTML = '←→↑↓ 選ぶ · <kbd>S</kbd> 保存 · <kbd>X</kbd> 削除 · <kbd>Enter</kbd> 設定を使う · <kbd>Space</kbd> 拡大';
-  else if(gl.scope === 'trash') hint.innerHTML = '←→↑↓ 選ぶ · <kbd>X</kbd> 戻す · <kbd>Enter</kbd> 設定を使う · <kbd>Space</kbd> 拡大';
-  else hint.innerHTML = '←→↑↓ 選ぶ · <kbd>X</kbd> ボツ · <kbd>Enter</kbd> 設定を使う · <kbd>Space</kbd> 拡大';
+  if(gl.scope === 'temp'){
+    hint.replaceChildren(t('gallery.select'), ' ', el('kbd', null, 'S'), ' ', t('common.save'), ' · ', el('kbd', null, 'X'), ' ', t('common.delete'), ' · ', el('kbd', null, 'Enter'), ' ', t('gallery.useSettings'), ' ', el('kbd', null, 'Space'), ' ', t('gallery.zoomIn'));
+  } else if(gl.scope === 'trash'){
+    hint.replaceChildren(t('gallery.select'), ' ', el('kbd', null, 'X'), ' ', t('gallery.restore'), ' · ', el('kbd', null, 'Enter'), ' ', t('gallery.useSettings'), ' ', el('kbd', null, 'Space'), ' ', t('gallery.zoomIn'));
+  } else {
+    hint.replaceChildren(t('gallery.select'), ' ', el('kbd', null, 'X'), ' ', t('gallery.reject'), ' ', el('kbd', null, 'Enter'), ' ', t('gallery.useSettings'), ' ', el('kbd', null, 'Space'), ' ', t('gallery.zoomIn'));
+  }
 }
 function glFacets(r){
   const facet = (box, list, key) => {
     box.innerHTML = '';
-    if(!list.length){ box.append(el('small', 'hint', 'なし')); return; }
+    if(!list.length){ box.append(el('small', 'hint', t('common.none'))); return; }
     for(const [name, n] of list){
       const b = el('button', gl[key] === name ? 'on' : null); b.type = 'button'; b.title = name;
-      b.append(el('span', null, name || '（日付なし）'), el('small', null, n));
+      b.append(el('span', null, name || t('gallery.noDate')), el('small', null, n));
       b.onclick = () => { gl[key] = gl[key] === name ? '' : name; glLoad(); };
       box.append(b);
     }
@@ -84,13 +89,13 @@ function glFacets(r){
 function trashLeft(it){
   if(!it?.trash || !gl.keepDays) return null;
   const days = gl.keepDays - (Date.now() - it.t) / 86400000;
-  if(days <= 1) return {text: 'まもなく削除', soon: true, days};
-  return {text: `あと${Math.floor(days)}日`, soon: days <= 3, days};
+  if(days <= 1) return {text: t('gallery.deletingSoon'), soon: true, days};
+  return {text: t('gallery.daysLeft', {days: Math.floor(days)}), soon: days <= 3, days};
 }
 function glRenderGrid(){
   const g = $('glGrid'); g.innerHTML = '';
   if(!gl.items.length){
-    const msg = gl.scope === 'temp' ? '一時保存の画像はありません' : (gl.scope === 'trash' ? 'ボツ箱は空です' : '条件に合う画像がありません');
+    const msg = gl.scope === 'temp' ? t('gallery.noTempImages') : (gl.scope === 'trash' ? t('gallery.rejectsEmpty') : t('gallery.noImagesMatch'));
     g.append(el('div', 'hint', msg));
   }
   gl.items.forEach((it, i) => {
@@ -105,7 +110,7 @@ function glRenderGrid(){
     g.append(d);
   });
   $('glMore').hidden = gl.items.length >= gl.total;
-  $('glMore').textContent = `もっと見る（あと${gl.total - gl.items.length}枚）`;
+  $('glMore').textContent = t('gallery.loadMoreLeft', {n: gl.total - gl.items.length});
 }
 function glSelect(i, scroll){
   gl.sel = i;
@@ -117,29 +122,29 @@ function glSelect(i, scroll){
 function glRenderSide(){
   const box = $('glSide'), it = gl.items[gl.sel];
   box.innerHTML = '';
-  if(!it){ box.append(el('div', 'glnone', '画像を選ぶとここに詳細が出ます')); return; }
+  if(!it){ box.append(el('div', 'glnone', t('gallery.selectImageSeeDetailsHere'))); return; }
   const p = it.params || {};
   const im = el('img'); im.src = it.url; im.alt = ''; im.onclick = glOpen;
   im.oncontextmenu = e => { e.preventDefault(); openGalleryCtx(e.clientX, e.clientY, it); };
-  const label = it.temp ? `[一時保存] ${it.rel}` : it.rel;
+  const label = it.temp ? t('gallery.temp2', {rel: it.rel}) : it.rel;
   const left = trashLeft(it);
-  const meta = el('div', 'meta', `${new Date(it.t).toLocaleString()} · ${it.w}×${it.h}` + (p.seed != null ? ` · Seed ${p.seed}` : '') + (left ? ` · 自動削除まで${left.text.replace('あと', '')}` : '') + `\n${label}`);
+  const meta = el('div', 'meta', `${new Date(it.t).toLocaleString()} · ${it.w}×${it.h}` + (p.seed != null ? ` · Seed ${p.seed}` : '') + (left ? ' · ' + (left.days <= 1 ? left.text : t('gallery.autoDeleteDays', {days: Math.floor(left.days)})) : '') + `\n${label}`);
   const row = el('div', 'btnrow');
   const btn = (label, fn, cls, title) => { const b = el('button', cls, label); b.type = 'button'; b.onclick = fn; if(title) b.title = title; row.append(b); return b; };
   if(it.temp){
-    btn('通常フォルダへ保存', glPromote, 'promote', 'S');
-    btn('削除', glDeleteTemp, 'danger', 'X');
+    btn(t('gallery.saveOutputFolder'), glPromote, 'promote', 'S');
+    btn(t('common.delete'), glDeleteTemp, 'danger', 'X');
   } else if(it.trash){
-    btn('ボツ箱から戻す', glTrash, null, 'X');
+    btn(t('gallery.restoreRejects'), glTrash, null, 'X');
   } else {
-    btn('ボツ', glTrash, null, 'X');
+    btn(t('gallery.reject2'), glTrash, null, 'X');
   }
   const has = !!(p.positive || p.steps);
-  if(has){ btn('この設定を使う', () => glUse(false), 'go', 'Enter'); btn('プロンプトだけ', () => glUse(true)); }
-  btn('img2imgへ', () => sendItemToI2I(it, true));
-  btn('ADetailerへ', () => runAdOnlyOnItem(it, true), null, 'この画像を ADetailer の対象にセットする');
-  btn('フォルダで開く', () => postJSON('/api/gallery/reveal', {rel:it.rel, temp:!!it.temp}), 'ghost');
-  const pre = el('pre', null, has ? infoText(p) : '（生成パラメータが入っていない画像です）');
+  if(has){ btn(t('gallery.useTheseSettings'), () => glUse(false), 'go', 'Enter'); btn(t('gallery.promptOnly'), () => glUse(true)); }
+  btn(t('gallery.toImg2img'), () => sendItemToI2I(it, true));
+  btn(t('gallery.toADetailer'), () => runAdOnlyOnItem(it, true), null, t('gallery.setImageAsADetailerTarget'));
+  btn(t('gallery.showFolder'), () => postJSON('/api/gallery/reveal', {rel:it.rel, temp:!!it.temp}), 'ghost');
+  const pre = el('pre', null, has ? infoText(p) : t('gallery.imageHasNoGenerationParameters'));
   box.append(im, meta, row, pre);
 }
 export function glUse(promptOnly){ const it = gl.items[gl.sel]; if(!it?.params) return; useParamsOf(it.params, promptOnly); setMode('gen'); }
@@ -162,7 +167,7 @@ export async function glPromote(){
   gl.counts.temp = Math.max(0, (gl.counts.temp || 0) - 1);
   gl.counts.saved = (gl.counts.saved || 0) + 1;
   glAfterRemove(i);
-  toast('通常フォルダへ保存しました', 1400);
+  toast(t('gallery.savedOutputFolder'), 1400);
 }
 export async function glDeleteTemp(){
   const i = gl.sel, it = gl.items[i]; if(!it || !it.temp) return;
@@ -171,7 +176,7 @@ export async function glDeleteTemp(){
   removeFromStageHistory(it.url);
   gl.counts.temp = Math.max(0, (gl.counts.temp || 0) - 1);
   glAfterRemove(i);
-  toast('一時画像を削除しました', 1200);
+  toast(t('gallery.tempImageDeleted'), 1200);
 }
 export async function glTrash(){
   const i = gl.sel, it = gl.items[i]; if(!it || it.temp) return;
@@ -187,7 +192,7 @@ export async function glTrash(){
     gl.counts.trash = (gl.counts.trash || 0) + 1;
   }
   glAfterRemove(i);
-  toast(it.trash ? '戻しました' : 'ボツ箱へ移しました', 1200);
+  toast(it.trash ? t('gallery.restored') : t('gallery.movedRejects'), 1200);
 }
 function glCols(){ return getComputedStyle($('glGrid')).gridTemplateColumns.split(' ').filter(Boolean).length || 1; }
 function glKey(e, inLb){
@@ -218,9 +223,9 @@ export function initGallery() {
       const cnt = gl.counts.temp || gl.total;
       if(cnt <= 0) return;
       const ok = await askConfirm({
-        title: '一時保存をすべて削除',
-        message: `一時保存フォルダ内の画像（${cnt}枚）をすべて削除しますか？\nこの操作は元に戻せません。`,
-        okLabel: `${cnt}枚をすべて削除`,
+        title: t('gallery.deleteAllTempImages'),
+        message: t('gallery.deleteAllImagesTempFolder', {cnt}),
+        okLabel: t('gallery.deleteAll', {cnt}),
       });
       if(!ok) return;
       try{
@@ -243,23 +248,23 @@ export function initGallery() {
         }
         gl.day = gl.model = gl.lora = '';
         await glLoad();
-        toast(`一時保存を ${r.deleted ?? cnt}枚削除しました`, 2200);
-      }catch{ toast('一時保存を削除できませんでした', 3000); }
+        toast(t('gallery.deletedTempImages', {cnt: r.deleted ?? cnt}), 2200);
+      }catch{ toast(t('gallery.couldnTDeleteTempImages'), 3000); }
     } else if(gl.scope === 'trash'){
       const cnt = gl.counts.trash || gl.total;
       if(cnt <= 0) return;
       const ok = await askConfirm({
-        title: 'ボツ箱を空にする',
-        message: `ボツ箱内の画像（${cnt}枚）をすべて完全に削除しますか？\nこの操作は元に戻せません。`,
-        okLabel: `${cnt}枚を完全削除`,
+        title: t('gallery.emptyRejects'),
+        message: t('gallery.permanentlyDeleteAllImagesRejects', {cnt}),
+        okLabel: t('gallery.permanentlyDelete', {cnt}),
       });
       if(!ok) return;
       try{
         const r = await (await postJSON('/api/gallery/trash/clear', {})).json();
         gl.day = gl.model = gl.lora = '';
         await glLoad();
-        toast(`ボツ箱の ${r.deleted ?? cnt}枚を削除しました`, 2200);
-      }catch{ toast('ボツ箱を空にできませんでした', 3000); }
+        toast(t('gallery.deletedRejectedImages', {cnt: r.deleted ?? cnt}), 2200);
+      }catch{ toast(t('gallery.couldnTEmptyRejects'), 3000); }
     }
   };
   document.addEventListener('keydown', e => {

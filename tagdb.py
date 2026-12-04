@@ -28,6 +28,7 @@ import threading
 import time
 import unicodedata
 from pathlib import Path
+from i18n import tr
 
 SCHEMA_VERSION = 3  # 3: 元データを Parquet/CSV（または同梱版）に変更
 # 0=general, 3=copyright, 4=character, 5=meta（1=artist は元データにほぼ無いので対象外）
@@ -209,7 +210,7 @@ class TagVocab:
         """一覧を最新にして meta を返す。元データが無ければ None"""
         src = self._source()
         if not src:
-            self.error = "タグ一覧がありません（設定の「タグ補完」から取得してください）"
+            self.error = tr("server.tags.noTagListDownloadSettings")
             return None
         kind, sid = src
         with self._lock:
@@ -233,10 +234,10 @@ class TagVocab:
                     # 同梱版は作ったときの下限より下は無い
                     eff = max(min_count, int(bmeta.get("min_count") or DEFAULT_MIN_COUNT))
                     if eff != min_count:
-                        meta["min_count_note"] = f"同梱版は投稿数{eff}以上だけです"
+                        meta["min_count_note"] = tr("server.tags.bundledListOnlyHasTags", eff=eff)
                 data = make_vocab(rows, aliases, eff, {**meta, "sid": sid, "min_count_req": min_count})
             except Exception as e:  # noqa: BLE001 壊れたファイルなど
-                self.error = f"タグ一覧を作れません: {e}"
+                self.error = tr("server.tags.cannotBuildTagList", e=e)
                 return None
             # 絞った alias の一覧は確認用にテキストで残す（画面には送らない）
             self._write_report(data.pop("trimmed", []))
@@ -282,7 +283,7 @@ class TagUpdater:
         with self._lock:
             if self.state["running"]:
                 return False
-            self.state = {"running": True, "step": "準備中", "done": 0, "total": 0, "error": ""}
+            self.state = {"running": True, "step": tr("server.tags.preparing"), "done": 0, "total": 0, "error": ""}
         threading.Thread(target=self._run, args=(min_count,), daemon=True).start()
         return True
 
@@ -299,7 +300,7 @@ class TagUpdater:
                         info[f"{key}_modified"] = (cl.get(api).json().get("lastModified") or "")[:10]
                     except Exception:  # noqa: BLE001
                         pass
-                    self.state.update(step=f"{label} を取得中", done=0, total=0)
+                    self.state.update(step=tr("server.tags.fetching", label=label), done=0, total=0)
                     with cl.stream("GET", url) as r:
                         r.raise_for_status()
                         self.state["total"] = int(r.headers.get("content-length") or 0)
@@ -308,9 +309,9 @@ class TagUpdater:
                                 f.write(chunk)
                                 self.state["done"] += len(chunk)
             # 中身を確かめてから入れ替える
-            self.state.update(step="一覧を作成中", done=0, total=0)
+            self.state.update(step=tr("server.tags.buildingList"), done=0, total=0)
             if not read_parquet_tags(tmp_dir / SOURCES["tags"][3]):
-                raise ValueError("タグの元データが空です")
+                raise ValueError(tr("server.tags.tagSourceDataEmpty"))
             read_alias_csv(tmp_dir / SOURCES["alias"][3])
             (tmp_dir / "info.json").write_text(json.dumps(info, ensure_ascii=False), encoding="utf-8")
             old = self.vocab.src_dir.with_name("tagsrc.old")
@@ -321,12 +322,12 @@ class TagUpdater:
             shutil.rmtree(old, ignore_errors=True)
             if not self.vocab.ensure(min_count, force=True):
                 raise RuntimeError(self.vocab.error)
-            self.state.update(running=False, step="完了", error="")
+            self.state.update(running=False, step=tr("server.tags.done"), error="")
         except Exception as e:  # noqa: BLE001
             shutil.rmtree(tmp_dir, ignore_errors=True)
             msg = str(e) or type(e).__name__
             if "httpx" in type(e).__module__:
-                msg = f"ダウンロードできませんでした（{msg}）"
+                msg = tr("server.tags.downloadFailed", msg=msg)
             self.state.update(running=False, step="", error=msg)
 
 

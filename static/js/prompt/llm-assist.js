@@ -1,5 +1,6 @@
 // LLM 補助（スタジオ）：✦ LLM メニュー・右クリック・結果欄（× / Esc / 採用で閉じる、前回の結果を開ける）
 import { $, copyText, el, postJSON, store, toast } from '../core/dom.js';
+import { t } from '../core/i18n.js';
 import { appState } from '../core/state.js';
 import { escHtml, replaceRange, syncPromptHl } from './highlight.js';
 import { save } from '../studio/form.js';
@@ -7,9 +8,9 @@ import { renderChips } from '../studio/models.js';
 import { setMode, trySelect } from '../views/sozai.js';
 
 export const LLM_FUNCS = [
-  {id: 'convert', icon: '文', label: '自然文に変換'},
-  {id: 'ja', icon: 'あ', label: '日本語から作る'},
-  {id: 'organize', icon: '≡', label: '整理する'},
+  {id: 'convert', icon: t('prompt.llm.text'), label: t('prompt.llm.tagsSentence')},
+  {id: 'ja', icon: '✎', label: t('prompt.llm.fromDescription')},
+  {id: 'organize', icon: '≡', label: t('prompt.llm.organize')},
 ];
 const LABEL = Object.fromEntries(LLM_FUNCS.map(f => [f.id, f.label]));
 
@@ -26,7 +27,7 @@ const activePreset = f => {
   const fc = llmCfg?.funcs?.[f];
   return fc?.presets?.find(p => p.id === fc.active) || fc?.presets?.[0] || null;
 };
-const modelOf = f => activePreset(f)?.model || '（先頭のモデル）';
+const modelOf = f => activePreset(f)?.model || t('prompt.llm.firstModel');
 
 // ---------- 結果欄 ----------
 function panel(){
@@ -98,12 +99,12 @@ function render(){
   // 見出し
   const h = el('div', 'lr-h');
   h.append(el('b', '', '✦ ' + LABEL[func]));
-  const meta = last.res ? `${last.res.model} · ${(last.res.ms / 1000).toFixed(1)}秒` : (busy ? `${modelOf(func)} · 考え中…` : modelOf(func));
+  const meta = last.res ? `${last.res.model} · ${t('prompt.llm.s', {s: (last.res.ms / 1000).toFixed(1)})}` : (busy ? `${modelOf(func)} · ${t('prompt.llm.thinking')}` : modelOf(func));
   h.append(el('span', 'lr-m' + (busy ? ' busy' : ''), meta));
-  if(func === 'convert' && last.res) h.append(seg([['tags_nat', 'タグ＋自然文'], ['nat', '自然文だけ']], convStyle(), v => { store.set('llmConvStyle', v); render(); }));
-  if(func === 'organize' && last.res) h.append(seg([['keep', '順番はそのまま'], ['regroup', 'まとめ直す']], orgMode(), v => { store.set('llmOrgMode', v); render(); }));
-  if(func === 'ja') h.append(seg([['replace', '置き換える'], ['append', '後ろに足す']], jaMode(), v => { store.set('llmJaMode', v); render(); }));
-  const x = el('button', 'lr-x', '×'); x.type = 'button'; x.title = '閉じる（Esc）'; x.setAttribute('aria-label', '閉じる');
+  if(func === 'convert' && last.res) h.append(seg([['tags_nat', t('prompt.llm.tagsSentence2')], ['nat', t('prompt.llm.sentenceOnly')]], convStyle(), v => { store.set('llmConvStyle', v); render(); }));
+  if(func === 'organize' && last.res) h.append(seg([['keep', t('prompt.llm.keepOrder')], ['regroup', t('prompt.llm.regroup')]], orgMode(), v => { store.set('llmOrgMode', v); render(); }));
+  if(func === 'ja') h.append(seg([['replace', t('prompt.llm.replace')], ['append', t('prompt.llm.append')]], jaMode(), v => { store.set('llmJaMode', v); render(); }));
+  const x = el('button', 'lr-x', '×'); x.type = 'button'; x.title = t('prompt.llm.closeEsc'); x.setAttribute('aria-label', t('common.close'));
   x.onclick = closeLlmPanel;
   h.append(x);
   p.append(h);
@@ -112,10 +113,10 @@ function render(){
   if(func === 'ja'){
     const row = el('div', 'lr-ja');
     const ta = el('textarea'); ta.id = 'llmJaIn'; ta.rows = 2; ta.spellcheck = false;
-    ta.placeholder = '日本語で場面を書く（例：夕暮れの湖畔で、白いワンピースの青髪の少女が振り返って微笑んでいる）';
+    ta.placeholder = t('prompt.llm.describeSceneEGLakeside');
     ta.value = last.input || store.get('llmJaLast', '');
     ta.onkeydown = e => { if(e.key === 'Enter' && (e.ctrlKey || e.metaKey)){ e.preventDefault(); e.stopPropagation(); runJa(); } };
-    const go = el('button', 'lr-go', busy ? '作成中…' : '作る'); go.type = 'button'; go.disabled = !!busy;
+    const go = el('button', 'lr-go', busy ? t('prompt.llm.creating') : t('prompt.llm.create')); go.type = 'button'; go.disabled = !!busy;
     go.title = 'Ctrl+Enter'; go.onclick = runJa;
     row.append(ta, go);
     p.append(row);
@@ -125,49 +126,49 @@ function render(){
   if(last.err){
     p.append(el('div', 'lr-err', last.err));
   } else if(busy && func !== 'ja'){
-    p.append(el('div', 'lr-wait', '考え中…'));
+    p.append(el('div', 'lr-wait', t('prompt.llm.thinking')));
   }
 
   if(last.res){
     const after = resultText();
     const cols = el('div', func === 'ja' ? 'lr-cols one' : 'lr-cols');
     if(func !== 'ja'){
-      const a = el('div', 'lr-col'); a.append(el('div', 'lr-t', 'いま'));
+      const a = el('div', 'lr-col'); a.append(el('div', 'lr-t', t('prompt.llm.current')));
       const ab = el('div', 'lr-body'); ab.innerHTML = hl(last.input, ''); a.append(ab); cols.append(a);
     }
     const b = el('div', 'lr-col after');
-    const bt = func === 'organize' ? (orgMode() === 'regroup' ? '整理後（まとめ直す）' : '整理後（順番はそのまま）')
-      : func === 'ja' ? '結果' : '変換後';
+    const bt = func === 'organize' ? (orgMode() === 'regroup' ? t('prompt.llm.organizedRegrouped') : t('prompt.llm.organizedOrderKept'))
+      : func === 'ja' ? t('prompt.llm.result') : t('prompt.llm.converted');
     b.append(el('div', 'lr-t', bt));
     const bb = el('div', 'lr-body'); bb.innerHTML = hl(after, func); b.append(bb);
     cols.append(b);
     p.append(cols);
 
     const notes = [...(last.res.warnings || [])];
-    if(func === 'organize' && last.res.duplicates?.length) notes.push('重複：' + [...new Set(last.res.duplicates)].join(' / '));
-    if(func === 'organize' && orgMode() === 'regroup') notes.push('並べ替えると絵が少し変わることがあります');
+    if(func === 'organize' && last.res.duplicates?.length) notes.push(t('prompt.llm.duplicates') + [...new Set(last.res.duplicates)].join(' / '));
+    if(func === 'organize' && orgMode() === 'regroup') notes.push(t('prompt.llm.reorderingTagsMaySlightlyChange'));
     for(const n of notes) p.append(el('div', 'lr-note', '⚠ ' + n));
   }
 
   // 下のボタン
   const ft = el('div', 'lr-ft');
   if(last.res){
-    const ok = el('button', 'lr-go', '採用'); ok.type = 'button'; ok.onclick = adopt; ft.append(ok);
+    const ok = el('button', 'lr-go', t('prompt.llm.apply')); ok.type = 'button'; ok.onclick = adopt; ft.append(ok);
   }
   if(func !== 'ja' && (last.res || last.err)){
-    const re = el('button', '', 'やり直す'); re.type = 'button'; re.onclick = () => runLlm(func, {input: last.input}); ft.append(re);
+    const re = el('button', '', t('prompt.llm.retry')); re.type = 'button'; re.onclick = () => runLlm(func, {input: last.input}); ft.append(re);
   }
   if(func === 'ja' && last.res){
-    const re = el('button', '', 'やり直す'); re.type = 'button'; re.onclick = runJa; ft.append(re);
+    const re = el('button', '', t('prompt.llm.retry')); re.type = 'button'; re.onclick = runJa; ft.append(re);
   }
   if(busy){
-    const st = el('button', '', '中止'); st.type = 'button'; st.onclick = () => { busy?.abort(); }; ft.append(st);
+    const st = el('button', '', t('prompt.llm.stop')); st.type = 'button'; st.onclick = () => { busy?.abort(); }; ft.append(st);
   }
   if(last.res){
-    const cp = el('button', '', 'コピー'); cp.type = 'button'; cp.onclick = () => copyText(resultText(), '結果'); ft.append(cp);
+    const cp = el('button', '', t('common.copy')); cp.type = 'button'; cp.onclick = () => copyText(resultText(), t('prompt.llm.result')); ft.append(cp);
   }
   if(func === 'organize' && last.res?.groups?.length){
-    const dr = el('button', '', '辞書に登録 ▾'); dr.type = 'button';
+    const dr = el('button', '', t('prompt.llm.addDictionary')); dr.type = 'button';
     dr.onclick = () => openMenu(dr, last.res.groups.map(g => ({
       icon: '$', label: g.category, desc: g.text.length > 46 ? g.text.slice(0, 45) + '…' : g.text,
       action: () => { setMode('sozai'); trySelect({type: 'dict', name: '', isNew: true, seed: {name: '', category: g.category, content: g.text, memo: ''}}); },
@@ -186,7 +187,7 @@ function adopt(){
   replaceRange(ta, 0, ta.value.length, text, text.length, text.length);
   renderChips(); syncPromptHl(); save();
   closeLlmPanel();
-  toast('プロンプトを置き換えました（Ctrl+Z で元に戻せます）', 2200);
+  toast(t('prompt.llm.promptReplacedCtrlZUndo'), 2200);
 }
 
 async function call(func, text, extra = {}){
@@ -199,11 +200,11 @@ async function call(func, text, extra = {}){
       body: JSON.stringify({func, text, profile: appState.curProfile, mode: func === 'organize' ? orgMode() : null, ...extra})});
     const j = await r.json().catch(() => ({}));
     if(busy !== ac) return;
-    if(!r.ok) last.err = j.detail || `失敗しました（${r.status}）`;
+    if(!r.ok) last.err = j.detail || t('prompt.llm.failed', {status: r.status});
     else last.res = j;
   }catch(e){
     if(busy !== ac) return;
-    last.err = e.name === 'AbortError' ? '中止しました' : 'サーバーに接続できません';
+    last.err = e.name === 'AbortError' ? t('prompt.llm.stopped') : t('prompt.llm.canTConnectServer');
   }
   busy = null;
   render();
@@ -217,14 +218,14 @@ export function runLlm(func, opts = {}){
     return;
   }
   const text = opts.input ?? $('pos').value;
-  if(!text.trim()){ toast('ポジティブが空です', 1800); return; }
+  if(!text.trim()){ toast(t('prompt.llm.positivePromptEmpty'), 1800); return; }
   call(func, text);
 }
 function runJa(){
-  const t = $('llmJaIn')?.value.trim();
-  if(!t){ $('llmJaIn')?.focus(); return; }
-  store.set('llmJaLast', t);
-  call('ja', t);
+  const txt = $('llmJaIn')?.value.trim();
+  if(!txt){ $('llmJaIn')?.focus(); return; }
+  store.set('llmJaLast', txt);
+  call('ja', txt);
 }
 export function reopenLast(){ if(last){ showPanel(); render(); } }
 
@@ -246,7 +247,7 @@ function openMenu(anchor, items, opts = {}){
   if(opts.footer){
     const f = el('div', 'lm-ft');
     f.append(el('span', '', opts.footer));
-    const go = el('button', 'lm-link', 'LLM タブで調整 →'); go.type = 'button';
+    const go = el('button', 'lm-link', t('prompt.llm.adjustLLMTab')); go.type = 'button';
     go.onclick = () => { closeMenu(); setMode('llm'); };
     f.append(go); m.append(f);
   }
@@ -259,24 +260,24 @@ function openMenu(anchor, items, opts = {}){
 }
 function menuItems(){
   const items = LLM_FUNCS.map(f => ({...f, action: () => runLlm(f.id)}));
-  if(last && !llmPanelOpen()) items.push({sep: true}, {icon: '↺', label: '前回の結果を開く', desc: LABEL[last.func], action: reopenLast});
+  if(last && !llmPanelOpen()) items.push({sep: true}, {icon: '↺', label: t('prompt.llm.reopenLastResult'), desc: LABEL[last.func], action: reopenLast});
   return items;
 }
 
 // 右クリックメニュー用（ポジティブ欄）
 export function llmCtxItems(){
   const sub = LLM_FUNCS.map(f => ({label: f.label, sub: modelOf(f.id), action: () => runLlm(f.id)}));
-  if(last && !llmPanelOpen()) sub.push({sep: true}, {label: '前回の結果を開く', action: reopenLast});
+  if(last && !llmPanelOpen()) sub.push({sep: true}, {label: t('prompt.llm.reopenLastResult'), action: reopenLast});
   return {label: '✦ LLM', submenu: sub};
 }
 
 export function initLlmAssist(){
   const btn = el('button', 'llm-btn', '✦ LLM'); btn.type = 'button'; btn.id = 'llmBtn';
-  btn.title = 'LLM：自然文に変換・日本語から作る・整理する';
+  btn.title = t('prompt.llm.llmTagsSentenceDescriptionOrganize');
   btn.onclick = e => {
     e.stopPropagation();
     if(menuEl){ closeMenu(); return; }
-    openMenu(btn, menuItems(), {width: 300, footer: `モデル: ${modelOf('convert')}`});
+    openMenu(btn, menuItems(), {width: 300, footer: t('prompt.llm.model', {m: modelOf('convert')})});
   };
   $('tagAcTog').before(btn);
   panel();

@@ -7,6 +7,7 @@ from pydantic import BaseModel
 import promptexpand as pexp
 from settings import load_presets, pstore, save_presets, wildcard_root
 from util import atomic_write_text
+from i18n import tr
 
 router = APIRouter()
 
@@ -50,12 +51,12 @@ class DictEntry(BaseModel):
 async def put_dict(e: DictEntry):
     name = e.name.strip().lstrip("$")
     if not re.fullmatch(rf"[{pexp.NAME_CH}]+", name):
-        raise HTTPException(400, "名前に使えるのは英数字・_・-・日本語です（空白や記号は使えません）")
+        raise HTTPException(400, tr("server.sozai.namesCanUseLettersDigits"))
     st = pstore()
     entries = st.load_dict()
     old = (e.old_name or "").lstrip("$") or None
     if name != old and any(x["name"] == name for x in entries):
-        raise HTTPException(409, f"「${name}」はもうあります")
+        raise HTTPException(409, tr("server.sozai.alreadyExists", name=name))
     entries = [x for x in entries if x["name"] != (old or name)]
     entries.append({"name": name, "category": e.category.strip(), "content": e.content.strip(), "memo": e.memo.strip()})
     st.save_dict(entries)
@@ -74,7 +75,7 @@ async def get_wildcard(name: str):
     st = pstore()
     v = st.wildcards().get(name)
     if not v:
-        raise HTTPException(404, "ワイルドカードが見つかりません")
+        raise HTTPException(404, tr("server.sozai.wildcardNotFound"))
     raw = st.wildcard_raw(name) if v.get("editable") else None
     return {"name": name, **v, **({"raw": raw.rstrip("\r\n")} if raw is not None else {})}
 
@@ -93,7 +94,7 @@ async def put_wildcard(name: str, w: WildText):
         raise HTTPException(400, str(e))
     if w.old_name and w.old_name != name:
         if path.exists():
-            raise HTTPException(409, f"「__{name}__」はもうあります")
+            raise HTTPException(409, tr("server.sozai.alreadyExists2", name=name))
         old = st.wildcard_path(w.old_name)
         if old.exists():
             old.unlink()
@@ -131,13 +132,13 @@ class PresetReq(BaseModel):
 async def put_preset(req: PresetReq):
     name = req.name.strip()
     if not name:
-        raise HTTPException(400, "名前を入れてください")
+        raise HTTPException(400, tr("server.sozai.enterName"))
     if req.thumb and not req.thumb.startswith("/api/out/"):
-        raise HTTPException(400, "サムネイルには保存済みの生成画像を使ってください")
+        raise HTTPException(400, tr("server.sozai.useSavedGeneratedImageAs"))
     items = load_presets()
     clash = any(x["name"] == name for x in items) and name != (req.old_name or None)
     if clash and not req.overwrite:
-        raise HTTPException(409, f"「{name}」はもうあります")
+        raise HTTPException(409, tr("server.sozai.alreadyExists3", name=name))
     items = [x for x in items if x["name"] not in (name, req.old_name)]
     items.append({"name": name, "positive": req.positive, "negative": req.negative, "thumb": req.thumb or None})
     save_presets(items)

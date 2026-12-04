@@ -1,3 +1,4 @@
+import { t } from './i18n.js';
 import { $, copyImageToClipboard, copyText, el, isTempUrl, postJSON, relFromUrl, toast } from './dom.js';
 import { appState } from './state.js';
 import { acClose, openToken, tokExists, tokenAt, tryExpand } from '../prompt/assist.js';
@@ -16,7 +17,7 @@ import { setMode, trySelect } from '../views/sozai.js';
 export function closePop(){ appState.popEl?.remove(); appState.popEl = null; }
 export function pick(anchor, items, onPick, opts = {}){
   closePop();
-  const pop = el('div', 'pop'), q = el('input'), list = el('div', 'pl'); q.placeholder = opts.placeholder || '絞り込み…';
+  const pop = el('div', 'pop'), q = el('input'), list = el('div', 'pl'); q.placeholder = opts.placeholder || t('core.menus.filter');
   pop.append(q, list); document.body.append(pop); appState.popEl = pop;
   const r = typeof anchor.getBoundingClientRect === 'function' ? anchor.getBoundingClientRect() : anchor;
   pop.style.left = Math.max(8, Math.min(r.left, innerWidth - 396)) + 'px';
@@ -26,7 +27,7 @@ export function pick(anchor, items, onPick, opts = {}){
     const w = q.value.trim().toLowerCase();
     shownItems = items.filter(i => !w || (i.label + ' ' + (i.sub || '') + ' ' + (i.group || '')).toLowerCase().includes(w)).slice(0, 300);
     hl = Math.min(hl, Math.max(0, shownItems.length - 1)); list.innerHTML = '';
-    if(!shownItems.length){ list.append(el('div', 'none', opts.empty || '該当なし')); return; }
+    if(!shownItems.length){ list.append(el('div', 'none', opts.empty || t('core.menus.noMatches'))); return; }
     let g = null;
     shownItems.forEach((it, i) => {
       if(it.group && it.group !== g){ g = it.group; list.append(el('div', 'grp', g)); }
@@ -47,14 +48,14 @@ export function pick(anchor, items, onPick, opts = {}){
   };
   draw(); q.focus();
 }
-export const dictItems = (filterCat) => sz.dict.filter(e => !filterCat || (e.category || '未分類') === filterCat).map(e => {
+export const dictItems = (filterCat) => sz.dict.filter(e => !filterCat || (e.category || t('core.menus.uncategorized')) === filterCat).map(e => {
   const lm = (e.content || '').match(/<lora:([^:>]+)/); const li = lm ? loraByStem(lm[1].split(/[\\/]/).pop()) : null;
-  return {label: '$' + e.name, value: '$' + e.name, sub: e.memo || e.content, group: filterCat ? null : (e.category || '未分類'), thumb: lm ? thumbUrl('lora', li) : undefined};
+  return {label: '$' + e.name, value: '$' + e.name, sub: e.memo || e.content, group: filterCat ? null : (e.category || t('core.menus.uncategorized')), thumb: lm ? thumbUrl('lora', li) : undefined};
 });
 export const wildSampleText = (w, max = 3) => (w.samples || []).slice(0, max).join(' / ');
 export const wildItems = () => sz.wildcards.map(w => {
   const smp = wildSampleText(w, 3);
-  return {label: `__${w.name}__`, value: `__${w.name}__`, sub: smp ? `${w.count}候補 · ${smp}` : `${w.count}候補`};
+  return {label: `__${w.name}__`, value: `__${w.name}__`, sub: smp ? t('core.menus.options', {count: w.count, smp}) : t('core.menus.options2', {count: w.count})};
 });
 export const loraItems = () => browsers.lora.items().map(it => ({label: it.info?.model_name || stemOf(it.name), sub: it.name, thumb: thumbUrl('lora', it), it,
   value: [`<lora:${stemOf(it.name)}:1>`, ...(it.info?.trained_words || [])].join(', ')}));
@@ -175,7 +176,7 @@ function openCtxMenu(x, y, rawItems){
 async function cutSelection(ta){
   const s = ta.selectionStart, e = ta.selectionEnd;
   if(s === e) return;
-  await copyText(ta.value.slice(s, e), '選択テキスト');
+  await copyText(ta.value.slice(s, e), t('core.menus.selectedText'));
   replaceRange(ta, s, e, '', s, s);
 }
 async function pasteInto(ta){
@@ -185,7 +186,7 @@ async function pasteInto(ta){
     const s = ta.selectionStart, e = ta.selectionEnd;
     replaceRange(ta, s, e, text, s + text.length, s + text.length);
   }catch{
-    toast('貼り付けは Ctrl+V を使ってください', 2200);
+    toast(t('core.menus.useCtrlVPaste'), 2200);
   }
 }
 
@@ -244,12 +245,12 @@ function buildPromptCtxItems(ta, x, y, opts = {}){
   const tok = tokenAt(ta);
   if(tok){
     const lbl = tok.type === 'dict' ? '$' + tok.name : `__${tok.name}__`;
-    items.push({label: tokExists(tok) ? `${lbl} をプロンプト管理で開く` : `${lbl} を新しく作成`, key: 'F12', action: () => openToken(tok)});
+    items.push({label: tokExists(tok) ? t('core.menus.openPrompts', {lbl}) : t('core.menus.create', {lbl}), key: 'F12', action: () => openToken(tok)});
   }
   const loraHit = findLoraAtPos(v, s);
   if(loraHit){
     const it = loraByStem(loraHit.stem);
-    if(it) items.push({label: 'LoRA詳細を開く', sub: loraHit.stem, action: () => openDetail('lora', it)});
+    if(it) items.push({label: t('core.menus.openLoRADetails'), sub: loraHit.stem, action: () => openDetail('lora', it)});
   }
   if(items.length) items.push({sep: true});
 
@@ -262,70 +263,70 @@ function buildPromptCtxItems(ta, x, y, opts = {}){
       const lineEnd = nextNl === -1 ? v.length : nextNl;
       const isInline = !sel.includes('\n') && (v.slice(lineStart, s).trim() !== '' || v.slice(e, lineEnd).trim() !== '');
       if(isInline){
-        items.push({label: blockOn ? '範囲無効を解除 /* */' : '選択範囲を無効化 /* */', key: 'Ctrl+/', action: () => toggleBlockComment(ta)});
+        items.push({label: blockOn ? t('core.menus.reEnableRange') : t('core.menus.disableSelection'), key: 'Ctrl+/', action: () => toggleBlockComment(ta)});
       } else {
         const lineOn = isLinesCommented(v, s, e);
-        items.push({label: lineOn ? '選択行の無効を解除 //' : '選択行を無効化 //', key: 'Ctrl+/', action: () => toggleLineComment(ta)});
-        items.push({label: blockOn ? '範囲無効を解除 /* */' : '選択範囲を無効化 /* */', key: 'Ctrl+Shift+/', action: () => toggleBlockComment(ta)});
+        items.push({label: lineOn ? t('core.menus.reEnableSelectedLines') : t('core.menus.disableSelectedLines'), key: 'Ctrl+/', action: () => toggleLineComment(ta)});
+        items.push({label: blockOn ? t('core.menus.reEnableRange') : t('core.menus.disableSelection'), key: 'Ctrl+Shift+/', action: () => toggleBlockComment(ta)});
       }
     } else if(blockOn){
-      items.push({label: '範囲無効を解除 /* */', key: 'Ctrl+/', action: () => toggleBlockComment(ta)});
+      items.push({label: t('core.menus.reEnableRange'), key: 'Ctrl+/', action: () => toggleBlockComment(ta)});
     } else {
       const lineOn = isLinesCommented(v, s, s);
-      items.push({label: lineOn ? 'この行の無効を解除 //' : 'この行を無効化 //', key: 'Ctrl+/', action: () => toggleLineComment(ta)});
+      items.push({label: lineOn ? t('core.menus.reEnableLine') : t('core.menus.disableLine'), key: 'Ctrl+/', action: () => toggleLineComment(ta)});
       const [ts, te] = findTagRangeAt(v, s);
       if(!lineOn && ts < te){
         const rawTag = v.slice(ts, te).trim();
         const prev = rawTag.length > 20 ? rawTag.slice(0, 19) + '…' : rawTag;
-        items.push({label: 'タグを無効化 /* */', sub: prev, key: 'Ctrl+Shift+/', action: () => toggleBlockComment(ta)});
+        items.push({label: t('core.menus.disableTag'), sub: prev, key: 'Ctrl+Shift+/', action: () => toggleBlockComment(ta)});
       } else if(!lineOn){
-        items.push({label: '範囲コメントを挿入 /* */', key: 'Ctrl+Shift+/', action: () => toggleBlockComment(ta)});
+        items.push({label: t('core.menus.insertBlockComment'), key: 'Ctrl+Shift+/', action: () => toggleBlockComment(ta)});
       }
     }
-    items.push({label: loraHit ? 'LoRA重み +0.05' : '強調 (+0.1)', key: 'Ctrl+↑', action: () => adjustWeight(ta, 1, false)});
-    items.push({label: loraHit ? 'LoRA重み -0.05' : '弱める (-0.1)', key: 'Ctrl+↓', action: () => adjustWeight(ta, -1, false)});
+    items.push({label: loraHit ? t('core.menus.loraWeight005') : t('core.menus.emphasize01'), key: 'Ctrl+↑', action: () => adjustWeight(ta, 1, false)});
+    items.push({label: loraHit ? t('core.menus.loraWeight0052') : t('core.menus.deEmphasize01'), key: 'Ctrl+↓', action: () => adjustWeight(ta, -1, false)});
     items.push({sep: true});
 
     // 3) 挿入（右クリック座標のすぐ横にピッカーを開く）
     if(sz.dict.length){
       const counts = new Map();
-      for(const d of sz.dict){ const c = d.category || '未分類'; counts.set(c, (counts.get(c) || 0) + 1); }
+      for(const d of sz.dict){ const c = d.category || t('core.menus.uncategorized'); counts.set(c, (counts.get(c) || 0) + 1); }
       const cats = [...counts.keys()].sort((a, b) => a.localeCompare(b, 'ja'));
       const sub = [
-        {label: 'すべてから検索…', action: () => pick(anchor, dictItems(), it => insertAt(ta, it.value, sepComma), {placeholder: '辞書から選ぶ'})},
+        {label: t('core.menus.searchEverything'), action: () => pick(anchor, dictItems(), it => insertAt(ta, it.value, sepComma), {placeholder: t('core.menus.pickDictionary')})},
         {sep: true},
         ...cats.map(c => ({
-          label: c, sub: `${counts.get(c)}件`,
-          action: () => pick(anchor, dictItems(c), it => insertAt(ta, it.value, sepComma), {placeholder: `${c} から選ぶ`}),
+          label: c, sub: t('core.menus.text', {n: counts.get(c)}),
+          action: () => pick(anchor, dictItems(c), it => insertAt(ta, it.value, sepComma), {placeholder: t('core.menus.pickFrom', {c})}),
         })),
       ];
-      items.push({label: '辞書を挿入', submenu: sub});
+      items.push({label: t('core.menus.insertDictionaryEntry'), submenu: sub});
     }
     if(sz.wildcards.length){
-      items.push({label: 'ワイルドカードを挿入…', action: () => pick(anchor, wildItems(), it => insertAt(ta, it.value, sepComma), {placeholder: 'ワイルドカードから選ぶ'})});
+      items.push({label: t('core.menus.insertWildcard'), action: () => pick(anchor, wildItems(), it => insertAt(ta, it.value, sepComma), {placeholder: t('core.menus.pickWildcard')})});
     }
-    items.push({label: 'LoRAを挿入…', action: () => pick(anchor, loraItems(), it => insertAt(ta, it.value, sepComma), {placeholder: 'LoRAを選ぶ（タグとトリガーワードが入ります）', empty: 'LoRAがありません'})});
-    items.push({label: hasSel ? '選択肢 { | } で囲む' : '選択肢 { | } を挿入', action: () => wrapChoice(ta)});
+    items.push({label: t('core.menus.insertLoRA'), action: () => pick(anchor, loraItems(), it => insertAt(ta, it.value, sepComma), {placeholder: t('core.menus.pickLoRAInsertsTagTrigger'), empty: t('core.menus.noLoRAs')})});
+    items.push({label: hasSel ? t('core.menus.wrapChoices') : t('core.menus.insertChoices'), action: () => wrapChoice(ta)});
     if(hasSel && sel.trim()){
-      items.push({label: '選択範囲を辞書に登録…', action: () => {
+      items.push({label: t('core.menus.addSelectionDictionary'), action: () => {
         setMode('sozai');
         trySelect({type: 'dict', name: '', isNew: true, seed: {name: '', category: '', content: sel.trim(), memo: ''}});
       }});
     }
     if(opts.canExpand || opts.canSavePreset || opts.canLlm){
       items.push({sep: true});
-      if(opts.canExpand) items.push({label: '展開を試す', action: () => tryExpand()});
+      if(opts.canExpand) items.push({label: t('core.menus.previewExpansion'), action: () => tryExpand()});
       if(opts.canLlm) items.push(llmCtxItems());
-      if(opts.canSavePreset) items.push({label: 'プリセットを保存…', key: 'Ctrl+S', action: () => openPrSave(anchor)});
+      if(opts.canSavePreset) items.push({label: t('core.menus.savePreset'), key: 'Ctrl+S', action: () => openPrSave(anchor)});
     }
     items.push({sep: true});
   }
 
   // 4) 基本編集
-  if(!ro) items.push({label: '切り取り', key: 'Ctrl+X', disabled: !hasSel, action: () => cutSelection(ta)});
-  items.push({label: 'コピー', key: 'Ctrl+C', disabled: !hasSel, action: () => copyText(sel, '選択テキスト')});
-  if(!ro) items.push({label: '貼り付け', key: 'Ctrl+V', action: () => pasteInto(ta)});
-  items.push({label: 'すべて選択', key: 'Ctrl+A', disabled: !v.length, action: () => { ta.focus(); ta.setSelectionRange(0, v.length); }});
+  if(!ro) items.push({label: t('core.menus.cut'), key: 'Ctrl+X', disabled: !hasSel, action: () => cutSelection(ta)});
+  items.push({label: t('common.copy'), key: 'Ctrl+C', disabled: !hasSel, action: () => copyText(sel, t('core.menus.selectedText'))});
+  if(!ro) items.push({label: t('core.menus.paste'), key: 'Ctrl+V', action: () => pasteInto(ta)});
+  items.push({label: t('core.menus.selectAll'), key: 'Ctrl+A', disabled: !v.length, action: () => { ta.focus(); ta.setSelectionRange(0, v.length); }});
   return items;
 }
 export function attachPromptCtx(ta, opts = {}){
@@ -384,9 +385,9 @@ async function promoteStageItem(h, rel){
     const newItem = r.promoted?.[rel];
     if(newItem) applyPromotedToHistory(h.url, newItem);
     if(!$('gallery').hidden) glSoon();
-    toast('通常フォルダへ保存しました', 1600);
+    toast(t('core.menus.savedOutputFolder'), 1600);
   }catch{
-    toast('通常フォルダへ保存できませんでした', 2500);
+    toast(t('core.menus.couldnTSaveOutputFolder'), 2500);
     syncStageTempUI();
   }
 }
@@ -396,9 +397,9 @@ async function deleteStageTempItem(h, rel){
     if(r.errors?.length){ toast(r.errors.join(' / '), 5000); return; }
     removeFromStageHistory(h.url);
     if(!$('gallery').hidden) glSoon();
-    toast('一時画像を削除しました', 1300);
+    toast(t('core.menus.tempImageDeleted'), 1300);
   }catch{
-    toast('一時画像を削除できませんでした', 2500);
+    toast(t('core.menus.couldnTDeleteTempImage'), 2500);
   }
 }
 async function trashStageItem(h, rel){
@@ -407,33 +408,33 @@ async function trashStageItem(h, rel){
     if(r.errors?.length){ toast(r.errors.join(' / '), 5000); return; }
     removeFromStageHistory(h.url);
     if(!$('gallery').hidden) glSoon();
-    toast('ボツ箱へ移しました', 1300);
+    toast(t('core.menus.movedRejects'), 1300);
   }catch{
-    toast('ボツ箱へ移せませんでした', 2500);
+    toast(t('core.menus.couldnTMoveRejects'), 2500);
   }
 }
 export function openGalleryCtx(x, y, it){
   if(!it) return;
   const p = it.params || {}, has = !!(p.positive || p.steps);
   openCtxMenu(x, y, [
-    has && {label: 'この設定を使う', key: 'Enter', action: () => glUse(false)},
-    has && {label: 'プロンプトだけ使う', action: () => glUse(true)},
-    {label: 'img2img へ送る', action: () => sendItemToI2I(it, true)},
-    {label: 'ADetailer へ送る', action: () => runAdOnlyOnItem(it, true)},
-    {label: '拡大表示', key: 'Space', action: () => glOpen()},
+    has && {label: t('core.menus.useTheseSettings'), key: 'Enter', action: () => glUse(false)},
+    has && {label: t('core.menus.usePromptOnly'), action: () => glUse(true)},
+    {label: t('core.menus.sendImg2img'), action: () => sendItemToI2I(it, true)},
+    {label: t('core.menus.sendADetailer'), action: () => runAdOnlyOnItem(it, true)},
+    {label: t('core.menus.viewLarger'), key: 'Space', action: () => glOpen()},
     {sep: true},
-    it.temp && {label: '通常フォルダへ保存', key: 'S', cls: 'save', action: () => glPromote()},
-    it.temp && {label: '削除', key: 'X', cls: 'danger', action: () => glDeleteTemp()},
-    it.trash && {label: 'ボツ箱から戻す', key: 'X', action: () => glTrash()},
-    (!it.temp && !it.trash) && {label: 'ボツ箱へ移す', key: 'X', cls: 'danger', action: () => glTrash()},
+    it.temp && {label: t('core.menus.saveOutputFolder'), key: 'S', cls: 'save', action: () => glPromote()},
+    it.temp && {label: t('common.delete'), key: 'X', cls: 'danger', action: () => glDeleteTemp()},
+    it.trash && {label: t('core.menus.restoreRejects'), key: 'X', action: () => glTrash()},
+    (!it.temp && !it.trash) && {label: t('core.menus.moveRejects'), key: 'X', cls: 'danger', action: () => glTrash()},
     {sep: true},
-    {label: '画像をコピー', action: () => copyImageToClipboard(it.url)},
-    has && {label: 'パラメータをコピー', action: () => copyText(infoText(p), 'パラメータ')},
-    (p.template || p.positive) && {label: 'プロンプトをコピー', action: () => copyText(p.template || p.positive, 'プロンプト')},
-    p.seed != null && {label: 'Seed をコピー', sub: String(p.seed), action: () => copyText(String(p.seed), 'Seed')},
+    {label: t('core.menus.copyImage'), action: () => copyImageToClipboard(it.url)},
+    has && {label: t('core.menus.copyParameters'), action: () => copyText(infoText(p), t('core.menus.parameters'))},
+    (p.template || p.positive) && {label: t('core.menus.copyPrompt'), action: () => copyText(p.template || p.positive, t('core.menus.prompt'))},
+    p.seed != null && {label: t('core.menus.copySeed'), sub: String(p.seed), action: () => copyText(String(p.seed), 'Seed')},
     {sep: true},
-    {label: 'エクスプローラーで開く', action: () => postJSON('/api/gallery/reveal', {rel: it.rel, temp: !!it.temp})},
-    {label: '新しいタブで開く', action: () => window.open(it.url, '_blank')},
+    {label: t('core.menus.showExplorer'), action: () => postJSON('/api/gallery/reveal', {rel: it.rel, temp: !!it.temp})},
+    {label: t('core.menus.openNewTab'), action: () => window.open(it.url, '_blank')},
   ]);
 }
 export function openStageCtx(x, y, h){
@@ -442,23 +443,23 @@ export function openStageCtx(x, y, h){
   const temp = !!h.temp || isTempUrl(h.url);
   const rel = h.rel || relFromUrl(h.url);
   openCtxMenu(x, y, [
-    has && {label: 'この設定を使う', action: () => useParamsOf(p, false)},
-    has && {label: 'プロンプトだけ使う', action: () => useParamsOf(p, true)},
-    rel && {label: 'img2img へ送る', action: () => sendItemToI2I({rel, temp, url: h.url, params: p}, false)},
-    rel && {label: 'ADetailer へ送る', action: () => runAdOnlyOnItem({rel, temp, url: h.url, params: p}, false)},
-    {label: '拡大表示', action: () => { if(h.params){ showImage(h.url, h.params); renderHistory(); } openLightbox(); }},
+    has && {label: t('core.menus.useTheseSettings'), action: () => useParamsOf(p, false)},
+    has && {label: t('core.menus.usePromptOnly'), action: () => useParamsOf(p, true)},
+    rel && {label: t('core.menus.sendImg2img'), action: () => sendItemToI2I({rel, temp, url: h.url, params: p}, false)},
+    rel && {label: t('core.menus.sendADetailer'), action: () => runAdOnlyOnItem({rel, temp, url: h.url, params: p}, false)},
+    {label: t('core.menus.viewLarger'), action: () => { if(h.params){ showImage(h.url, h.params); renderHistory(); } openLightbox(); }},
     rel && {sep: true},
-    (rel && temp) && {label: '通常フォルダへ保存', cls: 'save', action: () => promoteStageItem(h, rel)},
-    (rel && temp) && {label: '一時画像を削除', cls: 'danger', action: () => deleteStageTempItem(h, rel)},
-    (rel && !temp) && {label: 'ボツ箱へ移す', cls: 'danger', action: () => trashStageItem(h, rel)},
+    (rel && temp) && {label: t('core.menus.saveOutputFolder'), cls: 'save', action: () => promoteStageItem(h, rel)},
+    (rel && temp) && {label: t('core.menus.deleteTempImage'), cls: 'danger', action: () => deleteStageTempItem(h, rel)},
+    (rel && !temp) && {label: t('core.menus.moveRejects'), cls: 'danger', action: () => trashStageItem(h, rel)},
     {sep: true},
-    {label: '画像をコピー', action: () => copyImageToClipboard(h.url)},
-    has && {label: 'パラメータをコピー', action: () => copyText(infoText(p), 'パラメータ')},
-    (p.template || p.positive) && {label: 'プロンプトをコピー', action: () => copyText(p.template || p.positive, 'プロンプト')},
-    p.seed != null && {label: 'Seed をコピー', sub: String(p.seed), action: () => copyText(String(p.seed), 'Seed')},
+    {label: t('core.menus.copyImage'), action: () => copyImageToClipboard(h.url)},
+    has && {label: t('core.menus.copyParameters'), action: () => copyText(infoText(p), t('core.menus.parameters'))},
+    (p.template || p.positive) && {label: t('core.menus.copyPrompt'), action: () => copyText(p.template || p.positive, t('core.menus.prompt'))},
+    p.seed != null && {label: t('core.menus.copySeed'), sub: String(p.seed), action: () => copyText(String(p.seed), 'Seed')},
     rel && {sep: true},
-    rel && {label: 'エクスプローラーで開く', action: () => postJSON('/api/gallery/reveal', {rel, temp})},
-    !h.url.startsWith('blob:') && {label: '新しいタブで開く', action: () => window.open(h.url, '_blank')},
+    rel && {label: t('core.menus.showExplorer'), action: () => postJSON('/api/gallery/reveal', {rel, temp})},
+    !h.url.startsWith('blob:') && {label: t('core.menus.openNewTab'), action: () => window.open(h.url, '_blank')},
   ]);
 }
 
