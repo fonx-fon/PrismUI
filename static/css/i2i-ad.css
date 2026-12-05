@@ -188,3 +188,12 @@ input.sl-num { width:72px !important; min-height:24px !important; height:24px; p
 .inp-keys kbd { border-color:rgb(255 255 255 / .24); color:var(--hud-ink); background:transparent; font-size:10.5px; }
 .inp-keys button { border:0; background:transparent; color:var(--hud-mute); padding:2px 6px; min-height:0; font-size:11.5px; cursor:pointer; border-radius:6px; flex:none; }
 .inp-keys button:hover { color:var(--hud-ink); background:rgb(255 255 255 / .08); }
+/* 比較のズーム（compare-zoom.js） */
+.stage.cz-zoomed #view, .cmp-view.cz-zoomed .cmp-pic { cursor: grab; }
+.stage.cz-panning #view, .stage.cz-panning .cmp-pic { cursor: grabbing; }
+.stage.cz-zoomed #view, .stage.cz-zoomed #viewMaskOv { box-shadow: none; }
+.cmp-view.cz-zoomed .cmp-img-box { overflow: hidden; border-radius: 6px; box-shadow: 0 14px 40px rgb(0 0 0 / .52), 0 0 0 1px rgb(255 255 255 / .06); }
+.stage #view, .stage #viewMaskOv, .stage .cmp-pic, .stage .cmp-mask { transform-origin: 50% 50%; }
+.cz-badge { position: absolute; right: 22px; bottom: 74px; z-index: 5; display: inline-flex; align-items: center; gap: 6px; min-height: 26px; padding: 0 10px; border-radius: 99px; border: 1px solid var(--hud-line); background: rgb(0 0 0 / .55); color: #fff; font: 600 12px "JetBrains Mono", monospace; cursor: pointer; }
+.cz-badge .x { opacity: .7; }
+.cz-badge:hover .x { opacity: 1; }

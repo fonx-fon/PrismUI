@@ -3,6 +3,7 @@
 import { $, el, store } from '../core/dom.js';
 import { t } from '../core/i18n.js';
 import { appState } from '../core/state.js';
+import { compareZoomActive } from '../studio/compare-zoom.js';
 import { isInpaintActive } from '../studio/i2i-canvas.js';
 
 const SECTIONS = [
@@ -44,6 +45,12 @@ const SECTIONS = [
     [['S'], 'glPromote'],
     [['←', '→'], 'lbMove'],
   ]},
+  {id: 'compare', rows: [
+    [['@keys.k.wheel'], 'cmpZoom'],
+    [['@keys.k.drag'], 'cmpPan'],
+    [['@keys.k.holdB'], 'cmpHoldBefore'],
+    [['0', '@keys.k.dblClick'], 'cmpReset'],
+  ]},
   {id: 'xy', rows: [
     [['←', '→', '↑', '↓'], 'xyMove'],
     [['[', ']'], 'xyZ'],
@@ -51,11 +58,12 @@ const SECTIONS = [
   ]},
 ];
 
-const PAIRS = [['general', 'gallery'], ['mask', 'prompt'], ['xy']];
+const PAIRS = [['general', 'gallery'], ['mask', 'prompt'], ['compare', 'xy']];
 
 function currentSection(){
   if(isInpaintActive() && appState.inpView === 'edit') return 'mask';
   if(!$('gallery').hidden) return 'gallery';
+  if(compareZoomActive() && $('stage').offsetParent) return 'compare';
   return 'general';
 }
 

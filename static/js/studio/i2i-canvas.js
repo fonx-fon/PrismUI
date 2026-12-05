@@ -3,6 +3,7 @@ import { $, el, isTempUrl, relFromUrl, saveMode, store, toast } from '../core/do
 import { closePop } from '../core/menus.js';
 import { appState } from '../core/state.js';
 import { adState, loadAdModels } from './adetailer.js';
+import { compareZoomActive, initCompareZoom, resetCompareZoom, syncCompareZoom } from './compare-zoom.js';
 import { hiresState, registerHiresHooks, syncHiresSizePreview } from './hires.js';
 import { setSubPane } from './models.js';
 import { generate } from './queue.js';
@@ -762,9 +763,28 @@ export function syncBeforeAfterUI(){
     }
   }
   applyMaskOverlay(hasMask ? h : null);
+  syncCompareZoom(hasBefore, h?.url);
+}
+
+// B を押している間だけ元画像を見せる（ズームしたまま同じ場所で見比べる）
+let baHoldPrev = null;
+function setBaHold(on){
+  if(on && baHoldPrev == null && baMode !== 'before'){ baHoldPrev = baMode; baMode = 'before'; syncBeforeAfterUI(); }
+  else if(!on && baHoldPrev != null){ baMode = baHoldPrev; baHoldPrev = null; syncBeforeAfterUI(); }
 }
 
 export function initI2iCanvas() {
+  initCompareZoom();
+  document.addEventListener('keydown', e => {
+    if(!compareZoomActive() || e.ctrlKey || e.metaKey || e.altKey) return;
+    if(e.target && (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName) || e.target.isContentEditable)) return;
+    if(document.querySelector('dialog[open]') || !$('stage').offsetParent) return;   // スタジオ以外の画面・ダイアログでは使わない
+    if(e.code === 'KeyB'){ e.preventDefault(); if(!e.repeat) setBaHold(true); }
+    else if(e.key === '0'){ resetCompareZoom(); }
+  });
+  document.addEventListener('keyup', e => { if(e.code === 'KeyB') setBaHold(false); });
+  window.addEventListener('blur', () => setBaHold(false));
+
   for(const b of $('wfTabs').querySelectorAll('button')){
     b.onclick = () => setGenMode(b.dataset.wf);
   }

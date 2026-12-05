@@ -122,6 +122,8 @@ Switch with `txt2img` / `img2img` / `ADetailer` at the top right.
 - **ADetailer**: finds faces and the like automatically and redraws just those parts cleanly. It can also run automatically after generation
   - Bring your own detection models (`.pt` / `.onnx`) and put them in the ADetailer folder
 
+Compare the result with "Original / Generated / Side by side" below the image. Zoom with the wheel and drag to move; in side by side, both sides move together so they show the same spot. Hold `B` to see the original while keeping the zoom (`0` or a double-click goes back to fit).
+
 In mask editing, left-drag paints and right-drag erases. Zoom with the wheel; hold Space (or Ctrl) and drag to pan.
 The most-used controls are shown at the bottom of the screen.
 
