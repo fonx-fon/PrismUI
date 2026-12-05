@@ -58,8 +58,9 @@ try {
     if ($state.needed -ne $true) { throw "まっさらな状態なのに、かんたん設定が必要と判定されませんでした: $($state | ConvertTo-Json -Compress)" }
 
     # 画面のファイル（/ は localhost への転送になるので、転送先と JS を確かめる）
-    $r = Invoke-WebRequest "$base/" -MaximumRedirection 0 -SkipHttpErrorCheck
-    if ($r.StatusCode -ne 307 -or "$($r.Headers.Location)" -notlike 'http://localhost*') { throw "/ の転送が想定と違います: $($r.StatusCode) $($r.Headers.Location)" }
+    # Invoke-WebRequest は転送を返すだけの応答をエラーにするので、curl で状態コードと転送先を見る
+    $code, $loc = (& curl.exe -s -o NUL -w '%{http_code} %{redirect_url}' "$base/") -split ' ', 2
+    if ($code -ne '307' -or $loc -notlike 'http://localhost*') { throw "/ の転送が想定と違います: $code $loc" }
     $js = Invoke-WebRequest "$base/js/main.js"
     if ($js.StatusCode -ne 200 -or $js.Content -notmatch 'initSetup') { throw '/js/main.js が返りません' }
     $cfg = Invoke-RestMethod "$base/api/config"
