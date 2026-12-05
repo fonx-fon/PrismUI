@@ -7,6 +7,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel
 
 import tagdb
+import updatecheck
 import vram
 from services import (
     active_backend_id,
@@ -189,3 +190,9 @@ async def ws_clients(ws: WebSocket):
         pass
     finally:
         hub.clients.discard(ws)
+
+
+# ---------- 新しい版の確認（1日1回まで GitHub に問い合わせ、結果は覚えておく） ----------
+@router.get("/api/update")
+async def update_status(force: bool = False):
+    return await updatecheck.status(http, force=force)

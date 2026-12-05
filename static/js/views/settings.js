@@ -10,6 +10,7 @@ import { ensureOpt } from '../studio/form.js';
 import { loadCheckpoints, loadComponents, loadLoras, loadOptions } from '../studio/models.js';
 import { poll, setSysPop } from '../studio/queue.js';
 import { glLoad, loadHistory } from './gallery.js';
+import { checkUpdate, describeUpdate } from './update.js';
 
 // ---------- 設定 ----------
 let cfgTab = 'common';
@@ -146,6 +147,12 @@ export function initSettings() {
   for(const b of $('cfgNav').querySelectorAll('button[data-ctab]')) b.onclick = () => setCfgTab(b.dataset.ctab);
   $('c_autoVram')?.addEventListener('change', syncAutoVramUI);
   $('c_llm').addEventListener('change', syncLlmUI);
+  $('c_updNow').onclick = async () => {
+    $('c_updNow').disabled = true; $('c_updState').textContent = t('update.checking');
+    const j = await checkUpdate(true);
+    $('c_updNow').disabled = false;
+    $('c_updState').textContent = describeUpdate(j);
+  };
   for(const btnId of ['sysAutoCfg', 'sbAutoBtn']){
     $(btnId)?.addEventListener('click', () => {
       setSysPop(false);
@@ -173,6 +180,9 @@ export function initSettings() {
       $('c_autoVramMargin').value = c.auto_vram_margin_gb ?? 2.0;
       syncAutoVramUI();
       $('c_llm').checked = c.llm_enabled !== false;
+      $('c_updCheck').checked = c.update_check !== false;
+      $('c_updState').textContent = '';
+      checkUpdate().then(j => { if(j){ $('c_ver').textContent = 'v' + j.current; $('c_updState').textContent = describeUpdate(j); } });
       syncLlmUI();
       $('c_civ').value = ''; $('c_civ').placeholder = c.civitai_key_set ? t('settings.setTypeOnlyChangeRemove') : '';
       $('cfgDotC').className = $('cDot2').className;
@@ -242,6 +252,7 @@ export function initSettings() {
         adetailer_dir: $('c_adDir').value.trim(),
         auto_vram: $('c_autoVram').checked,
         llm_enabled: $('c_llm').checked,
+        update_check: $('c_updCheck').checked,
         temp_on_start: $('c_tempOnStart').value,
         trash_keep_days: Math.max(0, parseInt($('c_trashDays').value, 10) || 0),
         auto_vram_ollama: $('c_autoVramOllama').checked,
@@ -268,6 +279,7 @@ export function initSettings() {
       loadCheckpoints(); loadComponents(); loadLoras().then(loadSozai); loadOptions(); loadAdModels();
       window.dispatchEvent(new CustomEvent('hub:models-changed', { detail: { sync: true } }));
       appState.history = []; loadHistory();
+      checkUpdate();
       if(!$('gallery').hidden) glLoad();
     }catch(err){ toast(t('settings.cannotSave', {msg: err.message}), 5000); }
   });

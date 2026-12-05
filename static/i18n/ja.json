@@ -1662,5 +1662,20 @@
     "llmReachable": "✓ いま Ollama につながっています",
     "llmNotReachable": "いまは Ollama につながりません。あとから起動しても構いません",
     "ollamaNgHint": "Ollama を起動してください。LLM を使わないなら、設定の「LLM 機能を使う」をオフにすると、この確認も LLM の画面も出なくなります。"
+  },
+  "update": {
+    "badge": "新しい版 {v}",
+    "badgeTitle": "今は v{cur} です。押すと v{v} のリリースページを開きます",
+    "dismiss": "この版は知らせない",
+    "version": "バージョン",
+    "checkNow": "今すぐ確認",
+    "checkSetting": "新しい版を確認する（1日1回、GitHub に問い合わせます）",
+    "checking": "確認しています…",
+    "cantCheck": "確認できませんでした",
+    "off": "新しい版の確認はオフです",
+    "available": "新しい版 v{v} があります。画面下の知らせから開けます",
+    "upToDate": "最新の版です",
+    "cardTitle": "新しい版の確認",
+    "lead": "新しい版が出たら、画面の下で知らせます。自動では更新しません。"
   }
 }

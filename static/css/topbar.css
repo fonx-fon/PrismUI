@@ -380,3 +380,10 @@ body.mode-sozai .seg-group, body.mode-gallery .seg-group { display: none; }
 .ckpt-bar .cmp.rec b { font-family: inherit; font-weight: 600; }
 .ckpt-bar .cmp.rec.on b { color: var(--mute); font-weight: 500; }
 .ckpt-bar .cmp.rec.undo .k, .ckpt-bar .cmp.rec.undo b { color: var(--warn, var(--acc)); }
+
+/* 新しい版の知らせ */
+.upd-badge { display: inline-flex; align-items: center; gap: 2px; flex: none; margin-right: 8px; padding: 0 2px 0 10px; border: 1px solid var(--acc); border-radius: 99px; background: var(--acc-soft); font-size: 12px; white-space: nowrap; }
+.upd-badge[hidden] { display: none; }
+.upd-badge a { color: var(--acc); text-decoration: none; font-weight: 600; }
+.upd-badge a:hover { text-decoration: underline; }
+.upd-badge button { min-height: 20px; width: 20px; padding: 0; font-size: 13px; line-height: 1; border: 0; color: var(--mute); }

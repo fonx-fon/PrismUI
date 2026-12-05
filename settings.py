@@ -93,6 +93,7 @@ def _normalize_cfg(cfg: dict) -> dict:
         cfg["backend"] = "comfy"
     cfg["auto_vram"] = bool(cfg.get("auto_vram", False))
     cfg["llm_enabled"] = bool(cfg.get("llm_enabled", True))
+    cfg["update_check"] = bool(cfg.get("update_check", True))
     cfg["trash_keep_days"] = clamp_int(cfg.get("trash_keep_days"), 0, 0, 3650)
     if cfg.get("temp_on_start") not in ("delete", "trash"):
         cfg["temp_on_start"] = "delete"

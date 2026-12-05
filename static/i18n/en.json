@@ -1662,5 +1662,20 @@
     "llmReachable": "✓ Ollama is reachable right now",
     "llmNotReachable": "Can't reach Ollama right now. You can start it later",
     "ollamaNgHint": "Start Ollama. If you don't use LLM, turn off \"Use LLM features\" in Settings and this check and the LLM screens go away."
+  },
+  "update": {
+    "badge": "New version {v}",
+    "badgeTitle": "You're on v{cur}. Click to open the v{v} release page",
+    "dismiss": "Don't remind me about this version",
+    "version": "Version",
+    "checkNow": "Check now",
+    "checkSetting": "Check for new versions (asks GitHub once a day)",
+    "checking": "Checking…",
+    "cantCheck": "Couldn't check",
+    "off": "Update checks are off",
+    "available": "Version v{v} is available. Open it from the notice at the bottom",
+    "upToDate": "You're up to date",
+    "cardTitle": "Update check",
+    "lead": "When a new version comes out, you'll see a notice at the bottom. Nothing updates automatically."
   }
 }

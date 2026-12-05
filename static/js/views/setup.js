@@ -119,6 +119,13 @@ function renderFound(){
   chk.onchange = sync; sync();
   lc.append(el('p', 'su-note', t('setup.llmLead')), lab, urlF, note);
   box.append(lc);
+
+  // 新しい版の確認
+  const uc = card(t('update.cardTitle'));
+  const uchk = el('input'); uchk.type = 'checkbox'; uchk.id = 'suUpd'; uchk.checked = found.update_check !== false;
+  const ulab = el('label', 'su-chk'); ulab.append(uchk, el('span', '', t('update.checkSetting')));
+  uc.append(el('p', 'su-note', t('update.lead')), ulab);
+  box.append(uc);
 }
 
 async function apply(){
@@ -134,6 +141,7 @@ async function apply(){
     if(u && u.value.trim()){ body[kind] = u.value.trim(); kinds.push(kind); }
   }
   body.llm_enabled = $('suLlm').checked;
+  body.update_check = $('suUpd').checked;
   if(body.llm_enabled && $('suOllama').value.trim()) body.ollama = $('suOllama').value.trim();
   // 片方しか入っていなければ、それを使うバックエンドにする
   if(kinds.length === 1) body.backend = kinds[0];

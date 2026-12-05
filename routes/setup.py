@@ -49,6 +49,7 @@ async def _ollama_reachable() -> bool:
 async def setup_detect(req: DetectReq):
     res, reachable = await asyncio.gather(run_in_threadpool(setupwiz.detect, req.path), _ollama_reachable())
     # LLM を使うかの初期値：もう使っているなら今の設定、まだならいま Ollama につながるか
+    res["update_check"] = bool(CFG.get("update_check", True))
     res["llm"] = {"enabled": llm_enabled() and (reachable or not setup_needed()), "reachable": reachable, "url": CFG.get("ollama", "")}
     return res
 
@@ -60,6 +61,7 @@ class ApplyReq(BaseModel):
     backend: str | None = None
     llm_enabled: bool | None = None
     ollama: str | None = None
+    update_check: bool | None = None
 
 
 @router.post("/api/setup/apply")
@@ -83,6 +85,8 @@ async def setup_apply(req: ApplyReq):
         CFG["backend"] = req.backend
     if req.llm_enabled is not None:
         CFG["llm_enabled"] = bool(req.llm_enabled)
+    if req.update_check is not None:
+        CFG["update_check"] = bool(req.update_check)
     if req.ollama is not None and req.ollama.strip():
         CFG["ollama"] = req.ollama.strip()
     invalidate_ckpt_map()
