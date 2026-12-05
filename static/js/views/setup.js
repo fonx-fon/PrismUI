@@ -1,6 +1,7 @@
 // かんたん設定（ウィザード）：StabilityMatrix のデータフォルダから設定を埋め、接続を確かめる
 // 1. 場所 → 2. 見つかった内容（直せる）→ 3. 接続の確認
 import { $, el, postJSON, store, toast } from '../core/dom.js';
+import { attachPicker } from '../core/folders.js';
 import { t } from '../core/i18n.js';
 import { loadSozai } from '../prompt/sozai-core.js';
 import { loadAdModels } from '../studio/adetailer.js';
@@ -101,6 +102,7 @@ function renderFound(){
       const inp = el('input'); inp.id = `suDir_${pid}_${k}`; inp.spellcheck = false;
       inp.value = found.profiles?.[pid]?.[k] || '';
       f.append(el('label', '', tl(lk)), inp);
+      attachPicker(inp);
       c.append(f);
     }
     box.append(c);
@@ -137,6 +139,7 @@ function pathField(id, label, value, choices){
   const f = el('div', 'su-f');
   const inp = el('input'); inp.id = id; inp.spellcheck = false; inp.value = value || '';
   f.append(el('label', '', label), inp);
+  attachPicker(inp);
   if(choices.length){
     const row = el('div', 'su-cands su-cands-in');
     const chips = choices.map(c => {
@@ -277,6 +280,8 @@ export function openSetup(step = 1){
 
 export function initSetup(){
   $('suFind').onclick = detect;
+  attachPicker($('suPath'));
+  $('suPath').addEventListener('folderpicked', detect);
   $('suPath').addEventListener('keydown', e => { if(e.key === 'Enter' && !e.isComposing){ e.preventDefault(); detect(); } });
   $('suManual').onclick = () => {
     $('setupDlg').close();

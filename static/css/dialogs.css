@@ -528,3 +528,5 @@ dialog#keysDlg::backdrop { background: rgb(6 8 12 / .56); backdrop-filter: blur(
 #keysDlg .kc { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px; justify-content: flex-end; white-space: nowrap; }
 #keysDlg .kc .or { color: var(--mute); font-size: 11px; }
 #keysDlg .kd { color: var(--ink); line-height: 1.45; }
+#setupDlg .su-pathrow .cf-inrow { flex: 1; }
+#setupDlg .su-f .cf-inrow input { flex: 1; }

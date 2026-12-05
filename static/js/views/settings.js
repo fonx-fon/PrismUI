@@ -1,6 +1,6 @@
 import { $, el, postJSON, store, toast } from '../core/dom.js';
 import { LANGS, lang, t } from '../core/i18n.js';
-import { openFolder } from '../core/folders.js';
+import { attachPicker, openFolder } from '../core/folders.js';
 import { appState } from '../core/state.js';
 import { loadSozai } from '../prompt/sozai-core.js';
 import { addAlias, findTag, loadTagIndex, removeAlias, resetTagIndex, tagIndexOff, tagIndexReady, unhideAlias, userAliases } from '../prompt/tagindex.js';
@@ -183,6 +183,7 @@ export function initSettings() {
   });
   $('c_outOpen').onclick = () => openFolder('outputs');
   initSaveName();
+  for(const id of ['c_out', 'c_temp', 'c_wc', 'c_adDir', 'p_sdxl_ckpt', 'p_sdxl_lora', 'p_sdxl_vae', 'p_anima_ckpt', 'p_anima_lora', 'p_anima_vae', 'p_anima_te']) attachPicker($(id));
   $('c_wcOpen').onclick = () => openFolder('wildcards');
   for(const b of $('cfgNav').querySelectorAll('button[data-ctab]')) b.onclick = () => setCfgTab(b.dataset.ctab);
   $('c_autoVram')?.addEventListener('change', syncAutoVramUI);

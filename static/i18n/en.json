@@ -904,6 +904,11 @@
     "openFolder": {
       "unknown": "This folder can't be opened",
       "failed": "Couldn't open the folder: {d} ({msg})"
+    },
+    "pickFolder": {
+      "notLocal": "Folder picking only works on the PC running PrismUI",
+      "alreadyOpen": "The folder picker is already open",
+      "failed": "Couldn't open the folder picker: {msg}"
     }
   },
   "settings": {
@@ -1800,6 +1805,10 @@
     "open": "Open folder",
     "openFailed": "Couldn't open the folder: {msg}",
     "change": "Change",
-    "savedOnly": "Opens the folder from the saved settings"
+    "savedOnly": "Opens the folder from the saved settings",
+    "pick": "Browse…",
+    "pickTitle": "Choose a folder",
+    "pickHint": "Opens the folder picker (on the PC running PrismUI)",
+    "pickFailed": "Couldn't pick a folder: {msg}"
   }
 }

@@ -904,6 +904,11 @@
     "openFolder": {
       "unknown": "開けないフォルダです",
       "failed": "フォルダを開けませんでした: {d}（{msg}）"
+    },
+    "pickFolder": {
+      "notLocal": "フォルダの選択は PrismUI を動かしている PC でしか使えません",
+      "alreadyOpen": "フォルダの選択画面がもう開いています",
+      "failed": "フォルダの選択画面を開けませんでした: {msg}"
     }
   },
   "settings": {
@@ -1800,6 +1805,10 @@
     "open": "フォルダを開く",
     "openFailed": "フォルダを開けませんでした: {msg}",
     "change": "変更",
-    "savedOnly": "保存した設定のフォルダを開きます"
+    "savedOnly": "保存した設定のフォルダを開きます",
+    "pick": "参照…",
+    "pickTitle": "フォルダを選ぶ",
+    "pickHint": "フォルダの選択画面を開きます（PrismUI を動かしている PC に出ます）",
+    "pickFailed": "フォルダを選べませんでした: {msg}"
   }
 }

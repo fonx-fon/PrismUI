@@ -1,8 +1,10 @@
 """状態・バックエンド／プロファイル切替・画像の中継・中断・VRAM 解放・WebSocket"""
 import asyncio
 import json
+import subprocess
+import sys
 
-from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import Response
 from pydantic import BaseModel
 
@@ -225,3 +227,46 @@ async def open_folder(req: OpenFolderReq):
     except OSError as e:
         raise HTTPException(500, tr("server.openFolder.failed", d=str(d), msg=str(e))) from e
     return {"ok": True, "path": str(d)}
+
+
+# ---------- フォルダを選ぶ（OS 標準の選択画面） ----------
+# ブラウザからはフォルダのフルパスが取れないので、PrismUI を動かしている PC で選択画面を開く。
+# 別の PC から開いた画面では、選択画面がこの PC に出てしまって分からないので使わせない
+LOOPBACK = ("127.0.0.1", "::1", "localhost")
+_pick_lock = asyncio.Lock()
+
+
+def _is_local(request: Request) -> bool:
+    return bool(request.client) and request.client.host in LOOPBACK
+
+
+@router.get("/api/pick-folder")
+async def pick_folder_available(request: Request):
+    return {"available": _is_local(request)}
+
+
+class PickFolderReq(BaseModel):
+    initial: str = ""
+    title: str = ""
+
+
+@router.post("/api/pick-folder")
+async def pick_folder(req: PickFolderReq, request: Request):
+    if not _is_local(request):
+        raise HTTPException(403, tr("server.pickFolder.notLocal"))
+    if _pick_lock.locked():
+        raise HTTPException(409, tr("server.pickFolder.alreadyOpen"))
+    async with _pick_lock:
+        flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+        proc = await asyncio.create_subprocess_exec(
+            sys.executable, str(BASE / "folderpick.py"), req.initial, req.title,
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, creationflags=flags,
+        )
+        out, err = await proc.communicate()
+    if proc.returncode != 0:
+        raise HTTPException(500, tr("server.pickFolder.failed", msg=(err.decode("utf-8", "replace").strip().splitlines() or ["?"])[-1]))
+    try:
+        path = json.loads(out.decode("utf-8").strip() or '""')
+    except ValueError:
+        path = ""
+    return {"path": path if isinstance(path, str) else ""}
