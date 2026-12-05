@@ -26,6 +26,7 @@ import { initModelsMgr } from './views/models-mgr.js';
 import { initSettings } from './views/settings.js';
 import { initSetup } from './views/setup.js';
 import { initUpdate } from './views/update.js';
+import { initKeys } from './views/keys.js';
 import { initSozaiView } from './views/sozai.js';
 
 initDom();
@@ -44,6 +45,7 @@ initPresets();
 initSettings();
 initSetup();
 initUpdate();
+initKeys();
 initGallery();
 initDownloads();
 initModelsMgr();

@@ -53,6 +53,9 @@
   </div>
 
   <div class="top-right">
+    <button class="icon-btn ghost" id="keysBtn" type="button" title="ショートカット一覧 (?)" aria-label="ショートカット一覧 (?)" style="color:var(--ink-2)" data-i18n-title="keys.btnTitle" data-i18n-aria-label="keys.btnTitle">
+      <svg viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"></rect><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 13h.01M18 13h.01M10 13h4M8 16h8"></path></svg>
+    </button>
     <button class="icon-btn ghost" id="themeBtn" type="button" title="テーマ" style="color:var(--ink-2)" data-i18n-title="nav.theme">
       <svg id="themeIcon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path></svg>
     </button>
@@ -134,6 +137,10 @@
           <canvas id="maskCanvas"></canvas>
         </div>
         <div class="brush-cursor" id="brushCursor" hidden></div>
+        <div class="inp-keys" id="inpKeys" hidden>
+          <span class="inp-keys-txt" id="inpKeysTxt"></span>
+          <button type="button" class="inp-keys-x" id="inpKeysX" title="このヒントを隠す" data-i18n-title="keys.hideHint" aria-label="このヒントを隠す" data-i18n-aria-label="keys.hideHint">×</button>
+        </div>
       </div>
       <img id="view" alt="" hidden>
       <img id="viewMaskOv" class="mask-ov" alt="" hidden>
@@ -1290,6 +1297,15 @@
 </dialog>
 
 <!-- かんたん設定（ウィザード） -->
+<dialog id="keysDlg">
+  <div class="keys-head">
+    <h2 data-i18n="keys.title">ショートカット</h2>
+    <span class="keys-sub" data-i18n="keys.sub">入力欄の外で ? を押すと開閉します</span>
+    <button type="button" class="ghost xclose" id="keysClose" title="閉じる" data-i18n-title="common.close" aria-label="閉じる" data-i18n-aria-label="common.close">×</button>
+  </div>
+  <div class="keys-body" id="keysBody"></div>
+</dialog>
+
 <dialog id="setupDlg">
   <div class="su-head">
     <h2 data-i18n="setup.title">かんたん設定</h2>

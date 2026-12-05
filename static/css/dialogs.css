@@ -498,3 +498,30 @@ dialog#setupDlg::backdrop { background: rgb(6 8 12 / .64); backdrop-filter: blur
 #setupDlg .su-chk { display: flex; gap: 8px; align-items: center; margin: 8px 0; font-size: 13px; cursor: pointer; }
 #setupDlg .su-chk input { width: auto; min-height: 0; margin: 0; }
 #setupDlg .su-card .su-note + .su-chk { margin-top: 10px; }
+
+/* ---------- ショートカット一覧 ---------- */
+dialog#keysDlg {
+  border: 1px solid var(--line-strong);
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--ink);
+  padding: 0;
+  width: min(820px, 94vw);
+  max-height: 86vh;
+  overflow: hidden;
+  box-shadow: var(--shadow-lg);
+}
+dialog#keysDlg[open] { display: flex; flex-direction: column; }
+dialog#keysDlg::backdrop { background: rgb(6 8 12 / .56); backdrop-filter: blur(3px); }
+#keysDlg .keys-head { display: flex; align-items: baseline; gap: 12px; padding: 13px 22px; border-bottom: 1px solid var(--line); }
+#keysDlg .keys-head h2 { font-size: 17px; margin: 0; }
+#keysDlg .keys-sub { font-size: 12px; color: var(--mute); }
+#keysDlg .keys-head .xclose { margin-left: auto; align-self: center; }
+#keysDlg .keys-body { overflow-y: auto; min-height: 0; padding: 14px 22px 20px; display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 18px 28px; align-items: start; }
+#keysDlg .keys-sec { margin: 0; }
+#keysDlg .keys-sec h3 { font-size: 13px; margin: 0 0 8px; color: var(--ink-2); }
+#keysDlg .keys-sec.cur h3 { color: var(--acc); }
+#keysDlg .keys-tbl { display: grid; grid-template-columns: auto 1fr; gap: 5px 14px; align-items: baseline; font-size: 12.5px; }
+#keysDlg .kc { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px; justify-content: flex-end; white-space: nowrap; }
+#keysDlg .kc .or { color: var(--mute); font-size: 11px; }
+#keysDlg .kd { color: var(--ink); line-height: 1.45; }

@@ -274,6 +274,8 @@ export function syncInpaintStageUI(){
     syncBeforeAfterUI();
   }
   syncMaskButtons();
+  // マスク編集画面の出入りを知らせる（操作ヒントの出し分けに使う）
+  window.dispatchEvent(new Event('inpviewchange'));
 }
 
 export function syncMaskButtons(){

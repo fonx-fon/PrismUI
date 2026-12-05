@@ -996,7 +996,7 @@
     "content": "中身",
     "copied": "{text} をコピーしました",
     "copyResult": "この展開結果をコピー",
-    "copyToken": "呼び出しトークンをコピー",
+    "copyToken": "{tok} をコピー",
     "couldnTCopy": "コピーできませんでした",
     "createNew": "新しく作る",
     "createPreset": "プリセットを作成",
@@ -1078,7 +1078,12 @@
     "wildcardComesYamlSoS": "YAML（{file}）から読んだワイルドカードのため閲覧専用です。",
     "wildcardDoesnTExist": "ワイルドカード「__{w}__」がありません",
     "wildcards": "ワイルドカード",
-    "youHaveUnsavedChangesClick": "保存していない変更があります。もう一度押すと破棄して移動します"
+    "youHaveUnsavedChangesClick": "保存していない変更があります。もう一度押すと破棄して移動します",
+    "ctx": {
+      "open": "開く",
+      "deleteFailed": "削除できませんでした",
+      "yamlReadOnly": "YAML のため不可"
+    }
   },
   "studio": {
     "ad": {
@@ -1677,5 +1682,68 @@
     "upToDate": "最新の版です",
     "cardTitle": "新しい版の確認",
     "lead": "新しい版が出たら、画面の下で知らせます。自動では更新しません。"
+  },
+  "keys": {
+    "title": "ショートカット",
+    "sub": "入力欄の外で ? を押すと開閉します",
+    "btnTitle": "ショートカット一覧 (?)",
+    "hideHint": "このヒントを隠す（右上のキーボードのボタンか ? でいつでも一覧を見られます）",
+    "hDraw": "描く",
+    "hErase": "消す",
+    "hZoom": "ズーム",
+    "hPan": "移動",
+    "hSize": "太さ",
+    "hHide": "押す間マスクを隠す",
+    "hUndo": "戻す",
+    "sec": {
+      "general": "全体",
+      "prompt": "プロンプト欄",
+      "mask": "マスク編集（インペイント）",
+      "gallery": "ギャラリー",
+      "xy": "XY プロット"
+    },
+    "k": {
+      "leftDrag": "左ドラッグ",
+      "rightDrag": "右ドラッグ",
+      "ctrlWheel": "Ctrl+ホイール",
+      "wheel": "ホイール",
+      "spaceDrag": "Space/Ctrl+ドラッグ",
+      "middleDrag": "中ボタンドラッグ",
+      "holdH": "H（押している間）"
+    },
+    "d": {
+      "generate": "生成",
+      "savePreset": "プリセットを保存",
+      "pastePngInfo": "画像を貼り付けて PNG Info を読む",
+      "openKeys": "この一覧を開く・閉じる",
+      "close": "候補・ポップアップ・ダイアログを閉じる",
+      "acOpen": "候補を出す",
+      "acMove": "候補を選ぶ",
+      "acAccept": "候補を確定",
+      "weight": "重みを上げる・下げる（タグ ±0.1 / LoRA ±0.05）",
+      "weightFine": "刻みを変えて上げる・下げる（タグ ±0.05 / LoRA ±0.1）",
+      "lineComment": "行をコメントにする・戻す",
+      "blockComment": "選択範囲をコメントにする・戻す",
+      "openToken": "カーソル位置のタグ・LoRA の情報を開く",
+      "maskDraw": "マスクを描く",
+      "maskErase": "マスクを消す",
+      "maskBrush": "ブラシに切り替え",
+      "maskEraser": "消しゴムに切り替え",
+      "maskSize": "ブラシの太さ",
+      "maskZoom": "ズーム（カーソル位置を中心に）",
+      "maskZoomReset": "ズームを戻す（全体表示）",
+      "maskPan": "画像を動かす",
+      "maskHide": "押している間マスクを隠して元画像を見る",
+      "maskUndo": "一つ戻す",
+      "glSelect": "画像を選ぶ",
+      "glZoom": "大きく表示",
+      "glUse": "選んだ画像を使う",
+      "glReject": "削除（一時保存は削除、保存済みはゴミ箱へ）",
+      "glPromote": "一時保存の画像を保存に移す",
+      "lbMove": "大きく表示中に前後の画像へ",
+      "xyMove": "セルを移動",
+      "xyZ": "Z 軸（ページ）を切り替え",
+      "xyBack": "一覧に戻る"
+    }
   }
 }

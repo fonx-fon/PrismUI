@@ -1,10 +1,10 @@
 import { t } from '../core/i18n.js';
 import { $, askConfirm, el, store, toast } from '../core/dom.js';
-import { closePop, dictItems, loraItems, pick, wildItems, wildSampleText } from '../core/menus.js';
+import { closePop, dictItems, loraItems, openCtxMenu, pick, wildItems, wildSampleText } from '../core/menus.js';
 import { appState } from '../core/state.js';
 import { attachTokenNav, wcPeekCache } from '../prompt/assist.js';
 import { escHtml, maskComments, stripCommentsKeepLines, syncPromptHl, toggleSmartComment } from '../prompt/highlight.js';
-import { applyPreset, prExcerpt, presets, renderPresetEditor, showPanel } from '../prompt/presets.js';
+import { applyPreset, loadPresets, prExcerpt, presets, renderPresetEditor, showPanel } from '../prompt/presets.js';
 import { dictNames, globRe, insertAt, loadSozai, loraByStem, makeEditor, refsOf, sz, thumbUrl, wildExists, wildNames } from '../prompt/sozai-core.js';
 import { openDetail } from '../studio/detail.js';
 import { save } from '../studio/form.js';
@@ -105,6 +105,69 @@ function openSzNewMenu(anchor){
   document.addEventListener('keydown', onEsc);
 }
 
+// ---------- 一覧の右クリックメニュー（開かずに挿入・コピー・複製・削除） ----------
+const szTok = (type, name) => type === 'dict' ? '$' + name : `__${name}__`;
+const wildUrl = name => '/api/wildcards/' + name.split('/').map(encodeURIComponent).join('/');
+
+async function szDeleteItem(type, name){
+  const isP = type === 'preset', isD = type === 'dict';
+  const ok = await askConfirm({
+    title: isP ? t('prompt.presets.deletePreset') : isD ? t('sozai.deleteDictionaryEntry') : t('sozai.deleteWildcard'),
+    message: isP ? t('prompt.presets.deletePresetCanTUndone', {name}) : t('sozai.deleteCanTUndone', {label: szTok(type, name)}),
+    okLabel: t('common.deleteAction'),
+  });
+  if(!ok) return;
+  const url = isP ? '/api/presets/' + encodeURIComponent(name) : isD ? '/api/dict/' + encodeURIComponent(name) : wildUrl(name);
+  const r = await fetch(url, {method: 'DELETE'}).catch(() => null);
+  if(!r?.ok){ toast(t('sozai.ctx.deleteFailed'), 4000); return; }
+  // 開いているものを消したときは一覧の最初の画面に戻す。別のものを編集中ならそのまま
+  const wasOpen = appState.szSel?.type === type && appState.szSel.name === name;
+  if(wasOpen){ appState.szDirty = false; appState.szSel = null; }
+  if(isP) await loadPresets(); else { wcPeekCache.clear(); await loadSozai(); }
+  renderSzTree();
+  if(!appState.szSel) renderSzEmpty();
+  toast(t('sozai.deleted'), 1200);
+}
+
+async function szDuplicateItem(type, item){
+  let seed;
+  if(type === 'preset') seed = {name: item.name + t('prompt.presets.copy'), positive: item.positive || '', negative: item.negative || '', thumb: item.thumb || ''};
+  else if(type === 'dict') seed = {name: item.name + '_copy', category: item.category || '', content: item.content || '', memo: item.memo || ''};
+  else {
+    let d = null;
+    try{ d = await (await fetch(wildUrl(item.name))).json(); }catch{}
+    if(!d){ toast(t('sozai.notFound'), 2000); return; }
+    seed = {name: item.name + '_copy', raw: d.raw ?? (d.lines || []).join('\n'), editable: true};
+  }
+  trySelect({type, name: '', isNew: true, seed});
+}
+
+function szItemCtx(e, type, item){
+  e.preventDefault();
+  const open = () => trySelect({type, name: item.name});
+  let items;
+  if(type === 'preset'){
+    items = [
+      {label: t('sozai.useStudio'), action: () => { applyPreset(item); setMode('gen'); }},
+      {label: t('sozai.ctx.open'), action: open},
+      {label: t('common.duplicate'), action: () => szDuplicateItem(type, item)},
+      {sep: true},
+      {label: t('common.delete'), cls: 'danger', action: () => szDeleteItem(type, item.name)},
+    ];
+  } else {
+    const tok = szTok(type, item.name), ro = type === 'wild' && item.editable === false;
+    items = [
+      {label: t('sozai.insertIntoStudio'), sub: tok, action: () => szInsertToStudio(tok)},
+      {label: t('sozai.copyToken', {tok}), action: () => szCopyText(tok)},
+      {label: t('sozai.ctx.open'), action: open},
+      {label: t('common.duplicate'), action: () => szDuplicateItem(type, item)},
+      {sep: true},
+      {label: t('common.delete'), cls: 'danger', disabled: ro, sub: ro ? t('sozai.ctx.yamlReadOnly') : '', action: () => szDeleteItem(type, item.name)},
+    ];
+  }
+  openCtxMenu(e.clientX, e.clientY, items);
+}
+
 export function renderSzEmpty(){
   $('sozai').classList.add('is-empty');
   const M = $('szMain'); M.innerHTML = '';
@@ -164,6 +227,7 @@ export function renderSzEmpty(){
       meta.append(acts);
       card.append(meta);
       card.onclick = () => trySelect({type: 'preset', name: pr.name});
+      card.oncontextmenu = e => szItemCtx(e, 'preset', pr);
       pg.append(card);
     }
     secPr.append(pg);
@@ -179,6 +243,7 @@ export function renderSzEmpty(){
       b.append(document.createTextNode('$' + e.name));
       if(e.memo || e.category) b.append(el('small', null, e.memo || e.category));
       b.onclick = () => trySelect({type: 'dict', name: e.name});
+      b.oncontextmenu = ev => szItemCtx(ev, 'dict', e);
       chips.append(b);
     }
     for(const w of sz.wildcards.slice(0, 12)){
@@ -187,6 +252,7 @@ export function renderSzEmpty(){
       const smp = wildSampleText(w, 2);
       if(smp) b.append(el('small', null, smp));
       b.onclick = () => trySelect({type: 'wild', name: w.name});
+      b.oncontextmenu = ev => szItemCtx(ev, 'wild', w);
       chips.append(b);
     }
     secQ.append(chips);
@@ -267,6 +333,7 @@ export function renderSzTree(){
       body.append(top, el('span', 'sub', prExcerpt(pr)));
       n.append(body);
       n.onclick = () => trySelect({type: 'preset', name: pr.name});
+      n.oncontextmenu = e => szItemCtx(e, 'preset', pr);
       T.append(n);
     }
     if(!hitP.length) T.append(el('div', 'szn-hint', w ? t('sozai.noMatches') : t('sozai.nothingYetSaveStudioCtrl')));
@@ -294,6 +361,7 @@ export function renderSzTree(){
           n.append(body);
           n.title = `$${e.name}\n${e.memo ? e.memo + '\n' : ''}${e.content || ''}`;
           n.onclick = () => trySelect({type: 'dict', name: e.name});
+          n.oncontextmenu = ev => szItemCtx(ev, 'dict', e);
           T.append(n);
         }
       }
@@ -326,6 +394,7 @@ export function renderSzTree(){
         n.append(body);
         n.title = t('sozai.options', {name: x.name, count: x.count}) + (smp ? '\n' + (x.samples || []).join(' / ') : '');
         n.onclick = () => trySelect({type: 'wild', name: x.name});
+        n.oncontextmenu = e => szItemCtx(e, 'wild', x);
         T.append(n);
       }
     }
@@ -442,7 +511,7 @@ export async function renderSzEditor(){
   const curToken = () => { const n = clean(nm.value); return n ? (isD ? '$' + n : `__${n}__`) : ''; };
 
   const bIns = el('button', null, t('sozai.insertIntoStudio')); bIns.type = 'button'; bIns.title = t('sozai.insertsEndStudioPositivePrompt');
-  const bCp = el('button', null, t('common.copy')); bCp.type = 'button'; bCp.title = t('sozai.copyToken');
+  const bCp = el('button', null, t('common.copy')); bCp.type = 'button'; bCp.onmouseenter = () => { const tk = curToken(); bCp.title = tk ? t('sozai.copyToken', {tok: tk}) : ''; };
   const bDup = el('button', null, t('common.duplicate')); bDup.type = 'button';
   const bDel = el('button', 'danger', t('common.delete')); bDel.type = 'button';
   const bSave = el('button', 'go'); bSave.type = 'button'; bSave.append(t('common.save'), ' ', el('kbd', null, 'Ctrl+S'));

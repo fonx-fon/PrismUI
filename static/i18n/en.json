@@ -996,7 +996,7 @@
     "content": "Content",
     "copied": "Copied {text}",
     "copyResult": "Copy this result",
-    "copyToken": "Copy token",
+    "copyToken": "Copy {tok}",
     "couldnTCopy": "Couldn't copy",
     "createNew": "Create new",
     "createPreset": "Create preset",
@@ -1078,7 +1078,12 @@
     "wildcardComesYamlSoS": "This wildcard comes from YAML ({file}), so it's read-only.",
     "wildcardDoesnTExist": "Wildcard \"__{w}__\" doesn't exist",
     "wildcards": "Wildcards",
-    "youHaveUnsavedChangesClick": "You have unsaved changes. Click again to discard them"
+    "youHaveUnsavedChangesClick": "You have unsaved changes. Click again to discard them",
+    "ctx": {
+      "open": "Open",
+      "deleteFailed": "Couldn't delete",
+      "yamlReadOnly": "YAML, read-only"
+    }
   },
   "studio": {
     "ad": {
@@ -1677,5 +1682,68 @@
     "upToDate": "You're up to date",
     "cardTitle": "Update check",
     "lead": "When a new version comes out, you'll see a notice at the bottom. Nothing updates automatically."
+  },
+  "keys": {
+    "title": "Shortcuts",
+    "sub": "Press ? outside a text field to open or close",
+    "btnTitle": "Keyboard shortcuts (?)",
+    "hideHint": "Hide this hint (the keyboard button at the top right or ? shows the full list)",
+    "hDraw": "draw",
+    "hErase": "erase",
+    "hZoom": "zoom",
+    "hPan": "pan",
+    "hSize": "size",
+    "hHide": "hold to hide mask",
+    "hUndo": "undo",
+    "sec": {
+      "general": "General",
+      "prompt": "Prompt box",
+      "mask": "Mask editing (inpaint)",
+      "gallery": "Gallery",
+      "xy": "XY plot"
+    },
+    "k": {
+      "leftDrag": "Left drag",
+      "rightDrag": "Right drag",
+      "ctrlWheel": "Ctrl+Wheel",
+      "wheel": "Wheel",
+      "spaceDrag": "Space/Ctrl+Drag",
+      "middleDrag": "Middle drag",
+      "holdH": "H (hold)"
+    },
+    "d": {
+      "generate": "Generate",
+      "savePreset": "Save preset",
+      "pastePngInfo": "Paste an image to read its PNG Info",
+      "openKeys": "Open or close this list",
+      "close": "Close suggestions, popups and dialogs",
+      "acOpen": "Show suggestions",
+      "acMove": "Pick a suggestion",
+      "acAccept": "Accept the suggestion",
+      "weight": "Raise / lower weight (tag ±0.1, LoRA ±0.05)",
+      "weightFine": "Alternate step (tag ±0.05, LoRA ±0.1)",
+      "lineComment": "Toggle line comment",
+      "blockComment": "Toggle comment on the selection",
+      "openToken": "Open info for the tag or LoRA at the cursor",
+      "maskDraw": "Draw mask",
+      "maskErase": "Erase mask",
+      "maskBrush": "Brush tool",
+      "maskEraser": "Eraser tool",
+      "maskSize": "Brush size",
+      "maskZoom": "Zoom (around the cursor)",
+      "maskZoomReset": "Reset zoom (fit)",
+      "maskPan": "Pan the image",
+      "maskHide": "Hide the mask while held to see the image",
+      "maskUndo": "Undo",
+      "glSelect": "Select an image",
+      "glZoom": "View large",
+      "glUse": "Use the selected image",
+      "glReject": "Delete (temporary: delete, saved: to trash)",
+      "glPromote": "Move a temporary image to saved",
+      "lbMove": "Previous / next while viewing large",
+      "xyMove": "Move between cells",
+      "xyZ": "Switch Z axis (page)",
+      "xyBack": "Back to the list"
+    }
   }
 }

@@ -80,7 +80,7 @@ function _cleanCtxItems(items){
   while(out.length && out[out.length - 1].sep) out.pop();
   return out;
 }
-function openCtxMenu(x, y, rawItems){
+export function openCtxMenu(x, y, rawItems){
   closeCtxMenu(); closePop();
   if(typeof acClose === 'function') acClose();
   const items = _cleanCtxItems(rawItems);
