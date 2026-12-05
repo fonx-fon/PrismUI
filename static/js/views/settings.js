@@ -26,6 +26,7 @@ function syncAutoVramUI(){
 }
 function syncLlmUI(){
   $('c_ollamaRow').classList.toggle('off', !$('c_llm').checked);
+  $('c_llmKeepRow').classList.toggle('off', !$('c_llm').checked);
 }
 
 // ---------- タグ補完：日本語の別名（登録・出さない一覧）。変更はすぐ保存 ----------
@@ -177,6 +178,7 @@ export function initSettings() {
       $('c_tempOnStart').value = c.temp_on_start === 'trash' ? 'trash' : 'delete';
       $('c_trashDays').value = c.trash_keep_days ?? 0;
       $('c_autoVramOllama').checked = c.auto_vram_ollama !== false;
+      $('c_llmKeep').value = c.llm_keep_alive ?? '';
       $('c_autoVramMargin').value = c.auto_vram_margin_gb ?? 2.0;
       syncAutoVramUI();
       $('c_llm').checked = c.llm_enabled !== false;
@@ -256,6 +258,7 @@ export function initSettings() {
         temp_on_start: $('c_tempOnStart').value,
         trash_keep_days: Math.max(0, parseInt($('c_trashDays').value, 10) || 0),
         auto_vram_ollama: $('c_autoVramOllama').checked,
+        llm_keep_alive: $('c_llmKeep').value,
         auto_vram_margin_gb: Math.max(0, parseFloat($('c_autoVramMargin').value) || 0),
         tag_min_count: Math.max(1, parseInt($('c_tagMin').value, 10) || 50),
         tag_categories: [...document.querySelectorAll('.c_tagCat')].filter(cb => cb.checked).map(cb => +cb.value),

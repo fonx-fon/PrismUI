@@ -17,6 +17,7 @@ from services import (
     http,
     hub,
     invalidate_ckpt_map,
+    ollama_loaded,
     unload_ollama_models,
 )
 from settings import (
@@ -172,9 +173,14 @@ async def free_forge():
 
 @router.post("/api/free/ollama")
 async def free_ollama():
-    names = await unload_ollama_models()
+    names = await unload_ollama_models(wait=8.0)
     vram.invalidate()
-    return {"ok": True, "unloaded": names}
+    # 待っても降りないもの（Ollama がまだ処理を続けている）は画面で知らせる
+    try:
+        remaining = [n for n in await ollama_loaded() if n in names]
+    except Exception:
+        remaining = []
+    return {"ok": True, "unloaded": names, "remaining": remaining}
 
 
 # ---------- 進捗・プレビュー・キューの配信（共通 WebSocket） ----------

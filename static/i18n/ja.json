@@ -745,7 +745,10 @@
       "ollamaHasNoModelsInstalled": "Ollama にモデルが入っていません",
       "ollamaURLNotSet": "Ollama の URL が設定されていません",
       "tagsGotNoCategorySo": "{miss}個のタグに分類が付かなかったので「{other}」にしました",
-      "untitled": "無題"
+      "untitled": "無題",
+      "cancelled": "LLM を停止しました",
+      "truncated": "返事が長すぎたので途中で止めました。結果が欠けているかもしれません",
+      "freedForLlm": "LLM の VRAM を空けるため {label} のメモリを解放しました"
     },
     "modelmgr": {
       "cannotConnectCivArchive": "CivArchive に接続できません: {name}",
@@ -980,7 +983,13 @@
     "wildcardsFolder": "ワイルドカードのフォルダ",
     "workflow": "使うワークフロー",
     "useLlm": "LLM 機能を使う（Ollama が必要）",
-    "useLlmNote": "オフにすると、LLM のタブやボタンなどを画面から消します"
+    "useLlmNote": "オフにすると、LLM のタブやボタンなどを画面から消します",
+    "llmKeepAlive": "LLM を使い終わったあと",
+    "llmKeep0": "すぐにメモリから降ろす",
+    "llmKeep1m": "1分間は残す",
+    "llmKeepDefault": "5分間は残す（Ollama の既定）",
+    "llmKeep30m": "30分間は残す",
+    "llmKeepHint": "残しておくと次の LLM がすぐ動きますが、その間は画像の生成に使える VRAM が減ります"
   },
   "sozai": {
     "addDictionaryEntry": "辞書を追加",
@@ -1439,7 +1448,8 @@
       "waiting": "待機中…",
       "waiting2": "待機中 · ",
       "willGenerateImagesRowContinue": "合計 {total} 枚の画像を連続生成します。実行してよろしいですか？",
-      "chooseTargetImageUpscale": "アップスケールする対象画像を選んでください"
+      "chooseTargetImageUpscale": "アップスケールする対象画像を選んでください",
+      "stillUnloading": "Ollama がまだ処理中のため、{models} を降ろせていません。少し待ってからもう一度試してください"
     },
     "random1": "ランダム（-1）",
     "reExpandPerCell": "セルごとに再展開",

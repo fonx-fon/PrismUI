@@ -71,6 +71,7 @@ class ConfigReq(BaseModel):
     llm_enabled: bool | None = None
     update_check: bool | None = None
     auto_vram_ollama: bool | None = None
+    llm_keep_alive: str | None = None
     auto_vram_margin_gb: float | None = None
     trash_keep_days: int | None = None
     temp_on_start: str | None = None
@@ -103,6 +104,8 @@ async def put_config(req: ConfigReq):
         CFG["auto_vram"] = bool(req.auto_vram)
     if req.auto_vram_ollama is not None:
         CFG["auto_vram_ollama"] = bool(req.auto_vram_ollama)
+    if req.llm_keep_alive is not None and req.llm_keep_alive in ("", "0", "1m", "5m", "30m"):
+        CFG["llm_keep_alive"] = req.llm_keep_alive
     if req.auto_vram_margin_gb is not None:
         CFG["auto_vram_margin_gb"] = round(max(0.0, min(float(req.auto_vram_margin_gb), 32.0)), 2)
     purge_now = False

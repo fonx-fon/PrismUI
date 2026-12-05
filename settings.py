@@ -98,6 +98,9 @@ def _normalize_cfg(cfg: dict) -> dict:
     if cfg.get("temp_on_start") not in ("delete", "trash"):
         cfg["temp_on_start"] = "delete"
     cfg["auto_vram_ollama"] = bool(cfg.get("auto_vram_ollama", True))
+    # LLM を使い終わってから Ollama がモデルを置いておく時間（"" は Ollama の既定 = 5分）
+    if cfg.get("llm_keep_alive") not in ("", "0", "1m", "5m", "30m"):
+        cfg["llm_keep_alive"] = ""
     try:
         margin = float(cfg.get("auto_vram_margin_gb", 2.0))
     except (TypeError, ValueError):

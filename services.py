@@ -11,12 +11,14 @@ from fastapi import HTTPException
 from fastapi.concurrency import run_in_threadpool
 
 import civdl
+import llm
 import modelmgr
 import promptexpand as pexp
+import vram
 from backends import ComfyBackend, ForgeBackend
 from gallery import Gallery
 from inputs import InputStore
-from jobs import Hub
+from jobs import MIN_SELF_VRAM, Hub
 from modelscan import estimate_model_bytes, scan_items
 from settings import (
     BASE,
@@ -47,15 +49,84 @@ hub.register_backend(comfy_backend)
 hub.register_backend(forge_backend)
 
 
-async def unload_ollama_models() -> list[str]:
-    if not ollama():
-        return []
+async def ollama_loaded() -> list[str]:
     r = await http.get(f"{ollama()}/api/ps", timeout=5)
     r.raise_for_status()
-    names = [m["name"] for m in r.json().get("models", []) if m.get("name")]
+    return [m["name"] for m in r.json().get("models", []) if m.get("name")]
+
+
+async def unload_ollama_models(wait: float = 0.0) -> list[str]:
+    """Ollama のモデルをメモリから降ろす。降ろした（降ろそうとした）モデル名を返す。
+    作りかけの依頼があると Ollama は作り終わるまで降ろさない（ps に Stopping... と出る）ので、先に打ち切る。
+    wait 秒まで、実際に降りたかを確かめて待つ"""
+    if not ollama():
+        return []
+    if llm.cancel_inflight():
+        await asyncio.sleep(0.3)
+    names = await ollama_loaded()
     for n in names:
         await http.post(f"{ollama()}/api/generate", json={"model": n, "keep_alive": 0}, timeout=15)
+    deadline = time.monotonic() + wait
+    while names and time.monotonic() < deadline:
+        await asyncio.sleep(0.5)
+        try:
+            if not set(names) & set(await ollama_loaded()):
+                break
+        except Exception:
+            break
     return names
+
+
+def _ollama_name(n: str) -> str:
+    return n if ":" in n else n + ":latest"
+
+
+async def prepare_vram_for_llm(model: str):
+    """自動 VRAM がオンなら、LLM の前に VRAM の空きを確かめ、足りなければ画像生成側のメモリを空ける。
+    画像の生成の前にだけ働いていたので、「画像を生成したあと LLM」の順だと Ollama が VRAM に入りきらず、
+    CPU に回されて極端に遅くなっていた。生成中のバックエンドは邪魔しない"""
+    if not CFG.get("auto_vram", False) or not ollama():
+        return
+    try:
+        want = _ollama_name(model)
+        if want in {_ollama_name(n) for n in await ollama_loaded()}:
+            return  # すでに載っている
+        r = await http.get(f"{ollama()}/api/tags", timeout=5)
+        size = next((int(m.get("size") or 0) for m in r.json().get("models", []) if _ollama_name(m.get("name") or "") == want), 0)
+    except Exception:
+        return
+    if not size:
+        return
+    # 本体に加えて、文脈（KV キャッシュ）などの分を少し見込む
+    needed = int(size * 1.2) + int(max(0.0, float(CFG.get("auto_vram_margin_gb", 2.0))) * 1024 ** 3)
+
+    async def free_now():
+        vram.invalidate()
+        mem = await asyncio.to_thread(vram.gpu_memory, force=True)
+        return None if not mem or mem.get("free") is None else int(mem["free"])
+
+    free = await free_now()
+    if free is None or free >= needed:
+        return
+    for b in hub.backends.values():
+        try:
+            st = await b.status()
+            if not st.get("ok"):
+                continue
+            used = st.get("vram_used_self")
+            if used is not None and used < MIN_SELF_VRAM:
+                continue
+            if await b.is_busy():
+                continue
+            await b.free_memory()
+        except Exception:
+            continue
+        hub.clear_loaded_model(b.id)
+        await hub.notify(tr("server.llm.freedForLlm", label=b.label))
+        await asyncio.sleep(0.5)
+        free = await free_now()
+        if free is None or free >= needed:
+            return
 
 
 hub.vram_cfg_fn = lambda: {
@@ -63,7 +134,7 @@ hub.vram_cfg_fn = lambda: {
     "ollama": bool(CFG.get("auto_vram_ollama", True)) and llm_enabled(),
     "margin_gb": float(CFG.get("auto_vram_margin_gb", 2.0)),
 }
-hub.free_ollama_fn = unload_ollama_models
+hub.free_ollama_fn = lambda: unload_ollama_models(wait=5.0)
 
 input_store = InputStore(BASE / ".cache" / "inputs")
 

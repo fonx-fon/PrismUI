@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 import time
@@ -15,7 +16,7 @@ from pathlib import Path
 from typing import Callable
 
 import httpx
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 import promptexpand as pexp
@@ -28,9 +29,32 @@ router = APIRouter()
 _ctx: dict = {}
 
 
-def setup(*, http: httpx.AsyncClient, ollama_url: Callable[[], str], userdata: Path, profile_kind: Callable[[str | None], str]):
+def setup(*, http: httpx.AsyncClient, ollama_url: Callable[[], str], userdata: Path, profile_kind: Callable[[str | None], str],
+          keep_alive: Callable[[], str] = lambda: "", before_run=None):
+    """keep_alive: Ollama にモデルを置いておく時間（"" は Ollama の既定）。
+    before_run: 実行の前に呼ぶ async (model) -> None（自動 VRAM で画像側のメモリを空けるのに使う）"""
     _ctx.update(http=http, url=ollama_url, cfg_path=userdata / "llm.json",
-                hist_path=userdata / "llm_history.json", profile_kind=profile_kind)
+                hist_path=userdata / "llm_history.json", profile_kind=profile_kind,
+                keep_alive=keep_alive, before_run=before_run)
+
+
+# 実行中の LLM 依頼。画面で「停止」されたときや、Ollama を解放するときに打ち切る
+# （打ち切ると Ollama への接続が切れ、Ollama 側も文章を作るのをやめる）
+_inflight: set[asyncio.Task] = set()
+
+
+def cancel_inflight() -> int:
+    n = 0
+    for task in list(_inflight):
+        if not task.done():
+            task.cancel()
+            n += 1
+    return n
+
+
+# 1回の返事の長さの上限（トークン）。繰り返しに入ったモデルが止まらなくなるのを防ぐ
+NUM_PREDICT = 2048
+NUM_PREDICT_THINK = 8192
 
 
 FUNCS = ("convert", "ja", "organize")
@@ -407,7 +431,9 @@ async def chat(model: str, system: str, user: str, *, temperature: float, think:
     url = _ctx["url"]()
     body = {"model": model, "stream": False, "think": bool(think),
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
-            "options": {"temperature": float(temperature)}}
+            "options": {"temperature": float(temperature), "num_predict": NUM_PREDICT_THINK if think else NUM_PREDICT}}
+    if ka := (_ctx["keep_alive"]() or "").strip():
+        body["keep_alive"] = int(ka) if ka.isdigit() else ka
     if fmt:
         body["format"] = fmt
     t0 = time.perf_counter()
@@ -426,7 +452,7 @@ async def chat(model: str, system: str, user: str, *, temperature: float, think:
         raise HTTPException(502, f"Ollama: {msg}")
     j = r.json()
     return {"text": (j.get("message") or {}).get("content", ""), "ms": int((time.perf_counter() - t0) * 1000),
-            "tokens": j.get("eval_count")}
+            "tokens": j.get("eval_count"), "truncated": j.get("done_reason") == "length"}
 
 
 def _render(tpl: str, **kw) -> str:
@@ -498,7 +524,27 @@ async def api_hist_clear():
 
 
 @router.post("/api/llm/run")
-async def api_run(req: RunReq):
+async def api_run(req: RunReq, request: Request):
+    """画面の「停止」（接続の切断）に気づいたら、Ollama への依頼も打ち切る"""
+    task = asyncio.create_task(_run(req))
+    _inflight.add(task)
+    try:
+        while True:
+            done, _ = await asyncio.wait({task}, timeout=0.5)
+            if done:
+                break
+            if await request.is_disconnected():
+                task.cancel()
+                break
+        try:
+            return task.result()
+        except asyncio.CancelledError:
+            raise HTTPException(409, tr("server.llm.cancelled")) from None
+    finally:
+        _inflight.discard(task)
+
+
+async def _run(req: RunReq) -> dict:
     if req.func not in FUNCS:
         raise HTTPException(400, "unknown func")
     cfg = load_cfg()
@@ -521,6 +567,8 @@ async def api_run(req: RunReq):
         raise HTTPException(400, tr("server.llm.inputEmpty"))
     common = dict(temperature=preset.get("temperature", 0.5), think=preset.get("think", False))
     res: dict = {"func": req.func, "model": model, "preset": preset.get("name"), "warnings": []}
+    if _ctx.get("before_run"):
+        await _ctx["before_run"](model)
 
     if req.func == "convert":
         body = pexp.strip_comments(text)
@@ -605,6 +653,8 @@ async def api_run(req: RunReq):
                    groups=groups, labels=labels, duplicates=dups, ms=r["ms"], tokens=r["tokens"])
         out_preview = out
 
+    if r.get("truncated"):
+        res["warnings"].append(tr("server.llm.truncated"))
     _push_hist({"t": int(time.time()), "func": req.func, "preset": preset.get("name"), "model": model,
                 "input": text[:4000], "output": out_preview[:4000], "ms": res.get("ms")})
     return res

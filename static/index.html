@@ -1101,6 +1101,16 @@
               <label for="c_ollama" data-i18n="settings.ollamaURL">Ollama のURL</label>
               <input id="c_ollama" spellcheck="false">
             </div>
+            <div class="cf" id="c_llmKeepRow">
+              <label for="c_llmKeep" data-i18n="settings.llmKeepAlive">LLM を使い終わったあと</label>
+              <select id="c_llmKeep">
+                <option value="0" data-i18n="settings.llmKeep0">すぐにメモリから降ろす</option>
+                <option value="1m" data-i18n="settings.llmKeep1m">1分間は残す</option>
+                <option value="" data-i18n="settings.llmKeepDefault">5分間は残す（Ollama の既定）</option>
+                <option value="30m" data-i18n="settings.llmKeep30m">30分間は残す</option>
+              </select>
+              <small data-i18n="settings.llmKeepHint">残しておくと次の LLM がすぐ動きますが、その間は画像の生成に使える VRAM が減ります</small>
+            </div>
             <div class="cf">
               <label for="c_civ" data-i18n="settings.civitaiAPIKey">Civitai APIキー</label>
               <input id="c_civ" type="password" autocomplete="off" spellcheck="false">

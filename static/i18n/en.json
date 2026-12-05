@@ -745,7 +745,10 @@
       "ollamaHasNoModelsInstalled": "Ollama has no models installed",
       "ollamaURLNotSet": "Ollama URL is not set",
       "tagsGotNoCategorySo": "{miss} tags got no category, so they went to \"{other}\"",
-      "untitled": "Untitled"
+      "untitled": "Untitled",
+      "cancelled": "LLM stopped",
+      "truncated": "The reply was too long and was cut off. The result may be incomplete",
+      "freedForLlm": "Freed {label} memory to make room in VRAM for the LLM"
     },
     "modelmgr": {
       "cannotConnectCivArchive": "Cannot connect to CivArchive: {name}",
@@ -980,7 +983,13 @@
     "wildcardsFolder": "Wildcards folder",
     "workflow": "Workflow",
     "useLlm": "Use LLM features (requires Ollama)",
-    "useLlmNote": "When off, the LLM tab, buttons and so on are hidden"
+    "useLlmNote": "When off, the LLM tab, buttons and so on are hidden",
+    "llmKeepAlive": "After using the LLM",
+    "llmKeep0": "Unload from memory right away",
+    "llmKeep1m": "Keep for 1 minute",
+    "llmKeepDefault": "Keep for 5 minutes (Ollama default)",
+    "llmKeep30m": "Keep for 30 minutes",
+    "llmKeepHint": "Keeping it makes the next LLM run start fast, but leaves less VRAM for image generation meanwhile"
   },
   "sozai": {
     "addDictionaryEntry": "Add dictionary entry",
@@ -1439,7 +1448,8 @@
       "waiting": "Waiting…",
       "waiting2": "Waiting · ",
       "willGenerateImagesRowContinue": "This will generate {total} images in a row. Continue?",
-      "chooseTargetImageUpscale": "Please select a target image to upscale"
+      "chooseTargetImageUpscale": "Please select a target image to upscale",
+      "stillUnloading": "Ollama is still busy, so {models} has not been unloaded yet. Wait a moment and try again"
     },
     "random1": "Random (-1)",
     "reExpandPerCell": "Re-expand per cell",

@@ -357,7 +357,7 @@ export function initQueue() {
   $('freeC').onclick = async () => { await fetch('/api/free/comfy', {method:'POST'}).catch(()=>{}); toast(t('studio.queue.unloadedComfyUIModels')); pollSoon(800); };
   $('freeF').onclick = async () => { await fetch('/api/free/forge', {method:'POST'}).catch(()=>{}); toast(t('studio.queue.unloadedForgeNeoModels')); pollSoon(800); };
   $('freeO').onclick = async () => {
-    try{ const j = await (await fetch('/api/free/ollama', {method:'POST'})).json(); toast(j.unloaded?.length ? t('studio.queue.unloaded')+j.unloaded.join(', ') : t('studio.queue.noLLMLoaded')); }catch{ toast(t('studio.queue.canTConnectOllama')); }
+    try{ const j = await (await fetch('/api/free/ollama', {method:'POST'})).json(); toast(j.remaining?.length ? t('studio.queue.stillUnloading', {models: j.remaining.join(', ')}) : j.unloaded?.length ? t('studio.queue.unloaded')+j.unloaded.join(', ') : t('studio.queue.noLLMLoaded'), j.remaining?.length ? 6000 : undefined); }catch{ toast(t('studio.queue.canTConnectOllama')); }
     pollSoon(800);
   };
 }

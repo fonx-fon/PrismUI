@@ -33,6 +33,7 @@ from services import (
     http,
     hub,
     input_store,
+    prepare_vram_for_llm,
     startup_cleanup,
     trash_purge_loop,
 )
@@ -73,12 +74,25 @@ app = FastAPI(title="PrismUI", lifespan=lifespan)
 PAGE_PATHS = ("/", "/index.html")
 
 
-@app.middleware("http")
-async def redirect_loopback_ip(request: Request, call_next):
-    if request.method in ("GET", "HEAD") and request.url.hostname == "127.0.0.1" and request.url.path in PAGE_PATHS:
-        # 307：一時的な転送（ブラウザに覚えさせない。設定を変えたときに困らないように）
-        return RedirectResponse(str(request.url.replace(hostname="localhost")), status_code=307)
-    return await call_next(request)
+class RedirectLoopbackIp:
+    """画面のページを 127.0.0.1 で開かれたら localhost へ転送する。
+    @app.middleware("http")（BaseHTTPMiddleware）で書くと、画面側が接続を切ったこと（LLM の停止など）が
+    API に伝わらなくなるので、素の ASGI ミドルウェアで書く"""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and scope["method"] in ("GET", "HEAD") and scope["path"] in PAGE_PATHS:
+            request = Request(scope)
+            if request.url.hostname == "127.0.0.1":
+                # 307：一時的な転送（ブラウザに覚えさせない。設定を変えたときに困らないように）
+                await RedirectResponse(str(request.url.replace(hostname="localhost")), status_code=307)(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
+
+
+app.add_middleware(RedirectLoopbackIp)
 
 
 # API ルート（パスの重なりはないので順不同。静的ファイルの mount より前に登録すること）
@@ -88,7 +102,8 @@ for r in (system, models, downloads, models_manage, inputs_ad, generate, sozai, 
 
 # ---------- LLM（Ollama）機能 ----------
 llm.setup(http=http, ollama_url=ollama, userdata=USERDATA_DIR,
-          profile_kind=lambda pid: "anima" if (pid or active_profile_id()) == "anima" else "sdxl")
+          profile_kind=lambda pid: "anima" if (pid or active_profile_id()) == "anima" else "sdxl",
+          keep_alive=lambda: str(CFG.get("llm_keep_alive", "") or ""), before_run=prepare_vram_for_llm)
 app.include_router(llm.router)
 
 
