@@ -197,6 +197,62 @@ def detect_packages(data: Path) -> list[dict]:
     return out
 
 
+WILDCARD_EXTS = (".txt", ".yaml", ".yml")
+WILDCARD_COUNT_MAX = 1000   # 数えるのはここまで（巨大なフォルダで待たせない）
+
+
+def count_wildcards(d: Path) -> int:
+    """フォルダの中のワイルドカードのファイル（txt / yaml）の数。下のフォルダも数える"""
+    n = 0
+    try:
+        for _root, _dirs, files in os.walk(d):
+            n += sum(1 for f in files if f.lower().endswith(WILDCARD_EXTS))
+            if n >= WILDCARD_COUNT_MAX:
+                break
+    except OSError:
+        pass
+    return n
+
+
+def find_wildcard_dirs(data: Path) -> list[dict]:
+    """各パッケージにある、すでに使っているワイルドカードのフォルダを探す。
+    A1111 / Forge の拡張（sd-dynamic-prompts など）は extensions/*/wildcards、
+    ComfyUI の Impact Pack などは custom_nodes/*/wildcards に置く。ファイルが入っているものだけ返す"""
+    out = []
+    pkgs = _child_ci(data, "Packages")
+    if not pkgs:
+        return out
+    try:
+        packages = [p for p in pkgs.iterdir() if p.is_dir()]
+    except OSError:
+        return out
+    for pkg in packages:
+        places = [pkg]
+        for sub in ("extensions", "custom_nodes"):
+            d = _child_ci(pkg, sub)
+            if d:
+                try:
+                    places += [c for c in d.iterdir() if c.is_dir()]
+                except OSError:
+                    pass
+        for place in places:
+            w = _child_ci(place, "wildcards")
+            if not w:
+                continue
+            n = count_wildcards(w)
+            if n:
+                where = pkg.name if place == pkg else f"{pkg.name} / {place.name}"
+                out.append({"path": str(w), "count": n, "where": where})
+    out.sort(key=lambda x: -x["count"])
+    return out
+
+
+def output_candidates(data: Path) -> list[dict]:
+    """画像の保存先の候補（StabilityMatrix の Images）"""
+    img = _child_ci(data, "Images")
+    return [{"path": str(img / "PrismUI"), "where": "matrix"}] if img else []
+
+
 def detect(raw: str) -> dict:
     data = locate_data_dir(raw)
     if not data:
@@ -209,4 +265,6 @@ def detect(raw: str) -> dict:
         "profiles": profiles,
         "missing": missing,
         "packages": detect_packages(data),
+        "wildcard_dirs": find_wildcard_dirs(data),
+        "output_dirs": output_candidates(data),
     }

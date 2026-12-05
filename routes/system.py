@@ -29,9 +29,13 @@ from settings import (
     forge_url,
     llm_enabled,
     ollama,
+    output_root,
     save_cfg,
+    temp_root,
+    wildcard_root,
 )
 from i18n import tr
+from util import reveal_in_explorer
 
 router = APIRouter()
 
@@ -202,3 +206,22 @@ async def ws_clients(ws: WebSocket):
 @router.get("/api/update")
 async def update_status(force: bool = False):
     return await updatecheck.status(http, force=force)
+
+
+# ---------- フォルダを開く（決まったフォルダだけ。パスは受け取らない） ----------
+class OpenFolderReq(BaseModel):
+    which: str
+
+
+@router.post("/api/open-folder")
+async def open_folder(req: OpenFolderReq):
+    roots = {"outputs": output_root, "temp": temp_root, "wildcards": wildcard_root}
+    if req.which not in roots:
+        raise HTTPException(400, tr("server.openFolder.unknown"))
+    d = roots[req.which]()
+    try:
+        d.mkdir(parents=True, exist_ok=True)
+        reveal_in_explorer(d)
+    except OSError as e:
+        raise HTTPException(500, tr("server.openFolder.failed", d=str(d), msg=str(e))) from e
+    return {"ok": True, "path": str(d)}

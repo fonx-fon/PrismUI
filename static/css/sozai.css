@@ -796,3 +796,8 @@
 .sz-help-row code { font: 500 11.5px var(--mono); padding: 1px 6px; border-radius: 5px; flex: none; }
 .sz-help-row span { color: var(--ink-2); font-size: 11.5px; }
 
+/* ワイルドカードのフォルダ（一覧の見出しの下） */
+.szw-dir { display: flex; align-items: center; gap: 4px; padding: 0 8px 6px 10px; font-size: 11.5px; color: var(--mute); }
+.szw-dir .path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; font-family: var(--mono); }
+.szw-dir.ng .path { color: var(--warn); }
+.szw-dir button { flex: none; min-height: 22px; padding: 0 7px; font-size: 11.5px; }

@@ -255,7 +255,8 @@
     "toImg2img": "To img2img",
     "useSettings": "use settings ·",
     "useTheseSettings": "Use these settings",
-    "zoomIn": "Zoom in"
+    "zoomIn": "Zoom in",
+    "folder": "Folder"
   },
   "llm": {
     "canTConnectOllama": "Can't connect to Ollama",
@@ -899,6 +900,10 @@
       "noProfile": "No profile specified",
       "nothingToSave": "Nothing to save",
       "alreadyExists": "\"{name}\" already exists"
+    },
+    "openFolder": {
+      "unknown": "This folder can't be opened",
+      "failed": "Couldn't open the folder: {d} ({msg})"
     }
   },
   "settings": {
@@ -989,7 +994,30 @@
     "llmKeep1m": "Keep for 1 minute",
     "llmKeepDefault": "Keep for 5 minutes (Ollama default)",
     "llmKeep30m": "Keep for 30 minutes",
-    "llmKeepHint": "Keeping it makes the next LLM run start fast, but leaves less VRAM for image generation meanwhile"
+    "llmKeepHint": "Keeping it makes the next LLM run start fast, but leaves less VRAM for image generation meanwhile",
+    "wildcardsFolderNote": "Empty means userdata/wildcards inside PrismUI. You can also point to the wildcards folder of an A1111 extension or ComfyUI's Impact Pack",
+    "saveName": "File naming",
+    "saveDir": "Folder",
+    "saveFile": "File name",
+    "saveDirEmpty": "Empty means directly in the output folder",
+    "saveNamePreview": "Example:",
+    "saveNameNote": "Same syntax as A1111 / Forge. Click a token below to insert it at the cursor. Use / in the folder for subfolders. Already saved images are not renamed",
+    "saveTok": {
+      "number": "Sequence number (continues within the folder)",
+      "seed": "Seed",
+      "date": "Date (2026-12-06)",
+      "datetime": "Date and time (20261206153000)",
+      "time": "Time (153000)",
+      "model_name": "Model name",
+      "prompt_words": "First few words of the prompt",
+      "width": "Width",
+      "height": "Height",
+      "sampler": "Sampler",
+      "steps": "Steps",
+      "cfg": "CFG",
+      "profile": "Profile (SDXL / Anima)",
+      "backend": "Backend (ComfyUI / Forge Neo)"
+    }
   },
   "sozai": {
     "addDictionaryEntry": "Add dictionary entry",
@@ -1676,7 +1704,18 @@
     "useLlm": "Use LLM features (requires Ollama)",
     "llmReachable": "✓ Ollama is reachable right now",
     "llmNotReachable": "Can't reach Ollama right now. You can start it later",
-    "ollamaNgHint": "Start Ollama. If you don't use LLM, turn off \"Use LLM features\" in Settings and this check and the LLM screens go away."
+    "ollamaNgHint": "Start Ollama. If you don't use LLM, turn off \"Use LLM features\" in Settings and this check and the LLM screens go away.",
+    "placesTitle": "Where images and wildcards go",
+    "outLabel": "Image output folder",
+    "outDefault": "Next to the PrismUI folder (outputs)",
+    "outMatrix": "StabilityMatrix Images",
+    "current": "Current location",
+    "wcLabel": "Wildcards folder (txt / yaml used as __name__)",
+    "wcDefault": "Inside PrismUI (userdata/wildcards)",
+    "wcCurrent": "Current location ({n} files)",
+    "wcFound": "{where} ({n} files)",
+    "wcNote": "If you already have a wildcards folder for an A1111 / Forge extension or ComfyUI's Impact Pack, you can point to that folder as is.",
+    "wcFoundNote": "Existing wildcards folders were found. Press one to use it (files are not moved; editing in PrismUI changes the files in that folder)."
   },
   "update": {
     "badge": "New version {v}",
@@ -1756,5 +1795,11 @@
       "xyZ": "Switch Z axis (page)",
       "xyBack": "Back to the list"
     }
+  },
+  "folder": {
+    "open": "Open folder",
+    "openFailed": "Couldn't open the folder: {msg}",
+    "change": "Change",
+    "savedOnly": "Opens the folder from the saved settings"
   }
 }

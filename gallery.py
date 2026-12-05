@@ -17,6 +17,7 @@ from jobs import A1111_SAMPLER, A1111_SCHED
 from i18n import tr
 
 TRASH = "_trash"
+DAY_RE = re.compile(r"\d{4}-\d{2}-\d{2}$")
 IMG_EXT = (".png", ".jpg", ".jpeg", ".webp")
 LORA_RE = re.compile(r"<lora:([^:>]+)(?::[^>]*)?>", re.I)
 PARAM_RE = re.compile(r'\s*([\w \-/.+]+?):\s*("(?:\\.|[^\\"])*"|[^,]*)(?:,|$)')
@@ -303,13 +304,17 @@ class Gallery:
 
     # ---------- 検索 ----------
     @staticmethod
-    def _day(rel, is_temp=False):
+    def _day(rel, it, is_temp=False):
+        """絞り込みに使う日付。いちばん上のフォルダが日付（既定の [date]）ならそれ、
+        ほかの書き方で保存したものはファイルの日付"""
         if is_temp:
             return ""
         parts = rel.split("/")
         if parts[0] == TRASH:
             parts = parts[1:]
-        return parts[0] if len(parts) > 1 else ""
+        if len(parts) > 1 and DAY_RE.match(parts[0]):
+            return parts[0]
+        return time.strftime("%Y-%m-%d", time.localtime(it["mtime"])) if it.get("mtime") else ""
 
     def query(self, q="", day="", model="", lora="", scope="saved", offset=0, limit=200):
         self.refresh()
@@ -331,7 +336,7 @@ class Gallery:
         days, models, loras = {}, {}, {}
         for rel, it, is_t in pool:
             if not is_t:
-                d = self._day(rel, False)
+                d = self._day(rel, it, False)
                 days[d] = days.get(d, 0) + 1
             if m := it["params"].get("model"):
                 models[m] = models.get(m, 0) + 1
@@ -341,7 +346,7 @@ class Gallery:
 
         def hit(rel, it, is_t):
             p = it["params"]
-            if day and self._day(rel, is_t) != day:
+            if day and self._day(rel, it, is_t) != day:
                 return False
             if model and p.get("model") != model:
                 return False

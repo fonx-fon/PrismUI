@@ -782,6 +782,7 @@
     <div class="glf" id="glDayWrap"><h3 data-i18n="gallery.date">日付</h3><div id="glDays"></div></div>
     <div class="glf"><h3 data-i18n="gallery.model">モデル</h3><div id="glModels"></div></div>
     <div class="glf"><h3>LoRA</h3><div id="glLoras"></div></div>
+    <div class="gl-dir"><h3 data-i18n="gallery.folder">保存先</h3><span class="path" id="glDirPath"></span><button type="button" class="ghost" id="glDirOpen" data-i18n="folder.open">フォルダを開く</button></div>
   </div>
   <div class="glm">
     <div class="glbar">
@@ -1067,7 +1068,17 @@
           <div class="cfg-card">
             <div class="cf">
               <label for="c_out" data-i18n="settings.outputFolder">画像の保存先</label>
-              <input id="c_out" spellcheck="false">
+              <div class="cf-inrow"><input id="c_out" spellcheck="false"><button type="button" class="ghost" id="c_outOpen" data-i18n="folder.open" data-i18n-title="folder.savedOnly">フォルダを開く</button></div>
+            </div>
+            <div class="cf">
+              <label data-i18n="settings.saveName">保存する名前</label>
+              <div class="cf-savename">
+                <label for="c_saveDir" data-i18n="settings.saveDir">フォルダ名</label><input id="c_saveDir" spellcheck="false" placeholder="空欄なら保存先の直下" data-i18n-placeholder="settings.saveDirEmpty">
+                <label for="c_saveName" data-i18n="settings.saveFile">ファイル名</label><input id="c_saveName" spellcheck="false" placeholder="[number]-[seed]">
+              </div>
+              <div class="cf-tokens" id="c_saveTokens"></div>
+              <small><span data-i18n="settings.saveNamePreview">見本：</span> <code id="c_savePreview"></code></small>
+              <small data-i18n="settings.saveNameNote">A1111 / Forge と同じ書き方です。フォルダ名は / で入れ子にできます。保存済みの画像の名前は変わりません</small>
             </div>
             <div class="cf">
               <label for="c_temp" data-i18n="settings.tempFolder">一時保存フォルダ</label>
@@ -1089,7 +1100,8 @@
             </div>
             <div class="cf">
               <label for="c_wc" data-i18n="settings.wildcardsFolder">ワイルドカードのフォルダ</label>
-              <input id="c_wc" spellcheck="false">
+              <div class="cf-inrow"><input id="c_wc" spellcheck="false"><button type="button" class="ghost" id="c_wcOpen" data-i18n="folder.open" data-i18n-title="folder.savedOnly">フォルダを開く</button></div>
+              <small data-i18n="settings.wildcardsFolderNote">空欄なら PrismUI の中の userdata/wildcards。A1111 の拡張や ComfyUI の Impact Pack の wildcards フォルダもそのまま指定できます</small>
             </div>
           </div>
           <div class="cfg-card">

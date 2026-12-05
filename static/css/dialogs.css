@@ -473,6 +473,9 @@ dialog#setupDlg::backdrop { background: rgb(6 8 12 / .64); backdrop-filter: blur
 #setupDlg .su-pathrow input { flex: 1; font-family: var(--mono); font-size: 13px; }
 #setupDlg .su-cands { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 10px; font-size: 12px; color: var(--mute); }
 #setupDlg .su-chip { min-height: 26px; padding: 0 10px; font: 12px var(--mono); }
+#setupDlg .su-cands-in { margin-top: 6px; }
+#setupDlg .su-cands-in .su-chip { font-family: inherit; }
+#setupDlg .su-chip.on { border-color: var(--acc); color: var(--acc); }
 #setupDlg .su-msg { margin: 10px 0 0; font-size: 12.5px; color: var(--mute); }
 #setupDlg .su-msg:empty { display: none; }
 #setupDlg .su-msg.err { color: var(--err); }

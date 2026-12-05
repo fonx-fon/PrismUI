@@ -106,6 +106,8 @@ function renderFound(){
     box.append(c);
   }
 
+  box.append(folderCard());
+
   // LLM（任意）：使わないなら LLM の入口を画面から消す
   const llm = found.llm || {};
   const lc = card(t('setup.llmTitle'));
@@ -128,6 +130,43 @@ function renderFound(){
   box.append(uc);
 }
 
+// 画像の保存先とワイルドカードの置き場所。候補をチップで出し、押すと欄に入る
+const samePath = (a, b) => String(a || '').replace(/[\\/]+$/, '').toLowerCase() === String(b || '').replace(/[\\/]+$/, '').toLowerCase();
+
+function pathField(id, label, value, choices){
+  const f = el('div', 'su-f');
+  const inp = el('input'); inp.id = id; inp.spellcheck = false; inp.value = value || '';
+  f.append(el('label', '', label), inp);
+  if(choices.length){
+    const row = el('div', 'su-cands su-cands-in');
+    const chips = choices.map(c => {
+      const b = el('button', 'ghost su-chip', c.label); b.type = 'button'; b.title = c.path;
+      b.onclick = () => { inp.value = c.path; mark(); };
+      row.append(b);
+      return [b, c.path];
+    });
+    const mark = () => { for(const [b, path] of chips) b.classList.toggle('on', samePath(inp.value.trim(), path)); };
+    inp.addEventListener('input', mark); mark();
+    f.append(row);
+  }
+  return f;
+}
+
+function folderCard(){
+  const c = card(t('setup.placesTitle'));
+  const outs = [{label: t('setup.outDefault'), path: found.output_default}];
+  for(const o of found.output_dirs || []) outs.push({label: t('setup.outMatrix'), path: o.path});
+  if(!outs.some(o => samePath(o.path, found.output_dir))) outs.unshift({label: t('setup.current'), path: found.output_dir});
+  c.append(pathField('suOut', t('setup.outLabel'), found.output_dir, outs));
+
+  const wcs = [{label: t('setup.wcDefault'), path: found.wildcards_default}];
+  for(const w of found.wildcard_dirs || []) wcs.push({label: t('setup.wcFound', {where: w.where, n: w.count}), path: w.path});
+  if(!wcs.some(w => samePath(w.path, found.wildcards_dir))) wcs.unshift({label: t('setup.wcCurrent', {n: found.wildcards_count || 0}), path: found.wildcards_dir});
+  c.append(pathField('suWc', t('setup.wcLabel'), found.wildcards_dir, wcs));
+  c.append(el('p', 'su-note', t((found.wildcard_dirs || []).length ? 'setup.wcFoundNote' : 'setup.wcNote')));
+  return c;
+}
+
 async function apply(){
   const profiles = {};
   for(const [pid, , keys] of PROFILES){
@@ -142,6 +181,8 @@ async function apply(){
   }
   body.llm_enabled = $('suLlm').checked;
   body.update_check = $('suUpd').checked;
+  body.output_dir = $('suOut').value.trim();
+  body.wildcards_dir = $('suWc').value.trim();
   if(body.llm_enabled && $('suOllama').value.trim()) body.ollama = $('suOllama').value.trim();
   // 片方しか入っていなければ、それを使うバックエンドにする
   if(kinds.length === 1) body.backend = kinds[0];

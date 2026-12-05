@@ -255,7 +255,8 @@
     "toImg2img": "img2imgへ",
     "useSettings": "設定を使う ·",
     "useTheseSettings": "この設定を使う",
-    "zoomIn": "拡大"
+    "zoomIn": "拡大",
+    "folder": "保存先"
   },
   "llm": {
     "canTConnectOllama": "Ollama に接続できません",
@@ -899,6 +900,10 @@
       "noProfile": "プロファイルが指定されていません",
       "nothingToSave": "保存する項目がありません",
       "alreadyExists": "「{name}」はもうあります"
+    },
+    "openFolder": {
+      "unknown": "開けないフォルダです",
+      "failed": "フォルダを開けませんでした: {d}（{msg}）"
     }
   },
   "settings": {
@@ -989,7 +994,30 @@
     "llmKeep1m": "1分間は残す",
     "llmKeepDefault": "5分間は残す（Ollama の既定）",
     "llmKeep30m": "30分間は残す",
-    "llmKeepHint": "残しておくと次の LLM がすぐ動きますが、その間は画像の生成に使える VRAM が減ります"
+    "llmKeepHint": "残しておくと次の LLM がすぐ動きますが、その間は画像の生成に使える VRAM が減ります",
+    "wildcardsFolderNote": "空欄なら PrismUI の中の userdata/wildcards。A1111 の拡張や ComfyUI の Impact Pack の wildcards フォルダもそのまま指定できます",
+    "saveName": "保存する名前",
+    "saveDir": "フォルダ名",
+    "saveFile": "ファイル名",
+    "saveDirEmpty": "空欄なら保存先の直下",
+    "saveNamePreview": "見本：",
+    "saveNameNote": "A1111 / Forge と同じ書き方です。下の語を押すとカーソル位置に入ります。フォルダ名は / で入れ子にできます。保存済みの画像の名前は変わりません",
+    "saveTok": {
+      "number": "連番（同じフォルダで続きの番号）",
+      "seed": "シード",
+      "date": "日付（2026-12-06）",
+      "datetime": "日時（20261206153000）",
+      "time": "時刻（153000）",
+      "model_name": "モデル名",
+      "prompt_words": "プロンプトの最初の数語",
+      "width": "幅",
+      "height": "高さ",
+      "sampler": "サンプラー",
+      "steps": "ステップ数",
+      "cfg": "CFG",
+      "profile": "プロファイル（SDXL / Anima）",
+      "backend": "バックエンド（ComfyUI / Forge Neo）"
+    }
   },
   "sozai": {
     "addDictionaryEntry": "辞書を追加",
@@ -1676,7 +1704,18 @@
     "useLlm": "LLM 機能を使う（Ollama が必要）",
     "llmReachable": "✓ いま Ollama につながっています",
     "llmNotReachable": "いまは Ollama につながりません。あとから起動しても構いません",
-    "ollamaNgHint": "Ollama を起動してください。LLM を使わないなら、設定の「LLM 機能を使う」をオフにすると、この確認も LLM の画面も出なくなります。"
+    "ollamaNgHint": "Ollama を起動してください。LLM を使わないなら、設定の「LLM 機能を使う」をオフにすると、この確認も LLM の画面も出なくなります。",
+    "placesTitle": "画像とワイルドカードの置き場所",
+    "outLabel": "画像の保存先",
+    "outDefault": "PrismUI フォルダの隣（outputs）",
+    "outMatrix": "StabilityMatrix の Images",
+    "current": "今の場所",
+    "wcLabel": "ワイルドカード（__名前__ で使う txt / yaml）のフォルダ",
+    "wcDefault": "PrismUI の中（userdata/wildcards）",
+    "wcCurrent": "今の場所（{n} 個）",
+    "wcFound": "{where}（{n} 個）",
+    "wcNote": "A1111 / Forge の拡張や ComfyUI の Impact Pack で使っている wildcards フォルダがあれば、そのフォルダをそのまま指定できます。",
+    "wcFoundNote": "すでに使っている wildcards フォルダが見つかりました。押すとそのフォルダを使います（ファイルは動かしません。PrismUI で編集すると、そのフォルダのファイルが書き換わります）。"
   },
   "update": {
     "badge": "新しい版 {v}",
@@ -1756,5 +1795,11 @@
       "xyZ": "Z 軸（ページ）を切り替え",
       "xyBack": "一覧に戻る"
     }
+  },
+  "folder": {
+    "open": "フォルダを開く",
+    "openFailed": "フォルダを開けませんでした: {msg}",
+    "change": "変更",
+    "savedOnly": "保存した設定のフォルダを開きます"
   }
 }

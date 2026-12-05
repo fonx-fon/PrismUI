@@ -1,5 +1,6 @@
-import { $, el, store, toast } from '../core/dom.js';
+import { $, el, postJSON, store, toast } from '../core/dom.js';
 import { LANGS, lang, t } from '../core/i18n.js';
+import { openFolder } from '../core/folders.js';
 import { appState } from '../core/state.js';
 import { loadSozai } from '../prompt/sozai-core.js';
 import { addAlias, findTag, loadTagIndex, removeAlias, resetTagIndex, tagIndexOff, tagIndexReady, unhideAlias, userAliases } from '../prompt/tagindex.js';
@@ -130,6 +131,41 @@ async function startTagUpdate(){
   toast(t('settings.tagListUpdated'), 2500);
 }
 
+// ---------- 保存する名前（[seed] などの語で書く） ----------
+const SAVE_TOKENS = ['number', 'seed', 'date', 'datetime', 'time', 'model_name', 'prompt_words', 'width', 'height', 'sampler', 'steps', 'cfg', 'profile', 'backend'];
+let saveField = 'c_saveName';   // 語のボタンを押したときに入れる欄（最後に触った方）
+let savePrevTimer = 0;
+
+function updateSavePreview(){
+  clearTimeout(savePrevTimer);
+  savePrevTimer = setTimeout(async () => {
+    try{
+      const j = await postJSON('/api/savename/preview', {dir: $('c_saveDir').value, name: $('c_saveName').value}).then(r => r.json());
+      $('c_savePreview').textContent = j.path || '';
+    }catch{ /* 見本が出せないだけ */ }
+  }, 200);
+}
+
+function initSaveName(){
+  const box = $('c_saveTokens');
+  for(const k of SAVE_TOKENS){
+    const b = el('button', 'ghost', `[${k}]`); b.type = 'button'; b.title = t('settings.saveTok.' + k);
+    b.onmousedown = e => e.preventDefault();   // 欄のカーソル位置を保つ
+    b.onclick = () => {
+      const inp = $(saveField);
+      const s = inp.selectionStart ?? inp.value.length, e2 = inp.selectionEnd ?? s;
+      // 語の直後に入れるときは - で区切る（[seed][model_name] とくっつかないように）
+      inp.setRangeText((inp.value[s - 1] === ']' ? '-' : '') + `[${k}]`, s, e2, 'end');
+      inp.focus(); updateSavePreview();
+    };
+    box.append(b);
+  }
+  for(const id of ['c_saveDir', 'c_saveName']){
+    $(id).addEventListener('focus', () => { saveField = id; });
+    $(id).addEventListener('input', updateSavePreview);
+  }
+}
+
 export function initSettings() {
   $('c_tagUpd').onclick = startTagUpdate;
   $('c_aliasAdd').onclick = submitAlias;
@@ -143,8 +179,11 @@ export function initSettings() {
     if(d.alias) $('c_aliasJp').value = d.alias;
     cfgTab = d.tab || 'common';
     $('openCfg').click();
-    setTimeout(() => (d.alias ? $('c_aliasTag') : $('c_aliasJp')).focus(), 400);
+    setTimeout(() => (d.focus ? $(d.focus) : d.alias ? $('c_aliasTag') : $('c_aliasJp'))?.focus(), 400);
   });
+  $('c_outOpen').onclick = () => openFolder('outputs');
+  initSaveName();
+  $('c_wcOpen').onclick = () => openFolder('wildcards');
   for(const b of $('cfgNav').querySelectorAll('button[data-ctab]')) b.onclick = () => setCfgTab(b.dataset.ctab);
   $('c_autoVram')?.addEventListener('change', syncAutoVramUI);
   $('c_llm').addEventListener('change', syncLlmUI);
@@ -171,6 +210,8 @@ export function initSettings() {
       $('c_comfy').value = c.comfy || ''; $('c_forge').value = c.forge || ''; $('c_ollama').value = c.ollama || '';
       $('c_out').value = c.output_dir || ''; $('c_wc').value = c.wildcards_dir || '';
       $('c_temp').value = c.temp_dir || '';
+      $('c_saveDir').value = c.save_dir_pattern ?? '[date]'; $('c_saveName').value = c.save_name_pattern || '[number]-[seed]';
+      updateSavePreview();
       $('c_temp').placeholder = c.temp_dir_default ? t('settings.ifEmptyUses', {temp_dir_default: c.temp_dir_default}) : t('settings.ifEmptyUsesTempInside');
       $('c_nsfw').checked = nsfwOk();
       $('c_lang').replaceChildren(...LANGS.map(([v, n]) => new Option(n, v, false, v === lang)));
@@ -251,6 +292,7 @@ export function initSettings() {
       const r = await fetch('/api/config', {method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify({
         comfy:$('c_comfy').value, forge:$('c_forge').value, ollama:$('c_ollama').value,
         profiles, output_dir:$('c_out').value, temp_dir:$('c_temp').value, wildcards_dir:$('c_wc').value,
+        save_dir_pattern: $('c_saveDir').value, save_name_pattern: $('c_saveName').value,
         adetailer_dir: $('c_adDir').value.trim(),
         auto_vram: $('c_autoVram').checked,
         llm_enabled: $('c_llm').checked,

@@ -30,6 +30,7 @@ async def gallery_list(
     r = await run_in_threadpool(gallery.query, q, day, model, lora, eff_scope, max(0, offset), max(1, min(limit, 500)))
     r["items"] = [with_ckpt(x) for x in r["items"]]
     r["trash_keep_days"] = int(CFG.get("trash_keep_days", 0) or 0)
+    r["root"] = str(temp_root() if eff_scope == "temp" else output_root())
     return r
 
 
@@ -77,8 +78,7 @@ async def gallery_promote(req: TempRelsReq):
             if not src.is_file():
                 raise FileNotFoundError(rel)
             info = gallery.get(rel, is_temp=True)
-            seed = ((info or {}).get("params") or {}).get("seed")
-            new_rel, _dst = await hub.promote_temp_file(src, seed=seed)
+            new_rel, _dst = await hub.promote_temp_file(src, params=(info or {}).get("params"))
             gallery.temp_items.pop(rel, None)
             new_item = await run_in_threadpool(lambda: gallery.get(new_rel, is_temp=False))
             promoted[rel] = with_ckpt(new_item) if new_item else {"rel": new_rel, "url": f"/api/out/{new_rel}", "temp": False, "trash": False}

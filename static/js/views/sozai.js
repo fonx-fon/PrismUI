@@ -1,5 +1,6 @@
 import { t } from '../core/i18n.js';
 import { $, askConfirm, el, store, toast } from '../core/dom.js';
+import { openFolder } from '../core/folders.js';
 import { closePop, dictItems, loraItems, openCtxMenu, pick, wildItems, wildSampleText } from '../core/menus.js';
 import { appState } from '../core/state.js';
 import { attachTokenNav, wcPeekCache } from '../prompt/assist.js';
@@ -371,6 +372,7 @@ export function renderSzTree(){
 
   if(szFilter === 'all' || szFilter === 'wild'){
     addSecHead(t('sozai.wildcards'), 'w', hitW.length, 'wild');
+    T.append(wildFolderRow());
     const folders = {}; for(const x of hitW){ const parts = x.name.split('/'); const f = parts.slice(0, -1).join('/'); (folders[f] ??= []).push(x); }
     for(const f of Object.keys(folders).sort()){
       let pad = 10;
@@ -400,6 +402,20 @@ export function renderSzTree(){
     }
     if(!hitW.length) T.append(el('div', 'szn-hint', w ? t('sozai.noMatches') : (sz.dir_ok === false ? t('sozai.folderNotFoundSettings') : t('sozai.nothingYet'))));
   }
+}
+
+// ワイルドカードのフォルダ：場所を見せ、エクスプローラーで開く・設定で変える
+function wildFolderRow(){
+  const row = el('div', 'szw-dir' + (sz.dir_ok === false ? ' ng' : ''));
+  // 長いパスは頭を省いて末尾（フォルダ名）を見せる
+  const p = el('span', 'path'); p.title = sz.wildcards_dir || '';
+  const b = document.createElement('bdi'); b.dir = 'ltr'; b.textContent = sz.wildcards_dir || ''; p.append(b);
+  const open = el('button', 'ghost', t('folder.open')); open.type = 'button';
+  open.onclick = () => openFolder('wildcards');
+  const chg = el('button', 'ghost', t('folder.change')); chg.type = 'button';
+  chg.onclick = () => window.dispatchEvent(new CustomEvent('hub:open-settings', {detail: {tab: 'common', focus: 'c_wc'}}));
+  row.append(p, open, chg);
+  return row;
 }
 
 export function buildSzCard({kind, title, ed, ro = false, sepComma = true, gutter = false, statFn, onCleanWild}){

@@ -10,7 +10,6 @@ Hub は共通のジョブ状態管理・画像保存（A1111 parameters 埋め�
   hub_done   {"id", "status", "error"}     1件終わった（status: done / error / interrupted / lost）
 """
 import asyncio
-import datetime
 import io
 import json
 import re
@@ -24,6 +23,7 @@ from pathlib import Path
 from backends.base import BackendError, StepInterrupted
 from backends.mapping import A1111_SAMPLER, A1111_SCHED
 import pipeline as pipe_mod
+import savename
 from i18n import tr
 
 ACTIVE = ("queued", "waiting", "running")
@@ -203,6 +203,9 @@ class Hub:
         self.clients: set = set()
         self.save_lock = asyncio.Lock()
         self.on_saved = None  # 保存したときに呼ぶ（ギャラリーの索引を読み直させる）
+        # 保存するフォルダ名・ファイル名の書き方（設定から。services で差し替える）
+        self.save_patterns = lambda: (savename.DEFAULT_DIR, savename.DEFAULT_NAME)
+        self.profile_label = lambda pid: pid or ""
         # VRAM自動管理用フック（server.py から差し込む）
         self.vram_cfg_fn = None       # () -> {"enabled": bool, "ollama": bool, "margin_gb": float}
         self.free_ollama_fn = None    # async () -> list[str]
@@ -1003,13 +1006,9 @@ class Hub:
                 rel = name
                 url = f"/api/temp/{name}"
             else:
-                day = datetime.date.today().isoformat()
-                folder = Path(self.output_root()) / day
-                folder.mkdir(parents=True, exist_ok=True)
-                nums = [int(m.group(1)) for f in folder.glob("*.png") if (m := re.match(r"(\d+)-", f.name))]
-                name = f"{max(nums, default=-1) + 1:05d}-{seed}.png"
-                (folder / name).write_bytes(png)
-                rel = f"{day}/{name}"
+                dst = savename.target(Path(self.output_root()), *self.save_patterns(), self.name_values(params, j))
+                dst.write_bytes(png)
+                rel = dst.relative_to(Path(self.output_root())).as_posix()
                 url = f"/api/out/{rel}"
         if self.on_saved:
             self.on_saved()
@@ -1019,29 +1018,30 @@ class Hub:
         await self.broadcast({"type": "hub_saved", "data": payload})
         return url
 
-    async def promote_temp_file(self, src: Path, seed: int | None = None) -> tuple[str, Path]:
-        """一時保存画像を通常保存フォルダ（YYYY-MM-DD/連番-seed.ext）へ移動する"""
+    def name_values(self, params: dict, job: dict | None = None) -> dict:
+        """保存する名前の語（[seed] など）の値"""
+        bid = (job or {}).get("backend") or ""
+        b = self.backends.get(bid)
+        return savename.values(params, profile=self.profile_label((job or {}).get("profile") or ""),
+                               backend=(b.label if b else bid))
+
+    async def promote_temp_file(self, src: Path, params: dict | None = None) -> tuple[str, Path]:
+        """一時保存画像を通常保存フォルダへ移動する。名前は設定の書き方で付け直す
+        （一時保存のときのプロファイル・バックエンドは分からないので、その語は空になる）"""
         if not src.is_file():
             raise FileNotFoundError(str(src))
-        if seed is None:
+        params = dict(params or {})
+        if params.get("seed") is None:
             m = re.match(r"\d+-(\d+)", src.stem)
-            seed = int(m.group(1)) if m else 0
+            params["seed"] = int(m.group(1)) if m else 0
         ext = src.suffix.lower() or ".png"
+        root = Path(self.output_root())
         async with self.save_lock:
-            day = datetime.date.today().isoformat()
-            folder = Path(self.output_root()) / day
-            folder.mkdir(parents=True, exist_ok=True)
-            nums = [int(m.group(1)) for f in folder.glob(f"*{ext}") if (m := re.match(r"(\d+)-", f.name))]
-            name = f"{max(nums, default=-1) + 1:05d}-{seed}{ext}"
-            dst = folder / name
-            while dst.exists():
-                nums.append(max(nums, default=-1) + 1)
-                name = f"{max(nums) + 1:05d}-{seed}{ext}"
-                dst = folder / name
+            dst = savename.target(root, *self.save_patterns(), self.name_values(params), ext)
             shutil.move(str(src), str(dst))
         if self.on_saved:
             self.on_saved()
-        return f"{day}/{name}", dst
+        return dst.relative_to(root).as_posix(), dst
 
     async def on_job_done(self, job_id: str, status: str, error: str | None = None):
         j = self.jobs.pop(job_id, None)

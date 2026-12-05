@@ -1,5 +1,6 @@
 import { t } from '../core/i18n.js';
 import { $, askConfirm, el, isTempUrl, postJSON, toast } from '../core/dom.js';
+import { openFolder } from '../core/folders.js';
 import { applyPromotedToHistory, openGalleryCtx, removeFromStageHistory } from '../core/menus.js';
 import { appState } from '../core/state.js';
 import { runAdOnlyOnItem, sendItemToI2I } from '../studio/i2i-canvas.js';
@@ -30,6 +31,7 @@ export async function glLoad(keep){
   gl.items = r.items; gl.total = r.total;
   if(r.counts) gl.counts = r.counts;
   gl.keepDays = r.trash_keep_days || 0;
+  if(r.root){ $('glDirPath').textContent = r.root; $('glDirPath').title = r.root; }
   glFacets(r); glRenderGrid();
   const i = keepRel ? gl.items.findIndex(x => x.rel === keepRel) : -1;
   glSelect(i >= 0 ? i : (gl.items.length ? 0 : -1), i >= 0 ? 'nearest' : 'start');
@@ -216,6 +218,7 @@ function glKey(e, inLb){
 let glQTimer;
 
 export function initGallery() {
+  $('glDirOpen').onclick = () => openFolder(gl.scope === 'temp' ? 'temp' : 'outputs');
   try{ localStorage.removeItem('hub:history'); }catch{}
   $('glMore').onclick = glMore;
   $('glClearAll').onclick = async () => {

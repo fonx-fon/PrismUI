@@ -42,7 +42,7 @@ PrismUI itself does not use the GPU, so it does not take VRAM away from generati
 2. Right-click the zip → "Properties" → check "Unblock" at the bottom and press OK
    - Without this, Windows may show a security warning every time you open `start.bat`
 3. Extract it anywhere you like. A `PrismUI` folder is created
-   - Generated images are saved to `outputs` next to the `PrismUI` folder (can be changed in Settings)
+   - You choose the image output folder in the first "Quick setup" (the default is `outputs` next to the `PrismUI` folder; it can be changed in Settings later)
 
 ### Install with git
 
@@ -66,7 +66,7 @@ If uv is not on your PC, `start.bat` asks whether to install it. Answer Y and it
 
 ## First-time setup
 
-"Quick setup" opens the first time. Point it at your StabilityMatrix folder and it fills in the model folders and the ComfyUI / Forge Neo addresses, and checks for missing launch arguments (such as `--api`) and whether they can be reached. You can open it again later from "Settings" → "Quick setup" / "Connection check".
+"Quick setup" opens the first time. Point it at your StabilityMatrix folder and it fills in the model folders and the ComfyUI / Forge Neo addresses, and checks for missing launch arguments (such as `--api`) and whether they can be reached. You also choose the image output folder and the wildcards folder there (wildcards folders used by StabilityMatrix extensions are offered if found). You can open it again later from "Settings" → "Quick setup" / "Connection check".
 
 If you don't use StabilityMatrix, set things up by hand:
 
@@ -105,6 +105,14 @@ The image output folder, the Ollama address, the Civitai API key and Auto VRAM a
 - **Ctrl+/** toggles a comment
 - **Ctrl+↑↓** raises or lowers the weight of the word at the cursor
 - Danbooru tag suggestions appear as you type (even when turned off, Ctrl+Space shows them)
+
+#### Where wildcards live
+
+Put a txt (or yaml) file with one option per line in the wildcards folder and use it as `__filename__`. Files in a subfolder are `__folder/filename__`.
+
+- The default folder is `userdata/wildcards` inside PrismUI
+- If you already have a `wildcards` folder for an A1111 / Forge extension (such as sd-dynamic-prompts) or ComfyUI's Impact Pack, set that folder in "Settings" → "General & folders" and it works as is (files are not moved)
+- The current folder is shown above the wildcards list in "Prompts". "Open folder" opens it in Explorer
 
 ### img2img / inpaint / ADetailer
 
@@ -161,8 +169,21 @@ When on, it frees memory from the backend not in use only when VRAM runs short, 
 
 ## Saving images
 
-PrismUI saves the images (by default to `outputs` next to the PrismUI folder). They are saved even if the browser is closed.
+PrismUI saves the images (by default to `outputs` next to the PrismUI folder; change it in "Settings" → "General & folders"). They are saved even if the browser is closed.
+The current folder is shown at the bottom left of the Gallery, and "Open folder" opens it in Explorer.
 The prompt and settings are recorded in the image, so A1111's PNG Info and Civitai can read them as is.
+
+You can change the folder and file names under "File naming" in "Settings" → "General & folders". The syntax is the same as A1111 / Forge.
+
+| Field | Default | Example |
+|---|---|---|
+| Folder | `[date]` (e.g. `2026-12-06`) | `[date]/[model_name]` |
+| File name | `[number]-[seed]` (e.g. `00012-3556442133`) | `[number]-[model_name]-[prompt_words]` |
+
+Tokens: `[number]` (sequence), `[seed]`, `[date]`, `[datetime]`, `[time]`, `[model_name]`, `[prompt_words]`, `[width]`, `[height]`, `[sampler]`, `[steps]`, `[cfg]`, `[profile]`, `[backend]`
+
+- Temp images get this name when you save them
+- If the name is taken, `_1` and so on is added. Already saved images are not renamed
 
 ## Where data is stored
 
@@ -170,8 +191,10 @@ The prompt and settings are recorded in the image, so A1111's PNG Info and Civit
 |---|---|---|
 | `userdata/` | Settings, dictionary, presets, the prompt you are writing, etc. | **Back this up.** It cannot be recovered if lost |
 | `.cache/` | Thumbnails, etc. | Safe to delete |
+| `userdata/wildcards/` | Wildcards (can be changed in Settings) | |
 | `../outputs/` | Generated images (can be changed in Settings) | |
-| `../wildcards/` | Wildcards (can be changed in Settings) | |
+
+Up to v1.1.2, the default wildcards folder was `wildcards` next to the PrismUI folder. If there are files there, PrismUI keeps using that folder after the update.
 
 ## Updating
 
@@ -180,6 +203,8 @@ Your settings and history (`userdata/`) and the installed uv (`.tools/`) are not
 PrismUI checks for new releases once a day and shows a notice in the status bar at the bottom when one is out.
 
 - **Installed from the zip**: extract the new zip where your current `PrismUI` folder is, and choose "Replace the files"
+  - Example: if you use `D:\AI\PrismUI`, extract to `D:\AI`. Windows "Extract All" suggests a folder named after the zip (`PrismUI-x.y.z`), so remove that part and use `D:\AI`
+  - Extracting somewhere else creates a new PrismUI without your settings or dictionary. In that case, copy `userdata` from the old `PrismUI` folder into the new one
 - **Installed with git**: run `git pull` in the `PrismUI` folder
 
 ## Using your own ComfyUI workflow

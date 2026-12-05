@@ -5,12 +5,13 @@ from fastapi import APIRouter, HTTPException
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
+import savename
 import tagdb
 from gallery import is_safe_temp_dir
 from services import gallery, hub, invalidate_ckpt_map, purge_trash
 from settings import (
-    BASE,
     CFG,
+    OLD_OUTPUT_DIR,
     DEFAULT_FORGE,
     PROFILE_DEFS,
     active_profile_id,
@@ -21,6 +22,8 @@ from settings import (
     save_cfg,
     tag_profile_cfg,
     wildcard_root,
+    ensure_wildcard_root,
+    wildcards_cfg_value,
 )
 from i18n import tr
 
@@ -65,6 +68,8 @@ class ConfigReq(BaseModel):
     output_dir: str = ""
     temp_dir: str = ""
     wildcards_dir: str = ""
+    save_dir_pattern: str | None = None
+    save_name_pattern: str | None = None
     adetailer_dir: str | None = None
     civitai_api_key: str | None = None  # None のときは変更しない
     auto_vram: bool | None = None
@@ -81,7 +86,7 @@ class ConfigReq(BaseModel):
 
 @router.put("/api/config")
 async def put_config(req: ConfigReq):
-    out_candidate = Path(req.output_dir.strip() or (BASE.parent / "outputs"))
+    out_candidate = Path(req.output_dir.strip() or OLD_OUTPUT_DIR)
     temp_str = req.temp_dir.strip()
     if temp_str:
         if not is_safe_temp_dir(Path(temp_str), out_candidate):
@@ -149,7 +154,12 @@ async def put_config(req: ConfigReq):
 
     CFG["output_dir"] = req.output_dir.strip()
     CFG["temp_dir"] = temp_str
-    CFG["wildcards_dir"] = req.wildcards_dir.strip()
+    CFG["wildcards_dir"] = wildcards_cfg_value(req.wildcards_dir)
+    ensure_wildcard_root()
+    if req.save_dir_pattern is not None:
+        CFG["save_dir_pattern"] = req.save_dir_pattern.strip()
+    if req.save_name_pattern is not None:
+        CFG["save_name_pattern"] = req.save_name_pattern.strip() or savename.DEFAULT_NAME
     if req.adetailer_dir is not None:
         CFG["adetailer_dir"] = req.adetailer_dir.strip()
     if req.civitai_api_key is not None:
@@ -175,3 +185,25 @@ async def put_config(req: ConfigReq):
     if comfy_changed:
         await hub.reconnect("comfy")
     return {"ok": True, "warnings": warn, "purged": purged}
+
+
+# ---------- 保存する名前の見本 ----------
+class SaveNameReq(BaseModel):
+    dir: str = ""
+    name: str = ""
+
+
+SAMPLE_PARAMS = {"seed": 1234567890, "positive": "1girl, solo, long hair, smile, outdoors", "width": 832, "height": 1216,
+                 "sampler_name": "euler_ancestral", "steps": 28, "cfg": 5, "checkpoint": "model.safetensors"}
+
+
+@router.post("/api/savename/preview")
+async def savename_preview(req: SaveNameReq):
+    """設定欄の書き方で保存したらどんな名前になるか。いちばん新しい保存画像の設定を見本にする"""
+    newest = max(gallery.items.items(), key=lambda kv: kv[1].get("mtime", 0), default=(None, None))[1]
+    params = (newest or {}).get("params") or SAMPLE_PARAMS
+    vals = savename.values(params, profile=PROFILE_DEFS.get(active_profile_id(), {}).get("label", ""),
+                           backend=hub.backends[CFG["backend"]].label if CFG.get("backend") in hub.backends else "")
+    folder = output_root().joinpath(*savename.dir_parts(req.dir, vals))
+    num = await run_in_threadpool(savename.next_number, folder, req.name or savename.DEFAULT_NAME, vals) if folder.is_dir() else 0
+    return {"path": savename.preview(req.dir, req.name, vals, num), "tokens": list(savename.TOKENS)}

@@ -9,7 +9,19 @@ import setupwiz
 from modelscan import scan_items
 from routes.system import _ollama_status
 from services import gallery, http, hub, invalidate_ckpt_map
-from settings import CFG, PROFILE_DEFS, llm_enabled, ollama, save_cfg
+from settings import (
+    CFG,
+    DEFAULT_WILDCARDS_DIR,
+    OLD_OUTPUT_DIR,
+    PROFILE_DEFS,
+    llm_enabled,
+    ollama,
+    output_root,
+    save_cfg,
+    wildcard_root,
+    ensure_wildcard_root,
+    wildcards_cfg_value,
+)
 
 router = APIRouter()
 
@@ -51,6 +63,13 @@ async def setup_detect(req: DetectReq):
     # LLM を使うかの初期値：もう使っているなら今の設定、まだならいま Ollama につながるか
     res["update_check"] = bool(CFG.get("update_check", True))
     res["llm"] = {"enabled": llm_enabled() and (reachable or not setup_needed()), "reachable": reachable, "url": CFG.get("ollama", "")}
+    if res.get("ok"):
+        # 保存先とワイルドカード：今の場所と既定の場所も候補に入れる（見つかったものの前に）
+        res["output_dir"] = str(output_root())
+        res["output_default"] = str(OLD_OUTPUT_DIR)
+        res["wildcards_dir"] = str(wildcard_root())
+        res["wildcards_default"] = str(DEFAULT_WILDCARDS_DIR)
+        res["wildcards_count"] = await run_in_threadpool(setupwiz.count_wildcards, wildcard_root())
     return res
 
 
@@ -62,6 +81,8 @@ class ApplyReq(BaseModel):
     llm_enabled: bool | None = None
     ollama: str | None = None
     update_check: bool | None = None
+    output_dir: str | None = None
+    wildcards_dir: str | None = None
 
 
 @router.post("/api/setup/apply")
@@ -89,6 +110,12 @@ async def setup_apply(req: ApplyReq):
         CFG["update_check"] = bool(req.update_check)
     if req.ollama is not None and req.ollama.strip():
         CFG["ollama"] = req.ollama.strip()
+    # 保存先は既定でも書いておく（どこに出るかを設定に残す）。ワイルドカードは既定なら空欄
+    if req.output_dir is not None and req.output_dir.strip():
+        CFG["output_dir"] = req.output_dir.strip().strip('"')
+    if req.wildcards_dir is not None:
+        CFG["wildcards_dir"] = wildcards_cfg_value(req.wildcards_dir)
+        ensure_wildcard_root()
     invalidate_ckpt_map()
     gallery.invalidate()
     save_cfg()

@@ -24,6 +24,7 @@ from settings import (
     BASE,
     CFG,
     MODEL_REG_PATH,
+    PROFILE_DEFS,
     TEMP_THUMB_DIR,
     active_profile_id,
     adetailer_dirs,
@@ -43,6 +44,8 @@ pexp.ensure_starter(pstore())
 
 http = httpx.AsyncClient(timeout=60)
 hub = Hub(output_root, BASE / ".cache" / "jobs.json", temp_root)
+hub.save_patterns = lambda: (CFG.get("save_dir_pattern", "[date]"), CFG.get("save_name_pattern") or "[number]-[seed]")
+hub.profile_label = lambda pid: (PROFILE_DEFS.get(pid) or {}).get("label") or pid or ""
 comfy_backend = ComfyBackend(http, comfy_url, hub, BASE / "workflows")
 forge_backend = ForgeBackend(http, forge_url, hub)
 hub.register_backend(comfy_backend)

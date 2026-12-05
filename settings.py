@@ -87,6 +87,11 @@ def _normalize_cfg(cfg: dict) -> dict:
     cfg.setdefault("output_dir", "")
     cfg.setdefault("temp_dir", "")
     cfg.setdefault("wildcards_dir", "")
+    # 保存する画像のフォルダ名・ファイル名の書き方（savename.py）。フォルダ名は空欄なら出力フォルダの直下
+    if not isinstance(cfg.get("save_dir_pattern"), str):
+        cfg["save_dir_pattern"] = "[date]"
+    if not (cfg.get("save_name_pattern") or "").strip():
+        cfg["save_name_pattern"] = "[number]-[seed]"
     cfg.setdefault("adetailer_dir", "")
     cfg.setdefault("civitai_api_key", "")
     if cfg.get("backend") not in ("comfy", "forge"):
@@ -146,11 +151,42 @@ def _normalize_cfg(cfg: dict) -> dict:
     return cfg
 
 
+OLD_OUTPUT_DIR = BASE.parent / "outputs"
+OLD_WILDCARDS_DIR = BASE.parent / "wildcards"
+DEFAULT_WILDCARDS_DIR = USERDATA_DIR / "wildcards"
+WILDCARD_EXTS = (".txt", ".yaml", ".yml")
+
+
+def has_wildcards(d: Path) -> bool:
+    """フォルダにワイルドカードのファイル（txt / yaml）が1つでもあるか"""
+    try:
+        return d.is_dir() and any(p.suffix.lower() in WILDCARD_EXTS for p in d.rglob("*") if p.is_file())
+    except OSError:
+        return False
+
+
+def _pin_old_folders(cfg: dict) -> bool:
+    """v1.1.2 までは、保存先とワイルドカードが空欄だと PrismUI フォルダの隣（../outputs・../wildcards）を使っていた。
+    ワイルドカードの既定を userdata/wildcards に変えたので、すでに使っている人は今の場所を設定に書いて引き継ぐ。
+    ファイルは動かさない。書き換えたら True"""
+    changed = False
+    if not (cfg.get("output_dir") or "").strip():
+        cfg["output_dir"] = str(OLD_OUTPUT_DIR)
+        changed = True
+    if not (cfg.get("wildcards_dir") or "").strip() and has_wildcards(OLD_WILDCARDS_DIR):
+        cfg["wildcards_dir"] = str(OLD_WILDCARDS_DIR)
+        changed = True
+    return changed
+
+
 def _load_cfg() -> dict:
     """userdata/config.json を読み込む。無ければ config.example.json（または既定値）から自動作成する"""
     USERDATA_DIR.mkdir(parents=True, exist_ok=True)
     if CFG_PATH.is_file():
-        return _normalize_cfg(json.loads(CFG_PATH.read_text(encoding="utf-8")))
+        cfg = _normalize_cfg(json.loads(CFG_PATH.read_text(encoding="utf-8")))
+        if _pin_old_folders(cfg):
+            atomic_write_json(CFG_PATH, cfg)
+        return cfg
     base = json.loads(CFG_EXAMPLE_PATH.read_text(encoding="utf-8")) if CFG_EXAMPLE_PATH.is_file() else {}
     cfg = _normalize_cfg(base)
     atomic_write_json(CFG_PATH, cfg)
@@ -201,7 +237,7 @@ def get_profile(pid: str | None = None) -> tuple[str, dict]:
 
 
 def output_root():
-    return Path(CFG.get("output_dir") or (BASE.parent / "outputs"))
+    return Path(CFG.get("output_dir") or OLD_OUTPUT_DIR)
 
 
 def temp_root():
@@ -210,7 +246,27 @@ def temp_root():
 
 
 def wildcard_root():
-    return Path(CFG.get("wildcards_dir") or (BASE.parent / "wildcards"))
+    return Path(CFG.get("wildcards_dir") or DEFAULT_WILDCARDS_DIR)
+
+
+def wildcards_cfg_value(raw: str) -> str:
+    """設定に書くワイルドカードのフォルダ。既定（userdata/wildcards）なら空欄にして、
+    PrismUI フォルダを動かしても付いてくるようにする"""
+    s = (raw or "").strip().strip('"')
+    if not s:
+        return ""
+    try:
+        if Path(s).resolve() == DEFAULT_WILDCARDS_DIR.resolve():
+            return ""
+    except OSError:
+        pass
+    return s
+
+
+def ensure_wildcard_root():
+    """既定（userdata/wildcards）を選んだのにまだ無ければ作る。自分で指定したフォルダは作らない（打ち間違いで作らないように）"""
+    if not (CFG.get("wildcards_dir") or "").strip():
+        DEFAULT_WILDCARDS_DIR.mkdir(parents=True, exist_ok=True)
 
 
 def pstore():
