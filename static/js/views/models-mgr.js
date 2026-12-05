@@ -1,10 +1,10 @@
 import { t } from '../core/i18n.js';
 import { $, askConfirm, el, postJSON, store, toast } from '../core/dom.js';
 import { appState } from '../core/state.js';
-import { addToPrompt, civModelUrl, openDetail } from '../studio/detail.js';
+import { addToPrompt, civModelUrl, nsfwOk, openDetail } from '../studio/detail.js';
 import { browsers, loadCheckpoints, loadComponents, loadLoras, loraTags, stemOf, switchProfile, toggleLora } from '../studio/models.js';
 import { openLb } from '../studio/stage.js';
-import { cv, cvRender } from './downloads.js';
+import { cv, cvEnsureBrowse, cvRender } from './downloads.js';
 
 const KIND_SHORT = { ckpt: 'CKPT', lora: 'LoRA', vae: 'VAE', te: 'TE' };
 const KIND_FULL = { ckpt: 'Checkpoint', lora: 'LoRA', vae: 'VAE', te: 'Text Encoder' };
@@ -83,6 +83,7 @@ export function setModelsSub(sub) {
   $('dlv').hidden = mm.sub !== 'dl';
   if (mm.sub === 'dl') {
     cvRender();
+    cvEnsureBrowse();
     if (!cv.model) setTimeout(() => $('cvUrl').focus(), 0);
   } else if (!mm.loaded) {
     loadManagedModels({ silent: true });
@@ -415,6 +416,7 @@ function renderGrid() {
     const isChk = mm.checked.has(it.id);
     const card = el('div', 'mmcard' + (isSel ? ' sel' : '') + (isChk ? ' checked' : ''));
     card.dataset.id = it.id;
+    if (it.info?.nsfw) { card.dataset.nsfw = '1'; card.classList.toggle('blur', !nsfwOk()); }
     card.title = `${it.base_model || t('modelsMgr.uncategorized')} / ${it.kind_label}\n${it.root_label}/${it.name}\n${fmtBytes(it.total_size)}`;
 
     if (it.preview) {
@@ -532,7 +534,11 @@ function renderSide() {
     im.alt = '';
     im.src = thumbSrc(it);
     im.title = t('modelsMgr.clickEnlarge');
-    im.onclick = () => openLb(im.src);
+    if (it.info?.nsfw) { pv.dataset.nsfw = '1'; pv.classList.toggle('blur', !nsfwOk()); }
+    im.onclick = () => {
+      if (pv.classList.contains('blur')) { pv.classList.remove('blur'); return; }
+      openLb(im.src);
+    };
     pv.append(im);
   } else {
     pv.append(el('span', 'ph', t('modelsMgr.noPreviewImages')));

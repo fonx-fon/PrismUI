@@ -2,7 +2,7 @@
 body.mode-sozai .app, body.mode-gallery .app { display: none !important; }
 .app {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) 7px var(--rw, clamp(440px, 41%, 660px));
+  grid-template-columns: auto minmax(0, 1fr) 7px var(--rw, clamp(460px, 42%, 740px));
   min-height: 0;
 }
 
@@ -446,6 +446,7 @@ body.resizing .stage img { pointer-events: none; }
   transition: border-color .15s, box-shadow .15s;
 }
 .prompt-card:focus-within { border-color: var(--acc); box-shadow: 0 0 0 3px var(--acc-soft); }
+.prompt-card.pos { border-left: 3px solid var(--acc); }
 .prompt-card.neg { padding: 7px 12px; border-left: 3px solid var(--neg); }
 .prompt-card.neg:focus-within { border-color: var(--neg); box-shadow: 0 0 0 3px var(--neg-soft); }
 
@@ -503,11 +504,11 @@ body.resizing .stage img { pointer-events: none; }
   overflow-y: auto;
   field-sizing: content;
 }
-#pos { min-height: 154px; max-height: 46vh; }
+#pos { min-height: 112px; max-height: 46vh; }
 #negW pre, #neg { font-size: 13.5px; line-height: 1.65; }
 #neg { min-height: 54px; max-height: 22vh; caret-color: var(--neg); }
-.left.browse #pos { min-height: 82px; max-height: 20vh; }
-.left.browse #neg { min-height: 46px; max-height: 12vh; }
+.left.browse #pos { max-height: 24vh; }
+.left.browse #neg { max-height: 14vh; }
 .hlx textarea::placeholder { color: var(--mute); opacity: .65; }
 
 /* ポジティブ・ネガティブ折りたたみ */
@@ -534,11 +535,10 @@ body.resizing .stage img { pointer-events: none; }
   justify-content: flex-start;
   cursor: pointer;
 }
-.postog { color: var(--ink); letter-spacing: .04em; }
-.negtog { color: var(--neg); }
+.postog { color: var(--acc); letter-spacing: .04em; }
+.negtog { color: var(--neg); letter-spacing: .04em; }
 .postog:hover, .negtog:hover { background: transparent; border-color: transparent; }
-.postog .arr, .negtog .arr { display: inline-block; width: 12px; font-size: 10px; color: var(--mute); transition: transform .15s var(--ease); flex: none; }
-.negtog .arr { color: inherit; }
+.postog .arr, .negtog .arr { display: inline-block; width: 12px; font-size: 10px; color: inherit; transition: transform .15s var(--ease); flex: none; }
 .postog small, .negtog small {
   flex: 1;
   min-width: 0;

@@ -71,6 +71,107 @@ async def civitai_gallery(version_id: int, cursor: str | None = None):
     return {"images": [_img(i) for i in d.get("items", [])], "next": (d.get("metadata") or {}).get("nextCursor")}
 
 
+_SEARCH_TYPES = {
+    "ckpt": ["Checkpoint"],
+    "lora": ["LORA", "LoCon", "DoRA"],
+    "vae": ["VAE"],
+}
+_SEARCH_SORTS = {"Most Downloaded", "Highest Rated", "Newest"}
+_SEARCH_PERIODS = {"AllTime", "Year", "Month", "Week", "Day"}
+
+
+def _search_item(m: dict, installed: dict[int, list[str]]) -> dict:
+    versions = m.get("modelVersions") or []
+    latest = versions[0] if versions else {}
+    img = None
+    for v in versions:
+        img = next((i for i in (v.get("images") or []) if (i.get("type") or "image") == "image" and i.get("url")), None)
+        if img:
+            break
+    nsfw = bool(m.get("nsfw"))
+    kind = CIV_KIND.get(re.sub(r"[^a-z]", "", (m.get("type") or "").lower()))
+    vids = [v.get("id") for v in versions if v.get("id") is not None]
+    inst_any = any(int(vid) in installed for vid in vids)
+    inst_latest = bool(latest.get("id") is not None and int(latest["id"]) in installed)
+    return {
+        "id": m.get("id"),
+        "name": m.get("name") or "",
+        "type": m.get("type") or "",
+        "kind": kind,
+        "creator": (m.get("creator") or {}).get("username") or "",
+        "nsfw": nsfw,
+        "host": civdl.resolve_host(None, nsfw),
+        "tags": (m.get("tags") or [])[:8],
+        "stats": m.get("stats") or {},
+        "version_id": latest.get("id"),
+        "version_name": latest.get("name") or "",
+        "base_model": latest.get("baseModel") or "",
+        "published": latest.get("publishedAt") or latest.get("createdAt"),
+        "thumb": _civ_thumb(img["url"], 450) if img else None,
+        "thumb_nsfw": (img.get("nsfwLevel") or 0) if img else (16 if nsfw else 0),
+        "installed": inst_any,
+        "installed_latest": inst_latest,
+    }
+
+
+@router.get("/api/civitai/search")
+async def civitai_search(
+    q: str = "",
+    tag: str = "",
+    username: str = "",
+    kind: str = "",
+    base_model: str = "",
+    sort: str = "Most Downloaded",
+    period: str = "Week",
+    nsfw: bool = False,
+    cursor: str | None = None,
+    page: int | None = None,
+    limit: int = 24,
+):
+    """Civitai のモデル一覧・検索"""
+    has_query = bool(q.strip())
+    params: dict = {
+        "limit": max(1, min(limit, 50)),
+        "sort": sort if sort in _SEARCH_SORTS else "Most Downloaded",
+        # Civitai API は query と period (Week 等) を併用すると後フィルタで極端に減るため、キーワード検索時は全期間固定にする
+        "period": "AllTime" if has_query else (period if period in _SEARCH_PERIODS else "Week"),
+        "nsfw": "true" if nsfw else "false",
+    }
+    if has_query:
+        params["query"] = q.strip()
+    if tag.strip():
+        params["tag"] = tag.strip()
+    if username.strip():
+        params["username"] = username.strip()
+    if kind in _SEARCH_TYPES:
+        params["types"] = _SEARCH_TYPES[kind]
+    if base_model.strip():
+        params["baseModels"] = base_model.strip()
+    if cursor:
+        params["cursor"] = cursor
+    elif page and page > 1:
+        params["page"] = page
+
+    d = await civ_fetch("models", params)
+    installed = await run_in_threadpool(_installed_versions)
+    items = [_search_item(m, installed) for m in d.get("items") or []]
+    meta = d.get("metadata") or {}
+    next_cursor = meta.get("nextCursor") or None
+    next_page = None
+    if not next_cursor:
+        np_url = meta.get("nextPage") or ""
+        m_page = re.search(r"[?&]page=(\d+)", np_url)
+        if m_page:
+            next_page = int(m_page.group(1))
+        elif meta.get("currentPage") and meta.get("totalPages") and meta["currentPage"] < meta["totalPages"]:
+            next_page = int(meta["currentPage"]) + 1
+    return {
+        "items": items,
+        "next_cursor": next_cursor,
+        "next_page": next_page,
+    }
+
+
 # ---------- Civitai からのダウンロード ----------
 # Civitai の type → プロファイルのどのフォルダに入れるか
 CIV_KIND = {"checkpoint": "ckpt", "lora": "lora", "locon": "lora", "dora": "lora", "lycoris": "lora", "vae": "vae"}

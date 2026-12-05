@@ -43,7 +43,7 @@ export async function openDetail(kind, it){
   $('dRec').onclick = () => {
     const vid = (det.info || info0).version_id;
     $('det').close();
-    openPpSave($('ckRec').hidden ? $('ckpt') : $('ckRec'), {model: vid ? {name: it.name, version_id: vid} : {name: it.name}});
+    openPpSave($('ppSave'), {model: vid ? {name: it.name, version_id: vid} : {name: it.name}});
   };
   $('dLeft').replaceChildren(el('div', 'hint', t('common.loading')));
   $('dGal').innerHTML = '';
@@ -54,7 +54,11 @@ export async function openDetail(kind, it){
   det.info = d.info || info0;
   setDLink(det.info);
   const L = $('dLeft'); L.innerHTML = '';
-  if(it.preview){ const im = el('img', 'pv'); im.src = `/api/thumb/${kind}/` + it.preview.split('/').map(encodeURIComponent).join('/') + '?profile=' + encodeURIComponent(appState.curProfile); L.append(im); }
+  if(it.preview){
+    const im = el('img', 'pv'); im.src = `/api/thumb/${kind}/` + it.preview.split('/').map(encodeURIComponent).join('/') + '?profile=' + encodeURIComponent(appState.curProfile);
+    if(det.info?.nsfw){ im.dataset.nsfw = '1'; im.classList.toggle('blur', !nsfwOk()); im.onclick = () => { if(im.classList.contains('blur')) im.classList.remove('blur'); }; }
+    L.append(im);
+  }
   const tw = det.info.trained_words || [];
   if(tw.length){ const all = el('button', 'ghost', t('studio.detail.addAll')); all.type = 'button'; all.onclick = () => addToPrompt(tw.join(', '));
     L.append(section(t('studio.detail.triggerWords'), tagList(tw), all)); }
@@ -77,7 +81,8 @@ export async function openDetail(kind, it){
 export const nsfwOk = () => store.get('civNsfw', false);
 export function applyNsfw(){
   for(const g of $('dGal').querySelectorAll('.gi')) g.classList.toggle('blur', !nsfwOk() && g.dataset.adult === '1');
-  if(typeof cv !== 'undefined' && cv.model) cvRender();
+  for(const e of document.querySelectorAll('[data-nsfw="1"]')) e.classList.toggle('blur', !nsfwOk());
+  if(typeof cv !== 'undefined') cvRender();
 }
 export const isAdult = n => typeof n === 'number' ? n >= 4 : /mature|x/i.test(String(n || ''));
 const civThumb = u => (u || '').replace(/\/(width=\d+|original=true)\//, '/width=400/');

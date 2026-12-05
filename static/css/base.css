@@ -124,6 +124,9 @@ textarea, input, select {
   transition: border-color .15s, box-shadow .15s, background .15s;
 }
 input, select { padding: 6px 10px; min-height: 35px; }
+input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
+input[type="number"]::-webkit-outer-spin-button,
+input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 select { cursor: pointer; }
 textarea:hover, input:hover, select:hover { border-color: var(--line-strong); }
 textarea:focus, input:focus, select:focus {

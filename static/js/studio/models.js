@@ -5,7 +5,7 @@ import { DEF, FIELDS, GEN_KEYS, appState } from '../core/state.js';
 import { openToken } from '../prompt/assist.js';
 import { DICT_TOKEN, WILD_TOKEN, maskComments, syncPromptHl } from '../prompt/highlight.js';
 import { dictNames, sz, wildExists } from '../prompt/sozai-core.js';
-import { openDetail } from './detail.js';
+import { nsfwOk, openDetail } from './detail.js';
 import { applyForm, ensureOpt, save, updCanvasUI } from './form.js';
 import { loadUpscalers, syncHiresOptionLists } from './hires.js';
 import { onModelPicked, updPpUI } from './param-presets.js';
@@ -57,6 +57,7 @@ function makeBrowser(kind, opts){
     if(!hit.length){ cards.innerHTML = `<div class="none">${items.length ? t('studio.models.noMatches') : opts.empty}</div>`; return; }
     for(const it of hit){
       const c = document.createElement('div'); c.className = 'card' + (opts.bad?.(it) ? ' bad' : ''); c.dataset.name = it.name; c.title = it.name;
+      if(it.info?.nsfw){ c.dataset.nsfw = '1'; c.classList.toggle('blur', !nsfwOk()); }
       if(it.preview){ const im = document.createElement('img'); im.loading = 'lazy'; im.alt = '';
         im.src = `/api/thumb/${kind}/` + it.preview.split('/').map(encodeURIComponent).join('/') + '?profile=' + encodeURIComponent(appState.curProfile); im.onerror = () => im.remove(); c.append(im); }
       else { const ph = document.createElement('div'); ph.className = 'ph'; ph.textContent = stemOf(it.name).slice(0, 2).toUpperCase(); c.append(ph); }

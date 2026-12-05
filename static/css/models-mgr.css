@@ -434,6 +434,7 @@ body.mode-models .ckpt-bar, body.mode-models .seg-group { display: none; }
   object-fit: cover;
   display: block;
 }
+.mmcard.blur img { filter: blur(18px); transform: scale(1.12); }
 .mmcard .ph {
   position: absolute;
   inset: 0;
@@ -589,6 +590,7 @@ body.mode-models .ckpt-bar, body.mode-models .seg-group { display: none; }
   display: block;
   cursor: zoom-in;
 }
+.mmr-pv.blur img { filter: blur(20px); transform: scale(1.06); cursor: pointer; }
 .mmr-pv .ph {
   color: var(--hud-mute);
   font-size: 12px;

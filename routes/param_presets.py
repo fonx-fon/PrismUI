@@ -1,9 +1,7 @@
-"""パラメータプリセット（サンプラー・スケジューラー・ステップ・CFG・画像サイズ）
+"""パラメータプリセット（モデル・サンプラー・スケジューラー・ステップ・CFG・画像サイズ）
 
 - プロファイルごとに持つ（SDXL と Anima では合う値がまったく違うため）
 - 保存する項目は選べる。呼び出したときは保存した項目だけを上書きする
-- 対象モデル（チェックポイント）を任意で付けられる。付けたものは「そのモデルの推奨設定」として扱う
-  モデルは Civitai のバージョン ID（あれば）とファイル名の両方で覚え、画面側で ID → ファイル名の順に照合する
 """
 import json
 
@@ -18,7 +16,7 @@ router = APIRouter()
 
 PATH = USERDATA_DIR / "param_presets.json"
 # 画面の入力欄の id と型
-VALUE_KEYS = {"sampler": str, "scheduler": str, "steps": int, "cfg": float, "w": int, "h": int}
+VALUE_KEYS = {"ckpt": str, "sampler": str, "scheduler": str, "steps": int, "cfg": float, "w": int, "h": int}
 
 
 def load_items() -> list[dict]:

@@ -265,10 +265,10 @@ export function initHires() {
   fillUpscalerSelect($('hrUpscaler'), hiresState.upscaler);
   fillUpscalerSelect($('upUpscaler'), hiresState.upUpscaler);
 
-  // Hires.fix ヘッダー（チェック ON 時は自動で開く）
+  // Hires.fix ヘッダー（チェック ON で自動展開、OFF で自動折りたたみ）
   $('hrEnabled').onchange = e => {
     hiresState.enabled = e.target.checked;
-    if (hiresState.enabled) hiresState.open = true;
+    hiresState.open = hiresState.enabled;
     saveHires();
     syncHiresUI();
     modeChangeNotify();

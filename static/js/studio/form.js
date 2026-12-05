@@ -80,7 +80,8 @@ function stepInput(inp, dir, step){
   const cur = parseFloat(inp.value);
   const next = Math.max(min, Math.min(max, (isNaN(cur) ? (isFinite(min) ? min : 0) : cur) + dir * step));
   inp.value = Math.round(next * 100) / 100;
-  updCanvasUI(); save();
+  inp.dispatchEvent(new Event('input', {bubbles: true}));
+  if(FIELDS.includes(inp.id)){ updCanvasUI(); save(); }
 }
 
 export function initForm() {

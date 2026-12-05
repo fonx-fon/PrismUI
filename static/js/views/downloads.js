@@ -1,5 +1,5 @@
 import { t } from '../core/i18n.js';
-import { $, askConfirm, el, toast } from '../core/dom.js';
+import { $, askConfirm, el, store, toast } from '../core/dom.js';
 import { appState } from '../core/state.js';
 import { addToPrompt, civModelUrl, isAdult, nsfwOk } from '../studio/detail.js';
 import { loadCheckpoints, loadComponents, loadLoras } from '../studio/models.js';
@@ -9,15 +9,35 @@ import { setMode } from './sozai.js';
 // ---------- ダウンロード（Civitai） ----------
 export const cv = {model: null, vid: null, img: 0, fileId: null, profile: null, sub: '', name: '', armed: false, busy: false};
 export const dl = {tasks: []};
+const cvSearch = {
+  items: [],
+  nextCursor: null,
+  nextPage: null,
+  loading: false,
+  loaded: false,
+  q: '',
+  tag: '',
+  username: '',
+  kind: store.get('cv:kind', ''),
+  base: store.get('cv:base', ''),
+  sort: store.get('cv:sort', 'Most Downloaded'),
+  period: store.get('cv:period', 'Week'),
+  nsfw: store.get('cv:nsfw', false),
+  reqId: 0,
+  scrollTop: 0,
+};
 const fmtBytes = b => !b ? '0 B' : b >= 1e9 ? (b / 1e9).toFixed(2) + ' GB' : b >= 1e6 ? (b / 1e6).toFixed(b >= 1e8 ? 0 : 1) + ' MB' : (b / 1e3).toFixed(0) + ' KB';
+const fmtCount = n => n == null ? '' : n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'k' : String(n);
 const fmtDate = s => { const d = new Date(s || ''); return isNaN(d) ? '—' : d.toLocaleDateString('ja-JP', {year:'numeric', month:'2-digit', day:'2-digit'}); };
 const cvVer = () => cv.model?.versions.find(v => v.id === cv.vid) || cv.model?.versions[0];
 const cvImgs = () => (cvVer()?.images || []).filter(i => i.type === 'image');
 const fileLbl = f => [f.format, f.size, f.fp].filter(Boolean).join(' · ') || (f.type || t('downloads.file'));
+const isDirectRef = s => /^\d+$/.test(s) || /(?:^|\/\/)(?:www\.)?civitai\.(com|red|green)\//i.test(s);
 
 // 保存先の推測はハブ側（organize.py）。プロファイルごとの案が届く
 const cvDest = (v, pid) => v?.dest?.by_profile?.[pid];
 const KIND_LBL = {ckpt: t('downloads.checkpoints'), lora: 'LoRA', vae: 'VAE', te: 'Text Encoder'};
+const KIND_SHORT = {ckpt: 'CKPT', lora: 'LoRA', vae: 'VAE'};
 // ファイルごとの入れ先（同梱の VAE・Text Encoder はそれぞれのフォルダへ。フォルダの推測はモデル本体・LoRA だけ）
 const cvKind = f => f?.kind || cv.model?.kind;
 const cvSubFor = (v, f, pid) => ['ckpt', 'lora'].includes(cvKind(f)) ? (cvDest(v, pid)?.subdir || '') : '';
@@ -28,10 +48,138 @@ function cvPick(vid){
   cv.profile = v?.dest?.default || cv.model.profiles[0]?.id || 'sdxl';
   cvSetFile(v, f);
 }
+function updGoBtn(){
+  const btn = $('cvGo'); if(!btn) return;
+  if(cv.busy){ btn.disabled = true; btn.textContent = t('downloads.fetching'); return; }
+  if(cvSearch.loading && !cv.model){ btn.disabled = true; btn.textContent = t('downloads.searching'); return; }
+  btn.disabled = false;
+  const val = ($('cvUrl')?.value || '').trim();
+  btn.textContent = val && isDirectRef(val) ? t('downloads.fetch') : t('downloads.search');
+}
+function renderChips(){
+  const box = $('cvChips'); if(!box) return;
+  box.innerHTML = '';
+  const addChip = (label, onClear) => {
+    const c = el('span', 'cvchip');
+    c.append(el('span', null, label));
+    const x = el('button', null, '×'); x.type = 'button'; x.title = t('downloads.clearFilter');
+    x.onclick = onClear;
+    c.append(x); box.append(c);
+  };
+  if(cvSearch.username){
+    addChip(t('downloads.filterByCreator', {name: cvSearch.username}), () => {
+      cvSearch.username = ''; cvRunSearch(true);
+    });
+  }
+  if(cvSearch.tag){
+    addChip(t('downloads.filterByTag', {tag: cvSearch.tag}), () => {
+      cvSearch.tag = ''; cvRunSearch(true);
+    });
+  }
+}
+export function cvEnsureBrowse(){
+  if(!cv.model && !cvSearch.loaded && !cvSearch.loading) cvRunSearch(true);
+}
+function cvBackToList(){
+  cv.model = null;
+  $('cvErr').hidden = true;
+  $('cvUrl').value = cvSearch.q;
+  cvRender();
+  if(!cvSearch.loaded) cvRunSearch(true);
+  else {
+    const cvm = $('dlv')?.querySelector('.cvm');
+    if(cvm) cvm.scrollTop = cvSearch.scrollTop || 0;
+  }
+}
+function cvSearchByCreator(name){
+  if(!name) return;
+  cv.model = null;
+  cvSearch.q = '';
+  cvSearch.tag = '';
+  cvSearch.username = name;
+  $('cvUrl').value = '';
+  cvRunSearch(true);
+}
+function cvSearchByTag(tag){
+  if(!tag) return;
+  cv.model = null;
+  cvSearch.q = '';
+  cvSearch.username = '';
+  cvSearch.tag = tag;
+  $('cvUrl').value = '';
+  cvRunSearch(true);
+}
+async function cvRunSearch(reset = true){
+  const reqId = ++cvSearch.reqId;
+  cvSearch.loading = true;
+  if(reset){
+    cvSearch.items = [];
+    cvSearch.nextCursor = null;
+    cvSearch.nextPage = null;
+    cvSearch.scrollTop = 0;
+  }
+  $('cvErr').hidden = true;
+  updGoBtn();
+  renderChips();
+  if(reset) cvRender();
+  const qs = new URLSearchParams({
+    sort: cvSearch.sort,
+    period: cvSearch.period,
+    nsfw: String(!!cvSearch.nsfw),
+    limit: '24',
+  });
+  if(cvSearch.q) qs.set('q', cvSearch.q);
+  if(cvSearch.tag) qs.set('tag', cvSearch.tag);
+  if(cvSearch.username) qs.set('username', cvSearch.username);
+  if(cvSearch.kind) qs.set('kind', cvSearch.kind);
+  if(cvSearch.base) qs.set('base_model', cvSearch.base);
+  if(!reset){
+    if(cvSearch.nextCursor) qs.set('cursor', cvSearch.nextCursor);
+    else if(cvSearch.nextPage) qs.set('page', String(cvSearch.nextPage));
+  }
+  try{
+    const r = await fetch('/api/civitai/search?' + qs.toString());
+    const j = await r.json();
+    if(reqId !== cvSearch.reqId) return;
+    if(!r.ok) throw new Error(j.detail || r.statusText);
+    const got = j.items || [];
+    if(reset) cvSearch.items = got;
+    else {
+      const seen = new Set(cvSearch.items.map(x => x.id));
+      for(const it of got) if(!seen.has(it.id)) cvSearch.items.push(it);
+    }
+    cvSearch.nextCursor = j.next_cursor || null;
+    cvSearch.nextPage = j.next_page || null;
+    cvSearch.loaded = true;
+  }catch(e){
+    if(reqId !== cvSearch.reqId) return;
+    $('cvErr').textContent = e.message; $('cvErr').hidden = false;
+  }finally{
+    if(reqId === cvSearch.reqId){
+      cvSearch.loading = false;
+      updGoBtn();
+      cvRender();
+    }
+  }
+}
+function cvSubmitInput(){
+  const val = ($('cvUrl').value || '').trim();
+  if(val && isDirectRef(val)){
+    cvFetch(val);
+    return;
+  }
+  cv.model = null;
+  cvSearch.q = val;
+  cvRunSearch(true);
+}
 async function cvFetch(ref){
   const fromArg = ref !== undefined;
   ref = (ref ?? $('cvUrl').value).trim(); if(!ref || cv.busy) return;
-  cv.busy = true; $('cvGo').disabled = true; $('cvGo').textContent = t('downloads.fetching'); $('cvErr').hidden = true;
+  if(!cv.model){
+    const cvm = $('dlv')?.querySelector('.cvm');
+    if(cvm) cvSearch.scrollTop = cvm.scrollTop;
+  }
+  cv.busy = true; updGoBtn(); $('cvErr').hidden = true;
   try{
     const r = await fetch('/api/civitai/model?ref=' + encodeURIComponent(ref)); const j = await r.json();
     if(!r.ok) throw new Error(j.detail || r.statusText);
@@ -41,15 +189,85 @@ async function cvFetch(ref){
     const isModelUrl = /^(?:https?:\/\/)?(?:www\.)?civitai\.(com|red|green)\/models\/\d+/i.test(ref);
     if(fromArg || !isModelUrl) $('cvUrl').value = civModelUrl(j.id, hasVid ? j.version_id : null, j.host, j.nsfw);
     cvPick(vid);
+    const cvm = $('dlv')?.querySelector('.cvm');
+    if(cvm) cvm.scrollTop = 0;
   }catch(e){ $('cvErr').textContent = e.message; $('cvErr').hidden = false; }
-  finally{ cv.busy = false; $('cvGo').disabled = false; $('cvGo').textContent = t('downloads.fetch'); cvRender(); }
+  finally{ cv.busy = false; updGoBtn(); cvRender(); }
+}
+function renderBrowse(B){
+  if(cvSearch.loading && !cvSearch.items.length){
+    const e = el('div', 'cvempty', t('downloads.searching'));
+    B.append(e);
+    return;
+  }
+  if(!cvSearch.items.length){
+    const e = el('div', 'cvempty');
+    e.innerHTML = '<div class="icon"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg></div>';
+    e.append(el('div', null, cvSearch.loaded ? t('downloads.noResults') : t('downloads.searchOrUrlPlaceholder')));
+    B.append(e);
+    return;
+  }
+  const grid = el('div', 'cvlist');
+  for(const it of cvSearch.items){
+    const card = el('article', 'cvitem');
+    card.onclick = () => cvFetch(String(it.id));
+    const th = el('div', 'cvitem-th');
+    if(it.thumb){
+      const im = el('img'); im.loading = 'lazy'; im.alt = ''; im.src = it.thumb;
+      th.classList.toggle('blur', !nsfwOk() && (isAdult(it.thumb_nsfw) || it.nsfw));
+      th.append(im);
+    } else {
+      th.append(el('span', 'ph', t('downloads.noPreviewImages')));
+    }
+    const top = el('div', 'cvitem-top');
+    const badges = el('div', 'cvitem-badges');
+    if(it.type) badges.append(el('span', 'cvitem-badge ' + (it.kind || ''), KIND_SHORT[it.kind] || it.type));
+    if(it.base_model) badges.append(el('span', 'cvitem-badge', it.base_model));
+    top.append(badges);
+    if(it.installed) top.append(el('span', 'cvitem-inst', '✓ ' + t('downloads.installedBadge')));
+    th.append(top);
+    card.append(th);
+
+    const body = el('div', 'cvitem-body');
+    const nm = el('div', 'cvitem-name', it.name); nm.title = it.name;
+    body.append(nm);
+    const meta = el('div', 'cvitem-meta');
+    if(it.creator){
+      const cr = el('button', 'cvlink', it.creator);
+      cr.type = 'button'; cr.title = t('downloads.searchByCreator');
+      cr.onclick = ev => { ev.stopPropagation(); cvSearchByCreator(it.creator); };
+      meta.append(cr);
+    }
+    const stats = el('span', 'num');
+    if(it.stats?.downloadCount != null) stats.append(`↓${fmtCount(it.stats.downloadCount)}`);
+    if(it.stats?.thumbsUpCount != null) stats.append(` 👍${fmtCount(it.stats.thumbsUpCount)}`);
+    meta.append(stats);
+    body.append(meta);
+    card.append(body);
+    grid.append(card);
+  }
+  B.append(grid);
+
+  if(cvSearch.nextCursor || cvSearch.nextPage){
+    const more = el('button', 'ghost cvmore', cvSearch.loading ? t('downloads.loadingMore') : t('downloads.loadMore'));
+    more.type = 'button';
+    more.disabled = cvSearch.loading;
+    more.onclick = () => cvRunSearch(false);
+    B.append(more);
+  }
 }
 export function cvRender(){
-  const B = $('cvBody'); B.innerHTML = ''; $('cvClear').hidden = !cv.model;
-  if(!cv.model){
-    const e = el('div', 'cvempty');
-    e.innerHTML = '<div class="icon"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg></div>';
-    B.append(e); return;
+  const B = $('cvBody'); B.innerHTML = '';
+  const hasModel = !!cv.model;
+  $('cvBack').hidden = !hasModel;
+  $('cvFilters').hidden = hasModel;
+  $('cvClear').hidden = hasModel || !($('cvUrl').value.trim() || cvSearch.q);
+  $('cvPeriod').disabled = !!cvSearch.q;
+  updGoBtn();
+  renderChips();
+  if(!hasModel){
+    renderBrowse(B);
+    return;
   }
   const m = cv.model, v = cvVer();
   // 見出し
@@ -57,10 +275,24 @@ export function cvRender(){
   ht.append(el('h2', null, m.name));
   const sub = el('div', 'sub');
   sub.append(el('span', 'tbadge2 ' + (m.kind || 'none'), m.type || '?'));
-  if(m.creator) sub.append(el('span', null, 'by ' + m.creator));
+  if(m.creator){
+    const cr = el('button', 'cvlink', 'by ' + m.creator);
+    cr.type = 'button'; cr.title = t('downloads.searchByCreator');
+    cr.onclick = () => cvSearchByCreator(m.creator);
+    sub.append(cr);
+  }
   if(m.stats?.downloadCount != null) sub.append(el('span', 'num', `↓ ${m.stats.downloadCount.toLocaleString()}`));
   if(m.stats?.thumbsUpCount != null) sub.append(el('span', 'num', `👍 ${m.stats.thumbsUpCount.toLocaleString()}`));
-  if(m.tags?.length) sub.append(el('span', null, m.tags.slice(0, 6).join(', ')));
+  if(m.tags?.length){
+    const tg = el('div', 'cvtags');
+    for(const tag of m.tags.slice(0, 10)){
+      const tb = el('button', 'cvtag', '#' + tag);
+      tb.type = 'button'; tb.title = t('downloads.searchByTag');
+      tb.onclick = () => cvSearchByTag(tag);
+      tg.append(tb);
+    }
+    sub.append(tg);
+  }
   ht.append(sub);
   const act = el('div', 'act'); const a = el('a'); a.target = '_blank'; a.rel = 'noopener'; a.href = civModelUrl(m.id, v?.id, m.host, m.nsfw);
   const ab = el('button', null, t('downloads.openCivitai')); ab.type = 'button'; a.append(ab); act.append(a);
@@ -203,7 +435,12 @@ export function dlUpdate(tx){
 }
 function dlFinished(tx){
   toast(t('downloads.downloaded') + tx.name, 3500);
-  if(cv.model && tx.version_id){ (cv.model.installed[tx.version_id] ||= []).push(tx.name); if(!$('dlv').hidden) cvRender(); }
+  if(tx.model_id){
+    const hit = cvSearch.items.find(x => x.id === tx.model_id);
+    if(hit) hit.installed = true;
+  }
+  if(cv.model && tx.version_id){ (cv.model.installed[tx.version_id] ||= []).push(tx.name); }
+  if(!$('dlv').hidden) cvRender();
   if(tx.profile === appState.curProfile){ if(tx.kind === 'ckpt') loadCheckpoints(); else if(tx.kind === 'lora') loadLoras(); else loadComponents(); }
   window.dispatchEvent(new CustomEvent('hub:models-changed', { detail: tx }));
 }
@@ -218,7 +455,9 @@ export function dlRender(){
   for(const tx of dl.tasks){
     const [stTxt, stCls] = DL_ST[tx.status] || [tx.status, ''];
     const row = el('div', 'dli' + (tx.status === 'downloading' ? ' run' : tx.status === 'completed' ? ' done' : stCls === 'ng' ? ' fail' : '') + (tx.status === 'verifying' ? ' verifying' : ''));
-    const th = el('img', 'th'); th.alt = ''; if(tx.preview){ th.src = tx.preview.replace(/\/width=\d+\//, '/width=120/'); th.loading = 'lazy'; } row.append(th);
+    const th = el('img', 'th'); th.alt = ''; if(tx.preview){ th.src = tx.preview.replace(/\/width=\d+\//, '/width=120/'); th.loading = 'lazy'; }
+    if(tx.nsfw){ th.dataset.nsfw = '1'; th.classList.toggle('blur', !nsfwOk()); }
+    row.append(th);
     const body = el('div');
     const top = el('div', 't'); const nm = el('b', null, tx.model_name || tx.name); nm.title = t('downloads.openModel'); nm.onclick = () => { setMode('dl'); cvFetch(civModelUrl(tx.model_id, tx.version_id, tx.host, tx.nsfw)); };
     top.append(nm);
@@ -241,10 +480,34 @@ export function dlRender(){
 }
 
 export function initDownloads() {
-  $('cvGo').onclick = () => cvFetch();
-  $('cvUrl').addEventListener('keydown', e => { if(e.key === 'Enter'){ e.preventDefault(); cvFetch(); } });
+  $('cvKind').value = cvSearch.kind;
+  $('cvBase').value = cvSearch.base;
+  $('cvSort').value = cvSearch.sort;
+  $('cvPeriod').value = cvSearch.period;
+  $('cvNsfw').checked = !!cvSearch.nsfw;
+
+  $('cvGo').onclick = () => cvSubmitInput();
+  $('cvBack').onclick = () => cvBackToList();
+  $('cvUrl').addEventListener('input', () => {
+    updGoBtn();
+    $('cvClear').hidden = !!cv.model || !($('cvUrl').value.trim() || cvSearch.q);
+  });
+  $('cvUrl').addEventListener('keydown', e => { if(e.key === 'Enter'){ e.preventDefault(); cvSubmitInput(); } });
   $('cvUrl').addEventListener('paste', () => setTimeout(() => { if(/civitai\.(com|red|green)\/models\/\d+/i.test($('cvUrl').value)) cvFetch(); }, 0));
-  $('cvClear').onclick = () => { cv.model = null; $('cvUrl').value = ''; $('cvErr').hidden = true; cvRender(); $('cvUrl').focus(); };
+  $('cvClear').onclick = () => {
+    cv.model = null;
+    cvSearch.q = '';
+    $('cvUrl').value = '';
+    $('cvErr').hidden = true;
+    cvRunSearch(true);
+    $('cvUrl').focus();
+  };
+  $('cvKind').onchange = () => { cvSearch.kind = $('cvKind').value; store.set('cv:kind', cvSearch.kind); cvRunSearch(true); };
+  $('cvBase').onchange = () => { cvSearch.base = $('cvBase').value; store.set('cv:base', cvSearch.base); cvRunSearch(true); };
+  $('cvSort').onchange = () => { cvSearch.sort = $('cvSort').value; store.set('cv:sort', cvSearch.sort); cvRunSearch(true); };
+  $('cvPeriod').onchange = () => { cvSearch.period = $('cvPeriod').value; store.set('cv:period', cvSearch.period); cvRunSearch(true); };
+  $('cvNsfw').onchange = () => { cvSearch.nsfw = $('cvNsfw').checked; store.set('cv:nsfw', cvSearch.nsfw); cvRunSearch(true); };
+  $('cvRefresh').onclick = () => cvRunSearch(true);
   $('cvqClear').onclick = () => fetch('/api/downloads/clear', {method: 'POST'});
   fetch('/api/downloads').then(r => r.json()).then(j => { dl.tasks = j.tasks || []; dlRender(); }).catch(() => {});
 }
