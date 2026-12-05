@@ -1,6 +1,6 @@
 [project]
 name = "prismui"
-version = "1.1.1"
+version = "1.1.2"
 description = "ComfyUI / Forge Neo と Ollama をまとめて扱う画像生成 UI"
 license = "AGPL-3.0-only"
 requires-python = ">=3.11"
