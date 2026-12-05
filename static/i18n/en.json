@@ -1719,7 +1719,8 @@
       "wheel": "Wheel",
       "spaceDrag": "Space/Ctrl+Drag",
       "middleDrag": "Middle drag",
-      "holdH": "H (hold)"
+      "holdH": "H (hold)",
+      "ctrlClick": "Ctrl+Click"
     },
     "d": {
       "generate": "Generate",
@@ -1734,7 +1735,7 @@
       "weightFine": "Alternate step (tag ±0.05, LoRA ±0.1)",
       "lineComment": "Toggle line comment",
       "blockComment": "Toggle comment on the selection",
-      "openToken": "Open info for the tag or LoRA at the cursor",
+      "openToken": "Open the $dictionary, __wildcard__ or LoRA at the cursor",
       "maskDraw": "Draw mask",
       "maskErase": "Erase mask",
       "maskBrush": "Brush tool",

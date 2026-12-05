@@ -21,7 +21,7 @@ const SECTIONS = [
     [['Ctrl+Shift+↑', 'Ctrl+Shift+↓'], 'weightFine'],
     [['Ctrl+/'], 'lineComment'],
     [['Ctrl+Shift+/'], 'blockComment'],
-    [['F12'], 'openToken'],
+    [['F12', '@keys.k.ctrlClick'], 'openToken'],
   ]},
   {id: 'mask', rows: [
     [['@keys.k.leftDrag'], 'maskDraw'],

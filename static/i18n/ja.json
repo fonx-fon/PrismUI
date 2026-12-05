@@ -1719,7 +1719,8 @@
       "wheel": "ホイール",
       "spaceDrag": "Space/Ctrl+ドラッグ",
       "middleDrag": "中ボタンドラッグ",
-      "holdH": "H（押している間）"
+      "holdH": "H（押している間）",
+      "ctrlClick": "Ctrl+クリック"
     },
     "d": {
       "generate": "生成",
@@ -1734,7 +1735,7 @@
       "weightFine": "刻みを変えて上げる・下げる（タグ ±0.05 / LoRA ±0.1）",
       "lineComment": "行をコメントにする・戻す",
       "blockComment": "選択範囲をコメントにする・戻す",
-      "openToken": "カーソル位置のタグ・LoRA の情報を開く",
+      "openToken": "カーソル位置の $辞書・__ワイルドカード__・LoRA を開く",
       "maskDraw": "マスクを描く",
       "maskErase": "マスクを消す",
       "maskBrush": "ブラシに切り替え",

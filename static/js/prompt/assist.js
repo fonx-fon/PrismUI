@@ -4,7 +4,9 @@ import { dictItems, wildItems } from '../core/menus.js';
 import { appState } from '../core/state.js';
 import { DICT_TOKEN, DNAME, WILD_TOKEN, isCursorInComment, maskComments, replaceRange } from './highlight.js';
 import { displayName, fmtCount, formatTag, hasJp, hideAlias, loadTagIndex, removeAlias, searchJp, searchTags, segments, tagIndexOff, tagIndexReady, tagKey, tagKeysIn } from './tagindex.js';
-import { dictNames, globRe, sz, wildExists, wildNames } from './sozai-core.js';
+import { dictNames, globRe, loraByStem, sz, wildExists, wildNames } from './sozai-core.js';
+import { openDetail } from '../studio/detail.js';
+import { LORA_RE } from '../studio/models.js';
 import { openSozai, setMode, trySelect } from '../views/sozai.js';
 
 export async function tryExpand(){
@@ -281,10 +283,27 @@ async function showTokHint(ta, h){
   const a = el('a', null, ex ? t('prompt.assist.open') : t('prompt.assist.doesnTExistCreate')); a.onmousedown = e => { e.preventDefault(); openToken(tk); }; a.title = t('prompt.assist.ctrlClickF12AlsoOpens');
   h.append(a); if(peek) h.append(el('span', 'pk', '　' + peek)); h.hidden = false;
 }
+// カーソル位置の <lora:…> の LoRA（一覧にあるもの）
+function loraAt(ta){
+  const pos = ta.selectionStart;
+  for(const m of ta.value.matchAll(LORA_RE)){
+    if(pos >= m.index && pos <= m.index + m[0].length) return loraByStem(m[1].split(/[\\/]/).pop());
+  }
+  return null;
+}
+// $辞書・__ワイルドカード__ はプロンプト管理で、LoRA は詳細を開く。開けたら true
+function openAtCursor(ta){
+  const tk = tokenAt(ta);
+  if(tk){ openToken(tk); return true; }
+  const lo = loraAt(ta);
+  if(lo){ openDetail('lora', lo); return true; }
+  return false;
+}
 export function attachTokenNav(ta, h){
-  ta.addEventListener('click', e => { if(e.ctrlKey || e.metaKey){ const tk = tokenAt(ta); if(tk){ e.preventDefault(); openToken(tk); return; } } showTokHint(ta, h); });
+  ta.addEventListener('click', e => { if((e.ctrlKey || e.metaKey) && openAtCursor(ta)){ e.preventDefault(); return; } showTokHint(ta, h); });
   ta.addEventListener('keyup', e => { if(!['Control', 'Meta', 'Shift'].includes(e.key)) showTokHint(ta, h); });
-  ta.addEventListener('keydown', e => { if(e.key === 'F12'){ const tk = tokenAt(ta); if(tk){ e.preventDefault(); openToken(tk); } } });
+  // 開けるものがない場所の F12 はブラウザに任せる（開発者ツール）
+  ta.addEventListener('keydown', e => { if(e.key === 'F12' && openAtCursor(ta)) e.preventDefault(); });
   ta.addEventListener('blur', () => setTimeout(() => { if(h && document.activeElement !== ta) h.hidden = true; }, 200));
 }
 
