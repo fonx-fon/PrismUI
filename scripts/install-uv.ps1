@@ -54,7 +54,10 @@ try {
     Invoke-WebRequest -Uri $url -OutFile $zip -UseBasicParsing
 
     if (Test-Path $work) { Remove-Item -Recurse -Force $work }
-    Expand-Archive -Path $zip -DestinationPath $work -Force
+    # Expand-Archive は使わない：PowerShell 7 から start.bat を開くと、7 の Archive モジュールが読み込まれて
+    # Windows PowerShell 5.1 では動かない（ExtractToDirectory の引数が合わない）。.NET の展開なら両方で動く
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [IO.Compression.ZipFile]::ExtractToDirectory($zip, $work)
     # zip の中がフォルダに入っていても直下に集める
     $exe = Get-ChildItem -Path $work -Recurse -Filter 'uv.exe' | Select-Object -First 1
     if (-not $exe) { throw 'uv.exe not found in the archive' }
