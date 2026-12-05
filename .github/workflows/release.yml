@@ -1,4 +1,5 @@
-# v* のタグを push すると、配布用の zip を作ってリリースを作る
+# v* のタグを push すると、配布用の zip から起動できるか確かめてから、zip とリリースを作る
+# - Actions の画面から手動で動かしたときは、起動の確認だけをする（リリースは作らない）
 # - zip は git archive で作るので、中身はそのタグでリポジトリに入っているファイルだけ（.gitattributes の export-ignore は除く）
 # - 展開すると PrismUI フォルダが1つできる
 # - タグと pyproject.toml の version が違っていたら止める
@@ -7,12 +8,25 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
+  # まっさらな Windows で、zip を展開 → start.bat（uv を入れる）→ サーバーが立ち上がるまで
+  smoke:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start from the zip
+        shell: pwsh
+        run: ./.github/scripts/smoke-test.ps1
+
   release:
+    needs: smoke
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
