@@ -30,11 +30,23 @@ PrismUI 自身は GPU を使わないので、生成に使う VRAM を減らし�
 
 ## インストールと起動
 
+### zip で入れる（おすすめ）
+
+1. [Releases](https://github.com/fonx-fon/PrismUI/releases/latest) から `PrismUI-x.y.z.zip` をダウンロードします
+2. zip を右クリック →「プロパティ」→ 下の「許可する」にチェックを入れて OK を押します
+   - これをしないと、`start.bat` を開くたびに Windows のセキュリティの警告が出ることがあります
+3. 好きな場所に展開します。`PrismUI` フォルダができます
+   - 生成した画像は、`PrismUI` フォルダと同じ場所の `outputs` に保存されます（設定で変更可）
+
+### git で入れる
+
 ```powershell
 git clone https://github.com/fonx-fon/PrismUI.git
 cd PrismUI
 .\start.bat
 ```
+
+### 起動
 
 1. 使う生成エンジンを先に起動しておきます（使う方だけで構いません）
    - ComfyUI：生成中のプレビューを出すため `--preview-method auto` を付けて起動
@@ -143,6 +155,13 @@ ComfyUI と Forge Neo を両方使うときの機能です（「設定」→「�
 | `.cache/` | サムネイルなど | 消しても大丈夫です |
 | `../outputs/` | 生成した画像（設定で変更可） | |
 | `../wildcards/` | ワイルドカード（設定で変更可） | |
+
+## 更新
+
+設定や履歴（`userdata/`）、入れた uv（`.tools/`）は zip に入っていないので、上書きしても消えません。念のため、更新の前に `userdata/` をバックアップしておくと安心です。
+
+- **zip で入れた場合**：新しい zip を、今の `PrismUI` フォルダがある場所に展開し、「ファイルを置き換える」を選びます
+- **git で入れた場合**：`PrismUI` フォルダで `git pull` を実行します
 
 ## ComfyUI のワークフローを差し替える
 

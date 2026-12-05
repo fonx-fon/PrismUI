@@ -2,3 +2,8 @@
 * text=auto eol=lf
 *.bat text eol=crlf
 *.cmd text eol=crlf
+
+# 配布用の zip（git archive）に入れないもの
+.github export-ignore
+.gitattributes export-ignore
+.gitignore export-ignore
