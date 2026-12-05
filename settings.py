@@ -92,6 +92,7 @@ def _normalize_cfg(cfg: dict) -> dict:
     if cfg.get("backend") not in ("comfy", "forge"):
         cfg["backend"] = "comfy"
     cfg["auto_vram"] = bool(cfg.get("auto_vram", False))
+    cfg["llm_enabled"] = bool(cfg.get("llm_enabled", True))
     cfg["trash_keep_days"] = clamp_int(cfg.get("trash_keep_days"), 0, 0, 3650)
     if cfg.get("temp_on_start") not in ("delete", "trash"):
         cfg["temp_on_start"] = "delete"
@@ -174,6 +175,11 @@ def forge_url():
 
 def ollama():
     return (CFG.get("ollama") or "").rstrip("/")
+
+
+def llm_enabled() -> bool:
+    """LLM 機能（Ollama）を使うか。使わないなら画面から LLM の入口を消し、Ollama にも問い合わせない"""
+    return bool(CFG.get("llm_enabled", True))
 
 
 def active_profile_id() -> str:

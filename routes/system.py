@@ -25,6 +25,7 @@ from settings import (
     active_profile_id,
     comfy_url,
     forge_url,
+    llm_enabled,
     ollama,
     save_cfg,
 )
@@ -34,6 +35,8 @@ router = APIRouter()
 
 # ---------- 状態・バックエンド／プロファイル切替 ----------
 async def _ollama_status():
+    if not llm_enabled():
+        return {"ok": False, "disabled": True, "models": [], "vram_used_self": 0}
     if not ollama():
         return {"ok": False, "models": [], "vram_used_self": 0, "error": tr("server.common.urlNotSet")}
     try:
@@ -55,6 +58,7 @@ def _meta_payload():
         "backend": bid,
         "profile": pid,
         "auto_vram": bool(CFG.get("auto_vram", False)),
+        "llm_enabled": llm_enabled(),
         "auto_vram_ollama": bool(CFG.get("auto_vram_ollama", True)),
         "auto_vram_margin_gb": float(CFG.get("auto_vram_margin_gb", 2.0)),
         "backends": [{"id": b.id, "label": b.label, "capabilities": b.capabilities()} for b in hub.backends.values()],

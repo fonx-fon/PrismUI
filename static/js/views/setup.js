@@ -1,0 +1,249 @@
+// かんたん設定（ウィザード）：StabilityMatrix のデータフォルダから設定を埋め、接続を確かめる
+// 1. 場所 → 2. 見つかった内容（直せる）→ 3. 接続の確認
+import { $, el, postJSON, store, toast } from '../core/dom.js';
+import { t } from '../core/i18n.js';
+import { loadSozai } from '../prompt/sozai-core.js';
+import { loadAdModels } from '../studio/adetailer.js';
+import { loadCheckpoints, loadComponents, loadLoras, loadOptions } from '../studio/models.js';
+import { poll } from '../studio/queue.js';
+
+const PROFILES = [
+  ['sdxl', 'SDXL', [['checkpoint_dir', 'settings.checkpoints'], ['lora_dir', 'LoRA'], ['vae_dir', 'VAE']]],
+  ['anima', 'Anima', [['checkpoint_dir', 'settings.diffusionModels'], ['lora_dir', 'LoRA'], ['vae_dir', 'VAE'], ['text_encoder_dir', 'Text Encoder']]],
+];
+const BACKENDS = [['comfy', 'ComfyUI'], ['forge', 'Forge Neo']];
+const tl = k => (k.includes('.') ? t(k) : k);
+
+let found = null;   // /api/setup/detect の結果
+
+function setStep(n){
+  for(const s of document.querySelectorAll('#setupDlg .su-step')) s.hidden = s.dataset.step !== String(n);
+  for(const d of document.querySelectorAll('#setupDlg .su-dots i')) d.classList.toggle('on', +d.dataset.step <= n);
+}
+
+function card(title, ...children){
+  const c = el('div', 'su-card');
+  if(title) c.append(el('div', 'su-card-h', title));
+  c.append(...children);
+  return c;
+}
+
+function issueList(codes){
+  const ul = el('ul', 'su-issues');
+  for(const c of codes) ul.append(el('li', 'warn', t('setup.issue.' + c)));
+  return ul;
+}
+
+// ---------- 1. 場所 ----------
+async function loadCandidates(){
+  const box = $('suCands');
+  box.replaceChildren();
+  let j;
+  try{ j = await fetch('/api/setup/candidates').then(r => r.json()); }catch{ return; }
+  const list = j.candidates || [];
+  if(!list.length) return;
+  if(!$('suPath').value) $('suPath').value = list[0];
+  box.append(el('span', 'lbl', t('setup.foundHere')));
+  for(const p of list){
+    const b = el('button', 'ghost su-chip', p); b.type = 'button';
+    b.onclick = () => { $('suPath').value = p; detect(); };
+    box.append(b);
+  }
+}
+
+async function detect(){
+  const path = $('suPath').value.trim();
+  const msg = $('suFindMsg');
+  if(!path){ $('suPath').focus(); return; }
+  msg.textContent = t('setup.searching'); msg.className = 'su-msg';
+  let j;
+  try{ j = await postJSON('/api/setup/detect', {path}).then(r => r.json()); }
+  catch{ msg.textContent = t('setup.cantSearch'); msg.className = 'su-msg err'; return; }
+  if(!j.ok){ msg.textContent = t('setup.notFound'); msg.className = 'su-msg err'; return; }
+  msg.textContent = '';
+  found = j;
+  renderFound();
+  setStep(2);
+}
+
+// ---------- 2. 見つかった内容 ----------
+function renderFound(){
+  const box = $('suFound');
+  box.replaceChildren(el('p', 'su-lead', t('setup.foundLead', {dir: found.data_dir})));
+
+  for(const [kind, label] of BACKENDS){
+    const pkgs = found.packages.filter(p => p.kind === kind);
+    const c = card(label);
+    if(!pkgs.length){
+      c.append(el('p', 'su-note', t('setup.noPackage', {label})));
+    }else{
+      const sel = el('select', 'su-pkg'); sel.dataset.kind = kind;
+      pkgs.forEach((p, i) => sel.add(new Option(p.name, String(i))));
+      sel.hidden = pkgs.length < 2;
+      const url = el('input'); url.id = 'suUrl_' + kind; url.spellcheck = false;
+      const iss = el('div');
+      const show = () => {
+        const p = pkgs[+sel.value || 0];
+        url.value = p.url;
+        iss.replaceChildren(p.issues.length ? issueList(p.issues) : el('p', 'su-ok', t('setup.argsOk')));
+      };
+      sel.onchange = show; show();
+      const f = el('div', 'su-f'); f.append(el('label', '', t('setup.url')), url);
+      c.append(sel, f, iss);
+    }
+    box.append(c);
+  }
+
+  for(const [pid, label, keys] of PROFILES){
+    const c = card(label);
+    for(const [k, lk] of keys){
+      const f = el('div', 'su-f');
+      const inp = el('input'); inp.id = `suDir_${pid}_${k}`; inp.spellcheck = false;
+      inp.value = found.profiles?.[pid]?.[k] || '';
+      f.append(el('label', '', tl(lk)), inp);
+      c.append(f);
+    }
+    box.append(c);
+  }
+
+  // LLM（任意）：使わないなら LLM の入口を画面から消す
+  const llm = found.llm || {};
+  const lc = card(t('setup.llmTitle'));
+  const chk = el('input'); chk.type = 'checkbox'; chk.id = 'suLlm'; chk.checked = !!llm.enabled;
+  const lab = el('label', 'su-chk'); lab.append(chk, el('span', '', t('setup.useLlm')));
+  const urlF = el('div', 'su-f');
+  const url = el('input'); url.id = 'suOllama'; url.spellcheck = false; url.value = llm.url || '';
+  urlF.append(el('label', '', t('settings.ollamaURL')), url);
+  const note = el('p', 'su-note', llm.reachable ? t('setup.llmReachable') : t('setup.llmNotReachable'));
+  const sync = () => { urlF.hidden = note.hidden = !chk.checked; };
+  chk.onchange = sync; sync();
+  lc.append(el('p', 'su-note', t('setup.llmLead')), lab, urlF, note);
+  box.append(lc);
+}
+
+async function apply(){
+  const profiles = {};
+  for(const [pid, , keys] of PROFILES){
+    profiles[pid] = {};
+    for(const [k] of keys) profiles[pid][k] = $(`suDir_${pid}_${k}`).value.trim();
+  }
+  const body = {profiles};
+  const kinds = [];
+  for(const [kind] of BACKENDS){
+    const u = $('suUrl_' + kind);
+    if(u && u.value.trim()){ body[kind] = u.value.trim(); kinds.push(kind); }
+  }
+  body.llm_enabled = $('suLlm').checked;
+  if(body.llm_enabled && $('suOllama').value.trim()) body.ollama = $('suOllama').value.trim();
+  // 片方しか入っていなければ、それを使うバックエンドにする
+  if(kinds.length === 1) body.backend = kinds[0];
+  const btn = $('suApply'); btn.disabled = true;
+  try{
+    const r = await postJSON('/api/setup/apply', body);
+    if(!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+  }catch(err){ toast(t('settings.cannotSave', {msg: err.message}), 5000); return; }
+  finally{ btn.disabled = false; }
+  store.set('setupDone', true);
+  reloadAll();
+  setStep(3);
+  runCheck();
+}
+
+function reloadAll(){
+  poll().catch(() => {});
+  loadCheckpoints(); loadComponents(); loadLoras().then(loadSozai); loadOptions(); loadAdModels();
+  window.dispatchEvent(new CustomEvent('hub:models-changed', { detail: { sync: true } }));
+}
+
+// ---------- 3. 接続の確認 ----------
+function row(ok, title, ...details){
+  const r = el('div', 'su-row ' + (ok === true ? 'ok' : ok === false ? 'ng' : 'warn'));
+  r.append(el('span', 'mark', ok === true ? '✓' : ok === false ? '✕' : '!'));
+  const body = el('div', 'body'); body.append(el('div', 'ttl', title));
+  for(const d of details) if(d) body.append(typeof d === 'string' ? el('div', 'det', d) : d);
+  r.append(body);
+  return r;
+}
+
+async function runCheck(){
+  const box = $('suCheck');
+  box.replaceChildren(el('p', 'su-lead', t('setup.checking')));
+  $('suRecheck').disabled = true;
+  let j;
+  try{ j = await fetch('/api/setup/check').then(r => r.json()); }
+  catch{ box.replaceChildren(el('p', 'su-msg err', t('setup.cantCheck'))); $('suRecheck').disabled = false; return; }
+  $('suRecheck').disabled = false;
+  box.replaceChildren();
+  const labelOf = pid => PROFILES.find(p => p[0] === pid)?.[1] || pid;
+
+  // モデルのフォルダ
+  const fc = card(t('setup.foldersTitle'));
+  for(const [pid, f] of Object.entries(j.folders || {})){
+    if(!f.set) fc.append(row(null, t('setup.folderUnset', {p: labelOf(pid)})));
+    else if(f.error) fc.append(row(false, t('setup.folderError', {p: labelOf(pid)}), f.error));
+    else fc.append(row(true, t('setup.folderOk', {p: labelOf(pid), n: f.count})));
+  }
+  box.append(fc);
+
+  let anyOk = false;
+  for(const b of j.backends || []){
+    const c = card(b.label);
+    if(!b.ok){
+      c.append(row(false, t('setup.cantConnect', {label: b.label, url: b.url || '-'}), b.error, b.issues.length ? issueList(b.issues) : null));
+      box.append(c); continue;
+    }
+    anyOk = true;
+    c.append(row(true, t('setup.connected', {url: b.url})));
+    if(b.issues.length) c.append(issueList(b.issues));
+    for(const [pid, m] of Object.entries(b.profiles || {})){
+      const p = labelOf(pid);
+      if(m.matched == null) c.append(row(null, t('setup.cantListModels', {p})));
+      else if(!m.local) c.append(row(null, t('setup.noLocalModels', {p})));
+      else if(m.matched === m.local) c.append(row(true, t('setup.allVisible', {p, n: m.local})));
+      else c.append(row(m.matched ? null : false, t(m.matched ? 'setup.someMissing' : 'setup.noneVisible', {p, n: m.local - m.matched, total: m.local}),
+        t('setup.examples', {names: m.missing.join(', ')}),
+        t(m.matched ? 'setup.someMissingHint' : 'setup.noneVisibleHint', {label: b.label})));
+    }
+    box.append(c);
+  }
+  if(!anyOk) box.append(el('p', 'su-msg warn', t('setup.noBackendHint')));
+
+  if(j.ollama?.enabled !== false){
+    const oc = card(t('setup.ollamaTitle'));
+    oc.append(j.ollama?.ok ? row(true, t('setup.connected', {url: j.ollama.url}))
+      : row(false, t('setup.ollamaNg', {url: j.ollama?.url || '-'}), t('setup.ollamaNgHint')));
+    box.append(oc);
+  }
+}
+
+// ---------- 開く ----------
+export function openSetup(step = 1){
+  $('cfgDlg').open && $('cfgDlg').close();
+  $('suFindMsg').textContent = '';
+  setStep(step);
+  if(step === 1) loadCandidates();
+  else if(step === 3) runCheck();
+  if(!$('setupDlg').open) $('setupDlg').showModal();
+}
+
+export function initSetup(){
+  $('suFind').onclick = detect;
+  $('suPath').addEventListener('keydown', e => { if(e.key === 'Enter' && !e.isComposing){ e.preventDefault(); detect(); } });
+  $('suManual').onclick = () => {
+    $('setupDlg').close();
+    store.set('setupDone', true);
+    window.dispatchEvent(new CustomEvent('hub:open-settings', {detail: {tab: 'profiles'}}));
+  };
+  $('suSkipCheck').onclick = () => { setStep(3); runCheck(); };
+  $('suBack').onclick = () => setStep(1);
+  $('suApply').onclick = apply;
+  $('suRecheck').onclick = runCheck;
+  $('suDone').onclick = $('suClose').onclick = () => { store.set('setupDone', true); $('setupDlg').close(); };
+  $('openSetup').onclick = () => openSetup(1);
+  $('openCheck').onclick = () => openSetup(3);
+
+  // 初回（どのプロファイルにもモデルのフォルダがない）は自動で開く
+  if(!store.get('setupDone', false)){
+    fetch('/api/setup/state').then(r => r.json()).then(j => { if(j.needed) openSetup(1); }).catch(() => {});
+  }
+}

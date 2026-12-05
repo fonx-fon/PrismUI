@@ -1,6 +1,6 @@
 import { t } from '../core/i18n.js';
 import { $, askConfirm, el, isTempUrl, relFromUrl, store, toast } from '../core/dom.js';
-import { appState } from '../core/state.js';
+import { appState, applyLlmEnabled } from '../core/state.js';
 import { collect } from './form.js';
 import { ensureUploadedMask, isInpaintActive } from './i2i-canvas.js';
 import { LORA_RE, known, renderBackendProfileUI } from './models.js';
@@ -309,6 +309,7 @@ export async function poll(){
       $('vLegC').textContent = $('vLegF').textContent = $('vLegO').textContent = $('vLegX').textContent = '—';
     }
 
+    applyLlmEnabled(s.llm_enabled);
     const on = !!s.auto_vram;
     for(const id of ['sysAutoVram', 'sbAutoState']){
       const el2 = $(id);

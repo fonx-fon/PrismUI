@@ -288,7 +288,7 @@ export function llmCtxItems(){
 }
 
 export function initLlmAssist(){
-  const btn = el('button', 'llm-btn', '✦ LLM'); btn.type = 'button'; btn.id = 'llmBtn';
+  const btn = el('button', 'llm-btn llm-only', '✦ LLM'); btn.type = 'button'; btn.id = 'llmBtn';
   btn.title = t('prompt.llm.llmTagsSentenceDescriptionOrganize');
   btn.onclick = e => {
     e.stopPropagation();
@@ -306,5 +306,6 @@ export function initLlmAssist(){
     e.preventDefault(); closeLlmPanel();
   });
   window.addEventListener('llmcfgchange', loadLlmCfg);
+  window.addEventListener('llmenabledchange', e => { if(!e.detail){ closeMenu(); closeLlmPanel(); } });
   loadLlmCfg();
 }

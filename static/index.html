@@ -33,7 +33,7 @@
     <button type="button" data-mode="sozai" data-i18n="nav.prompts">プロンプト管理</button>
     <button type="button" data-mode="gallery" data-i18n="nav.gallery">ギャラリー</button>
     <button type="button" data-mode="models"><span data-i18n="nav.models">モデル管理</span><span class="tbadge" id="dlBadge" hidden>0</span></button>
-    <button type="button" data-mode="llm">LLM</button>
+    <button type="button" class="llm-only" data-mode="llm">LLM</button>
   </nav>
 
   <div class="seg-group" id="ctxBars">
@@ -939,7 +939,7 @@
   <div class="sb-svcs">
     <span class="sb-svc" id="sbComfy" title="ComfyUI"><span class="dot" id="cDot"></span><span>Comfy</span></span>
     <span class="sb-svc" id="sbForge" title="Forge Neo"><span class="dot" id="fDot"></span><span>Forge</span></span>
-    <span class="sb-svc" id="sbOllama" title="Ollama"><span class="dot" id="oDot"></span><span>LLM</span></span>
+    <span class="sb-svc llm-only" id="sbOllama" title="Ollama"><span class="dot" id="oDot"></span><span>LLM</span></span>
   </div>
 
   <div class="sb-sp"></div>
@@ -983,7 +983,7 @@
           <div class="vram-legend">
             <span><i class="c"></i>Comfy <code id="vLegC">—</code></span>
             <span><i class="f"></i>Forge <code id="vLegF">—</code></span>
-            <span><i class="o"></i>LLM <code id="vLegO">—</code></span>
+            <span class="llm-only"><i class="o"></i>LLM <code id="vLegO">—</code></span>
             <span><i class="x"></i><span data-i18n="common.other">その他</span> <code id="vLegX">—</code></span>
           </div>
         </div>
@@ -995,7 +995,7 @@
           <div class="sys-card-h"><span class="dot" id="fDot2"></span><span>Forge Neo</span><button type="button" id="freeF" data-i18n="nav.unloadModels">モデルを解放</button></div>
           <code id="fInfo2">—</code>
         </div>
-        <div class="sys-card">
+        <div class="sys-card llm-only">
           <div class="sys-card-h"><span class="dot" id="oDot2"></span><span>Ollama</span><button type="button" id="freeO" data-i18n="nav.unloadLLM">LLMを解放</button></div>
           <code id="oInfo2">—</code>
         </div>
@@ -1020,6 +1020,10 @@
 
     <div class="cfg-body">
       <nav class="cfg-nav" id="cfgNav">
+        <div class="su-entry">
+          <button type="button" class="ghost" id="openSetup" data-i18n="setup.title">かんたん設定</button>
+          <button type="button" class="ghost" id="openCheck" data-i18n="setup.checkTitle">接続の確認</button>
+        </div>
         <div class="ng" data-i18n="settings.common">共通</div>
         <button type="button" class="on" data-ctab="common" data-i18n="settings.generalFolders">全般・保存先</button>
         <button type="button" data-ctab="profiles" data-i18n="settings.modelsFolders">モデル・フォルダ</button>
@@ -1074,6 +1078,10 @@
           </div>
           <div class="cfg-card">
             <div class="cf">
+              <label class="cfchk"><input type="checkbox" id="c_llm"><span data-i18n="settings.useLlm">LLM 機能を使う（Ollama が必要）</span></label>
+              <small data-i18n="settings.useLlmNote">オフにすると、LLM のタブやボタンなどを画面から消します</small>
+            </div>
+            <div class="cf" id="c_ollamaRow">
               <label for="c_ollama" data-i18n="settings.ollamaURL">Ollama のURL</label>
               <input id="c_ollama" spellcheck="false">
             </div>
@@ -1091,7 +1099,7 @@
               <label class="cfchk"><input type="checkbox" id="c_autoVram"><span data-i18n="settings.unloadOtherBackendWhenVram">VRAM不足時に他バックエンドを解放</span></label>
             </div>
             <div class="vram-sub" id="autoVramSub">
-              <div class="cf">
+              <div class="cf llm-only">
                 <label class="cfchk"><input type="checkbox" id="c_autoVramOllama"><span data-i18n="settings.alsoUnloadOllama">Ollama も解放</span></label>
               </div>
               <div class="vram-row">
@@ -1270,6 +1278,51 @@
       </div>
     </div>
   </form>
+</dialog>
+
+<!-- かんたん設定（ウィザード） -->
+<dialog id="setupDlg">
+  <div class="su-head">
+    <h2 data-i18n="setup.title">かんたん設定</h2>
+    <span class="su-dots"><i data-step="1"></i><i data-step="2"></i><i data-step="3"></i></span>
+    <button type="button" class="ghost xclose" id="suClose" title="閉じる" data-i18n-title="common.close" aria-label="閉じる" data-i18n-aria-label="common.close">×</button>
+  </div>
+
+  <section class="su-step" data-step="1">
+    <div class="su-main">
+      <h3 data-i18n="setup.step1Title">StabilityMatrix の場所</h3>
+      <p class="su-lead" data-i18n="setup.step1Lead">StabilityMatrix のフォルダを指定すると、モデルのフォルダと ComfyUI / Forge Neo の接続先を自動で埋めます。</p>
+      <div class="su-pathrow">
+        <input id="suPath" spellcheck="false" placeholder="例: C:\StabilityMatrix" data-i18n-placeholder="setup.pathPlaceholder">
+        <button type="button" class="go" id="suFind" data-i18n="setup.find">調べる</button>
+      </div>
+      <div class="su-cands" id="suCands"></div>
+      <p class="su-msg" id="suFindMsg"></p>
+    </div>
+    <div class="su-foot">
+      <button type="button" class="ghost" id="suManual" data-i18n="setup.manual">StabilityMatrix を使っていない（手で設定する）</button>
+      <button type="button" class="ghost" id="suSkipCheck" data-i18n="setup.skipToCheck">接続の確認だけする</button>
+    </div>
+  </section>
+
+  <section class="su-step" data-step="2" hidden>
+    <div class="su-main" id="suFound"></div>
+    <div class="su-foot">
+      <button type="button" class="ghost" id="suBack" data-i18n="setup.back">← 戻る</button>
+      <button type="button" class="go" id="suApply" data-i18n="setup.apply">この内容で保存して接続を確認</button>
+    </div>
+  </section>
+
+  <section class="su-step" data-step="3" hidden>
+    <div class="su-main">
+      <h3 data-i18n="setup.checkTitle">接続の確認</h3>
+      <div id="suCheck"></div>
+    </div>
+    <div class="su-foot">
+      <button type="button" class="ghost" id="suRecheck" data-i18n="setup.recheck">↻ もう一度確かめる</button>
+      <button type="button" class="go" id="suDone" data-i18n="setup.done">完了</button>
+    </div>
+  </section>
 </dialog>
 
 <datalist id="catList"></datalist>

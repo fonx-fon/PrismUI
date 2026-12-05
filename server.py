@@ -22,6 +22,7 @@ from routes import (
     models,
     models_manage,
     param_presets,
+    setup,
     sozai,
     system,
     tags,
@@ -81,7 +82,7 @@ async def redirect_loopback_ip(request: Request, call_next):
 
 
 # API ルート（パスの重なりはないので順不同。静的ファイルの mount より前に登録すること）
-for r in (system, models, downloads, models_manage, inputs_ad, generate, sozai, param_presets, images, tags, config, ui_state):
+for r in (system, models, downloads, models_manage, inputs_ad, generate, sozai, param_presets, images, tags, config, ui_state, setup):
     app.include_router(r.router)
 
 

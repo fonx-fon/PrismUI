@@ -29,4 +29,15 @@ export const appState = {
   popEl: null,
   szSel: null,
   szDirty: false,
+  llmEnabled: true,      // LLM 機能（Ollama）を使うか。使わないなら .llm-only の入口を全部消す
 };
+
+export function applyLlmEnabled(on){
+  on = on !== false;
+  if(appState.llmEnabled === on && document.body.classList.contains('no-llm') === !on) return;
+  appState.llmEnabled = on;
+  document.body.classList.toggle('no-llm', !on);
+  // LLM 画面を開いたまま使わない設定にしたら、スタジオへ戻す
+  if(!on && document.body.classList.contains('mode-llm')) document.querySelector('#modeTabs button[data-mode="gen"]')?.click();
+  window.dispatchEvent(new CustomEvent('llmenabledchange', {detail: on}));
+}

@@ -316,7 +316,7 @@ function buildPromptCtxItems(ta, x, y, opts = {}){
     if(opts.canExpand || opts.canSavePreset || opts.canLlm){
       items.push({sep: true});
       if(opts.canExpand) items.push({label: t('core.menus.previewExpansion'), action: () => tryExpand()});
-      if(opts.canLlm) items.push(llmCtxItems());
+      if(opts.canLlm && appState.llmEnabled) items.push(llmCtxItems());
       if(opts.canSavePreset) items.push({label: t('core.menus.savePreset'), key: 'Ctrl+S', action: () => openPrSave(anchor)});
     }
     items.push({sep: true});

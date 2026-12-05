@@ -24,6 +24,7 @@ import { initGallery, loadHistory } from './views/gallery.js';
 import { initLlmView } from './views/llm.js';
 import { initModelsMgr } from './views/models-mgr.js';
 import { initSettings } from './views/settings.js';
+import { initSetup } from './views/setup.js';
 import { initSozaiView } from './views/sozai.js';
 
 initDom();
@@ -40,6 +41,7 @@ initLlmAssist();
 initSozaiView();
 initPresets();
 initSettings();
+initSetup();
 initGallery();
 initDownloads();
 initModelsMgr();

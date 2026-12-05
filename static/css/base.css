@@ -188,3 +188,6 @@ kbd {
 .f > label, .f label { display: block; font-size: 11.5px; font-weight: 500; color: var(--mute); margin-bottom: 4px; }
 .f input { font-family: var(--mono); }
 
+
+/* LLM 機能を使わない設定のときは、LLM の入口をすべて消す */
+body.no-llm .llm-only { display: none !important; }

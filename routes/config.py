@@ -68,6 +68,7 @@ class ConfigReq(BaseModel):
     adetailer_dir: str | None = None
     civitai_api_key: str | None = None  # None のときは変更しない
     auto_vram: bool | None = None
+    llm_enabled: bool | None = None
     auto_vram_ollama: bool | None = None
     auto_vram_margin_gb: float | None = None
     trash_keep_days: int | None = None
@@ -93,6 +94,8 @@ async def put_config(req: ConfigReq):
     CFG["ollama"] = req.ollama.strip()
     if req.backend in hub.backends:
         CFG["backend"] = req.backend
+    if req.llm_enabled is not None:
+        CFG["llm_enabled"] = bool(req.llm_enabled)
     if req.auto_vram is not None:
         CFG["auto_vram"] = bool(req.auto_vram)
     if req.auto_vram_ollama is not None:

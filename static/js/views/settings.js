@@ -23,6 +23,9 @@ function setCfgTab(tab){
 function syncAutoVramUI(){
   $('autoVramSub')?.classList.toggle('off', !$('c_autoVram')?.checked);
 }
+function syncLlmUI(){
+  $('c_ollamaRow').classList.toggle('off', !$('c_llm').checked);
+}
 
 // ---------- タグ補完：日本語の別名（登録・出さない一覧）。変更はすぐ保存 ----------
 function aliasRow(alias, tag, btnLabel, onClick){
@@ -142,6 +145,7 @@ export function initSettings() {
   });
   for(const b of $('cfgNav').querySelectorAll('button[data-ctab]')) b.onclick = () => setCfgTab(b.dataset.ctab);
   $('c_autoVram')?.addEventListener('change', syncAutoVramUI);
+  $('c_llm').addEventListener('change', syncLlmUI);
   for(const btnId of ['sysAutoCfg', 'sbAutoBtn']){
     $(btnId)?.addEventListener('click', () => {
       setSysPop(false);
@@ -168,6 +172,8 @@ export function initSettings() {
       $('c_autoVramOllama').checked = c.auto_vram_ollama !== false;
       $('c_autoVramMargin').value = c.auto_vram_margin_gb ?? 2.0;
       syncAutoVramUI();
+      $('c_llm').checked = c.llm_enabled !== false;
+      syncLlmUI();
       $('c_civ').value = ''; $('c_civ').placeholder = c.civitai_key_set ? t('settings.setTypeOnlyChangeRemove') : '';
       $('cfgDotC').className = $('cDot2').className;
       $('cfgDotF').className = $('fDot2').className;
@@ -208,7 +214,7 @@ export function initSettings() {
   $('cfgForm').addEventListener('submit', async e => {
     e.preventDefault();
     if(!$('c_comfy').value.trim()){ setCfgTab('comfy'); $('c_comfy').focus(); toast(t('settings.enterComfyUIURL'), 3000); return; }
-    if(!$('c_ollama').value.trim()){ setCfgTab('common'); $('c_ollama').focus(); toast(t('settings.enterOllamaURL'), 3000); return; }
+    if($('c_llm').checked && !$('c_ollama').value.trim()){ setCfgTab('common'); $('c_ollama').focus(); toast(t('settings.enterOllamaURL'), 3000); return; }
     const tagCfg = pid => ({
       tag_style: {underscore: !$(`t_${pid}_sp`).checked, escape: $(`t_${pid}_esc`).checked},
     });
@@ -235,6 +241,7 @@ export function initSettings() {
         profiles, output_dir:$('c_out').value, temp_dir:$('c_temp').value, wildcards_dir:$('c_wc').value,
         adetailer_dir: $('c_adDir').value.trim(),
         auto_vram: $('c_autoVram').checked,
+        llm_enabled: $('c_llm').checked,
         temp_on_start: $('c_tempOnStart').value,
         trash_keep_days: Math.max(0, parseInt($('c_trashDays').value, 10) || 0),
         auto_vram_ollama: $('c_autoVramOllama').checked,

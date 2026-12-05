@@ -440,3 +440,61 @@ dialog#lb::backdrop { background: transparent; }
 @media (prefers-reduced-motion: reduce) {
   .bar, .toast, .filmstrip, .card, .gi { transition: none; animation: none; }
 }
+
+/* ---------- かんたん設定（ウィザード） ---------- */
+#cfgDlg .su-entry { display: flex; flex-direction: column; gap: 4px; padding-bottom: 10px; margin-bottom: 6px; border-bottom: 1px solid var(--line); }
+#cfgDlg .su-entry button { justify-content: flex-start; text-align: left; }
+dialog#setupDlg {
+  border: 1px solid var(--line-strong);
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--ink);
+  padding: 0;
+  width: min(760px, 94vw);
+  max-height: 90vh;
+  overflow: hidden;
+  box-shadow: var(--shadow-lg);
+}
+dialog#setupDlg[open] { display: flex; flex-direction: column; }
+dialog#setupDlg::backdrop { background: rgb(6 8 12 / .64); backdrop-filter: blur(4px); }
+#setupDlg .su-head { display: flex; align-items: center; gap: 12px; padding: 13px 22px; border-bottom: 1px solid var(--line); }
+#setupDlg .su-head h2 { font-size: 17px; margin: 0; }
+#setupDlg .su-head .xclose { margin-left: auto; }
+#setupDlg .su-dots { display: flex; gap: 6px; }
+#setupDlg .su-dots i { width: 8px; height: 8px; border-radius: 50%; background: var(--line-strong); }
+#setupDlg .su-dots i.on { background: var(--acc); }
+#setupDlg .su-step:not([hidden]) { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+#setupDlg .su-main { padding: 18px 22px; overflow-y: auto; min-height: 0; }
+#setupDlg .su-main h3 { font-size: 15px; margin: 0 0 6px; }
+#setupDlg .su-lead { margin: 0 0 14px; font-size: 13px; color: var(--ink-2); line-height: 1.6; word-break: break-all; }
+#setupDlg .su-foot { display: flex; gap: 8px; justify-content: flex-end; padding: 11px 22px; border-top: 1px solid var(--line); flex-wrap: wrap; }
+#setupDlg .su-foot .go { min-height: 36px; padding: 0 22px; }
+#setupDlg .su-pathrow { display: flex; gap: 8px; }
+#setupDlg .su-pathrow input { flex: 1; font-family: var(--mono); font-size: 13px; }
+#setupDlg .su-cands { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 10px; font-size: 12px; color: var(--mute); }
+#setupDlg .su-chip { min-height: 26px; padding: 0 10px; font: 12px var(--mono); }
+#setupDlg .su-msg { margin: 10px 0 0; font-size: 12.5px; color: var(--mute); }
+#setupDlg .su-msg:empty { display: none; }
+#setupDlg .su-msg.err { color: var(--err); }
+#setupDlg .su-msg.warn { color: var(--warn); }
+#setupDlg .su-card { background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px; margin-bottom: 12px; }
+#setupDlg .su-card-h { font-weight: 700; font-size: 13.5px; margin-bottom: 8px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+#setupDlg .su-f { margin-bottom: 8px; }
+#setupDlg .su-f label { display: block; font-size: 12px; color: var(--ink-2); margin-bottom: 3px; }
+#setupDlg .su-f input, #setupDlg .su-pkg { width: 100%; font-family: var(--mono); font-size: 12.5px; background: var(--surface); }
+#setupDlg .su-pkg { margin-bottom: 8px; }
+#setupDlg .su-note { margin: 0; font-size: 12.5px; color: var(--mute); }
+#setupDlg .su-ok { margin: 0; font-size: 12.5px; color: var(--ok); }
+#setupDlg .su-issues { margin: 4px 0 0; padding-left: 18px; font-size: 12.5px; line-height: 1.55; }
+#setupDlg .su-issues li.warn { color: var(--warn); }
+#setupDlg .su-row { display: flex; gap: 10px; padding: 5px 0; font-size: 13px; }
+#setupDlg .su-row .mark { flex: none; width: 18px; text-align: center; font-weight: 700; }
+#setupDlg .su-row.ok .mark { color: var(--ok); }
+#setupDlg .su-row.ng .mark { color: var(--err); }
+#setupDlg .su-row.warn .mark { color: var(--warn); }
+#setupDlg .su-row .body { min-width: 0; }
+#setupDlg .su-row .det { font-size: 12px; color: var(--mute); line-height: 1.55; word-break: break-all; margin-top: 2px; }
+#cfgDlg .cf.off { opacity: .48; pointer-events: none; }
+#setupDlg .su-chk { display: flex; gap: 8px; align-items: center; margin: 8px 0; font-size: 13px; cursor: pointer; }
+#setupDlg .su-chk input { width: auto; min-height: 0; margin: 0; }
+#setupDlg .su-card .su-note + .su-chk { margin-top: 10px; }

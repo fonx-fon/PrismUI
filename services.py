@@ -28,6 +28,7 @@ from settings import (
     civitai_api_key,
     comfy_url,
     forge_url,
+    llm_enabled,
     ollama,
     output_root,
     pstore,
@@ -59,7 +60,7 @@ async def unload_ollama_models() -> list[str]:
 
 hub.vram_cfg_fn = lambda: {
     "enabled": bool(CFG.get("auto_vram", False)),
-    "ollama": bool(CFG.get("auto_vram_ollama", True)),
+    "ollama": bool(CFG.get("auto_vram_ollama", True)) and llm_enabled(),
     "margin_gb": float(CFG.get("auto_vram_margin_gb", 2.0)),
 }
 hub.free_ollama_fn = unload_ollama_models
