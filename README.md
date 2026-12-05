@@ -22,6 +22,7 @@ ComfyUI / Stable Diffusion WebUI Forge Neo を生成エンジンに、Ollama を
 
 - **Windows 10 / 11**
 - [uv](https://docs.astral.sh/uv/)（Python などは uv が用意します）
+  - 入っていなければ、`start.bat` が確認してから PrismUI のフォルダ内（`.tools`）に入れます。PC 全体の設定は変えません
 - 生成エンジン：[ComfyUI](https://github.com/comfyanonymous/ComfyUI) または [Stable Diffusion WebUI Forge Neo](https://github.com/Haoming02/sd-webui-forge-classic/tree/neo)（どちらか一方でも可）
 - 任意：[Ollama](https://ollama.com/)（LLM 機能を使うとき）
 
@@ -42,6 +43,8 @@ cd PrismUI
 2. `start.bat` を実行し、ブラウザで **http://localhost:7870** を開きます
 
 初回は必要なものをダウンロードするので、少し時間がかかります。
+
+uv が PC に入っていないときは、`start.bat` が入れてよいか聞いてきます。Y と答えると、uv の公式リリースを PrismUI のフォルダ内（`.tools`）に入れ、Python やキャッシュもそこに置きます。PC 全体の設定は変えないので、PrismUI のフォルダを消せば一緒に消えます。すでに uv が入っていれば、そちらを使います。
 
 ## 最初の設定
 
