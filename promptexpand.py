@@ -130,9 +130,13 @@ class Store:
     def wildcard_path(self, name: str) -> Path:
         if not self.wildcard_dir:
             raise ValueError(tr("server.expand.wildcardFolderNotSet"))
-        if not re.fullmatch(r"[\w\-/\.぀-ヿ㐀-鿿]+", name) or ".." in name:
+        if not re.fullmatch(r"[\w\-/\.぀-ヿ㐀-鿿]+", name) or ".." in name or name.startswith("/"):
             raise ValueError(tr("server.expand.wildcardNameHasCharactersCan"))
-        return self.wildcard_dir / (name + ".txt")
+        path = self.wildcard_dir / (name + ".txt")
+        # 念のため、ワイルドカードのフォルダの外を指していないか確かめる
+        if not path.resolve().is_relative_to(self.wildcard_dir.resolve()):
+            raise ValueError(tr("server.expand.wildcardNameHasCharactersCan"))
+        return path
 
 
     def wildcard_raw(self, name: str) -> str | None:
