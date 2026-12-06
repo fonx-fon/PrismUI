@@ -200,3 +200,31 @@ def with_extend_lora(prompt: str, lora_name: str) -> str:
     sep = "" if not text.strip() else (" " if text.rstrip().endswith(",") else ", ")
     return text.rstrip() + sep + ", ".join(add)
 
+
+# ---------- 段階的に広げる（参考画像方式で大きく広げるとき） ----------
+GRADUAL_RATIO = 0.25   # 1 回に足すのは、今の辺の長さのこの割合まで
+GRADUAL_MIN = 64       # 1 回に足す最小の幅。残りがこれ未満なら前の回にまとめる
+
+
+def plan_gradual(src_size: tuple[int, int], p: Pads) -> list[Pads]:
+    """広げる幅を何回かに分ける。各回の上下左右に足す幅を返す（合計は p と同じ）"""
+    w, h = src_size
+    rem = p.as_dict()
+    steps: list[Pads] = []
+    while any(rem.values()):
+        lim_x = max(GRADUAL_MIN, int(w * GRADUAL_RATIO) // STEP * STEP)
+        lim_y = max(GRADUAL_MIN, int(h * GRADUAL_RATIO) // STEP * STEP)
+        take = {}
+        for side in SIDES:
+            lim = lim_x if side in ("left", "right") else lim_y
+            n = min(rem[side], lim)
+            if rem[side] - n < GRADUAL_MIN:
+                n = rem[side]
+            take[side] = n
+            rem[side] -= n
+        step = Pads(**take)
+        steps.append(step)
+        w += step.left + step.right
+        h += step.top + step.bottom
+    return steps
+

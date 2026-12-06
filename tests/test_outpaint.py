@@ -141,3 +141,18 @@ def test_is_extend_lora():
     assert op.is_extend_lora("Extend Image (Anima Edit) v1")
     assert op.is_extend_lora("Anima/extend-image")
     assert not op.is_extend_lora("extend image sdxl")
+
+
+def test_plan_gradual_sums_to_total_and_limits_each_step():
+    pads = op.Pads(left=512, bottom=1024)
+    steps = op.plan_gradual((1024, 1536), pads)
+    assert len(steps) > 1
+    assert sum(s.left for s in steps) == 512 and sum(s.bottom for s in steps) == 1024
+    w, h = 1024, 1536
+    for s in steps:
+        assert s.left <= max(op.GRADUAL_MIN, w // 4) + op.GRADUAL_MIN  # 端数まとめの分だけ超えることがある
+        assert s.bottom <= max(op.GRADUAL_MIN, h // 4) + op.GRADUAL_MIN
+        w += s.left + s.right
+        h += s.top + s.bottom
+    # 小さく広げるときは 1 回
+    assert len(op.plan_gradual((1536, 1536), op.Pads(right=256))) == 1

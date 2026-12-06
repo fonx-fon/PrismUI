@@ -871,7 +871,8 @@
       "chooseInputImageOutpaint": "Outpaint の入力画像を選んでください",
       "outpaintNoArea": "広げる幅が 0 です。上下左右のどこかを広げてください",
       "generatingOutpaint": "Outpaint 生成中…",
-      "n12GeneratingOutpaint": "[1/2] Outpaint 生成中…"
+      "n12GeneratingOutpaint": "[1/2] Outpaint 生成中…",
+      "generatingOutpaintStep": "Outpaint 生成中（{i}/{n} 回目）…"
     },
     "sozai": {
       "alreadyExists": "「${name}」はもうあります",
@@ -1772,7 +1773,10 @@
       "setAsInput": "Outpaint の入力にしました",
       "methodRef": "参考画像方式（Anima Edit）で描き足します。LoRA は自動で使います",
       "loraMissing": "参考画像方式用の LoRA（Extend Image）がありません。今はふつうの方式で描きます",
-      "downloadLora": "ダウンロード"
+      "downloadLora": "ダウンロード",
+      "gradual": "段階的に広げる（時間がかかります）",
+      "gradualHint": "大きく広げるとき、何回かに分けて広げて崩れにくくします",
+      "gradualSteps": "{n} 回に分けて生成"
     }
   },
   "setup": {

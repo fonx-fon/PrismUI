@@ -23,6 +23,7 @@ const op = {
   pads: {left: 0, top: 0, right: 0, bottom: 0},
   denoise: clampNum(saved.denoise, 0.01, 1, 1),
   overlap: clampNum(saved.overlap, 0, 256, 32),
+  gradual: !!saved.gradual,   // 段階的に広げる（参考画像方式のときだけ効く）
   view: 'edit',     // 'edit'（枠を編集）| 'result'（生成結果）
   drag: null,       // ドラッグ中の {side, startX, startY, startPad, scale, anchor}
   scale: 1,         // 最後に描いたときの倍率（画面の px / 画像の px）
@@ -32,7 +33,7 @@ function clampNum(v, lo, hi, d){
   const n = parseFloat(v);
   return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : d;
 }
-function saveOpts(){ store.set('outpaint', {denoise: op.denoise, overlap: op.overlap}); }
+function saveOpts(){ store.set('outpaint', {denoise: op.denoise, overlap: op.overlap, gradual: op.gradual}); }
 
 export const isOutpaintActive = () => genMode === 'outpaint';
 // 枠を編集している間（生成結果の比較表示やズームを出さない）
@@ -43,6 +44,7 @@ export function collectOutpaint(){
     denoise: op.denoise,
     outpaint: {...op.pads},
     outpaint_overlap: op.overlap,
+    outpaint_gradual: op.gradual,
   };
 }
 
@@ -126,6 +128,35 @@ function renderMethod(){
   $('opMethodTxt').textContent = ref ? t('studio.outpaint.methodRef') : (m?.lora_missing ? t('studio.outpaint.loraMissing') : '');
   dlBtn.hidden = !m?.lora_missing;
   $('opDenoiseRow').hidden = ref;   // 参考画像方式は全部描き直すので、描き直しの強さは使わない
+  $('opGradualRow').hidden = !ref;  // 段階的に広げるのは参考画像方式だけ
+  renderGradualSteps();
+}
+
+// 段階的に広げるときの回数（outpaint.py の plan_gradual と同じ決め方）
+const GRADUAL_RATIO = 0.25, GRADUAL_MIN = 64;
+function gradualSteps(){
+  const info = i2iImageInfo();
+  let w = info.width || 0, h = info.height || 0;
+  if(!w || !h) return 0;
+  const rem = serverPads();
+  let n = 0;
+  while(SIDES.some(k => rem[k] > 0) && n < 100){
+    const limX = Math.max(GRADUAL_MIN, Math.floor(Math.floor(w * GRADUAL_RATIO) / STEP) * STEP);
+    const limY = Math.max(GRADUAL_MIN, Math.floor(Math.floor(h * GRADUAL_RATIO) / STEP) * STEP);
+    const take = {};
+    for(const k of SIDES){
+      const lim = (k === 'left' || k === 'right') ? limX : limY;
+      let v = Math.min(rem[k], lim);
+      if(rem[k] - v < GRADUAL_MIN) v = rem[k];
+      take[k] = v; rem[k] -= v;
+    }
+    w += take.left + take.right; h += take.top + take.bottom; n++;
+  }
+  return n;
+}
+function renderGradualSteps(){
+  const n = gradualSteps();
+  $('opGradualSteps').textContent = op.gradual && n > 1 ? t('studio.outpaint.gradualSteps', {n}) : '';
 }
 
 // ---------- 表示 ----------
@@ -181,6 +212,7 @@ function renderOutpaint(){
   const [W, H] = resultSize();
   const [sw, sh] = resultSize(serverPads());   // 実際の仕上がり（端数を足したあと）
   $('opSizeTxt').textContent = hasImg ? `${info.width}×${info.height} → ${sw}×${sh}` : '—';
+  renderGradualSteps();
   $('opEmptyNote').hidden = hasImg;
   $('opFrame').hidden = !hasImg;
   if(!hasImg || $('opStage').hidden) return;
@@ -255,6 +287,9 @@ function endDrag(){
 }
 
 export function initOutpaint(){
+  const gr = $('opGradual');
+  gr.checked = op.gradual;
+  gr.onchange = () => { op.gradual = gr.checked; saveOpts(); renderGradualSteps(); };
   $('opLoraDl').onclick = async () => {
     if(!methodInfo) return;
     setMode('dl');

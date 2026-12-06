@@ -871,7 +871,8 @@
       "chooseInputImageOutpaint": "Choose an input image for outpaint",
       "outpaintNoArea": "Nothing to extend. Widen at least one side",
       "generatingOutpaint": "Generating outpaint…",
-      "n12GeneratingOutpaint": "[1/2] Generating outpaint…"
+      "n12GeneratingOutpaint": "[1/2] Generating outpaint…",
+      "generatingOutpaintStep": "Generating outpaint ({i}/{n})…"
     },
     "sozai": {
       "alreadyExists": "\"${name}\" already exists",
@@ -1772,7 +1773,10 @@
       "setAsInput": "Set as the Outpaint input",
       "methodRef": "Extends with the reference method (Anima Edit). The LoRA is added automatically",
       "loraMissing": "The LoRA for the reference method (Extend Image) is missing. Using the regular method for now",
-      "downloadLora": "Download"
+      "downloadLora": "Download",
+      "gradual": "Extend gradually (takes longer)",
+      "gradualHint": "When extending a lot, splits it into several passes so it holds together",
+      "gradualSteps": "{n} passes"
     }
   },
   "setup": {

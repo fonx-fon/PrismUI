@@ -224,3 +224,5 @@ input.sl-num { width:72px !important; min-height:24px !important; height:24px; p
 .op-size-row b { color:var(--ink); font-family:var(--mono); font-weight:600; }
 .op-method{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-bottom:8px}
 .op-method.warn{color:var(--warn, #e0a040)}
+.op-gradual{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;margin-bottom:8px}
+.op-gradual-n{color:var(--muted)}
