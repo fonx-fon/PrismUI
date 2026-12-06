@@ -129,6 +129,13 @@ export function infoText(p){
   lines.push(kv.filter(([,v]) => v!==undefined && v!=='' && v!==null).map(([k,v]) => `${k}: ${v}`).join(', '));
   return lines.join('\n');
 }
+// 生成時間（秒）の表示：18.4s / 2m05s
+export function fmtSec(s){
+  if(s == null || !isFinite(s)) return '';
+  if(s < 60) return `${(+s).toFixed(1)}s`;
+  const n = Math.round(s);
+  return `${Math.floor(n / 60)}m${String(n % 60).padStart(2, '0')}s`;
+}
 export function renderInfo(p){
   $('infoText').textContent = infoText(p);
   const sum = $('hudSummary'); sum.innerHTML = '';
@@ -160,6 +167,11 @@ export function renderInfo(p){
     sum.append(pill);
   }
   if(p.seed != null) sum.append(el('span', 'hud-pill', `Seed ${p.seed}`));
+  if(p.gen_time != null){
+    const gt = el('span', 'hud-pill', `⏱ ${fmtSec(p.gen_time)}`);
+    gt.title = p.batch_size > 1 ? t('studio.stage.genTimeBatch', {n: p.batch_size}) : t('studio.stage.genTime');
+    sum.append(gt);
+  }
   $('toggleInfo').disabled = false;
   syncStageTempUI();
 }
@@ -181,7 +193,8 @@ export function renderHistory(){
   if(!appState.history.length){ box.replaceChildren(el('span', 'none', t('common.noHistory'))); return; }
   for(const h of appState.history){
     const wrap = el('div', 'hi' + (h.temp ? ' temp' : ''));
-    const im = document.createElement('img'); im.src = h.url; im.loading='lazy'; im.title = (h.temp ? t('studio.stage.temp2') : '') + (h.params?.positive || '').slice(0,200);
+    const im = document.createElement('img'); im.src = h.url; im.loading='lazy'; im.title = (h.temp ? t('studio.stage.temp2') : '') + (h.params?.gen_time != null ? `⏱ ${fmtSec(h.params.gen_time)}
+` : '') + (h.params?.positive || '').slice(0,200);
     if(appState.shown && appState.shown.src===h.url) im.className='sel';
     im.onclick = () => { showImage(h.url, h.params); renderHistory(); };
     im.oncontextmenu = e => { e.preventDefault(); openStageCtx(e.clientX, e.clientY, h); };

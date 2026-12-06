@@ -1119,6 +1119,10 @@
               <small data-i18n="settings.saveNameNote">A1111 / Forge と同じ書き方です。フォルダ名は / で入れ子にできます。保存済みの画像の名前は変わりません</small>
             </div>
             <div class="cf">
+              <label class="cfchk"><input type="checkbox" id="c_genTimePng"><span data-i18n="settings.genTimeInPng">生成時間を画像に書き込む</span></label>
+              <small data-i18n="settings.genTimeInPngNote">PNG の生成情報に Generation time として残ります。A1111 の標準にはない項目なので、ほかのツールでは見慣れない1行として表示されます</small>
+            </div>
+            <div class="cf">
               <label for="c_temp" data-i18n="settings.tempFolder">一時保存フォルダ</label>
               <input id="c_temp" spellcheck="false" placeholder="空欄のときは保存先フォルダ内の _temp を使用" data-i18n-placeholder="settings.ifEmptyUsesTempInside">
             </div>

@@ -4,12 +4,32 @@ import { appState, applyLlmEnabled } from '../core/state.js';
 import { collect } from './form.js';
 import { ensureUploadedMask, isInpaintActive } from './i2i-canvas.js';
 import { LORA_RE, known, renderBackendProfileUI } from './models.js';
-import { bGridOn, renderHistory, renderInfo, setProgress, showBatchGrid, showImage } from './stage.js';
+import { bGridOn, fmtSec, renderHistory, renderInfo, setProgress, showBatchGrid, showImage } from './stage.js';
 import { isXyActive, onXyCell, onXyGrid, onXyStart, xyTotalCount } from './xyplot.js';
 import { dl, dlRender, dlUpdate } from '../views/downloads.js';
 import { HIST_MAX, glSoon } from '../views/gallery.js';
 
 let jobs = [], runningId = null, previewUrl = null;
+// ---------- 生成中の経過時間 ----------
+// runStart は実行を始めた時刻（performance.now 基準。開き直したときはサーバーの経過秒から逆算）
+let runStart = 0, runBase = null, runPainted = '', runTimer = null, doneTimer = null;
+function runClock(){
+  if(!runStart) return '';
+  const s = Math.max(0, Math.floor((performance.now() - runStart) / 1000));
+  return `  ⏱ ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+function paintRun(){
+  if(!runBase) return;
+  setProgress(runBase.frac, runBase.text + runClock());
+  runPainted = $('counter').textContent;
+}
+function runProgress(frac, text){ runBase = {frac, text}; paintRun(); }
+function syncRunTimer(){
+  if(runningId && !runTimer){
+    // ほかの表示（エラーなど）で書き換わっていたら上書きしない
+    runTimer = setInterval(() => { if(runningId && $('counter').textContent === runPainted) paintRun(); }, 1000);
+  }else if(!runningId && runTimer){ clearInterval(runTimer); runTimer = null; }
+}
 // ---------- システム / キューポップオーバー ----------
 export function setSysPop(open){
   if(open) setQueuePop(false);
@@ -54,7 +74,7 @@ function onMsg(m){
   else if(m.type==='dl_list'){ dl.tasks = m.data || []; dlRender(); }
   else if(m.type==='progress' && runningId && (!d.prompt_id || d.prompt_id===runningId)){
     const st = d.stage ? `${d.stage} ` : '';
-    setProgress(d.value/d.max, restTag() + st + `${d.value} / ${d.max}`);
+    runProgress(d.value/d.max, restTag() + st + `${d.value} / ${d.max}`);
   }
 }
 function onQueue(list){
@@ -62,9 +82,14 @@ function onQueue(list){
   jobs = list;
   const run = jobs.find(j => j.status === 'running');
   const wait = jobs.find(j => j.status === 'waiting');
-  if(run && run.id !== runningId){ renderInfo(run.params); setProgress(0.02, restTag() + (run.stage_msg || t('studio.queue.starting'))); }
-  else if(run && run.stage_msg && $('counter').classList.contains('on') === false){ setProgress(0.02, restTag() + run.stage_msg); }
+  if(run && run.id !== runningId){
+    runStart = performance.now() - (run.elapsed || 0) * 1000;
+    renderInfo(run.params); runProgress(0.02, restTag() + (run.stage_msg || t('studio.queue.starting')));
+  }
+  else if(run && run.stage_msg && $('counter').classList.contains('on') === false){ runProgress(0.02, restTag() + run.stage_msg); }
+  if(!run){ runStart = 0; runBase = null; }
   runningId = run ? run.id : null;
+  syncRunTimer();
   document.body.classList.toggle('busy', !!runningId);
   if(!run && wait) setProgress(0.01, restTag() + (wait.wait_msg || t('studio.queue.waiting')));
   else if(!run && jobs.length) setProgress(0.01, restTag() + (jobs[0].wait_msg || t('studio.queue.waiting')));
@@ -100,7 +125,18 @@ function onSaved(d){
 function onDone(d){
   const msg = d.error || (d.status === 'interrupted' ? t('studio.queue.interrupted') : '');
   if(msg){ setProgress(0, msg, true); if(d.status !== 'interrupted') toast(msg, 6000); }
-  else if(!jobs.some(j => j.id !== d.id)){ setProgress(1, ''); setTimeout(() => { if(!jobs.length) setProgress(0, ''); }, 400); }
+  else if(!jobs.some(j => j.id !== d.id)){
+    // 最後の1件が終わったら、かかった時間をしばらく出しておく
+    const done = d.status === 'done' && d.elapsed != null ? t('studio.queue.doneIn', {time: fmtSec(d.elapsed)}) : '';
+    runBase = null;
+    setProgress(1, '');
+    clearTimeout(doneTimer);
+    doneTimer = setTimeout(() => {
+      if(jobs.length) return;
+      setProgress(0, done);
+      if(done) doneTimer = setTimeout(() => { if(!jobs.length && $('counter').textContent === done) setProgress(0, ''); }, 6000);
+    }, 400);
+  }
   pollSoon(500);
 }
 function renderQueue(){

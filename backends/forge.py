@@ -640,6 +640,7 @@ class ForgeBackend(Backend):
                 timeout = httpx.Timeout(connect=15.0, read=None, write=120.0, pool=15.0)
                 ep = item.get("endpoint") or "/sdapi/v1/txt2img"
                 r = await self.http.post(f"{self.url()}{ep}", json=item["payload"], timeout=timeout)
+                self.hub.mark_ended(jid)
                 if r.status_code != 200:
                     await self.hub.on_job_done(jid, "error", tr("server.forge.forgeNeoError", status_code=r.status_code, detail=_forge_error(r)))
                     return

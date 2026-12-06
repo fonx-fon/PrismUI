@@ -108,6 +108,9 @@ def parse_params(text: str) -> dict:
          "negative_template": settings.get("Negative Template") or None}
     if settings.get("Denoising strength") is not None:
         p["denoise"] = _num(settings.get("Denoising strength"), float)
+    gt = _num(str(settings.get("Generation time") or "").rstrip("s"), float)
+    if gt is not None:
+        p["gen_time"] = gt
     if settings.get("Mask blur") is not None:
         p["mask_blur"] = _num(settings.get("Mask blur"), int)
     if settings.get("Inpaint area"):

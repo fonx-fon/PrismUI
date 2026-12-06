@@ -213,6 +213,7 @@ export function initSettings() {
       $('c_temp').value = c.temp_dir || '';
       $('c_saveDir').value = c.save_dir_pattern ?? '[date]'; $('c_saveName').value = c.save_name_pattern || '[number]-[seed]';
       updateSavePreview();
+      $('c_genTimePng').checked = !!c.gen_time_in_png;
       $('c_temp').placeholder = c.temp_dir_default ? t('settings.ifEmptyUses', {temp_dir_default: c.temp_dir_default}) : t('settings.ifEmptyUsesTempInside');
       $('c_nsfw').checked = nsfwOk();
       $('c_lang').replaceChildren(...LANGS.map(([v, n]) => new Option(n, v, false, v === lang)));
@@ -294,6 +295,7 @@ export function initSettings() {
         comfy:$('c_comfy').value, forge:$('c_forge').value, ollama:$('c_ollama').value,
         profiles, output_dir:$('c_out').value, temp_dir:$('c_temp').value, wildcards_dir:$('c_wc').value,
         save_dir_pattern: $('c_saveDir').value, save_name_pattern: $('c_saveName').value,
+        gen_time_in_png: $('c_genTimePng').checked,
         adetailer_dir: $('c_adDir').value.trim(),
         auto_vram: $('c_autoVram').checked,
         llm_enabled: $('c_llm').checked,

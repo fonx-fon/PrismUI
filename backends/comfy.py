@@ -545,6 +545,7 @@ class ComfyBackend(Backend):
             st = h.get("status") or {}
             if not (st.get("completed") or st.get("status_str") in ("success", "error")):
                 return
+            self.hub.mark_ended(prompt_id)
             msgs = [m[0] for m in st.get("messages", []) if isinstance(m, list) and m]
             status = "done"
             if "execution_interrupted" in msgs or j.get("interrupted"):
