@@ -1,0 +1,68 @@
+from PIL import Image
+
+import outpaint as op
+from cropstitch import plan_crop, stitch_crop
+
+
+def test_normalize_rounds_to_step_and_clamps():
+    p = op.normalize_pads({"left": 100, "right": "37", "top": -5, "bottom": None}, 1024, 1024)
+    assert p.as_dict() == {"left": 96, "top": 0, "right": 32, "bottom": 0}
+    assert op.normalize_pads({"left": 99999}, 512, 512).left <= op.MAX_PAD
+    assert not op.normalize_pads(None, 512, 512).any
+
+
+def test_normalize_keeps_result_within_max_side():
+    p = op.normalize_pads({"left": 2048, "right": 2048}, 1024, 1024)
+    assert 1024 + p.left + p.right <= op.MAX_SIDE
+    assert p.left == p.right  # 比率を保って削る
+
+
+def test_normalize_makes_size_multiple_of_step():
+    # 元の幅が 8 の倍数でないときは、広げる辺で端数を埋める
+    p = op.normalize_pads({"right": 64}, 1001, 1000)
+    assert (1001 + p.left + p.right) % op.STEP == 0
+    assert p.left == 0 and p.right == 64 + 7
+    # 広げない向き（上下）はそのまま
+    assert p.top == p.bottom == 0
+
+
+def test_pad_image_keeps_original_and_fills_edges():
+    src = Image.new("RGB", (64, 48), (200, 10, 10))
+    src.paste((10, 10, 200), (0, 0, 64, 24))  # 上半分を青
+    p = op.Pads(left=32, top=16, right=0, bottom=8)
+    out = op.pad_image(src, p)
+    assert out.size == (96, 72)
+    assert out.crop((32, 16, 96, 64)).tobytes() == src.tobytes()  # 元の画像はそのまま
+    # 左の余白は、同じ高さの端の色に近い（上は青、下は赤）
+    r, _g, b = out.getpixel((2, 20))
+    assert b > r
+    r, _g, b = out.getpixel((2, 60))
+    assert r > b
+
+
+def test_mask_covers_new_area_and_overlap():
+    p = op.Pads(right=64)
+    m = op.outpaint_mask((256, 256), p, overlap=32)
+    assert m.size == (320, 256)
+    assert m.getpixel((300, 10)) == 255   # 広げた部分
+    assert m.getpixel((256 - 16, 10)) == 255  # 元の端から overlap 内
+    assert m.getpixel((256 - 40, 10)) == 0    # それより内側は残す
+    assert m.getpixel((0, 0)) == 0            # 広げていない辺は描き直さない
+
+
+def test_mask_overlap_is_limited_for_small_images():
+    m = op.outpaint_mask((40, 40), op.Pads(left=8), overlap=100)
+    assert m.getpixel((8 + 10, 20)) == 0  # 内側に入るのは元の幅の 1/4 まで
+
+
+def test_stitch_keeps_original_pixels_outside_mask():
+    src = Image.new("RGB", (128, 128), (50, 120, 200))
+    p = op.Pads(left=64, bottom=32)
+    padded = op.pad_image(src, p)
+    mask = op.outpaint_mask(src.size, p, overlap=16)
+    plan = plan_crop(padded, mask, mask_blur=4, mask_dilation=0, only_masked=False)
+    assert (plan.infer_w, plan.infer_h) == padded.size
+    generated = Image.new("RGB", padded.size, (0, 0, 0))
+    out = stitch_crop(padded, generated, plan)
+    assert out.getpixel((64 + 100, 20)) == (50, 120, 200)  # マスクから離れた元の部分は残る
+    assert out.getpixel((5, 5)) == (0, 0, 0)               # 広げた部分は生成結果

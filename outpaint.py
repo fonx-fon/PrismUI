@@ -1,0 +1,124 @@
+"""Outpaint（画像の外側に描き足す）の下ごしらえ: 画像を広げて余白を埋め、描き直す範囲のマスクを作る。
+
+生成そのものは inpaint と同じ流れ（どちらのバックエンドも inpaint として送る）に乗せる。
+- 余白は元の画像の端の色を外へ伸ばしてぼかしたもので埋める（何もない灰色より、続きを描かせやすい）
+- マスクは広げた部分と、元の画像の端から overlap px 内側まで。境目をなじませるため端も少し描き直す
+"""
+from dataclasses import dataclass
+
+from PIL import Image, ImageChops, ImageDraw, ImageFilter
+
+SIDES = ("left", "top", "right", "bottom")
+STEP = 8            # 足す幅はこの倍数にそろえる（モデルが扱えるサイズにするため）
+MAX_PAD = 2048      # 1辺に足せる幅の上限
+MAX_SIDE = 4096     # 仕上がりの1辺の上限
+DEFAULT_OVERLAP = 32
+NOISE_SIGMA = 24     # 余白に足すノイズの強さ
+
+
+@dataclass
+class Pads:
+    left: int = 0
+    top: int = 0
+    right: int = 0
+    bottom: int = 0
+
+    @property
+    def any(self) -> bool:
+        return any((self.left, self.top, self.right, self.bottom))
+
+    def as_dict(self) -> dict:
+        return {k: getattr(self, k) for k in SIDES}
+
+
+def _to_step(v) -> int:
+    try:
+        n = round(float(v or 0))
+    except (TypeError, ValueError):
+        return 0
+    n = max(0, min(MAX_PAD, n))
+    return (n // STEP) * STEP
+
+
+def normalize_pads(raw, src_w: int, src_h: int) -> Pads:
+    """画面からの上下左右の幅を整える。
+
+    - 各辺を 0〜MAX_PAD の STEP の倍数にする
+    - 仕上がりが MAX_SIDE を超えるときは、広げる辺から比率を保って削る
+    - 元の画像の幅・高さが STEP の倍数でないときは、広げる辺に端数を足して仕上がりを STEP の倍数にする
+    """
+    raw = raw if isinstance(raw, dict) else {}
+    p = Pads(**{k: _to_step(raw.get(k)) for k in SIDES})
+    if not p.any:
+        return p
+    for a, b, size in (("left", "right", src_w), ("top", "bottom", src_h)):
+        pa, pb = getattr(p, a), getattr(p, b)
+        room = MAX_SIDE - size
+        if pa + pb > room:
+            room = max(0, room)
+            na = (int(room * pa / (pa + pb)) // STEP) * STEP
+            nb = ((room - na) // STEP) * STEP
+            setattr(p, a, na)
+            setattr(p, b, nb)
+            pa, pb = na, nb
+        rem = (size + pa + pb) % STEP
+        if rem and (pa or pb):
+            extra = STEP - rem
+            if size + pa + pb + extra > MAX_SIDE:
+                extra = -rem  # 上限に当たるときは削って合わせる
+            side = b if pb else a
+            setattr(p, side, max(0, getattr(p, side) + extra))
+    return p
+
+
+def pad_image(img: Image.Image, p: Pads) -> Image.Image:
+    """画像を広げ、余白を端の色を伸ばしてぼかしたもので埋める"""
+    src = img.convert("RGB")
+    w, h = src.size
+    W, H = w + p.left + p.right, h + p.top + p.bottom
+    canvas = Image.new("RGB", (W, H))
+    canvas.paste(src, (p.left, p.top))
+    # 左右: 端の1列を伸ばす
+    if p.left:
+        canvas.paste(src.crop((0, 0, 1, h)).resize((p.left, h)), (0, p.top))
+    if p.right:
+        canvas.paste(src.crop((w - 1, 0, w, h)).resize((p.right, h)), (p.left + w, p.top))
+    # 上下: 左右を広げたあとの端の1行を伸ばす（角も埋まる）
+    if p.top:
+        canvas.paste(canvas.crop((0, p.top, W, p.top + 1)).resize((W, p.top)), (0, 0))
+    if p.bottom:
+        canvas.paste(canvas.crop((0, p.top + h - 1, W, p.top + h)).resize((W, p.bottom)), (0, p.top + h))
+    # 伸ばした筋をぼかし、軽いノイズを足す（下地の筋や段差を、モデルが壁の端などとして描かないように）。
+    # 元の画像との境目は急に切り替えず、外へ行くほどぼかしとノイズを強くする。元の画像の部分はそのまま残す
+    radius = max(8, min(64, max(p.left, p.top, p.right, p.bottom) // 4))
+    blurred = canvas.filter(ImageFilter.GaussianBlur(radius=radius))
+    noise = Image.effect_noise((W, H), NOISE_SIGMA).convert("RGB")
+    filled = ImageChops.add(blurred, noise, offset=-128)
+    outside = Image.new("L", (W, H), 255)
+    ImageDraw.Draw(outside).rectangle((p.left, p.top, p.left + w - 1, p.top + h - 1), fill=0)
+    # 元の画像の外側だけでなだらかに 0→255 にする（内側に滲ませない）
+    ramp = ImageChops.multiply(outside.filter(ImageFilter.GaussianBlur(radius=radius)), outside)
+    return Image.composite(filled, canvas, ramp)
+
+
+def outpaint_mask(src_size: tuple[int, int], p: Pads, overlap: int = DEFAULT_OVERLAP) -> Image.Image:
+    """描き直す範囲（白）。広げた部分と、元の画像のうち広げた辺から overlap px 内側まで"""
+    w, h = src_size
+    W, H = w + p.left + p.right, h + p.top + p.bottom
+    ov = max(0, int(overlap or 0))
+    # 元の画像を食い尽くさないよう、内側に入る幅は元の辺の 1/4 まで
+    ov_x, ov_y = min(ov, w // 4), min(ov, h // 4)
+    x1 = p.left + (ov_x if p.left else 0)
+    y1 = p.top + (ov_y if p.top else 0)
+    x2 = p.left + w - (ov_x if p.right else 0)
+    y2 = p.top + h - (ov_y if p.bottom else 0)
+    mask = Image.new("L", (W, H), 255)
+    if x2 > x1 and y2 > y1:
+        ImageDraw.Draw(mask).rectangle((x1, y1, x2 - 1, y2 - 1), fill=0)
+    return mask
+
+
+def soften_mask(mask: Image.Image, overlap: int = DEFAULT_OVERLAP) -> Image.Image:
+    """マスクの境目（元の画像の内側 overlap px の位置）をなだらかにする。広げた部分は白のまま"""
+    radius = max(2, int(overlap or 0) // 2)
+    return mask.filter(ImageFilter.GaussianBlur(radius=radius))

@@ -219,7 +219,7 @@ export async function generate(overridePayload){
   if(!jobs.length) setProgress(0.01, t('studio.queue.sending'));
   try{
     const payload = prePayload;
-    if(payload.mode === 'img2img' || payload.mode === 'inpaint' || payload.mode === 'adetailer' || payload.mode === 'upscale'){
+    if(payload.mode === 'img2img' || payload.mode === 'inpaint' || payload.mode === 'outpaint' || payload.mode === 'adetailer' || payload.mode === 'upscale'){
       if(!payload.i2i?.image_id) throw new Error(payload.mode === 'adetailer' ? t('studio.queue.chooseTargetImageADetailer') : (payload.mode === 'upscale' ? t('studio.queue.chooseTargetImageUpscale') : t('studio.queue.chooseInputImage')));
     }
     if(payload.mode === 'adetailer'){

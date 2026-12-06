@@ -6,6 +6,7 @@ import { adState, loadAdModels } from './adetailer.js';
 import { compareZoomActive, initCompareZoom, resetCompareZoom, syncCompareZoom } from './compare-zoom.js';
 import { hiresState, registerHiresHooks, syncHiresSizePreview } from './hires.js';
 import { setSubPane } from './models.js';
+import { onOutpaintImageChange, syncOutpaintUI } from './outpaint.js';
 import { generate } from './queue.js';
 import { bGridOn, clearProgressErr, openLb, openLightbox } from './stage.js';
 import { setMode } from '../views/sozai.js';
@@ -35,6 +36,11 @@ const i2iState = {
   maskDirty: true,
   hasMask: false,
 };
+
+// 入力画像（Outpaint の枠の表示に使う）
+export function i2iImageInfo(){
+  return {id: i2iState.imageId, url: i2iState.imageUrl, width: i2iState.width, height: i2iState.height};
+}
 
 export function isInpaintActive(){
   return genMode === 'img2img' && i2iState.maskEnabled;
@@ -125,6 +131,7 @@ export function updateGenButtonLabel(){
   if(m === 'upscale') glbl.textContent = isTemp ? t('studio.i2i.runUpscaleTemp') : t('studio.i2i.runUpscale');
   else if(m === 'adetailer') glbl.textContent = isTemp ? t('studio.i2i.runADetailerTemp') : t('studio.i2i.runADetailer');
   else if(m === 'inpaint') glbl.textContent = isTemp ? t('studio.i2i.inpaintTemp') : t('studio.i2i.inpaint');
+  else if(m === 'outpaint') glbl.textContent = isTemp ? t('studio.outpaint.runTemp') : t('studio.outpaint.run');
   else if(m === 'img2img') glbl.textContent = isTemp ? t('studio.i2i.img2imgTemp') : t('studio.i2i.img2img');
   else glbl.textContent = isTemp ? t('studio.i2i.generateTemp') : t('studio.i2i.generate');
 }
@@ -195,6 +202,8 @@ function setGenMode(mode){
     genMode = 'adetailer';
   } else if(mode === 'upscale'){
     genMode = 'upscale';
+  } else if(mode === 'outpaint'){
+    genMode = 'outpaint';
   } else {
     genMode = mode === 'img2img' ? 'img2img' : 'txt2img';
   }
@@ -204,9 +213,10 @@ function setGenMode(mode){
   const isAd = genMode === 'adetailer';
   const isUp = genMode === 'upscale';
   const isI2I = genMode === 'img2img';
+  const isOp = genMode === 'outpaint';
   $('deck').classList.toggle('ad-mode', isAd);
   $('deck').classList.toggle('up-mode', isUp);
-  $('i2iCard').hidden = !(isI2I || isAd || isUp);
+  $('i2iCard').hidden = !(isI2I || isAd || isUp || isOp);
   $('i2iFields').hidden = !isI2I;
   if($('upFields')) $('upFields').hidden = !isUp;
   $('i2iMaskHead').hidden = !isI2I;
@@ -221,7 +231,7 @@ function setGenMode(mode){
   if(isInp){
     appState.inpView = 'edit';
   }
-  if(isAd || isUp){
+  if(isAd || isUp || isOp){
     if(isAd) setSubPane('ad');
     if(!i2iState.imageId && appState.shown?.src){
       const h = appState.history.find(x => x.url === appState.shown.src) || {url: appState.shown.src, rel: relFromUrl(appState.shown.src), temp: isTempUrl(appState.shown.src), params: appState.shown.params};
@@ -275,6 +285,7 @@ export function syncInpaintStageUI(){
     syncBeforeAfterUI();
   }
   syncMaskButtons();
+  syncOutpaintUI();
   // マスク編集画面の出入りを知らせる（操作ヒントの出し分けに使う）
   window.dispatchEvent(new Event('inpviewchange'));
 }
@@ -368,6 +379,7 @@ function setI2IImage(info, sourceUrl = ''){
   initMaskCanvas(info.width, info.height);
   resetInpZoom();
   syncHiresSizePreview();
+  onOutpaintImageChange();
   syncInpaintStageUI();
 }
 
@@ -388,6 +400,7 @@ function clearI2IImage(){
   $('inpImg').src = '';
   maskUndoStack = [];
   syncHiresSizePreview();
+  onOutpaintImageChange();
   syncInpaintStageUI();
 }
 
@@ -440,6 +453,20 @@ export async function runAdOnlyOnItem(item, switchToStudio){
     setGenMode('adetailer');
     setI2IImage(info, item.url);
     toast(t('studio.i2i.setAsADetailerTarget'), 1800);
+  }catch(e){ toast(t('studio.i2i.couldnTSend') + e.message, 5000); }
+}
+
+export async function sendItemToOutpaint(item, switchToStudio){
+  if(!item) return;
+  const rel = item.rel || relFromUrl(item.url);
+  if(!rel){ toast(t('studio.i2i.imageCanTSent'), 2500); return; }
+  const temp = !!item.temp || isTempUrl(item.url);
+  try{
+    const info = await registerGalleryAsInput(rel, temp);
+    if(switchToStudio) setMode('gen');
+    setGenMode('outpaint');
+    setI2IImage(info, item.url);
+    toast(t('studio.outpaint.setAsInput'), 1800);
   }catch(e){ toast(t('studio.i2i.couldnTSend') + e.message, 5000); }
 }
 
@@ -1235,6 +1262,7 @@ export function initI2iCanvas() {
     if(!appState.shown?.src){ toast(t('studio.i2i.noImageShown'), 2000); return; }
     const h = appState.history.find(x => x.url === appState.shown.src) || {url: appState.shown.src, rel: relFromUrl(appState.shown.src), temp: isTempUrl(appState.shown.src), params: appState.shown.params};
     if(genMode === 'upscale') sendItemToUpscale(h, false);
+    else if(genMode === 'outpaint') sendItemToOutpaint(h, false);
     else if(genMode === 'adetailer') runAdOnlyOnItem(h, false);
     else sendItemToI2I(h, false);
   };

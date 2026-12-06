@@ -6,6 +6,7 @@ import { collectAd } from './adetailer.js';
 import { collectHires, syncHiresSizePreview } from './hires.js';
 import { collectSpectrum } from './spectrum.js';
 import { collectI2I, effectiveGenMode, genMode } from './i2i-canvas.js';
+import { collectOutpaint } from './outpaint.js';
 import { renderChips } from './models.js';
 import { collectXy, isXyActive, syncXySummaryUI } from './xyplot.js';
 
@@ -20,6 +21,8 @@ export function collect(){
   };
   if(genMode === 'img2img' || genMode === 'adetailer' || genMode === 'upscale'){
     base.i2i = collectI2I();
+  } else if(genMode === 'outpaint'){
+    base.i2i = {...collectI2I(), ...collectOutpaint()};
   }
   if(genMode === 'upscale'){
     base.batch_size = 1;

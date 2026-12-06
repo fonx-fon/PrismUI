@@ -109,7 +109,8 @@
       "useTheseSettings": "この設定を使う",
       "viewLarger": "拡大表示",
       "wrapChoices": "選択肢 { | } で囲む",
-      "sendUpscale": "アップスケールに送る"
+      "sendUpscale": "アップスケールに送る",
+      "sendOutpaint": "Outpaint へ送る"
     }
   },
   "dialogs": {
@@ -865,7 +866,11 @@
       "unsupportedGenerationMode": "未対応の生成モードです: {mode}",
       "noImageGivenRunUpscale": "アップスケールを実行する対象画像が指定されていません",
       "upscalingPixels": "{img_prefix}拡大中 ({upscaler} → {w}×{h})…",
-      "hiresRefining": "{img_prefix}Hires 再描画中 ({w}×{h})…"
+      "hiresRefining": "{img_prefix}Hires 再描画中 ({w}×{h})…",
+      "chooseInputImageOutpaint": "Outpaint の入力画像を選んでください",
+      "outpaintNoArea": "広げる幅が 0 です。上下左右のどこかを広げてください",
+      "generatingOutpaint": "Outpaint 生成中…",
+      "n12GeneratingOutpaint": "[1/2] Outpaint 生成中…"
     },
     "sozai": {
       "alreadyExists": "「${name}」はもうあります",
@@ -1745,6 +1750,25 @@
       "warnAncestral": "{smp} はまれに崩れることがあります。気になるときは ancestral でないサンプラーにしてください。",
       "warnFewSteps": "ステップが {n} 未満なので Spectrum は掛かりません。",
       "warnMultiEval": "{smp} は 1 ステップで何度も計算するサンプラーなので、絵が崩れることがあります。euler や dpmpp_2m などがおすすめです。"
+    },
+    "outpaint": {
+      "editFrame": "枠を編集",
+      "dragHint": "辺のつまみをドラッグして広げる（64px 単位・Shift で 8px 単位）",
+      "top": "上",
+      "bottom": "下",
+      "left": "左",
+      "right": "右",
+      "addLeft": "左に 256px 足す",
+      "addRight": "右に 256px 足す",
+      "addTop": "上に 256px 足す",
+      "addBottom": "下に 256px 足す",
+      "addLeftRight": "左右に 256px ずつ足す",
+      "reset": "0 に戻す",
+      "resultSize": "仕上がり",
+      "overlapPx": "元の端の描き直し (px)",
+      "run": "Outpaint 生成",
+      "runTemp": "Outpaint 一時生成",
+      "setAsInput": "Outpaint の入力にしました"
     }
   },
   "setup": {

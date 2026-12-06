@@ -8,6 +8,7 @@ import { restoreSpectrumParams } from './spectrum.js';
 import { applyForm, save } from './form.js';
 import { isInpaintActive, setI2iDenoise, setInpaintStageView, syncBeforeAfterUI, syncInpaintStageUI } from './i2i-canvas.js';
 import { browsers, markCkpt, rememberCkpt, switchProfile } from './models.js';
+import { onOutpaintResultShown } from './outpaint.js';
 import { getXyLbContext, syncXyActiveUrl } from './xyplot.js';
 
 // ---------- ステージ表示 & HUD ----------
@@ -24,6 +25,7 @@ export function showImage(src, params){
     appState.inpView = 'result';
     syncInpaintStageUI();
   }
+  onOutpaintResultShown();
   $('stageEmpty').hidden = true; $('view').hidden = false; $('view').src = src;
   if($('xyStage')) $('xyStage').hidden = true;
   if(params){ appState.shown = {src, params}; renderInfo(params); }

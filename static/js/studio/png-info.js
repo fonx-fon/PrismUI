@@ -212,7 +212,7 @@ export function initPngInfo() {
   document.addEventListener('dragleave', e => { if(!e.relatedTarget){ $('piDrop').classList.remove('over'); $('piImg').classList.remove('over'); $('i2iCard')?.classList.remove('over'); } });
   document.addEventListener('drop', e => { if(!isFileDrag(e)) return; e.preventDefault(); $('piDrop').classList.remove('over'); $('piImg').classList.remove('over'); $('i2iCard')?.classList.remove('over');
     const f = [...e.dataTransfer.files].find(f => f.type.startsWith('image/')); if(!f) return;
-    const onI2iTarget = e.target?.closest?.('#i2iCard, #inpStage') || (genMode !== 'txt2img' && !$('pane-info').classList.contains('on') && $('gallery').hidden && $('sozai').hidden && $('dlv').hidden);
+    const onI2iTarget = e.target?.closest?.('#i2iCard, #inpStage, #opStage') || (genMode !== 'txt2img' && !$('pane-info').classList.contains('on') && $('gallery').hidden && $('sozai').hidden && $('dlv').hidden);
     if(onI2iTarget && typeof uploadInputFile === 'function'){ uploadInputFile(f); return; }
     readInfo(f); });
   document.addEventListener('paste', e => {
