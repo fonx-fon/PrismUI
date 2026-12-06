@@ -21,27 +21,33 @@ from util import atomic_write_json
 from i18n import tr
 
 NAME_CH = r"\w\-぀-ヿ㐀-鿿＀-￯"
-COMMENT_RE = re.compile(r"/\*[\s\S]*?(?:\*/|$)|//[^\r\n]*")
 DICT_RE = re.compile(rf"(?<![\$\w])\$([{NAME_CH}]+)")
 WILD_RE = re.compile(r"__([\w\-/\*\?\.぀-ヿ㐀-鿿]+?)__")
 BRACE_RE = re.compile(r"\{([^{}]*)\}")
+# コメントを探す。__chara/*__ の /* をコメントの始まりと取り違えないよう、ワイルドカードは先に読んで飛ばす
+_COMMENT_SCAN = re.compile(WILD_RE.pattern + r"|/\*[\s\S]*?(?:\*/|$)|//[^\r\n]*")
 MAX_ROUNDS = 30
 
 
+def _comments(text: str) -> list[re.Match]:
+    return [m for m in _COMMENT_SCAN.finditer(text or "") if m.group(1) is None]
+
+
 def has_comments(text: str) -> bool:
-    return bool(COMMENT_RE.search(text or ""))
+    return bool(_comments(text))
 
 
 def strip_comments(text: str) -> str:
     """// 行コメント と /* ... */ 範囲コメントを取り除く"""
     if not text:
         return ""
-    if not COMMENT_RE.search(text):
+    comments = _comments(text)
+    if not comments:
         return text
     out: list[str] = []
     pos = 0
     n = len(text)
-    for m in COMMENT_RE.finditer(text):
+    for m in comments:
         s, e = m.start(), m.end()
         out.append(text[pos:s])
         # 行頭から空白だけでこのコメントが始まる場合:
@@ -251,7 +257,7 @@ def expand(text: str, store: Store, rng: random.Random | None = None):
 
 def has_dynamic(text: str) -> bool:
     return bool(
-        COMMENT_RE.search(text or "")
+        has_comments(text)
         or DICT_RE.search(text or "")
         or WILD_RE.search(text or "")
         or BRACE_RE.search(text or "")
