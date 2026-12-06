@@ -67,9 +67,19 @@ def test_variants_count_and_separator(store):
     assert len(parts) == 2 and len(set(parts)) == 2 and set(parts) <= {"a", "b", "c"}
 
 
-def test_variants_weight_zero_never_chosen(store):
-    for i in range(50):
-        assert pe.expand("{0::x|1::y}", store, random.Random(i))[0] == "y"
+class _Edge(random.Random):
+    """uniform が範囲の端を返す乱数"""
+    def __init__(self, at):
+        super().__init__(0)
+        self.at = at
+
+    def uniform(self, a, b):
+        return a if self.at == "low" else b
+
+
+@pytest.mark.parametrize("at", ["low", "high"])
+def test_variants_weight_zero_never_chosen(store, at):
+    assert pe.expand("{0::x|1::y|0::z}", store, _Edge(at))[0] == "y"
 
 
 def test_expand_cleans_commas(store):
@@ -92,9 +102,14 @@ def test_has_dynamic():
     assert pe.has_dynamic("{a|b}")
 
 
-def test_wildcard_path_rejects_traversal(store):
+@pytest.mark.parametrize("name", ["../x", "/abs/path", "a/../../x"])
+def test_wildcard_path_rejects_outside(store, name):
     with pytest.raises(ValueError):
-        store.wildcard_path("../x")
+        store.wildcard_path(name)
+
+
+def test_wildcard_path_allows_subfolder(store):
+    assert store.wildcard_path("chara/a") == store.wildcard_dir / "chara" / "a.txt"
 
 
 def test_folder_wildcard_is_not_a_comment():
@@ -102,3 +117,26 @@ def test_folder_wildcard_is_not_a_comment():
     assert not pe.has_comments("__chara/*__, solo")
     assert pe.strip_comments("__chara/*__, solo /* x */") == "__chara/*__, solo "
     assert pe.refs_of("__chara/*__ // __x__") == ([], ["chara/*"])
+
+
+@pytest.mark.parametrize("text, kept", [
+    ("o__o/*memo*/__hair__", "o__o__hair__"),     # __ の後ろに空白なしでコメントが続いても、コメントは消える
+    ("a__//__hair__", "a__"),
+    ("__/*comment*/__, solo", "____, solo"),
+])
+def test_comment_symbols_are_not_part_of_wildcard_names(text, kept):
+    assert pe.has_comments(text)
+    assert pe.strip_comments(text) == kept
+
+
+def test_expand_folder_wildcard_with_comments(store):
+    for i in range(10):
+        text, warns = pe.expand("{__chara/*__|carol}, solo /* memo */ // __chara/*__", store, random.Random(i))
+        assert text.split(", ")[0] in ("alice", "bob", "carol")
+        assert text.endswith("solo") and warns == []
+    assert pe.expand("/* __chara/*__ */ solo", store)[0] == "solo"
+
+
+def test_unicode_folder_wildcard_is_not_a_comment():
+    # 画面側（highlight.js）と同じく、各国の文字のフォルダ名もワイルドカードとして読む
+    assert not pe.has_comments("__café/*__, solo")

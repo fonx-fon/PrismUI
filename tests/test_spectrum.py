@@ -62,9 +62,14 @@ def test_infotext_round_trip():
     s = spec(w=0.4, m=4, warmup_steps=7, stop=0.8)
     pairs = dict(spectrum.infotext_pairs(s))
     assert pairs["spec_m"] == 4 and pairs["spec_w"] == 0.4
-    back = spectrum.from_infotext(pairs)
+    # 画像から読んだ値は文字列で届く
+    back = spectrum.from_infotext({k: str(v) for k, v in pairs.items()})
     assert back == {"enabled": True, **s}
 
 
 def test_from_infotext_without_keys():
     assert spectrum.from_infotext({"Steps": "28"}) is None
+
+
+def test_infotext_writes_whole_floats_as_int():
+    assert dict(spectrum.infotext_pairs(spec(w=1.0)))["spec_w"] == 1

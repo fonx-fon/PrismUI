@@ -55,3 +55,30 @@ def test_rewrite_forge_loras_without_list_keeps_names():
 
 def test_match_backend_model_exact_beats_tail():
     assert mp.match_backend_model("c.safetensors", ["x/c.safetensors", "c.safetensors"]) == "c.safetensors"
+
+
+def test_match_backend_model_subfolder_tail():
+    assert mp.match_backend_model("sub/c.safetensors", ["a/sub/c.safetensors", "b/other/c.safetensors"]) == "a/sub/c.safetensors"
+    assert mp.match_backend_model("sub/c.safetensors", ["a/sub/c.safetensors", "b/sub/c.safetensors"]) is None
+
+
+def _fm(title, path):
+    return {"title": f"{title} [123456]", "model_name": title.rsplit(".", 1)[0], "filename": "C:\\m\\" + path}
+
+
+def test_match_forge_model_same_name_in_two_folders():
+    models = [_fm(r"x\c.safetensors", r"x\c.safetensors"), _fm(r"y\c.safetensors", r"y\c.safetensors")]
+    assert mp.match_forge_model("c.safetensors", models) is None
+    assert mp.match_forge_model("y/c.safetensors", models) == models[1]["title"]
+
+
+def test_match_forge_model_exact_beats_tail():
+    models = [_fm(r"x\c.safetensors", r"x\c.safetensors"), _fm("c.safetensors", "c.safetensors")]
+    assert mp.match_forge_model("c.safetensors", models) == models[1]["title"]
+
+
+def test_rewrite_forge_loras_same_weights_and_dedup_missing():
+    out, missing = mp.rewrite_forge_loras("<lora:a:0.8:0.8>, <lora:ghost>, <lora:ghost:0.5>", [{"name": "a"}])
+    assert out == "<lora:a:0.8>"
+    assert missing == ["ghost"]
+

@@ -102,3 +102,38 @@ def test_resolve_lora_loose_match():
     assert wfm.resolve_lora("my_style", avail) == avail[0]
     assert wfm.resolve_lora("OTHER", avail) == "other.safetensors"
     assert wfm.resolve_lora("none", avail) is None
+
+
+ANIMA = json.loads((Path(__file__).parent.parent / "workflows" / "anima.json").read_text(encoding="utf-8"))
+
+
+def test_anima_sets_unet_text_encoder_and_vae():
+    wf, _ = wfm.build_workflow(ANIMA, {"positive": "x", "checkpoint": "anima.safetensors", "vae": "v.safetensors",
+                                       "text_encoder": "te.safetensors"}, [])
+    assert wf["1"]["inputs"]["unet_name"] == "anima.safetensors"
+    assert wf["2"]["inputs"]["clip_name"] == "te.safetensors"
+    assert wf["3"]["inputs"]["vae_name"] == "v.safetensors"
+    assert "hub_vae" not in wf  # 元からある VAELoader の値を替える
+
+
+def test_lora_model_only_when_positive_has_no_clip_link():
+    tpl = json.loads(json.dumps(TEMPLATE))
+    tpl["6"]["inputs"]["clip"] = None
+    wf, info = wfm.build_workflow(tpl, {"positive": "<lora:foo:0.6>, x"}, ["styles/foo.safetensors"])
+    assert wf["hub_lora_0"]["class_type"] == "LoraLoaderModelOnly"
+    assert wf["3"]["inputs"]["model"] == ["hub_lora_0", 0]
+    assert info["loras"][0]["weight"] == 0.6
+
+
+def test_img2img_with_vae_override():
+    wf, _ = build(mode="img2img", comfy_input_image="in.png", batch_size=1, vae="v.safetensors", denoise=0.4)
+    assert wf["hub_vae_enc"]["inputs"]["pixels"] == ["hub_load_img", 0]
+    assert wf["hub_vae_enc"]["inputs"]["vae"] == ["hub_vae", 0]
+    assert wf["3"]["inputs"]["latent_image"] == ["hub_vae_enc", 0]
+    assert "hub_repeat_lat" not in wf and "hub_noise_mask" not in wf
+    assert wf["3"]["inputs"]["denoise"] == 0.4
+
+
+def test_resolve_lora_ambiguous_names():
+    assert wfm.resolve_lora("c", ["x/c.safetensors", "y/c.safetensors"]) is None
+    assert wfm.resolve_lora("style", ["a/Style_1234567.safetensors", "b/style_7654321.safetensors"]) is None

@@ -40,7 +40,9 @@ def test_dir_parts_nested_and_cleaned():
 
 
 def test_dir_parts_avoids_reserved_top():
-    assert savename.dir_parts("_trash/x", vals()) == ["trash", "x"]
+    # ボツ箱・一時保存のフォルダ（_trash / _temp）と重ならない
+    assert savename.dir_parts("_trash/x", vals())[0] != "_trash"
+    assert savename.dir_parts("_temp", vals())[0] != "_temp"
 
 
 def test_file_stem_replaces_slash_and_bad_chars():
@@ -69,12 +71,14 @@ def test_next_number_reads_existing_files(tmp_path):
 
 
 def test_next_number_does_not_mistake_seed_digits(tmp_path):
-    # シードの中の5桁を番号と取り違えない
-    (tmp_path / "00001-9999912345.png").write_bytes(b"")
-    assert savename.next_number(tmp_path, "[number]-[seed]", vals()) == 2
+    # 番号が後ろにある書き方で、シードの中の5桁を番号と取り違えない
+    for name in ("12345678-00003.png", "99999-123456.png", "1234599999.png"):
+        (tmp_path / name).write_bytes(b"")
+    assert savename.next_number(tmp_path, "[seed]-[number]", vals()) == 4
 
 
 def test_next_number_without_number_token(tmp_path):
+    (tmp_path / "00005.png").write_bytes(b"")
     assert savename.next_number(tmp_path, "[seed]", vals()) == 0
 
 
@@ -85,3 +89,16 @@ def test_target_creates_folder_and_avoids_overwrite(tmp_path):
     first.write_bytes(b"")
     second = savename.target(tmp_path, "[date]", "[seed]", v)
     assert second.name == "1234567890_1.png"
+
+
+def test_target_default_pattern_counts_up(tmp_path):
+    v = vals()
+    first = savename.target(tmp_path, "", "", v)
+    assert first.name == "00000-1234567890.png"
+    first.write_bytes(b"")
+    assert savename.target(tmp_path, "", "", v).name == "00001-1234567890.png"
+
+
+def test_prompt_words_keeps_words_after_folder_wildcard():
+    v = savename.values({"positive": "__chara/*__, 1girl, /* memo */ solo"}, now=NOW)
+    assert v["prompt_words"] == "1girl solo"
