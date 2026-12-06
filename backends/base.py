@@ -18,6 +18,8 @@ class StepInterrupted(Exception):
 class Backend(ABC):
     id: str = ""
     label: str = ""
+    # inpaint のマスクの濃淡を「描き直す強さ」として使えないバックエンドは True（白黒として扱われる）
+    binary_inpaint_mask: bool = False
 
     def __init__(self, http, url_fn: Callable[[], str], hub):
         self.http = http

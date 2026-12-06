@@ -197,3 +197,28 @@ input.sl-num { width:72px !important; min-height:24px !important; height:24px; p
 .cz-badge { position: absolute; right: 22px; bottom: 74px; z-index: 5; display: inline-flex; align-items: center; gap: 6px; min-height: 26px; padding: 0 10px; border-radius: 99px; border: 1px solid var(--hud-line); background: rgb(0 0 0 / .55); color: #fff; font: 600 12px "JetBrains Mono", monospace; cursor: pointer; }
 .cz-badge .x { opacity: .7; }
 .cz-badge:hover .x { opacity: 1; }
+
+/* ---------- Outpaint（枠を広げて外側に描き足す） ---------- */
+.op-hint { color:var(--hud-mute); font-size:11px; }
+.op-stage { position:relative; display:flex; align-items:center; justify-content:center; width:100%; height:100%; padding:28px 36px; box-sizing:border-box; min-height:0; overflow:hidden; user-select:none; }
+.op-stage[hidden], .op-frame[hidden], .op-fields[hidden] { display:none; }
+/* 広げた部分は市松模様で「ここが描かれる」と分かるようにする */
+.op-frame { position:relative; flex:none; box-shadow:var(--shadow-lg); outline:1px dashed var(--acc); outline-offset:0;
+  background-color:#3a3f4b; background-image:linear-gradient(45deg, #2c3039 25%, transparent 25%), linear-gradient(-45deg, #2c3039 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #2c3039 75%), linear-gradient(-45deg, transparent 75%, #2c3039 75%);
+  background-size:16px 16px; background-position:0 0, 0 8px, 8px -8px, -8px 0; }
+.op-frame img { position:absolute; display:block; max-width:none; max-height:none; pointer-events:none; border-radius:0; box-shadow:none; }
+.op-orig { position:absolute; pointer-events:none; outline:1px solid rgb(255 255 255 / .55); }
+.op-h { position:absolute; z-index:2; background:var(--acc); border:2px solid #fff; border-radius:6px; box-shadow:0 1px 4px rgb(0 0 0 / .45); touch-action:none; }
+.op-h[data-side="left"], .op-h[data-side="right"] { width:10px; height:44px; top:50%; margin-top:-22px; cursor:ew-resize; }
+.op-h[data-side="top"], .op-h[data-side="bottom"] { width:44px; height:10px; left:50%; margin-left:-22px; cursor:ns-resize; }
+.op-h[data-side="left"] { left:-6px; }
+.op-h[data-side="right"] { right:-6px; }
+.op-h[data-side="top"] { top:-6px; }
+.op-h[data-side="bottom"] { bottom:-6px; }
+.op-h:hover, .op-h.drag { transform:scale(1.15); }
+.op-size { position:absolute; z-index:2; left:6px; top:6px; padding:2px 8px; border-radius:99px; background:var(--hud-bg); color:var(--hud-ink); font-family:var(--mono); font-size:11px; white-space:nowrap; pointer-events:none; }
+.op-fields { display:flex; flex-direction:column; gap:7px; font-size:11.5px; padding-top:8px; }
+.op-pads { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:6px; }
+.op-quick { flex-wrap:wrap; }
+.op-size-row { color:var(--mute); }
+.op-size-row b { color:var(--ink); font-family:var(--mono); font-weight:600; }

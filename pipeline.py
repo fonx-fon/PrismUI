@@ -8,9 +8,11 @@
 を 1 つのジョブとして直列実行し、進捗・プレビュー・中断・元画像比較を統一管理する。
 """
 import asyncio
+import math
 from pathlib import Path
 
 import detector
+import outpaint as outpaint_mod
 import promptexpand as pexp
 import xyplot as xy_mod
 from backends.base import BackendError, StepInterrupted
@@ -42,6 +44,25 @@ def _merge_prompt(main_text: str, unit_text: str, mode: str) -> str:
         m = (main_text or "").strip()
         return f"{m}, {u}" if m else u
     return u
+
+
+def _int_or(v, default: int, lo: int, hi: int) -> int:
+    """数値にできない値（None・文字列・inf など）は default にして、lo〜hi に収める"""
+    try:
+        n = int(float(v))
+    except (TypeError, ValueError, OverflowError):
+        n = default
+    return max(lo, min(hi, n))
+
+
+def _float_or(v, default: float, lo: float, hi: float) -> float:
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        f = default
+    if not math.isfinite(f):
+        f = default
+    return max(lo, min(hi, f))
 
 
 def _round8(v: float, lo: int = 64, hi: int = 8192) -> int:
@@ -406,6 +427,79 @@ async def execute_pipeline(
         )
         eff_mask_info = await asyncio.to_thread(input_store.save_image, eff_mask, prefix="effmask", as_mask=True)
         stage1_mask_url = eff_mask_info["url"]
+
+    elif mode == "outpaint":
+        # 画像を広げて余白を埋め、広げた部分（と元の端）を描き直す。生成は inpaint として送る
+        img_id = i2i.get("image_id")
+        if not img_id:
+            raise BackendError(tr("server.pipeline.chooseInputImageOutpaint"), 400)
+        try:
+            src_img = await asyncio.to_thread(input_store.load_image, img_id)
+        except FileNotFoundError as e:
+            raise BackendError(str(e), 404)
+        src_img = src_img.convert("RGB")
+        pads = outpaint_mod.normalize_pads(i2i.get("outpaint"), src_img.width, src_img.height)
+        if not pads.any:
+            raise BackendError(tr("server.pipeline.outpaintNoArea"), 400)
+        overlap = _int_or(i2i.get("outpaint_overlap"), outpaint_mod.DEFAULT_OVERLAP, 0, 256)
+        denoise = _float_or(i2i.get("denoise"), 1.0, 0.01, 1.0)
+
+        padded = await asyncio.to_thread(outpaint_mod.pad_image, src_img, pads)
+        # マスクは境目のなだらかさまで作ってあるので、ここではぼかさない（生成にも貼り戻しにもそのまま使う）
+        op_mask = await asyncio.to_thread(outpaint_mod.outpaint_mask, src_img.size, pads, overlap)
+        plan = await asyncio.to_thread(
+            plan_crop, padded, op_mask, mask_blur=0, mask_dilation=0, only_masked=False,
+        )
+        if plan is None:
+            raise BackendError(tr("server.pipeline.outpaintNoArea"), 400)
+
+        in_bytes = await asyncio.to_thread(image_to_png_bytes, plan.crop_image)
+        send_mask = plan.crop_mask
+        if backend.binary_inpaint_mask:
+            # 濃淡を使えないバックエンドには、なじませる幅を全部描き直させる（なじませは貼り戻しの1回だけで行う）。
+            # 濃淡のまま送ると、描き直すのが幅の外側半分だけになり、さらに元の画像と2回重なって境目が目立つ
+            send_mask = await asyncio.to_thread(outpaint_mod.binarize_mask, plan.crop_mask)
+        mask_bytes = await asyncio.to_thread(image_to_png_bytes, send_mask)
+
+        await set_stage(tr("server.pipeline.n12GeneratingOutpaint") if ad_active else tr("server.pipeline.generatingOutpaint"))
+        res = await backend.run_step(
+            {
+                **submit_params,
+                "mode": "inpaint",
+                "width": plan.infer_w,
+                "height": plan.infer_h,
+                "denoise": denoise,
+            },
+            profile,
+            input_image_bytes=in_bytes,
+            mask_image_bytes=mask_bytes,
+            available_models=available_models,
+            available_loras=available_loras,
+            available_modules=available_modules,
+            on_progress=on_progress,
+            on_preview=on_preview,
+            cancel_event=cancel_event,
+        )
+        for raw, s in res["images"]:
+            gen_im = await asyncio.to_thread(bytes_to_image, raw)
+            stitched = await asyncio.to_thread(stitch_crop, padded, gen_im, plan)
+            stage1_results.append((stitched, int(s)))
+
+        stage1_params_extra.update(
+            width=padded.width,
+            height=padded.height,
+            denoise=denoise,
+            mode="outpaint",
+            outpaint=pads.as_dict(),
+            outpaint_overlap=overlap,
+        )
+        # 比べる元画像は、仕上がりと同じ大きさに広げて余白を暗い灰色にしたもの（どこを描き足したか分かるように）
+        before_img = Image.new("RGB", padded.size, (40, 42, 48))
+        before_img.paste(src_img, (pads.left, pads.top))
+        before_info = await asyncio.to_thread(input_store.save_image, before_img, prefix="opbefore")
+        stage1_before_url = before_info["url"]
+        mask_info = await asyncio.to_thread(input_store.save_image, op_mask, prefix="effmask", as_mask=True)
+        stage1_mask_url = mask_info["url"]
     else:
         raise BackendError(tr("server.pipeline.unsupportedGenerationMode", mode=mode), 400)
 
@@ -737,7 +831,7 @@ async def execute_pipeline(
         final_mask_url = stage1_mask_url
         mask_layers: list[dict] = []
         if stage1_mask_url:
-            mask_layers.append({"unit": 0, "label": "inpaint", "model": "", "url": stage1_mask_url, "detected": 1})
+            mask_layers.append({"unit": 0, "label": mode, "model": "", "url": stage1_mask_url, "detected": 1})
         if has_ad_mask:
             ad_m_info = await asyncio.to_thread(input_store.save_image, ad_combined_mask, prefix="admask", as_mask=True)
             final_mask_url = ad_m_info["url"]

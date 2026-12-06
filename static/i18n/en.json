@@ -109,7 +109,8 @@
       "useTheseSettings": "Use these settings",
       "viewLarger": "View larger",
       "wrapChoices": "Wrap in choices { | }",
-      "sendUpscale": "Send to Upscale"
+      "sendUpscale": "Send to Upscale",
+      "sendOutpaint": "Send to Outpaint"
     }
   },
   "dialogs": {
@@ -865,7 +866,11 @@
       "unsupportedGenerationMode": "Unsupported generation mode: {mode}",
       "noImageGivenRunUpscale": "No target image specified for Upscale",
       "upscalingPixels": "{img_prefix}Upscaling ({upscaler} -> {w}x{h})...",
-      "hiresRefining": "{img_prefix}Hires refining ({w}x{h})..."
+      "hiresRefining": "{img_prefix}Hires refining ({w}x{h})...",
+      "chooseInputImageOutpaint": "Choose an input image for outpaint",
+      "outpaintNoArea": "Nothing to extend. Widen at least one side",
+      "generatingOutpaint": "Generating outpaint…",
+      "n12GeneratingOutpaint": "[1/2] Generating outpaint…"
     },
     "sozai": {
       "alreadyExists": "\"${name}\" already exists",
@@ -1745,6 +1750,25 @@
       "warnAncestral": "{smp} occasionally glitches. Use a non-ancestral sampler if it bothers you.",
       "warnFewSteps": "Spectrum is skipped below {n} steps.",
       "warnMultiEval": "{smp} evaluates the model several times per step, so the image may break. euler or dpmpp_2m are recommended."
+    },
+    "outpaint": {
+      "editFrame": "Edit frame",
+      "dragHint": "Drag the edge handles to extend (64px steps, Shift for 8px)",
+      "top": "Top",
+      "bottom": "Bottom",
+      "left": "Left",
+      "right": "Right",
+      "addLeft": "Add 256px to the left",
+      "addRight": "Add 256px to the right",
+      "addTop": "Add 256px to the top",
+      "addBottom": "Add 256px to the bottom",
+      "addLeftRight": "Add 256px to both left and right",
+      "reset": "Reset",
+      "resultSize": "Result",
+      "overlapPx": "Redraw into original (px)",
+      "run": "Outpaint",
+      "runTemp": "Outpaint (temp)",
+      "setAsInput": "Set as the Outpaint input"
     }
   },
   "setup": {

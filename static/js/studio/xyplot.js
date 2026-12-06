@@ -3,6 +3,7 @@ import { $, askConfirm, el, saveMode, store, toast } from '../core/dom.js';
 import { openStageCtx } from '../core/menus.js';
 import { A1111_SAMPLER, A1111_SCHED, appState } from '../core/state.js';
 import { LORA_RE, browsers, getVaeList, loras } from './models.js';
+import { onOutpaintResultShown } from './outpaint.js';
 import { showImage } from './stage.js';
 
 const MAX_CELLS = 100;
@@ -608,6 +609,8 @@ export function hideXyStage(keepBackBtn = false) {
 
 export function openXyStage() {
   if (!liveSession) return;
+  onOutpaintResultShown();  // Outpaint の枠の編集中なら、結果の表示に切り替えてから表を出す
+  $('opStage').hidden = true;
   liveSession.open = true;
   $('stageEmpty').hidden = true;
   $('view').hidden = true;

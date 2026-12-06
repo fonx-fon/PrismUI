@@ -57,6 +57,8 @@ def _forge_error(r) -> str:
 class ForgeBackend(Backend):
     id = "forge"
     label = "Forge Neo"
+    # 半分より白いところだけ描き直し、そのマスクで元の画像と重ねて返す
+    binary_inpaint_mask = True
 
     def __init__(self, http, url_fn, hub):
         super().__init__(http, url_fn, hub)

@@ -1,0 +1,264 @@
+import { $, store } from '../core/dom.js';
+import { genMode, i2iImageInfo, syncInpaintStageUI } from './i2i-canvas.js';
+import { hideXyStage } from './xyplot.js';
+
+// ======================================================================
+// Outpaint（入力画像の外側に描き足す）: 中央の枠をドラッグして、上下左右に広げる幅を決める
+// 実際の広げ方・マスクはサーバー（outpaint.py）が作る。ここの丸めは見た目用で、最後はサーバーが整える
+// ======================================================================
+const SIDES = ['left', 'top', 'right', 'bottom'];
+const STEP = 8;          // Shift を押しながらのときの刻み
+const SNAP = 64;         // ふだんのドラッグの刻み
+const QUICK = 256;       // ボタンで足す量
+const MAX_PAD = 2048;    // 1辺に足せる幅（outpaint.py の MAX_PAD）
+const MAX_SIDE = 4096;   // 仕上がりの1辺（outpaint.py の MAX_SIDE）
+const INPUT_ID = {left: 'opLeft', top: 'opTop', right: 'opRight', bottom: 'opBottom'};
+
+const saved = store.get('outpaint', {}) || {};
+const op = {
+  pads: {left: 0, top: 0, right: 0, bottom: 0},
+  denoise: clampNum(saved.denoise, 0.01, 1, 1),
+  overlap: clampNum(saved.overlap, 0, 256, 32),
+  view: 'edit',     // 'edit'（枠を編集）| 'result'（生成結果）
+  drag: null,       // ドラッグ中の {side, startX, startY, startPad, scale, anchor}
+  scale: 1,         // 最後に描いたときの倍率（画面の px / 画像の px）
+};
+
+function clampNum(v, lo, hi, d){
+  const n = parseFloat(v);
+  return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : d;
+}
+function saveOpts(){ store.set('outpaint', {denoise: op.denoise, overlap: op.overlap}); }
+
+export const isOutpaintActive = () => genMode === 'outpaint';
+// 枠を編集している間（生成結果の比較表示やズームを出さない）
+export const isOutpaintEditing = () => isOutpaintActive() && op.view === 'edit';
+
+export function collectOutpaint(){
+  return {
+    denoise: op.denoise,
+    outpaint: {...op.pads},
+    outpaint_overlap: op.overlap,
+  };
+}
+
+// 1辺の幅を、反対側の辺と元の画像の大きさを見て収める
+function clampPad(side, v){
+  const info = i2iImageInfo();
+  const horiz = side === 'left' || side === 'right';
+  const other = op.pads[{left: 'right', right: 'left', top: 'bottom', bottom: 'top'}[side]];
+  const size = (horiz ? info.width : info.height) || 0;
+  const room = Math.max(0, MAX_SIDE - size - other);
+  const n = Number.isFinite(+v) ? Math.round(+v / STEP) * STEP : 0;
+  return Math.max(0, Math.min(Math.floor(MAX_PAD / STEP) * STEP, Math.floor(room / STEP) * STEP, n));
+}
+function setPad(side, v){
+  op.pads[side] = clampPad(side, v);
+}
+// 左右（上下）を合わせて収める。足りないときは両側を比率を保って削る（片側だけ消えないように）
+function fitPair(a, b, size){
+  let pa = op.pads[a], pb = op.pads[b];
+  const room = Math.max(0, MAX_SIDE - (size || 0));
+  if(pa + pb > room){
+    const na = Math.floor(room * pa / (pa + pb) / STEP) * STEP;
+    pb = Math.floor((room - na) / STEP) * STEP;
+    pa = na;
+  }
+  op.pads[a] = Math.min(pa, MAX_PAD);
+  op.pads[b] = Math.min(pb, MAX_PAD);
+}
+function fitAll(){
+  const info = i2iImageInfo();
+  fitPair('left', 'right', info.width);
+  fitPair('top', 'bottom', info.height);
+}
+
+// サーバー（outpaint.py の normalize_pads）が実際に使う幅。元の大きさが 8 の倍数でないとき、広げる辺に端数が足される
+function serverPads(){
+  const info = i2iImageInfo();
+  const p = {...op.pads};
+  for(const [a, b, size] of [['left', 'right', info.width || 0], ['top', 'bottom', info.height || 0]]){
+    const pa = p[a], pb = p[b];
+    if(!(pa || pb)) continue;
+    const rem = (size + pa + pb) % STEP;
+    if(!rem) continue;
+    const side = pb ? b : a;
+    let extra = STEP - rem;
+    if(size + pa + pb + extra > MAX_SIDE || p[side] + extra > MAX_PAD) extra = -rem;
+    p[side] = Math.max(0, p[side] + extra);
+  }
+  return p;
+}
+
+function resultSize(pads = op.pads){
+  const info = i2iImageInfo();
+  return [info.width + pads.left + pads.right, info.height + pads.top + pads.bottom];
+}
+
+// ---------- 表示 ----------
+export function setOutpaintView(v){
+  endDrag();
+  op.view = v === 'result' ? 'result' : 'edit';
+  syncInpaintStageUI();   // 生成結果の表示（#view など）を戻してから、枠の表示を重ねる
+}
+
+// 生成結果が届いたら結果の表示に切り替える（stage.js の showImage から呼ぶ）
+export function onOutpaintResultShown(){
+  if(isOutpaintActive() && op.view === 'edit') setOutpaintView('result');
+}
+
+// 入力画像が替わったら枠の編集に戻り、広げる幅も 0 に戻す（前の画像で広げた分を、新しい画像に持ち越さない）
+export function onOutpaintImageChange(){
+  endDrag();
+  op.view = 'edit';
+  for(const side of SIDES) op.pads[side] = 0;
+}
+
+// Outpaint に切り替えたときは枠の編集から始める（setGenMode から呼ぶ。表示の更新は呼び出し側で行う）
+export function resetOutpaintView(){
+  endDrag();
+  op.view = 'edit';
+}
+
+export function syncOutpaintUI(){
+  const active = isOutpaintActive();
+  $('opBar').hidden = !active;
+  $('opFields').hidden = !active;
+  const editing = active && op.view === 'edit';
+  if(!editing) endDrag();
+  $('opViewEdit').classList.toggle('on', editing);
+  $('opViewRes').classList.toggle('on', active && !editing);
+  for(const id of ['opHintSep', 'opHint']) $(id).hidden = !editing;
+  $('opStage').hidden = !editing;
+  if(editing){
+    for(const id of ['view', 'viewMaskOv', 'cmpView', 'bGrid', 'stageEmpty', 'baBar']) $(id).hidden = true;
+    if(!$('xyStage').hidden) hideXyStage(true);   // XYZ の表は「戻る」で開き直せるようにしておく
+  }
+  if(active) renderOutpaint();
+}
+
+function renderOutpaint(){
+  const info = i2iImageInfo();
+  const hasImg = !!info.id;
+  for(const side of SIDES){
+    const inp = $(INPUT_ID[side]);
+    if(document.activeElement !== inp) inp.value = op.pads[side];
+  }
+  const [W, H] = resultSize();
+  const [sw, sh] = resultSize(serverPads());   // 実際の仕上がり（端数を足したあと）
+  $('opSizeTxt').textContent = hasImg ? `${info.width}×${info.height} → ${sw}×${sh}` : '—';
+  $('opEmptyNote').hidden = hasImg;
+  $('opFrame').hidden = !hasImg;
+  if(!hasImg || $('opStage').hidden) return;
+
+  const st = $('opStage'), frame = $('opFrame');
+  let s, left = null, top = null;
+  if(op.drag){
+    // ドラッグ中は倍率と反対側の辺を止め、つまみがカーソルについてくるようにする
+    s = op.drag.scale;
+    const a = op.drag.anchor;
+    left = op.drag.side === 'left' ? a.right - W * s : a.left;
+    top = op.drag.side === 'top' ? a.bottom - H * s : a.top;
+  } else {
+    const cs = getComputedStyle(st);
+    const availW = Math.max(64, st.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight));
+    const availH = Math.max(64, st.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom));
+    s = Math.min(availW / W, availH / H, 2);
+    op.scale = s;
+  }
+  frame.style.width = Math.max(1, Math.round(W * s)) + 'px';
+  frame.style.height = Math.max(1, Math.round(H * s)) + 'px';
+  if(left == null){
+    frame.style.position = '';
+    frame.style.left = frame.style.top = '';
+  } else {
+    frame.style.position = 'absolute';
+    frame.style.left = Math.round(left) + 'px';
+    frame.style.top = Math.round(top) + 'px';
+  }
+  const img = $('opImg');
+  if(img.getAttribute('src') !== info.url) img.src = info.url;
+  for(const el of [img, $('opOrig')]){
+    el.style.left = Math.round(op.pads.left * s) + 'px';
+    el.style.top = Math.round(op.pads.top * s) + 'px';
+    el.style.width = Math.round(info.width * s) + 'px';
+    el.style.height = Math.round(info.height * s) + 'px';
+  }
+  $('opSizeLbl').textContent = `${sw}×${sh}`;
+}
+
+// ---------- 操作 ----------
+function startDrag(e, handle){
+  if(e.button !== 0) return;
+  e.preventDefault();
+  const side = handle.dataset.side;
+  const st = $('opStage').getBoundingClientRect();
+  const fr = $('opFrame').getBoundingClientRect();
+  op.drag = {
+    side, handle,
+    startX: e.clientX, startY: e.clientY,
+    startPad: op.pads[side],
+    scale: op.scale,   // 丸めた枠の幅から逆算すると、細長い画像で大きくずれる
+    anchor: {left: fr.left - st.left, top: fr.top - st.top, right: fr.right - st.left, bottom: fr.bottom - st.top},
+  };
+  handle.classList.add('drag');
+  handle.setPointerCapture(e.pointerId);
+}
+function moveDrag(e){
+  const d = op.drag;
+  if(!d) return;
+  const dx = (e.clientX - d.startX) / d.scale, dy = (e.clientY - d.startY) / d.scale;
+  const delta = {left: -dx, right: dx, top: -dy, bottom: dy}[d.side];
+  const step = e.shiftKey ? STEP : SNAP;
+  setPad(d.side, Math.round((d.startPad + delta) / step) * step);
+  renderOutpaint();
+}
+function endDrag(){
+  if(!op.drag) return;
+  op.drag.handle.classList.remove('drag');
+  op.drag = null;
+  if(isOutpaintActive()) renderOutpaint();
+}
+
+export function initOutpaint(){
+  $('opViewEdit').onclick = () => setOutpaintView('edit');
+  $('opViewRes').onclick = () => setOutpaintView('result');
+  for(const h of $('opFrame').querySelectorAll('.op-h')){
+    h.addEventListener('pointerdown', e => startDrag(e, h));
+    h.addEventListener('pointermove', moveDrag);
+    h.addEventListener('pointerup', endDrag);
+    h.addEventListener('pointercancel', endDrag);
+    h.addEventListener('lostpointercapture', endDrag);
+  }
+  for(const side of SIDES){
+    const inp = $(INPUT_ID[side]);
+    // 入力中も反映する（フォーカスしたまま Ctrl+Enter で生成しても、打った値で送られるように）。欄の表示を整えるのは確定したとき
+    inp.addEventListener('input', () => { setPad(side, +inp.value || 0); renderOutpaint(); });
+    inp.addEventListener('change', () => { setPad(side, +inp.value || 0); inp.value = op.pads[side]; renderOutpaint(); });
+  }
+  for(const b of $('opQuick').querySelectorAll('button')){
+    b.onclick = () => {
+      const k = b.dataset.add;
+      if(k === 'reset') for(const side of SIDES) op.pads[side] = 0;
+      else if(k === 'lr'){ op.pads.left += QUICK; op.pads.right += QUICK; fitAll(); }
+      else setPad(k, op.pads[k] + QUICK);
+      if(op.view !== 'edit') setOutpaintView('edit'); else renderOutpaint();
+    };
+  }
+  const den = $('opDenoise'), denNum = $('opDenoiseNum');
+  const setDen = (v, fromNum) => {
+    op.denoise = Math.round(clampNum(v, 0.01, 1, op.denoise) * 100) / 100;
+    den.value = op.denoise;
+    if(!fromNum) denNum.value = op.denoise.toFixed(2);
+    saveOpts();
+  };
+  den.oninput = () => setDen(den.value);
+  denNum.oninput = () => setDen(denNum.value, true);
+  denNum.onchange = () => { setDen(denNum.value, true); denNum.value = op.denoise.toFixed(2); };
+  setDen(op.denoise);
+  const ovl = $('opOverlap');
+  ovl.value = op.overlap;
+  ovl.oninput = () => { op.overlap = Math.round(clampNum(ovl.value, 0, 256, op.overlap)); saveOpts(); };
+  ovl.onchange = () => { op.overlap = Math.round(clampNum(ovl.value, 0, 256, 32)); ovl.value = op.overlap; saveOpts(); };
+  new ResizeObserver(() => { if(isOutpaintActive() && !op.drag) renderOutpaint(); }).observe($('opStage'));
+}

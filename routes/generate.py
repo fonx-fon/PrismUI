@@ -3,9 +3,11 @@ import random
 
 from fastapi import APIRouter, HTTPException
 from fastapi.concurrency import run_in_threadpool
+from PIL import Image
 from pydantic import BaseModel
 
 import detector
+import outpaint as outpaint_mod
 import pipeline as pipe_mod
 import promptexpand as pexp
 import spectrum as spectrum_mod
@@ -23,7 +25,7 @@ router = APIRouter()
 class GenReq(BaseModel):
     count: int = 1  # バッチ回数（この数だけキューに積む。シードは1ずつずらす）
     save_mode: str = "save"  # "save"（通常保存） / "temp"（一時保存）
-    mode: str = "txt2img"  # "txt2img" | "img2img" | "inpaint" | "adetailer" | "upscale"
+    mode: str = "txt2img"  # "txt2img" | "img2img" | "inpaint" | "outpaint" | "adetailer" | "upscale"
     backend: str | None = None
     profile: str | None = None
     workflow: str | None = None
@@ -53,7 +55,7 @@ async def generate(req: GenReq):
     count = max(1, min(base.pop("count") or 1, 100))
     save_mode = "temp" if base.pop("save_mode", "save") == "temp" else "save"
     gen_mode = (base.pop("mode", "txt2img") or "txt2img").lower()
-    if gen_mode not in ("txt2img", "img2img", "inpaint", "adetailer", "upscale"):
+    if gen_mode not in ("txt2img", "img2img", "inpaint", "outpaint", "adetailer", "upscale"):
         raise HTTPException(400, tr("server.generate.unknownGenerationMode", gen_mode=gen_mode))
     i2i_req = dict(base.pop("i2i", None) or {})
     hires_req = dict(base.pop("hires", None) or {})
@@ -83,12 +85,20 @@ async def generate(req: GenReq):
         raise HTTPException(502, tr("server.generate.cannotConnectCheckRunningURL", label=b.label))
 
     # 入力画像・マスク・ADetailer モデルの事前チェック（キューに積む前に即時エラー返却）
-    if gen_mode in ("img2img", "inpaint", "adetailer", "upscale"):
+    if gen_mode in ("img2img", "inpaint", "outpaint", "adetailer", "upscale"):
         if not i2i_req.get("image_id") or not input_store.get_path(i2i_req.get("image_id")):
             raise HTTPException(400, tr("server.generate.noInputImageSet"))
     if gen_mode == "inpaint":
         if not i2i_req.get("mask_id") or not input_store.get_path(i2i_req.get("mask_id")):
             raise HTTPException(400, tr("server.generate.noMaskDrawnPaintArea"))
+    if gen_mode == "outpaint":
+        # 広げる幅がすべて 0 なら、キューに積む前に止める（丸めたあとで 0 になる場合も含む）
+        def _pads_any() -> bool:
+            with Image.open(input_store.get_path(i2i_req.get("image_id"))) as im:
+                w, h = im.size
+            return outpaint_mod.normalize_pads(i2i_req.get("outpaint"), w, h).any
+        if not await run_in_threadpool(_pads_any):
+            raise HTTPException(400, tr("server.pipeline.outpaintNoArea"))
     if gen_mode == "adetailer" and not ad_active:
         raise HTTPException(400, tr("server.common.afterDetailerHasNoEnabled"))
     if hires_active:

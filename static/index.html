@@ -113,6 +113,14 @@
         <button type="button" class="ib-btn" id="inpZoomIn" aria-label="拡大" data-i18n-aria-label="studio.zoomIn">+</button>
       </div>
     </div>
+    <div class="inp-bar" id="opBar" hidden>
+      <div class="inp-seg">
+        <button type="button" id="opViewEdit" class="on" data-i18n="studio.outpaint.editFrame">枠を編集</button>
+        <button type="button" id="opViewRes" data-i18n="studio.result">生成結果</button>
+      </div>
+      <span class="ib-sep" id="opHintSep"></span>
+      <span class="op-hint" id="opHint" data-i18n="studio.outpaint.dragHint">辺のつまみをドラッグして広げる（64px 単位・Shift で 8px 単位）</span>
+    </div>
     <div class="ba-bar" id="baBar" hidden>
       <div class="ba-seg" id="baSeg">
         <button type="button" id="baBefore" data-i18n="studio.original">元画像</button>
@@ -140,6 +148,18 @@
         <div class="inp-keys" id="inpKeys" hidden>
           <span class="inp-keys-txt" id="inpKeysTxt"></span>
           <button type="button" class="inp-keys-x" id="inpKeysX" title="このヒントを隠す" data-i18n-title="keys.hideHint" aria-label="このヒントを隠す" data-i18n-aria-label="keys.hideHint">×</button>
+        </div>
+      </div>
+      <div class="op-stage" id="opStage" hidden>
+        <div class="inp-empty-note" id="opEmptyNote" data-i18n="studio.dropImage">画像をドロップ</div>
+        <div class="op-frame" id="opFrame" hidden>
+          <img id="opImg" alt="" draggable="false">
+          <div class="op-orig" id="opOrig"></div>
+          <div class="op-h" data-side="left"></div>
+          <div class="op-h" data-side="right"></div>
+          <div class="op-h" data-side="top"></div>
+          <div class="op-h" data-side="bottom"></div>
+          <span class="op-size" id="opSizeLbl"></span>
         </div>
       </div>
       <img id="view" alt="" hidden>
@@ -216,6 +236,7 @@
       <nav class="wf-tabs" id="wfTabs" aria-label="生成モード" data-i18n-aria-label="studio.generationMode">
         <button class="on" type="button" data-wf="txt2img">txt2img</button>
         <button type="button" data-wf="img2img">img2img</button>
+        <button type="button" data-wf="outpaint">Outpaint</button>
         <button type="button" data-wf="adetailer">ADetailer</button>
         <button type="button" data-wf="upscale">Upscale</button>
       </nav>
@@ -301,6 +322,30 @@
                 <span class="hr-hint" data-i18n="studio.hires.zeroSameShort">0 = 元と同じ</span>
               </div>
             </div>
+          </div>
+        </div>
+        <div class="op-fields" id="opFields" hidden>
+          <div class="i2i-slider-row">
+            <div class="sl-h"><span>Denoising</span><input id="opDenoiseNum" class="sl-num" type="number" min="0.01" max="1" step="0.01" value="1.00"></div>
+            <input id="opDenoise" type="range" min="0.05" max="1" step="0.05" value="1">
+          </div>
+          <div class="op-pads">
+            <div class="i2i-mini"><label for="opTop" data-i18n="studio.outpaint.top">上</label><input id="opTop" type="number" min="0" max="2048" step="8" value="0"></div>
+            <div class="i2i-mini"><label for="opBottom" data-i18n="studio.outpaint.bottom">下</label><input id="opBottom" type="number" min="0" max="2048" step="8" value="0"></div>
+            <div class="i2i-mini"><label for="opLeft" data-i18n="studio.outpaint.left">左</label><input id="opLeft" type="number" min="0" max="2048" step="8" value="0"></div>
+            <div class="i2i-mini"><label for="opRight" data-i18n="studio.outpaint.right">右</label><input id="opRight" type="number" min="0" max="2048" step="8" value="0"></div>
+          </div>
+          <div class="hr-presets op-quick" id="opQuick">
+            <button type="button" data-add="left" data-i18n-title="studio.outpaint.addLeft" title="左に 256px 足す">← 256</button>
+            <button type="button" data-add="right" data-i18n-title="studio.outpaint.addRight" title="右に 256px 足す">256 →</button>
+            <button type="button" data-add="top" data-i18n-title="studio.outpaint.addTop" title="上に 256px 足す">↑ 256</button>
+            <button type="button" data-add="bottom" data-i18n-title="studio.outpaint.addBottom" title="下に 256px 足す">↓ 256</button>
+            <button type="button" data-add="lr" data-i18n-title="studio.outpaint.addLeftRight" title="左右に 256px ずつ足す">↔ 256</button>
+            <button type="button" data-add="reset" data-i18n="studio.outpaint.reset">0 に戻す</button>
+          </div>
+          <div class="op-size-row"><span data-i18n="studio.outpaint.resultSize">仕上がり</span> <b id="opSizeTxt">—</b></div>
+          <div class="i2i-grid3">
+            <div class="i2i-mini"><label for="opOverlap" data-i18n="studio.outpaint.overlapPx">元の端の描き直し (px)</label><input id="opOverlap" type="number" min="0" max="256" step="8" value="32"></div>
           </div>
         </div>
         <div class="i2i-mask-head" id="i2iMaskHead">
