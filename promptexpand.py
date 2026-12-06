@@ -21,27 +21,36 @@ from util import atomic_write_json
 from i18n import tr
 
 NAME_CH = r"\w\-぀-ヿ㐀-鿿＀-￯"
-COMMENT_RE = re.compile(r"/\*[\s\S]*?(?:\*/|$)|//[^\r\n]*")
 DICT_RE = re.compile(rf"(?<![\$\w])\$([{NAME_CH}]+)")
-WILD_RE = re.compile(r"__([\w\-/\*\?\.぀-ヿ㐀-鿿]+?)__")
+# ワイルドカード名。/ で始まらず、// と、/* … */ の形（ブロックコメント）を含まない（コメントを名前に取り込まないため）。
+# __chara/*__ や __chara*/*__ のような * の使い方はできる。画面側（static/js/prompt/highlight.js の WILD_NAME）と揃える
+_WILD_CH = r"[\w\-/\*\?\.぀-ヿ㐀-鿿]"
+WILD_RE = re.compile(rf"__((?!/)(?:(?!//|/\*{_WILD_CH}*?\*/){_WILD_CH})+?)__")
 BRACE_RE = re.compile(r"\{([^{}]*)\}")
+# コメントを探す。__chara/*__ の /* をコメントの始まりと取り違えないよう、ワイルドカードは先に読んで飛ばす
+_COMMENT_SCAN = re.compile(WILD_RE.pattern + r"|/\*[\s\S]*?(?:\*/|$)|//[^\r\n]*")
 MAX_ROUNDS = 30
 
 
+def _comments(text: str) -> list[re.Match]:
+    return [m for m in _COMMENT_SCAN.finditer(text or "") if m.group(1) is None]
+
+
 def has_comments(text: str) -> bool:
-    return bool(COMMENT_RE.search(text or ""))
+    return bool(_comments(text))
 
 
 def strip_comments(text: str) -> str:
     """// 行コメント と /* ... */ 範囲コメントを取り除く"""
     if not text:
         return ""
-    if not COMMENT_RE.search(text):
+    comments = _comments(text)
+    if not comments:
         return text
     out: list[str] = []
     pos = 0
     n = len(text)
-    for m in COMMENT_RE.finditer(text):
+    for m in comments:
         s, e = m.start(), m.end()
         out.append(text[pos:s])
         # 行頭から空白だけでこのコメントが始まる場合:
@@ -124,9 +133,13 @@ class Store:
     def wildcard_path(self, name: str) -> Path:
         if not self.wildcard_dir:
             raise ValueError(tr("server.expand.wildcardFolderNotSet"))
-        if not re.fullmatch(r"[\w\-/\.぀-ヿ㐀-鿿]+", name) or ".." in name:
+        if not re.fullmatch(r"[\w\-/\.぀-ヿ㐀-鿿]+", name) or ".." in name or name.startswith("/"):
             raise ValueError(tr("server.expand.wildcardNameHasCharactersCan"))
-        return self.wildcard_dir / (name + ".txt")
+        path = self.wildcard_dir / (name + ".txt")
+        # 念のため、ワイルドカードのフォルダの外を指していないか確かめる
+        if not path.resolve().is_relative_to(self.wildcard_dir.resolve()):
+            raise ValueError(tr("server.expand.wildcardNameHasCharactersCan"))
+        return path
 
 
     def wildcard_raw(self, name: str) -> str | None:
@@ -191,7 +204,11 @@ def _pick_variant(body: str, rng: random.Random) -> str:
             idx = rng.randrange(len(pool))
         else:
             r, acc = rng.uniform(0, total), 0.0
+            # 重み 0 の候補は選ばない（r が 0 ちょうどのときも）。小数の誤差で抜けたら最後の重みのある候補
+            idx = max(i for i, (w, _) in enumerate(pool) if w > 0)
             for i, (w, _) in enumerate(pool):
+                if w <= 0:
+                    continue
                 acc += w
                 if r <= acc:
                     idx = i
@@ -251,7 +268,7 @@ def expand(text: str, store: Store, rng: random.Random | None = None):
 
 def has_dynamic(text: str) -> bool:
     return bool(
-        COMMENT_RE.search(text or "")
+        has_comments(text)
         or DICT_RE.search(text or "")
         or WILD_RE.search(text or "")
         or BRACE_RE.search(text or "")

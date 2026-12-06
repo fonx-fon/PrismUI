@@ -139,9 +139,14 @@ def match_backend_model(rel: str, backend_names: list[str]) -> str | None:
     """ローカル相対パスをバックエンド側モデル名（例: SDXL\\xxx.safetensors）に対応づける"""
     r = norm_rel(rel)
     for c in backend_names:
-        nc = norm_rel(c)
-        if nc == r or nc.endswith("/" + r):
+        if norm_rel(c) == r:
             return c
+    # 末尾のパスが合うもの。別々のフォルダに同じ名前があるときは決めない（違うモデルで生成しないように）
+    tails = [c for c in backend_names if norm_rel(c).endswith("/" + r)]
+    if len(tails) == 1:
+        return tails[0]
+    if tails:
+        return None
     base = r.split("/")[-1]
     hits = [c for c in backend_names if norm_rel(c).split("/")[-1] == base]
     return hits[0] if len(hits) == 1 else None
@@ -158,19 +163,27 @@ def match_forge_model(rel: str, sd_models: list[dict]) -> str | None:
     r_base = r.split("/")[-1]
     r_base_stem = r_stem.split("/")[-1]
 
-    # 1. filename / title の完全一致・末尾パス一致
-    for m in sd_models:
-        fn = norm_rel(m.get("filename") or "")
-        tt = norm_rel(_strip_hash(m.get("title") or ""))
-        if fn == r or fn.endswith("/" + r) or tt == r or tt.endswith("/" + r):
-            return m.get("title") or m.get("model_name")
+    def name_of(m):
+        return m.get("title") or m.get("model_name")
 
+    # 1. filename / title の完全一致・末尾パス一致
     # 2. 拡張子なし一致（model_name / title）
-    for m in sd_models:
-        mn = _norm(m.get("model_name") or "")
-        tt = _norm(_strip_hash(m.get("title") or ""))
-        if mn == r_stem or mn.endswith("/" + r_stem) or tt == r_stem or tt.endswith("/" + r_stem):
-            return m.get("title") or m.get("model_name")
+    # どちらも完全一致を先に見る。末尾だけ合うものが別々のフォルダに複数あるときは決めない（match_backend_model と同じ）
+    def keys_full(m):
+        return norm_rel(m.get("filename") or ""), norm_rel(_strip_hash(m.get("title") or ""))
+
+    def keys_stem(m):
+        return _norm(m.get("model_name") or ""), _norm(_strip_hash(m.get("title") or ""))
+
+    for keys, want in ((keys_full, r), (keys_stem, r_stem)):
+        for m in sd_models:
+            if want in keys(m):
+                return name_of(m)
+        tails = [m for m in sd_models if any(k.endswith("/" + want) for k in keys(m))]
+        if len(tails) == 1:
+            return name_of(tails[0])
+        if tails:
+            return None
 
     # 3. ファイル名のみでの一意一致
     hits = []
@@ -218,6 +231,7 @@ def _resolve_forge_lora(name: str, sd_loras: list[dict]) -> str | None:
         for cand in (it.get("alias"), it.get("name"), it.get("path")):
             if cand and _norm(str(cand)) == n:
                 return target_of(it)
+    # Forge は LoRA をフォルダなしの名前で指定するので、同じ名前が複数あっても区別できない。最初に見つかったものを使う
     for it in sd_loras:
         for cand in (it.get("alias"), it.get("name"), it.get("path")):
             if cand and _norm(str(cand)).split("/")[-1] == base:

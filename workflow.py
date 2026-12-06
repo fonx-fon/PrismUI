@@ -74,10 +74,19 @@ def resolve_lora(name, available):
     for a in available:
         if _norm(a) == n:
             return a
+    # sub/foo のようにフォルダを途中から書いたとき（1つに決まるときだけ）
+    tails = [a for a in available if _norm(a).endswith("/" + n)]
+    if len(tails) == 1:
+        return tails[0]
+    if tails:
+        return None
     base = n.split("/")[-1]
-    for a in available:
-        if _norm(a).split("/")[-1] == base:
-            return a
+    # ファイル名だけの一致は、別々のフォルダに同じ名前があるときは決めない（違う LoRA を掛けないように）
+    by_base = [a for a in available if _norm(a).split("/")[-1] == base]
+    if len(by_base) == 1:
+        return by_base[0]
+    if by_base:
+        return None
     # StabilityMatrix が付ける _1234567 の違いや、- と _ の違いなど（1つに決まるときだけ）
     loose = _loose(name)
     hits = [a for a in available if _loose(a) == loose]
