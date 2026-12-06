@@ -140,3 +140,10 @@ def test_expand_folder_wildcard_with_comments(store):
 def test_unicode_folder_wildcard_is_not_a_comment():
     # 画面側（highlight.js）と同じく、各国の文字のフォルダ名もワイルドカードとして読む
     assert not pe.has_comments("__café/*__, solo")
+
+
+@pytest.mark.parametrize("name", ["*/*", "chara*/*", "chara/*"])
+def test_star_in_folder_part_is_still_a_wildcard(name):
+    text = f"__{name}__, solo /* x */"
+    assert pe.strip_comments(text) == f"__{name}__, solo "
+    assert pe.refs_of(text) == ([], [name])

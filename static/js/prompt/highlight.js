@@ -6,8 +6,10 @@ import { LORA_RE, known, loras } from '../studio/models.js';
 // ---------- 構文ハイライト & Ctrl+↑↓ 重み調整 & Ctrl+/ コメント切替（生成画面 & 素材画面で共通利用） ----------
 export const DNAME = 'A-Za-z0-9_\\-\\u3040-\\u30ff\\u3400-\\u9fff\\uff00-\\uffef';
 // ワイルドカード名（__ の内側）。サーバー（promptexpand.py の WILD_RE）と揃える：
-// 文字は Python の \w と同じく各国の文字と数字（u フラグで使う）、/ で始まらず、// と */ を含まない（コメントの記号を名前に取り込まないため）
-const WILD_NAME = String.raw`(?!\/)(?:(?!\*\/|\/\/)[\p{L}\p{M}\p{N}_\-\/*?.])+?`;
+// 文字は Python の \w と同じく各国の文字と数字（u フラグで使う）。/ で始まらず、// と、/* … */ の形（ブロックコメント）を含まない
+// （コメントを名前に取り込まないため）。__chara/*__ や __chara*/*__ のような * の使い方はできる
+const WILD_CH = String.raw`[\p{L}\p{M}\p{N}_\-\/*?.]`;
+const WILD_NAME = String.raw`(?!\/)(?:(?!\/\/|\/\*${WILD_CH}*?\*\/)${WILD_CH})+?`;
 // コメントを探す。__chara/*__ の /* をコメントの始まりと取り違えないよう、ワイルドカード（1番目のグループ）は先に読んで飛ばす
 const COMMENT_RE = new RegExp(String.raw`(__${WILD_NAME}__)|\/\*[\s\S]*?(?:\*\/|$)|\/\/[^\r\n]*`, 'gu');
 export const DICT_TOKEN = new RegExp(`(?<![$\\w])\\$([${DNAME}]+)`, 'g');
