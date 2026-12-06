@@ -149,3 +149,27 @@ def outpaint_mask(src_size: tuple[int, int], p: Pads, overlap: int = DEFAULT_OVE
 def binarize_mask(mask: Image.Image) -> Image.Image:
     """少しでも描き直す画素は白、それ以外は黒（濃淡を使えないバックエンドに送る用）"""
     return mask.convert("L").point(lambda v: 255 if v else 0)
+
+
+# ---------- 参考画像方式（Anima Edit の Extend Image LoRA など） ----------
+# 元の画像を「参考」として見せ、黒い枠をつけた画像全体を描き直させる。マスクは使わない
+REF_MAX_AREA = 1024 * 1024   # 推論する大きさの上限（LoRA の推奨が 1024×1024 まで）
+REF_STEP = 16
+
+
+def pad_black(img: Image.Image, p: Pads) -> Image.Image:
+    """広げた部分を黒で埋める（参考画像方式の LoRA は黒い枠で学習されている）"""
+    src = img.convert("RGB")
+    canvas = Image.new("RGB", (src.width + p.left + p.right, src.height + p.top + p.bottom), (0, 0, 0))
+    canvas.paste(src, (p.left, p.top))
+    return canvas
+
+
+def ref_infer_size(size: tuple[int, int], max_area: int = REF_MAX_AREA) -> tuple[int, int]:
+    """推論する大きさ。面積が max_area を超えるときは縦横比を保って縮める。辺は REF_STEP の倍数"""
+    w, h = size
+    scale = min(1.0, math.sqrt(max_area / float(w * h))) if w and h else 1.0
+    iw = max(REF_STEP, int(w * scale) // REF_STEP * REF_STEP)
+    ih = max(REF_STEP, int(h * scale) // REF_STEP * REF_STEP)
+    return iw, ih
+

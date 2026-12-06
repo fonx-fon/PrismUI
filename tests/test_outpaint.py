@@ -107,3 +107,19 @@ def test_binarize_mask_covers_whole_ramp():
     assert b.getpixel((256 - 31, 10)) == 255  # なじませる幅の奥まで描き直す
     assert b.getpixel((256 - 40, 10)) == 0
     assert set(b.histogram()[1:255]) == {0}  # 中間の濃さはない
+
+
+def test_pad_black_keeps_original():
+    src = Image.new("RGB", (40, 30), (200, 100, 50))
+    out = op.pad_black(src, op.Pads(left=8, bottom=16))
+    assert out.size == (48, 46)
+    assert out.getpixel((0, 0)) == (0, 0, 0)
+    assert out.getpixel((8, 0)) == (200, 100, 50)
+    assert out.getpixel((20, 40)) == (0, 0, 0)
+
+
+def test_ref_infer_size_limits_area_and_keeps_ratio():
+    assert op.ref_infer_size((1024, 768)) == (1024, 768)        # 収まるならそのまま
+    w, h = op.ref_infer_size((1792, 1536))
+    assert w * h <= op.REF_MAX_AREA and w % 16 == 0 and h % 16 == 0
+    assert abs(w / h - 1792 / 1536) < 0.03
