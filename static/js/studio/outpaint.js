@@ -107,11 +107,11 @@ export function onOutpaintResultShown(){
   if(isOutpaintActive() && op.view === 'edit') setOutpaintView('result');
 }
 
-// 入力画像が替わったら枠の編集に戻る（広げる幅はそのまま。続けて同じ向きに伸ばしやすいように）
+// 入力画像が替わったら枠の編集に戻り、広げる幅も 0 に戻す（前の画像で広げた分を、新しい画像に持ち越さない）
 export function onOutpaintImageChange(){
   endDrag();
   op.view = 'edit';
-  fitAll();
+  for(const side of SIDES) op.pads[side] = 0;
 }
 
 // Outpaint に切り替えたときは枠の編集から始める（setGenMode から呼ぶ。表示の更新は呼び出し側で行う）
