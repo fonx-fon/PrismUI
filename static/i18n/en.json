@@ -256,7 +256,45 @@
     "useSettings": "use settings ·",
     "useTheseSettings": "Use these settings",
     "zoomIn": "Zoom in",
-    "folder": "Folder"
+    "folder": "Folder",
+    "cmp": {
+      "go": "Compare side by side ({n})",
+      "needTwo": "Pick 2 or more images to compare (Ctrl+click / C)",
+      "max": "You can compare up to {n} images",
+      "title": "Comparing {n}",
+      "same": "Same:",
+      "remove": "Remove from compare",
+      "temp": "Temp",
+      "noParams": "(no generation parameters)",
+      "noDiff": "No differences in settings",
+      "onlyHere": "Only here:",
+      "negDiffers": "(differs)",
+      "tip": "Wheel to zoom, drag to pan (all move together)",
+      "reset": "Reset zoom (0 / double-click)",
+      "notShared": "Not in all:",
+      "uniqTitle": "Only in this image"
+    },
+    "pick": {
+      "count": "{n} selected",
+      "hint": "select (Ctrl/Shift+click)",
+      "ctxAdd": "Add to selection",
+      "ctxRemove": "Remove from selection",
+      "clear": "Clear selection",
+      "reject": "Reject {n}",
+      "restore": "Restore {n}",
+      "save": "Save {n}",
+      "delete": "Delete {n}",
+      "deleteTitle": "Delete temp images",
+      "deleteMsg": "Delete the {n} selected temp images?\nThis can't be undone.",
+      "failed": "Couldn't apply to the selection",
+      "partial": "{ok} done, {ng} failed",
+      "done": {
+        "reject": "Moved {n} to rejects",
+        "restore": "Restored {n}",
+        "promote": "Saved {n} to the output folder",
+        "delete": "Deleted {n}"
+      }
+    }
   },
   "llm": {
     "canTConnectOllama": "Can't connect to Ollama",
@@ -1852,7 +1890,11 @@
       "cmpZoom": "Zoom at the cursor (side-by-side panes move together)",
       "cmpPan": "Move while zoomed",
       "cmpHoldBefore": "Show the original (keeps the zoom)",
-      "cmpReset": "Back to fit"
+      "cmpReset": "Back to fit",
+      "glCompare": "Select / deselect (Shift+click for a range)",
+      "glPickAll": "Select all shown images",
+      "glPickClear": "Clear selection",
+      "glBulk": "With a selection, applies to all selected images"
     }
   },
   "folder": {

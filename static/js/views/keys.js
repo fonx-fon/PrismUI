@@ -43,6 +43,10 @@ const SECTIONS = [
     [['Enter'], 'glUse'],
     [['X', 'Delete'], 'glReject'],
     [['S'], 'glPromote'],
+    [['C', '@keys.k.ctrlClick'], 'glCompare'],
+    [['Ctrl+A'], 'glPickAll'],
+    [['Esc'], 'glPickClear'],
+    [['X', 'S'], 'glBulk'],
     [['←', '→'], 'lbMove'],
   ]},
   {id: 'compare', rows: [

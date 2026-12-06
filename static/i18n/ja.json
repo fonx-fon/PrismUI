@@ -256,7 +256,45 @@
     "useSettings": "設定を使う ·",
     "useTheseSettings": "この設定を使う",
     "zoomIn": "拡大",
-    "folder": "保存先"
+    "folder": "保存先",
+    "cmp": {
+      "go": "並べて比較（{n}枚）",
+      "needTwo": "比較するには2枚以上選んでください（Ctrl+クリック / C）",
+      "max": "比較できるのは{n}枚までです",
+      "title": "{n}枚を比較",
+      "same": "共通:",
+      "remove": "比較から外す",
+      "temp": "一時保存",
+      "noParams": "（生成パラメータなし）",
+      "noDiff": "設定の違いはありません",
+      "onlyHere": "この画像だけ:",
+      "negDiffers": "(異なる)",
+      "tip": "ホイールでズーム・ドラッグで移動（全部そろって動きます）",
+      "reset": "元の大きさに戻す（0・ダブルクリック）",
+      "notShared": "全部には無いタグ:",
+      "uniqTitle": "この画像だけにあるタグ"
+    },
+    "pick": {
+      "count": "{n}枚選択",
+      "hint": "選ぶ（Ctrl/Shift+クリック）",
+      "ctxAdd": "選択に加える",
+      "ctxRemove": "選択から外す",
+      "clear": "選択を解除",
+      "reject": "{n}枚をボツへ",
+      "restore": "{n}枚を戻す",
+      "save": "{n}枚を保存",
+      "delete": "{n}枚を削除",
+      "deleteTitle": "一時保存の画像を削除",
+      "deleteMsg": "選んだ一時保存の画像（{n}枚）を削除しますか？\nこの操作は元に戻せません。",
+      "failed": "まとめて操作できませんでした",
+      "partial": "{ok}枚は済みました。{ng}枚はできませんでした",
+      "done": {
+        "reject": "{n}枚をボツ箱へ移しました",
+        "restore": "{n}枚を戻しました",
+        "promote": "{n}枚を通常フォルダへ保存しました",
+        "delete": "{n}枚を削除しました"
+      }
+    }
   },
   "llm": {
     "canTConnectOllama": "Ollama に接続できません",
@@ -1852,7 +1890,11 @@
       "cmpZoom": "カーソル位置を中心にズーム（並べて比較は左右そろって動く）",
       "cmpPan": "ズーム中に動かす",
       "cmpHoldBefore": "元画像を見る（ズームしたまま）",
-      "cmpReset": "元の大きさに戻す"
+      "cmpReset": "元の大きさに戻す",
+      "glCompare": "選ぶ・外す（Shift+クリックで範囲）",
+      "glPickAll": "表示中の画像をすべて選ぶ",
+      "glPickClear": "選択を解除",
+      "glBulk": "選んでいるときは、選んだ画像すべてにかかる"
     }
   },
   "folder": {

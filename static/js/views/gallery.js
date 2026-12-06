@@ -5,6 +5,7 @@ import { applyPromotedToHistory, openGalleryCtx, removeFromStageHistory } from '
 import { appState } from '../core/state.js';
 import { runAdOnlyOnItem, sendItemToI2I } from '../studio/i2i-canvas.js';
 import { infoText, lbShow, openLb, renderHistory, showImage, syncStageTempUI, useParamsOf } from '../studio/stage.js';
+import { CMP_MAX, initGalleryCompare, openCompare } from './gallery-compare.js';
 import { setMode } from './sozai.js';
 
 // ---------- 履歴 ----------
@@ -19,7 +20,129 @@ export async function loadHistory(){
 }
 
 // ---------- ギャラリー ----------
-const gl = {q:'', day:'', model:'', lora:'', scope:'saved', items:[], total:0, sel:-1, counts:{saved:0, temp:0, trash:0}};
+const gl = {q:'', day:'', model:'', lora:'', scope:'saved', items:[], total:0, sel:-1, counts:{saved:0, temp:0, trash:0}, picks:[], anchor:-1};
+
+// ---------- まとめて選ぶ（Ctrl+クリック / Shift+クリックで範囲 / C / Ctrl+A） ----------
+// 選んだ画像は絞り込みを変えても残る。保存済み・一時保存・ボツ箱を切り替えたら解除する（操作の中身が場所で変わるため）
+// 選んだものには、ボツ・保存・削除・戻すをまとめてかけられ、2〜CMP_MAX 枚なら並べて比較もできる
+const pickKey = it => (it.temp ? 'temp:' : it.trash ? 'trash:' : '') + it.rel;
+const pickIndex = it => gl.picks.findIndex(x => pickKey(x) === pickKey(it));
+export const glIsPicked = it => !!it && pickIndex(it) >= 0;
+export const glHasPicks = () => gl.picks.length > 0;
+export function glTogglePick(it){
+  if(!it) return;
+  const j = pickIndex(it);
+  if(j >= 0) gl.picks.splice(j, 1); else gl.picks.push(it);
+  glPickUI();
+}
+function glPickRange(i){
+  const a = gl.anchor >= 0 && gl.anchor < gl.items.length ? gl.anchor : (gl.sel >= 0 ? gl.sel : i);
+  const [lo, hi] = a <= i ? [a, i] : [i, a];
+  for(let k = lo; k <= hi; k++){ const it = gl.items[k]; if(it && pickIndex(it) < 0) gl.picks.push(it); }
+  glPickUI();
+}
+function glPickAll(){
+  for(const it of gl.items) if(pickIndex(it) < 0) gl.picks.push(it);
+  glPickUI();
+}
+function glPickClear(){ if(!gl.picks.length) return; gl.picks = []; glPickUI(); }
+function glPickDrop(it){ const j = pickIndex(it); if(j >= 0){ gl.picks.splice(j, 1); glPickUI(); } }
+function glPickUI(){
+  const n = gl.picks.length;
+  $('glPickBar').hidden = n === 0;
+  $('glPickCount').textContent = t('gallery.pick.count', {n});
+  const act = $('glPickAct'), act2 = $('glPickAct2');
+  act2.hidden = gl.scope !== 'temp';
+  if(gl.scope === 'temp'){
+    act.textContent = t('gallery.pick.save', {n}); act.className = 'save-sm'; act.title = 'S';
+    act2.textContent = t('gallery.pick.delete', {n}); act2.title = 'X';
+  } else if(gl.scope === 'trash'){
+    act.textContent = t('gallery.pick.restore', {n}); act.className = 'plain-sm'; act.title = 'X';
+  } else {
+    act.textContent = t('gallery.pick.reject', {n}); act.className = 'danger-sm'; act.title = 'X';
+  }
+  const go = $('glCmpGo');
+  go.textContent = t('gallery.cmp.go', {n});
+  go.disabled = n < 2 || n > CMP_MAX;
+  go.title = n < 2 ? t('gallery.cmp.needTwo') : (n > CMP_MAX ? t('gallery.cmp.max', {n: CMP_MAX}) : '');
+  for(const c of $('glGrid').querySelectorAll('.gi')){
+    const it = gl.items[+c.dataset.i];
+    const j = it ? pickIndex(it) : -1;
+    c.classList.toggle('cmp', j >= 0);
+    let b = c.querySelector('.gi-cmp');
+    if(j >= 0){ if(!b){ b = el('span', 'gi-cmp'); c.append(b); } b.textContent = j + 1; }
+    else b?.remove();
+  }
+}
+// 右クリックメニューに足す、選んだものへの操作
+export function glPickMenu(it){
+  const n = gl.picks.length;
+  const out = [{label: glIsPicked(it) ? t('gallery.pick.ctxRemove') : t('gallery.pick.ctxAdd'), key: 'C', action: () => { glTogglePick(it); gl.anchor = gl.items.indexOf(it); }}];
+  if(!n) return out;
+  if(gl.scope === 'temp'){
+    out.push({label: t('gallery.pick.save', {n}), key: 'S', cls: 'save', action: () => glBulk('promote')});
+    out.push({label: t('gallery.pick.delete', {n}), key: 'X', cls: 'danger', action: () => glBulk('delete')});
+  } else if(gl.scope === 'trash') out.push({label: t('gallery.pick.restore', {n}), key: 'X', action: () => glBulk('restore')});
+  else out.push({label: t('gallery.pick.reject', {n}), key: 'X', cls: 'danger', action: () => glBulk('reject')});
+  if(n >= 2 && n <= CMP_MAX) out.push({label: t('gallery.cmp.go', {n}), action: glCompare});
+  out.push({label: t('gallery.pick.clear'), key: 'Esc', action: glPickClear});
+  return out;
+}
+export function glCompare(){
+  const n = gl.picks.length;
+  if(n < 2){ toast(t('gallery.cmp.needTwo'), 2000); return; }
+  if(n > CMP_MAX){ toast(t('gallery.cmp.max', {n: CMP_MAX}), 2400); return; }
+  openCompare(gl.picks, glPickDrop);
+}
+// 選んだ画像をまとめて動かす。kind: reject（ボツへ）/ restore（ボツ箱から戻す）/ promote（一時保存を保存）/ delete（一時保存を削除）
+let glBulkBusy = false;
+export async function glBulk(kind){
+  const list = gl.picks.slice();
+  if(!list.length || glBulkBusy) return;
+  const n = list.length, rels = list.map(x => x.rel);
+  if(kind === 'delete'){
+    const ok = await askConfirm({title: t('gallery.pick.deleteTitle'), message: t('gallery.pick.deleteMsg', {n}), okLabel: t('gallery.pick.delete', {n})});
+    if(!ok) return;
+  }
+  glBulkBusy = true;
+  let r;
+  try{
+    if(kind === 'reject' || kind === 'restore') r = await (await postJSON('/api/gallery/trash', {rels, trash: kind === 'reject'})).json();
+    else if(kind === 'promote') r = await (await postJSON('/api/gallery/promote', {rels})).json();
+    else r = await (await postJSON('/api/gallery/temp/delete', {rels})).json();
+  }catch{ toast(t('gallery.pick.failed'), 3000); return; }
+  finally{ glBulkBusy = false; }
+  const doneRels = new Set(kind === 'delete' ? (r.deleted || []) : Object.keys((kind === 'promote' ? r.promoted : r.moved) || {}));
+  const done = list.filter(x => doneRels.has(x.rel));
+  for(const it of done){
+    if(kind === 'reject' || kind === 'delete') removeFromStageHistory(it.url);
+    else if(kind === 'promote') applyPromotedToHistory(it.url, r.promoted[it.rel]);
+  }
+  const c = gl.counts, k = done.length;
+  if(kind === 'reject'){ c.saved = Math.max(0, (c.saved || 0) - k); c.trash = (c.trash || 0) + k; }
+  else if(kind === 'restore'){ c.trash = Math.max(0, (c.trash || 0) - k); c.saved = (c.saved || 0) + k; if(k) loadHistory(); }
+  else if(kind === 'promote'){ c.temp = Math.max(0, (c.temp || 0) - k); c.saved = (c.saved || 0) + k; }
+  else { c.temp = Math.max(0, (c.temp || 0) - k); }
+  glRemoveMany(done);
+  if(r.errors?.length) toast(t('gallery.pick.partial', {ok: k, ng: r.errors.length}) + '\n' + r.errors.slice(0, 3).join(' / '), 6000);
+  else toast(t('gallery.pick.done.' + kind, {n: k}), 1600);
+}
+// 一覧から消して、消えたものの次の画像を選ぶ
+function glRemoveMany(done){
+  if(!done.length) return;
+  const keys = new Set(done.map(pickKey));
+  const cur = gl.sel;
+  let next = -1;
+  for(let k = cur; k < gl.items.length; k++) if(!keys.has(pickKey(gl.items[k]))){ next = k; break; }
+  if(next < 0) for(let k = Math.min(cur, gl.items.length - 1); k >= 0; k--) if(!keys.has(pickKey(gl.items[k]))){ next = k; break; }
+  const nextIt = next >= 0 ? gl.items[next] : null;
+  gl.items = gl.items.filter(x => !keys.has(pickKey(x)));
+  gl.total = Math.max(0, gl.total - done.length);
+  gl.picks = gl.picks.filter(x => !keys.has(pickKey(x)));
+  gl.anchor = -1;
+  glScopeCounts(); glCount(); glRenderGrid();
+  glSelect(nextIt ? gl.items.indexOf(nextIt) : -1, 'nearest');
+}
 function glQuery(offset){
   const u = new URLSearchParams({offset, limit:200, scope: gl.scope});
   for(const k of ['q', 'day', 'model', 'lora']) if(gl[k]) u.set(k, gl[k]);
@@ -62,12 +185,13 @@ function glCount(){
   clearBtn.textContent = gl.scope === 'temp' ? t('gallery.deleteAllTempImages') : t('gallery.emptyRejects');
   $('glDayWrap').hidden = gl.scope === 'temp';
   const hint = $('glHint');
+  const cmpTail = [' · ', el('kbd', null, 'C'), ' ', t('gallery.pick.hint')];
   if(gl.scope === 'temp'){
-    hint.replaceChildren(t('gallery.select'), ' ', el('kbd', null, 'S'), ' ', t('common.save'), ' · ', el('kbd', null, 'X'), ' ', t('common.delete'), ' · ', el('kbd', null, 'Enter'), ' ', t('gallery.useSettings'), ' ', el('kbd', null, 'Space'), ' ', t('gallery.zoomIn'));
+    hint.replaceChildren(t('gallery.select'), ' ', el('kbd', null, 'S'), ' ', t('common.save'), ' · ', el('kbd', null, 'X'), ' ', t('common.delete'), ' · ', el('kbd', null, 'Enter'), ' ', t('gallery.useSettings'), ' ', el('kbd', null, 'Space'), ' ', t('gallery.zoomIn'), ...cmpTail);
   } else if(gl.scope === 'trash'){
-    hint.replaceChildren(t('gallery.select'), ' ', el('kbd', null, 'X'), ' ', t('gallery.restore'), ' · ', el('kbd', null, 'Enter'), ' ', t('gallery.useSettings'), ' ', el('kbd', null, 'Space'), ' ', t('gallery.zoomIn'));
+    hint.replaceChildren(t('gallery.select'), ' ', el('kbd', null, 'X'), ' ', t('gallery.restore'), ' · ', el('kbd', null, 'Enter'), ' ', t('gallery.useSettings'), ' ', el('kbd', null, 'Space'), ' ', t('gallery.zoomIn'), ...cmpTail);
   } else {
-    hint.replaceChildren(t('gallery.select'), ' ', el('kbd', null, 'X'), ' ', t('gallery.reject'), ' ', el('kbd', null, 'Enter'), ' ', t('gallery.useSettings'), ' ', el('kbd', null, 'Space'), ' ', t('gallery.zoomIn'));
+    hint.replaceChildren(t('gallery.select'), ' ', el('kbd', null, 'X'), ' ', t('gallery.reject'), ' ', el('kbd', null, 'Enter'), ' ', t('gallery.useSettings'), ' ', el('kbd', null, 'Space'), ' ', t('gallery.zoomIn'), ...cmpTail);
   }
 }
 function glFacets(r){
@@ -106,11 +230,16 @@ function glRenderGrid(){
     d.append(im);
     const left = trashLeft(it);
     if(left) d.append(el('span', 'gi-left' + (left.soon ? ' soon' : ''), left.text));
-    d.onclick = () => glSelect(i, 'nearest');
+    d.onclick = e => {
+      if(e.shiftKey){ e.preventDefault(); glPickRange(i); gl.anchor = i; return; }
+      if(e.ctrlKey || e.metaKey){ glTogglePick(gl.items[i]); gl.anchor = i; return; }
+      gl.anchor = i; glSelect(i, 'nearest');
+    };
     d.ondblclick = () => glOpen();
     d.oncontextmenu = e => { e.preventDefault(); if(gl.sel !== i) glSelect(i, null); openGalleryCtx(e.clientX, e.clientY, gl.items[i]); };
     g.append(d);
   });
+  glPickUI();
   $('glMore').hidden = gl.items.length >= gl.total;
   $('glMore').textContent = t('gallery.loadMoreLeft', {n: gl.total - gl.items.length});
 }
@@ -153,6 +282,7 @@ export function glUse(promptOnly){ const it = gl.items[gl.sel]; if(!it?.params) 
 const glCtx = {list: () => gl.items, move: (h, i) => glSelect(i, 'nearest'), key: e => glKey(e, true)};
 export function glOpen(){ const it = gl.items[gl.sel]; if(it) openLb(it.url, glCtx); }
 function glAfterRemove(i){
+  glPickDrop(gl.items[i]);
   gl.items.splice(i, 1); gl.total = Math.max(0, gl.total - 1);
   glScopeCounts(); glCount();
   glRenderGrid();
@@ -199,14 +329,18 @@ export async function glTrash(){
 function glCols(){ return getComputedStyle($('glGrid')).gridTemplateColumns.split(' ').filter(Boolean).length || 1; }
 function glKey(e, inLb){
   const k = e.key;
-  if((k === 's' || k === 'S') && gl.scope === 'temp'){ e.preventDefault(); glPromote(); }
+  const bulk = !inLb && gl.picks.length > 0;
+  if((k === 's' || k === 'S') && gl.scope === 'temp'){ e.preventDefault(); bulk ? glBulk('promote') : glPromote(); }
   else if(k === 'x' || k === 'X' || k === 'Delete'){
     e.preventDefault();
-    if(gl.scope === 'temp') glDeleteTemp();
+    if(bulk) glBulk(gl.scope === 'temp' ? 'delete' : (gl.scope === 'trash' ? 'restore' : 'reject'));
+    else if(gl.scope === 'temp') glDeleteTemp();
     else glTrash();
   }
+  else if(k === 'Escape' && bulk){ e.preventDefault(); glPickClear(); }
   else if(k === 'Enter' && !inLb){ e.preventDefault(); glUse(false); }
   else if(k === ' ' && !inLb){ e.preventDefault(); glOpen(); }
+  else if((k === 'c' || k === 'C') && !inLb){ e.preventDefault(); glTogglePick(gl.items[gl.sel]); gl.anchor = gl.sel; }
   else if(!inLb && k.startsWith('Arrow')){
     e.preventDefault();
     const cols = glCols(), d = {ArrowLeft:-1, ArrowRight:1, ArrowUp:-cols, ArrowDown:cols}[k];
@@ -218,9 +352,14 @@ function glKey(e, inLb){
 let glQTimer;
 
 export function initGallery() {
+  initGalleryCompare();
   $('glDirOpen').onclick = () => openFolder(gl.scope === 'temp' ? 'temp' : 'outputs');
   try{ localStorage.removeItem('hub:history'); }catch{}
   $('glMore').onclick = glMore;
+  $('glCmpGo').onclick = glCompare;
+  $('glPickClear').onclick = glPickClear;
+  $('glPickAct').onclick = () => glBulk(gl.scope === 'temp' ? 'promote' : (gl.scope === 'trash' ? 'restore' : 'reject'));
+  $('glPickAct2').onclick = () => glBulk('delete');
   $('glClearAll').onclick = async () => {
     if(gl.scope === 'temp'){
       const cnt = gl.counts.temp || gl.total;
@@ -250,6 +389,7 @@ export function initGallery() {
           }
         }
         gl.day = gl.model = gl.lora = '';
+        gl.picks = [];
         await glLoad();
         toast(t('gallery.deletedTempImages', {cnt: r.deleted ?? cnt}), 2200);
       }catch{ toast(t('gallery.couldnTDeleteTempImages'), 3000); }
@@ -265,13 +405,16 @@ export function initGallery() {
       try{
         const r = await (await postJSON('/api/gallery/trash/clear', {})).json();
         gl.day = gl.model = gl.lora = '';
+        gl.picks = [];
         await glLoad();
         toast(t('gallery.deletedRejectedImages', {cnt: r.deleted ?? cnt}), 2200);
       }catch{ toast(t('gallery.couldnTEmptyRejects'), 3000); }
     }
   };
   document.addEventListener('keydown', e => {
-    if($('gallery').hidden || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog[open]')) return;
+    if($('gallery').hidden || document.querySelector('dialog[open]')) return;
+    if((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.key === 'a' || e.key === 'A') && !e.target.closest('input, textarea, select, [contenteditable]')){ e.preventDefault(); glPickAll(); return; }
+    if(e.ctrlKey || e.metaKey || e.altKey) return;
     if(e.target.closest('input, textarea, select')){ if(e.key === 'Escape' || (e.key === 'Enter' && e.target === $('glQ'))) e.target.blur(); return; }
     if(e.target.closest('button') && (e.key === 'Enter' || e.key === ' ')) return;
     glKey(e, false);
@@ -283,6 +426,7 @@ export function initGallery() {
       if(gl.scope === next) return;
       gl.scope = next;
       gl.day = gl.model = gl.lora = '';
+      gl.picks = []; gl.anchor = -1;
       for(const x of $('glScopeSw').querySelectorAll('button[data-scope]')) x.setAttribute('aria-pressed', x.dataset.scope === next);
       glLoad();
     };

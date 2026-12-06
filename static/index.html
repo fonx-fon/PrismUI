@@ -825,6 +825,7 @@
     <div class="glbar">
       <span id="glCount"></span>
       <button type="button" class="danger-sm" id="glClearAll" hidden data-i18n="gallery.deleteAll2">すべて削除</button>
+      <span class="gl-cmpbar" id="glPickBar" hidden><span class="gl-pickn" id="glPickCount"></span><button type="button" class="danger-sm" id="glPickAct"></button><button type="button" class="danger-sm" id="glPickAct2" hidden></button><button type="button" class="go-sm" id="glCmpGo">並べて比較</button><button type="button" class="ghost-sm" id="glPickClear" title="Esc" data-i18n="gallery.pick.clear">選択を解除</button></span>
       <span class="hint" id="glHint"><span data-i18n="gallery.select">←→↑↓ 選ぶ ·</span> <kbd>X</kbd> <span data-i18n="gallery.reject">ボツ ·</span> <kbd>Enter</kbd> <span data-i18n="gallery.useSettings">設定を使う ·</span> <kbd>Space</kbd> <span data-i18n="gallery.zoomIn">拡大</span></span>
     </div>
     <div class="glgrid" id="glGrid"></div>
@@ -1449,6 +1450,18 @@
   </div>
   <button type="button" class="nav l" id="lbPrev" title="前（←）" data-i18n-title="studio.previous">‹</button>
   <button type="button" class="nav r" id="lbNext" title="次（→）" data-i18n-title="studio.next">›</button>
+</dialog>
+
+<!-- ギャラリー：選んだ画像を並べて比較 -->
+<dialog id="gcDlg">
+  <div class="gcbar">
+    <span id="gcInfo"></span>
+    <span class="grow"></span>
+    <span class="gc-tip" data-i18n="gallery.cmp.tip">ホイールでズーム・ドラッグで移動（全部そろって動きます）</span>
+    <button type="button" id="gcReset" hidden title="元の大きさに戻す（0・ダブルクリック）" data-i18n-title="gallery.cmp.reset"><span class="pct"></span> ×</button>
+    <button type="button" class="xclose" id="gcClose" title="閉じる（Esc）" data-i18n-title="studio.closeEsc" aria-label="閉じる" data-i18n-aria-label="common.close">×</button>
+  </div>
+  <div class="gcpanes" id="gcPanes"></div>
 </dialog>
 
 <!-- 確認ダイアログ -->
