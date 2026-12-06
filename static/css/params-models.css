@@ -441,12 +441,18 @@ body.temp-mode .deck-foot .go:hover {
 .sp-viz-bar { display: flex; gap: 2px; height: 9px; width: 100%; }
 .sp-viz-bar.dense { gap: 1px; }
 .sp-viz-bar > span { flex: 1 1 0; min-width: 2px; border-radius: 2px; transition: opacity .15s ease, transform .15s ease; }
-.sp-viz-bar > span.warmup { background: var(--warn); }
-.sp-viz-bar > span.real { background: var(--acc); }
-.sp-viz-bar > span.pred { background: var(--line-strong); opacity: .45; }
-.sp-viz-bar > span.tail { background: var(--ok); }
+.sp-viz-bar > span.warmup { background: var(--warn); color: var(--warn); }
+.sp-viz-bar > span.real { background: var(--acc); color: var(--acc); }
+.sp-viz-bar > span.pred { background: var(--line-strong); color: var(--ink-2); opacity: .45; }
+.sp-viz-bar > span.tail { background: var(--ok); color: var(--ok); }
+/* 生成中のステップ同期（詳細設定を開いている間だけ見える控えめな演出） */
+.sp-viz-bar.live > span { opacity: .20; }
+.sp-viz-bar.live > span.pred { opacity: .12; }
+.sp-viz-bar.live > span.done { opacity: 1; }
+.sp-viz-bar.live > span.pred.done { opacity: .55; }
+.sp-viz-bar.live > span.now { opacity: 1; transform: scaleY(1.38); filter: brightness(1.25); box-shadow: 0 0 6px currentColor; }
 /* 入力欄ホバー・フォーカス時に対応する区間を強調 */
-.sp-viz-bar[data-hl] > span { opacity: .22; }
+.sp-viz-bar[data-hl] > span { opacity: .22; transform: none; box-shadow: none; filter: none; }
 .sp-viz-bar[data-hl="warmup"] > span.warmup,
 .sp-viz-bar[data-hl="real"] > span.real,
 .sp-viz-bar[data-hl="pred"] > span.pred,

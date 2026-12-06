@@ -6,10 +6,12 @@ import { ensureUploadedMask, isInpaintActive } from './i2i-canvas.js';
 import { LORA_RE, known, renderBackendProfileUI } from './models.js';
 import { bGridOn, fmtSec, renderHistory, renderInfo, setProgress, showBatchGrid, showImage } from './stage.js';
 import { isXyActive, onXyCell, onXyGrid, onXyStart, xyTotalCount } from './xyplot.js';
+import { setSpectrumProgress } from './spectrum.js';
 import { dl, dlRender, dlUpdate } from '../views/downloads.js';
 import { HIST_MAX, glSoon } from '../views/gallery.js';
 
-let jobs = [], runningId = null, previewUrl = null;
+let jobs = [], runningId = null, runningHasSpectrum = false, previewUrl = null;
+const NON_BASE_STAGE = /Hires|ADetailer|拡大中|Upscal/i;
 // ---------- 生成中の経過時間 ----------
 // runStart は実行を始めた時刻（performance.now 基準。開き直したときはサーバーの経過秒から逆算）
 let runStart = 0, runBase = null, runPainted = '', runTimer = null, doneTimer = null;
@@ -75,6 +77,8 @@ function onMsg(m){
   else if(m.type==='progress' && runningId && (!d.prompt_id || d.prompt_id===runningId)){
     const st = d.stage ? `${d.stage} ` : '';
     runProgress(d.value/d.max, restTag() + st + `${d.value} / ${d.max}`);
+    if(runningHasSpectrum && !NON_BASE_STAGE.test(d.stage || '')) setSpectrumProgress(d.value, d.max);
+    else setSpectrumProgress(null);
   }
 }
 function onQueue(list){
@@ -88,8 +92,13 @@ function onQueue(list){
   }
   else if(run && run.stage_msg && $('counter').classList.contains('on') === false){ runProgress(0.02, restTag() + run.stage_msg); }
   if(!run){ runStart = 0; runBase = null; }
-  runningId = run ? run.id : null;
+  const nextId = run ? run.id : null;
+  if(nextId !== runningId) setSpectrumProgress(null);
+  runningId = nextId;
   syncRunTimer();
+  const sp = run?.params?.spectrum;
+  runningHasSpectrum = !!(sp && typeof sp === 'object' && sp.enabled !== false);
+  if(!runningHasSpectrum || NON_BASE_STAGE.test(run?.stage_msg || '')) setSpectrumProgress(null);
   document.body.classList.toggle('busy', !!runningId);
   if(!run && wait) setProgress(0.01, restTag() + (wait.wait_msg || t('studio.queue.waiting')));
   else if(!run && jobs.length) setProgress(0.01, restTag() + (jobs[0].wait_msg || t('studio.queue.waiting')));
@@ -123,6 +132,7 @@ function onSaved(d){
   renderHistory();
 }
 function onDone(d){
+  setSpectrumProgress(null);
   const msg = d.error || (d.status === 'interrupted' ? t('studio.queue.interrupted') : '');
   if(msg){ setProgress(0, msg, true); if(d.status !== 'interrupted') toast(msg, 6000); }
   else if(!jobs.some(j => j.id !== d.id)){

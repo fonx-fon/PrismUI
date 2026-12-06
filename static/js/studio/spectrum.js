@@ -44,6 +44,7 @@ const MULTI_EVAL = /^(heun|heunpp2|dpm_2|dpm_2_ancestral|dpmpp_2s_ancestral.*|dp
 const saved = store.get('spectrum', null);
 const spState = {open: false, advOpen: false, profiles: {}, ...(saved && typeof saved === 'object' ? saved : {})};
 let avail = {available: null, backend: ''};
+let liveProg = null; // 生成中の 1 段目進捗 {value, max}（未実行時は null）
 
 function save(){ store.set('spectrum', spState); }
 
@@ -131,6 +132,33 @@ function simulateSteps(s, steps){
   return {skipped: false, list, real};
 }
 
+function applyLiveProg(){
+  const bar = $('spVizBar');
+  if(!bar) return;
+  const cells = bar.children;
+  const len = cells.length;
+  if(!liveProg || !len || liveProg.max <= 0){
+    bar.classList.remove('live');
+    for(const c of cells) c.classList.remove('done', 'now');
+    return;
+  }
+  bar.classList.add('live');
+  const done = liveProg.max === len
+    ? Math.max(0, Math.min(len, liveProg.value))
+    : Math.max(0, Math.min(len, Math.floor((liveProg.value / liveProg.max) * len)));
+  const nowIdx = done < len ? done : -1;
+  for(let i = 0; i < len; i++){
+    cells[i].classList.toggle('done', i < done);
+    cells[i].classList.toggle('now', i === nowIdx);
+  }
+}
+
+export function setSpectrumProgress(value, max){
+  if(value == null || !max || max <= 0) liveProg = null;
+  else liveProg = {value: Number(value) || 0, max: Number(max) || 0};
+  applyLiveProg();
+}
+
 function syncViz(){
   const box = $('spViz'), sum = $('spVizSum'), bar = $('spVizBar');
   if(!box || !sum || !bar) return;
@@ -147,6 +175,7 @@ function syncViz(){
   }
   bar.classList.toggle('dense', steps >= 50);
   bar.replaceChildren(...sim.list.map(kind => el('span', kind)));
+  applyLiveProg();
 }
 
 function syncWarn(){
