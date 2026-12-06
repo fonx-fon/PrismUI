@@ -516,16 +516,38 @@
 
             <div class="psec hr-sec sp-sec" id="spSec">
               <div class="hr-head" id="spHead">
-                <label class="hr-chk"><input id="spEnabled" type="checkbox"> <span data-i18n="studio.spectrum.title">Spectrum（高速化）</span></label>
+                <label class="hr-chk" data-i18n-title="studio.spectrum.about"><input id="spEnabled" type="checkbox"> <span data-i18n="studio.spectrum.title">Spectrum（高速化）</span></label>
                 <span class="hr-preview" id="spPreview"></span>
                 <button type="button" class="hr-tog" id="spToggle" aria-expanded="false" aria-controls="spBody" title="開閉">▸</button>
               </div>
               <div class="hr-body" id="spBody" hidden>
-                <p class="hr-hint" data-i18n="studio.spectrum.about">途中のステップの一部を計算せず予測で埋めて速くします。絵は少し変わります。</p>
+                <div class="sp-bar">
+                  <div class="hr-presets sp-presets" id="spPresets">
+                    <button type="button" data-p="quality" data-i18n="studio.spectrum.presetQuality">品質優先</button>
+                    <button type="button" data-p="balanced" data-i18n="studio.spectrum.presetBalanced">標準</button>
+                    <button type="button" data-p="fast" data-i18n="studio.spectrum.presetFast">高速</button>
+                    <button type="button" data-p="custom" data-i18n="studio.spectrum.presetCustom" data-i18n-title="studio.spectrum.customHint" title="今の値から自分で調整する（詳細設定が開きます）">カスタム</button>
+                  </div>
+                  <button type="button" class="hr-adv-tog" id="spAdvTog" aria-expanded="false" aria-controls="spAdvBody" data-i18n="studio.spectrum.advanced">詳細設定 ▾</button>
+                </div>
                 <p class="sp-note" id="spNote" hidden></p>
                 <p class="sp-warn" id="spWarn" hidden></p>
-                <div class="sp-grid" id="spGrid"></div>
-                <div class="sp-foot"><button type="button" class="hr-adv-tog" id="spReset" data-i18n="studio.spectrum.reset">おすすめ値に戻す</button></div>
+                <div class="hr-adv-body sp-adv-body" id="spAdvBody" hidden>
+                  <div class="sp-viz" id="spViz">
+                    <div class="sp-viz-head">
+                      <span class="sp-viz-sum" id="spVizSum"></span>
+                      <span class="sp-viz-legend">
+                        <span class="sp-leg"><i class="sp-dot warmup"></i><span data-i18n="studio.spectrum.vizWarmup">最初</span></span>
+                        <span class="sp-leg"><i class="sp-dot real"></i><span data-i18n="studio.spectrum.vizReal">本計算</span></span>
+                        <span class="sp-leg"><i class="sp-dot pred"></i><span data-i18n="studio.spectrum.vizPred">予測</span></span>
+                        <span class="sp-leg"><i class="sp-dot tail"></i><span data-i18n="studio.spectrum.vizTail">仕上げ</span></span>
+                      </span>
+                    </div>
+                    <div class="sp-viz-bar" id="spVizBar" aria-hidden="true"></div>
+                  </div>
+                  <div class="sp-grid" id="spGrid"></div>
+                  <div class="sp-foot"><button type="button" class="hr-adv-tog" id="spReset" data-i18n="studio.spectrum.reset">標準の値に戻す</button></div>
+                </div>
               </div>
             </div>
 
