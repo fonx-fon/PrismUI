@@ -123,3 +123,21 @@ def test_ref_infer_size_limits_area_and_keeps_ratio():
     w, h = op.ref_infer_size((1792, 1536))
     assert w * h <= op.REF_MAX_AREA and w % 16 == 0 and h % 16 == 0
     assert abs(w / h - 1792 / 1536) < 0.03
+
+
+def test_with_extend_lora_adds_once():
+    name = "Extend Image (Anima Edit) v1"
+    assert op.with_extend_lora("masterpiece, best quality,", name) == \
+        f"masterpiece, best quality, extend image, <lora:{name}:1>"
+    assert op.with_extend_lora("", name) == f"extend image, <lora:{name}:1>"
+    # 自分で書いてあれば重みも含めてそのまま
+    own = f"1girl, extend image, <lora:{name}:0.8>"
+    assert op.with_extend_lora(own, name) == own
+    # 名前違い（下線）で書いてあっても足さない
+    assert "<lora:" + name not in op.with_extend_lora("extend image, <lora:extend_image_anima:1>", name)
+
+
+def test_is_extend_lora():
+    assert op.is_extend_lora("Extend Image (Anima Edit) v1")
+    assert op.is_extend_lora("Anima/extend-image")
+    assert not op.is_extend_lora("extend image sdxl")

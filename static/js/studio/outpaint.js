@@ -1,4 +1,8 @@
+import { t } from '../core/i18n.js';
 import { $, store } from '../core/dom.js';
+import { appState } from '../core/state.js';
+import { cvOpen } from '../views/downloads.js';
+import { setMode } from '../views/sozai.js';
 import { genMode, i2iImageInfo, syncInpaintStageUI } from './i2i-canvas.js';
 import { hideXyStage } from './xyplot.js';
 
@@ -95,6 +99,35 @@ function resultSize(pads = op.pads){
   return [info.width + pads.left + pads.right, info.height + pads.top + pads.bottom];
 }
 
+// ---------- どの方式で描くか（Forge＋Anima なら参考画像方式） ----------
+let methodKey = null;    // 調べたときの「バックエンド|プロファイル」
+let methodInfo = null;   // /api/outpaint/method の結果
+
+export async function refreshOutpaintMethod(force = false){
+  const key = `${appState.curBackend}|${appState.curProfile}`;
+  if(!force && key === methodKey) return;
+  methodKey = key;
+  let info = null;
+  try{
+    const r = await fetch('/api/outpaint/method');
+    if(r.ok) info = await r.json();
+  }catch{ /* 案内が出ないだけ */ }
+  if(key !== methodKey) return;   // 調べている間に切り替わった
+  methodInfo = info;
+  renderMethod();
+}
+
+function renderMethod(){
+  const box = $('opMethod'), dlBtn = $('opLoraDl');
+  const m = methodInfo;
+  const ref = m?.method === 'reference';
+  box.hidden = !m || (!ref && !m.lora_missing);   // ふつうの方式しかないときは何も出さない
+  box.classList.toggle('warn', !!m?.lora_missing);
+  $('opMethodTxt').textContent = ref ? t('studio.outpaint.methodRef') : (m?.lora_missing ? t('studio.outpaint.loraMissing') : '');
+  dlBtn.hidden = !m?.lora_missing;
+  $('opDenoiseRow').hidden = ref;   // 参考画像方式は全部描き直すので、描き直しの強さは使わない
+}
+
 // ---------- 表示 ----------
 export function setOutpaintView(v){
   endDrag();
@@ -118,6 +151,7 @@ export function onOutpaintImageChange(){
 export function resetOutpaintView(){
   endDrag();
   op.view = 'edit';
+  refreshOutpaintMethod(true);   // LoRA を入れた・消したあとでも合うように、開くたびに調べる
 }
 
 export function syncOutpaintUI(){
@@ -221,6 +255,12 @@ function endDrag(){
 }
 
 export function initOutpaint(){
+  $('opLoraDl').onclick = async () => {
+    if(!methodInfo) return;
+    setMode('dl');
+    await cvOpen(`https://civitai.com/models/${methodInfo.lora_model_id}`);
+    methodKey = null;   // 戻ってきたら調べ直す
+  };
   $('opViewEdit').onclick = () => setOutpaintView('edit');
   $('opViewRes').onclick = () => setOutpaintView('result');
   for(const h of $('opFrame').querySelectorAll('.op-h')){

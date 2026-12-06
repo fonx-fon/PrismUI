@@ -25,6 +25,10 @@ class Backend(ABC):
         """入力画像を「参考」としてモデルに見せる生成（Anima Edit など）ができるか。params の reference=True で使う"""
         return False
 
+    async def find_lora(self, match) -> str | None:
+        """match(名前) が真になる LoRA の、プロンプトに書く名前。見つからなければ None"""
+        return None
+
     def __init__(self, http, url_fn: Callable[[], str], hub):
         self.http = http
         self.url_fn = url_fn

@@ -172,6 +172,11 @@ function cvSubmitInput(){
   cvSearch.q = val;
   cvRunSearch(true);
 }
+// 外から Civitai のモデルを開く（URL か ID）。モデル管理のダウンロード画面を表示してから呼ぶ
+export function cvOpen(ref){
+  $('cvUrl').value = String(ref);
+  return cvFetch(String(ref));
+}
 async function cvFetch(ref){
   const fromArg = ref !== undefined;
   ref = (ref ?? $('cvUrl').value).trim(); if(!ref || cv.busy) return;

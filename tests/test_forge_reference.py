@@ -73,3 +73,21 @@ def test_reset_reference_after_use():
     posted.clear()
     asyncio.run(b._reset_reference({"override_settings": {"anima_do_reference": False}}))
     assert posted == []
+
+
+def test_find_lora_refreshes_once_when_missing():
+    lists = [[{"name": "other"}], [{"name": "Extend Image (Anima Edit) v1", "alias": "x"}]]
+    posted = []
+
+    class _LoraHttp(_Http):
+        async def get(self, url, timeout=None):
+            return _Resp(lists.pop(0) if "loras" in url else {})
+
+        async def post(self, url, json=None, timeout=None):
+            posted.append(url)
+            return _Resp({})
+
+    b = ForgeBackend(_LoraHttp({}), lambda: "http://forge", hub=None)
+    import outpaint
+    assert asyncio.run(b.find_lora(outpaint.is_extend_lora)) == "Extend Image (Anima Edit) v1"
+    assert posted == ["http://forge/sdapi/v1/refresh-loras"]

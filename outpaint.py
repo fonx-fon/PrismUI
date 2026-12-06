@@ -6,6 +6,7 @@
   このマスクを生成にも貼り戻しにもそのまま使う（重ねてぼかすと、元の画像の奥まで書き換わったり、余白に下地が透けたりする）
 """
 import math
+import re
 from dataclasses import dataclass
 
 import numpy as np
@@ -172,4 +173,30 @@ def ref_infer_size(size: tuple[int, int], max_area: int = REF_MAX_AREA) -> tuple
     iw = max(REF_STEP, int(w * scale) // REF_STEP * REF_STEP)
     ih = max(REF_STEP, int(h * scale) // REF_STEP * REF_STEP)
     return iw, ih
+
+
+# 参考画像方式で使う LoRA（Civitai: Extend Image - Image Edit (Anima Edit)）。PrismUI が自動でプロンプトに足す
+EXTEND_LORA_MODEL_ID = 2752978
+EXTEND_LORA_KEY = "extend image"     # ファイル名にこの語を含む LoRA を探す
+EXTEND_TRIGGER = "extend image"
+
+
+def is_extend_lora(name: str) -> bool:
+    n = re.sub(r"[_\-]+", " ", str(name or "")).lower()
+    return EXTEND_LORA_KEY in n and "anima" in n
+
+
+def with_extend_lora(prompt: str, lora_name: str) -> str:
+    """プロンプトに Extend Image の LoRA とトリガーワードがなければ足す（書いてあればそのまま）"""
+    text = prompt or ""
+    has_lora = any(is_extend_lora(m) for m in re.findall(r"<lora:([^:>]+)", text, flags=re.IGNORECASE))
+    add = []
+    if not re.search(r"(?<![\w])" + re.escape(EXTEND_TRIGGER) + r"(?![\w])", re.sub(r"<[^>]*>", " ", text), re.IGNORECASE):
+        add.append(EXTEND_TRIGGER)
+    if not has_lora:
+        add.append(f"<lora:{lora_name}:1>")
+    if not add:
+        return text
+    sep = "" if not text.strip() else (" " if text.rstrip().endswith(",") else ", ")
+    return text.rstrip() + sep + ", ".join(add)
 

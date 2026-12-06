@@ -255,6 +255,23 @@ class ForgeBackend(Backend):
             pass
         return None
 
+    async def find_lora(self, match) -> str | None:
+        def pick(items):
+            for x in items or []:
+                for key in ("name", "alias"):
+                    if x.get(key) and match(x[key]):
+                        return x["name"]
+            return None
+        hit = pick(await self.list_loras())
+        if hit is None:
+            # 置いたばかりの LoRA は、Forge が一覧を読み直すまで見えない
+            try:
+                await self.http.post(f"{self.url()}/sdapi/v1/refresh-loras", json={}, timeout=60)
+            except Exception:
+                return None
+            hit = pick(await self.list_loras())
+        return hit
+
     async def list_modules(self) -> list[dict]:
         """Forge Neo の /sdapi/v1/sd-modules（VAE / TextEncoder 等）一覧"""
         for ep in ("/sdapi/v1/sd-modules", "/sdapi/v1/sd-vae"):

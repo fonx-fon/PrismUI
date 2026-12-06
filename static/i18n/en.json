@@ -747,7 +747,8 @@
       "couldNotQueueItemLater": "Could not queue item {n} and later: {e}",
       "noInputImageSet": "No input image set",
       "noMaskDrawnPaintArea": "No mask drawn. Paint the area to fix on the canvas",
-      "unknownGenerationMode": "Unknown generation mode: {gen_mode}"
+      "unknownGenerationMode": "Unknown generation mode: {gen_mode}",
+      "outpaintExtendLoraMissing": "The Extend Image LoRA is missing, so Outpaint uses the regular method"
     },
     "images": {
       "temporaryImageNotFound": "Temporary image not found"
@@ -1768,7 +1769,10 @@
       "overlapPx": "Redraw into original (px)",
       "run": "Outpaint",
       "runTemp": "Outpaint (temp)",
-      "setAsInput": "Set as the Outpaint input"
+      "setAsInput": "Set as the Outpaint input",
+      "methodRef": "Extends with the reference method (Anima Edit). The LoRA is added automatically",
+      "loraMissing": "The LoRA for the reference method (Extend Image) is missing. Using the regular method for now",
+      "downloadLora": "Download"
     }
   },
   "setup": {

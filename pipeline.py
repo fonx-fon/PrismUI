@@ -189,6 +189,13 @@ async def stage_refine_pass(
     return await asyncio.to_thread(bytes_to_image, res["images"][0][0])
 
 
+async def outpaint_reference_lora(backend, profile) -> str | None:
+    """Outpaint を参考画像方式で描けるなら、使う LoRA の名前。描けない（設定か LoRA がない）なら None"""
+    if not await backend.supports_reference(profile):
+        return None
+    return await backend.find_lora(outpaint_mod.is_extend_lora)
+
+
 async def _outpaint_by_inpaint(
     backend, profile, submit_params, src_img, pads, op_mask, denoise, results, *,
     set_stage, ad_active, available_models, available_loras, available_modules,
@@ -534,10 +541,13 @@ async def execute_pipeline(
 
         # マスクは境目のなだらかさまで作ってあるので、ここではぼかさない（生成にも貼り戻しにもそのまま使う）
         op_mask = await asyncio.to_thread(outpaint_mod.outpaint_mask, src_img.size, pads, overlap)
-        use_ref = await backend.supports_reference(profile)
+        # 参考画像方式（Forge＋Anima）が使えて、その LoRA があればそちらで描く。なければふつうの方式
+        ref_lora = await outpaint_reference_lora(backend, profile)
+        use_ref = ref_lora is not None
         if use_ref:
             await _outpaint_by_reference(
-                backend, profile, submit_params, src_img, pads, op_mask, stage1_results,
+                backend, profile, {**submit_params, "positive": outpaint_mod.with_extend_lora(submit_params.get("positive", ""), ref_lora)},
+                src_img, pads, op_mask, stage1_results,
                 set_stage=set_stage, ad_active=ad_active,
                 available_models=available_models, available_loras=available_loras,
                 available_modules=available_modules, on_progress=on_progress,

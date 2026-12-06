@@ -747,7 +747,8 @@
       "couldNotQueueItemLater": "{n}件目以降を積めませんでした: {e}",
       "noInputImageSet": "入力画像が設定されていません",
       "noMaskDrawnPaintArea": "マスクが描かれていません。キャンバス上で修正したい箇所を塗ってください",
-      "unknownGenerationMode": "不明な生成モードです: {gen_mode}"
+      "unknownGenerationMode": "不明な生成モードです: {gen_mode}",
+      "outpaintExtendLoraMissing": "Extend Image の LoRA がないため、Outpaint はふつうの方式で描きます"
     },
     "images": {
       "temporaryImageNotFound": "一時画像が見つかりません"
@@ -1768,7 +1769,10 @@
       "overlapPx": "元の端の描き直し (px)",
       "run": "Outpaint 生成",
       "runTemp": "Outpaint 一時生成",
-      "setAsInput": "Outpaint の入力にしました"
+      "setAsInput": "Outpaint の入力にしました",
+      "methodRef": "参考画像方式（Anima Edit）で描き足します。LoRA は自動で使います",
+      "loraMissing": "参考画像方式用の LoRA（Extend Image）がありません。今はふつうの方式で描きます",
+      "downloadLora": "ダウンロード"
     }
   },
   "setup": {

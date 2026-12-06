@@ -11,6 +11,7 @@ import { loadUpscalers, syncHiresOptionLists } from './hires.js';
 import { setSpectrumAvailability, syncSpectrumUI } from './spectrum.js';
 import { onModelPicked, updPpUI } from './param-presets.js';
 import { poll } from './queue.js';
+import { isOutpaintActive, refreshOutpaintMethod } from './outpaint.js';
 
 export let loras = [];
 // ---------- チェックポイント / LoRA の一覧 ----------
@@ -99,6 +100,7 @@ export function initGenByProfile(){
 }
 
 export function renderBackendProfileUI(){
+  if(isOutpaintActive()) refreshOutpaintMethod();
   for(const b of $('backendSw').querySelectorAll('button')) b.classList.toggle('on', b.dataset.backend === appState.curBackend);
   const sw = $('profileSw'); sw.innerHTML = '';
   for(const p of appState.profList){
