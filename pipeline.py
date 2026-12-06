@@ -454,7 +454,12 @@ async def execute_pipeline(
             raise BackendError(tr("server.pipeline.outpaintNoArea"), 400)
 
         in_bytes = await asyncio.to_thread(image_to_png_bytes, plan.crop_image)
-        mask_bytes = await asyncio.to_thread(image_to_png_bytes, plan.crop_mask)
+        send_mask = plan.crop_mask
+        if backend.binary_inpaint_mask:
+            # 濃淡を使えないバックエンドには、なじませる幅を全部描き直させる（なじませは貼り戻しの1回だけで行う）。
+            # 濃淡のまま送ると、描き直すのが幅の外側半分だけになり、さらに元の画像と2回重なって境目が目立つ
+            send_mask = await asyncio.to_thread(outpaint_mod.binarize_mask, plan.crop_mask)
+        mask_bytes = await asyncio.to_thread(image_to_png_bytes, send_mask)
 
         await set_stage(tr("server.pipeline.n12GeneratingOutpaint") if ad_active else tr("server.pipeline.generatingOutpaint"))
         res = await backend.run_step(

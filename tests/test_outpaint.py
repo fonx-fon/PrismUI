@@ -99,3 +99,11 @@ def test_stitch_keeps_original_pixels_outside_mask():
     out = stitch_crop(padded, generated, plan)
     assert out.getpixel((64 + 100, 20)) == (50, 120, 200)  # マスクから離れた元の部分は残る
     assert out.getpixel((5, 5)) == (0, 0, 0)               # 広げた部分は生成結果
+
+
+def test_binarize_mask_covers_whole_ramp():
+    m = op.outpaint_mask((256, 256), op.Pads(right=64), overlap=32)
+    b = op.binarize_mask(m)
+    assert b.getpixel((256 - 31, 10)) == 255  # なじませる幅の奥まで描き直す
+    assert b.getpixel((256 - 40, 10)) == 0
+    assert set(b.histogram()[1:255]) == {0}  # 中間の濃さはない

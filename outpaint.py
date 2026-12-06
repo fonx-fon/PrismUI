@@ -144,3 +144,8 @@ def outpaint_mask(src_size: tuple[int, int], p: Pads, overlap: int = DEFAULT_OVE
     mask = Image.new("L", (W, H), 255)
     mask.paste(Image.fromarray(np.round(inner * 255).astype(np.uint8), "L"), (p.left, p.top))
     return mask
+
+
+def binarize_mask(mask: Image.Image) -> Image.Image:
+    """少しでも描き直す画素は白、それ以外は黒（濃淡を使えないバックエンドに送る用）"""
+    return mask.convert("L").point(lambda v: 255 if v else 0)
