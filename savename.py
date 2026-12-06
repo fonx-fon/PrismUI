@@ -8,6 +8,8 @@ import datetime
 import re
 from pathlib import Path
 
+import promptexpand
+
 DEFAULT_DIR = "[date]"
 DEFAULT_NAME = "[number]-[seed]"
 
@@ -34,10 +36,11 @@ def _model_name(p: dict) -> str:
 
 
 def _prompt_words(text: str) -> str:
-    s = re.sub(r"/\*.*?\*/", " ", text or "", flags=re.S)
-    s = re.sub(r"//[^\n]*", " ", s)
+    # コメントはプロンプト展開と同じ判定で除く（__chara/*__ の /* をコメントと取り違えない）
+    s = promptexpand.strip_comments(text or "")
     s = re.sub(r"<[^>]*>", " ", s)          # <lora:…>
-    s = re.sub(r"\$[\w.-]+|__[^_\s][^\s]*?__", " ", s)  # $辞書・__ワイルドカード__ は名前なので除く
+    s = promptexpand.WILD_RE.sub(" ", s)     # __ワイルドカード__ は名前なので除く
+    s = re.sub(r"\$[\w.-]+|__[^_\s][^\s]*?__", " ", s)  # $辞書と、残った __…__ も除く
     s = re.sub(r"[()\[\]{}|$_:\\]", " ", s)  # 重み・ワイルドカード・辞書の記号
     words = [w for w in re.split(r"[\s,]+", s) if w and not re.fullmatch(r"[\d.]+", w)]
     return " ".join(words[:PROMPT_WORDS])

@@ -5,10 +5,13 @@ import { LORA_RE, known, loras } from '../studio/models.js';
 
 // ---------- 構文ハイライト & Ctrl+↑↓ 重み調整 & Ctrl+/ コメント切替（生成画面 & 素材画面で共通利用） ----------
 export const DNAME = 'A-Za-z0-9_\\-\\u3040-\\u30ff\\u3400-\\u9fff\\uff00-\\uffef';
+// ワイルドカード名（__ の内側）。サーバー（promptexpand.py の WILD_RE）と揃える：
+// 文字は Python の \w と同じく各国の文字と数字（u フラグで使う）、/ で始まらず、// と */ を含まない（コメントの記号を名前に取り込まないため）
+const WILD_NAME = String.raw`(?!\/)(?:(?!\*\/|\/\/)[\p{L}\p{M}\p{N}_\-\/*?.])+?`;
 // コメントを探す。__chara/*__ の /* をコメントの始まりと取り違えないよう、ワイルドカード（1番目のグループ）は先に読んで飛ばす
-const COMMENT_RE = /(__[\w\-\/\*\?\.぀-ヿ㐀-鿿]+?__)|\/\*[\s\S]*?(?:\*\/|$)|\/\/[^\r\n]*/g;
+const COMMENT_RE = new RegExp(String.raw`(__${WILD_NAME}__)|\/\*[\s\S]*?(?:\*\/|$)|\/\/[^\r\n]*`, 'gu');
 export const DICT_TOKEN = new RegExp(`(?<![$\\w])\\$([${DNAME}]+)`, 'g');
-export const WILD_TOKEN = /__([\w\-\/\*\?\.぀-ヿ㐀-鿿]+?)__/g;
+export const WILD_TOKEN = new RegExp(`__(${WILD_NAME})__`, 'gu');
 export const escHtml = tx => tx.replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const replaceComments = (tx, fn) => (tx || '').replace(COMMENT_RE, (m, wild) => wild ? m : fn(m));
 const hasComments = tx => [...(tx || '').matchAll(COMMENT_RE)].some(m => !m[1]);
@@ -47,7 +50,7 @@ function isMissingToken(m){
   return false;
 }
 export function highlight(tx){
-  const re = new RegExp(`(\\/\\*[\\s\\S]*?(?:\\*\\/|$)|\\/\\/[^\\r\\n]*)|(<lora:[^>]*>)|((?<![$\\w])\\$[${DNAME}]+)|(__[\\w\\-\\/\\*\\?\\.\\u3040-\\u30ff\\u3400-\\u9fff]+?__)|([{}|])`, 'g');
+  const re = new RegExp(`(\\/\\*[\\s\\S]*?(?:\\*\\/|$)|\\/\\/[^\\r\\n]*)|(<lora:[^>]*>)|((?<![$\\w])\\$[${DNAME}]+)|(__${WILD_NAME}__)|([{}|])`, 'gu');
   let out = '', last = 0;
   for(const m of tx.matchAll(re)){
     out += escHtml(tx.slice(last, m.index));

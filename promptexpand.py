@@ -22,7 +22,9 @@ from i18n import tr
 
 NAME_CH = r"\w\-぀-ヿ㐀-鿿＀-￯"
 DICT_RE = re.compile(rf"(?<![\$\w])\$([{NAME_CH}]+)")
-WILD_RE = re.compile(r"__([\w\-/\*\?\.぀-ヿ㐀-鿿]+?)__")
+# ワイルドカード名。/ で始まらず、// と */ を含まない（コメントの記号を名前に取り込まないため）。
+# 画面側（static/js/prompt/highlight.js の WILD_NAME）と揃える
+WILD_RE = re.compile(r"__((?!/)(?:(?!\*/|//)[\w\-/\*\?\.぀-ヿ㐀-鿿])+?)__")
 BRACE_RE = re.compile(r"\{([^{}]*)\}")
 # コメントを探す。__chara/*__ の /* をコメントの始まりと取り違えないよう、ワイルドカードは先に読んで飛ばす
 _COMMENT_SCAN = re.compile(WILD_RE.pattern + r"|/\*[\s\S]*?(?:\*/|$)|//[^\r\n]*")
