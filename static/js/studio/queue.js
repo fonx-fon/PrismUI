@@ -147,6 +147,16 @@ export async function generate(overridePayload){
   const activeAdUnits = (prePayload.adetailer?.units || []).filter(u => u.enabled && u.model);
   const needsDiffusion = !(prePayload.mode === 'upscale' && !prePayload.hires?.refine && !(prePayload.adetailer?.enabled && activeAdUnits.length));
   if(needsDiffusion && !$('ckpt').value){ toast(t('studio.queue.chooseCheckpoint')); return; }
+  // 左下が赤（未接続）なら送らない。表示が古いこともあるので、送る前に一度だけ確かめ直す
+  const bid = prePayload.backend || appState.curBackend;
+  if(needsDiffusion && !isXyActive() && svcOk[bid] === false){
+    await poll();
+    if(svcOk[bid] === false){
+      const label = bid === 'forge' ? 'Forge Neo' : 'ComfyUI';
+      toast(t('studio.queue.backendOffline', {label}), 6000);
+      return;
+    }
+  }
   if(isXyActive()){
     const total = xyTotalCount();
     if(total <= 0){ toast(t('studio.queue.setValuesXYZPlotAxes')); return; }
@@ -224,6 +234,7 @@ function applySvcInfo(st, dot1, dot2, infoEl){
   }
 }
 let pollTimer = null, pollBusy = false, pollSoonTimer = null;
+const svcOk = {};  // 最後の状態確認での接続可否（左下の丸と同じ）
 function schedulePoll(){
   clearTimeout(pollTimer); pollTimer = null;
   if(document.hidden) return;
@@ -251,6 +262,7 @@ export async function poll(){
     $('sysComfy').classList.toggle('active', appState.curBackend === 'comfy');
     $('sysForge').classList.toggle('active', appState.curBackend === 'forge');
 
+    svcOk.comfy = !!s.comfy?.ok; svcOk.forge = !!s.forge?.ok;
     applySvcInfo(s.comfy, $('cDot'), $('cDot2'), $('cInfo2'));
     applySvcInfo(s.forge, $('fDot'), $('fDot2'), $('fInfo2'));
 

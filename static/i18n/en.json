@@ -1461,6 +1461,7 @@
       "noMaskPaintedPaintArea": "No mask is painted. Paint the area to fix, or turn off \"Use mask\"",
       "notConnected": "Not connected ({hint})",
       "notConnected2": "Not connected",
+      "backendOffline": "{label} doesn't seem to be running. Start it, then generate",
       "nothingLoaded": "Nothing loaded",
       "offline": "Offline",
       "queue": "Queue: {n}",

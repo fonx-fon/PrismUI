@@ -1461,6 +1461,7 @@
       "noMaskPaintedPaintArea": "マスクが描かれていません。修正したい箇所を塗るか「マスクを使う」を OFF にしてください",
       "notConnected": "未接続（{hint}）",
       "notConnected2": "未接続",
+      "backendOffline": "{label}が起動していないようです。起動してから生成してください",
       "nothingLoaded": "読み込みなし",
       "offline": "オフライン",
       "queue": "キュー {n}件",
