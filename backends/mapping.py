@@ -139,9 +139,14 @@ def match_backend_model(rel: str, backend_names: list[str]) -> str | None:
     """ローカル相対パスをバックエンド側モデル名（例: SDXL\\xxx.safetensors）に対応づける"""
     r = norm_rel(rel)
     for c in backend_names:
-        nc = norm_rel(c)
-        if nc == r or nc.endswith("/" + r):
+        if norm_rel(c) == r:
             return c
+    # 末尾のパスが合うもの。別々のフォルダに同じ名前があるときは決めない（違うモデルで生成しないように）
+    tails = [c for c in backend_names if norm_rel(c).endswith("/" + r)]
+    if len(tails) == 1:
+        return tails[0]
+    if tails:
+        return None
     base = r.split("/")[-1]
     hits = [c for c in backend_names if norm_rel(c).split("/")[-1] == base]
     return hits[0] if len(hits) == 1 else None
