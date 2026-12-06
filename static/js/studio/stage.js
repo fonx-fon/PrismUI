@@ -81,52 +81,64 @@ export function showBatchGrid(src){
   if(typeof syncBeforeAfterUI === 'function') syncBeforeAfterUI();
   if(typeof syncXyActiveUrl === 'function') syncXyActiveUrl(null);
 }
-export function infoText(p){
+// 生成パラメータを A1111 のキー名でまとまりごとに返す（infoText とギャラリーの詳細表示で共用）
+// 各項目は [キー, 値, infotext で JSON 文字列にするか]。値が空の項目は除いてある
+export function infoGroups(p){
   const name = s => (s||'').replace(/\\/g,'/').split('/').pop().replace(/\.(safetensors|ckpt|pt)$/i,'');
   const kv = [['Steps',p.steps],['Sampler',A1111_SAMPLER[p.sampler_name]||p.sampler_name],['Schedule type',A1111_SCHED[p.scheduler]||p.scheduler],['CFG scale',p.cfg],['Seed',p.seed],
               ['Size',`${p.width}x${p.height}`],['Model',name(p.checkpoint || p.model)]];
+  const groups = [{id:'main', kv}];
+  const group = id => { const g = {id, kv:[]}; groups.push(g); return g.kv; };
   if(p.denoise != null) kv.push(['Denoising strength', p.denoise]);
   if(p.mask_blur != null) kv.push(['Mask blur', p.mask_blur]);
   if(p.inpaint_only_masked) kv.push(['Inpaint area', 'Only masked']);
   if(p.inpaint_padding != null) kv.push(['Masked area padding', p.inpaint_padding]);
   if(p.batch_size > 1) kv.push(['Batch size', p.batch_size]);
   if(p.hires && p.hires.upscaler){
-    if(p.hires.scale) kv.push(['Hires upscale', p.hires.scale]);
-    if(p.hires.steps) kv.push(['Hires steps', p.hires.steps]);
-    kv.push(['Hires upscaler', p.hires.upscaler]);
+    const hr = group('hires');
+    if(p.hires.scale) hr.push(['Hires upscale', p.hires.scale]);
+    if(p.hires.steps) hr.push(['Hires steps', p.hires.steps]);
+    hr.push(['Hires upscaler', p.hires.upscaler]);
     if(p.hires.refine && p.hires.denoise != null){
-      kv.push([p.denoise == null ? 'Denoising strength' : 'Hires denoising strength', p.hires.denoise]);
+      hr.push([p.denoise == null ? 'Denoising strength' : 'Hires denoising strength', p.hires.denoise]);
     }
-    if(p.hires.cfg != null) kv.push(['Hires CFG Scale', p.hires.cfg]);
-    if(p.hires.sampler_name) kv.push(['Hires sampler', A1111_SAMPLER[p.hires.sampler_name] || p.hires.sampler_name]);
-    if(p.hires.scheduler) kv.push(['Hires schedule type', A1111_SCHED[p.hires.scheduler] || p.hires.scheduler]);
+    if(p.hires.cfg != null) hr.push(['Hires CFG Scale', p.hires.cfg]);
+    if(p.hires.sampler_name) hr.push(['Hires sampler', A1111_SAMPLER[p.hires.sampler_name] || p.hires.sampler_name]);
+    if(p.hires.scheduler) hr.push(['Hires schedule type', A1111_SCHED[p.hires.scheduler] || p.hires.scheduler]);
   }
   if(p.spectrum && typeof p.spectrum === 'object'){
+    const sp = group('spectrum');
     // Forge の Spectrum Integrated と同じキー名（hub/spectrum.py の INFOTEXT_KEYS）
     for(const [k, name] of [['w','spec_w'],['m','spec_m'],['lam','spec_lam'],['window_size','spec_window_size'],['flex_window','spec_flex_window'],['warmup_steps','spec_warmup_steps'],['stop','spec_stop_caching_step']]){
-      if(p.spectrum[k] != null) kv.push([name, p.spectrum[k]]);
+      if(p.spectrum[k] != null) sp.push([name, p.spectrum[k]]);
     }
   }
   if(Array.isArray(p.adetailer)){
+    const ad = group('adetailer');
     p.adetailer.forEach((u, i) => {
       if(!u?.model) return;
       const slotIdx = (u.unit != null && u.unit >= 1) ? (u.unit - 1) : i;
       const suf = slotIdx === 0 ? '' : (slotIdx === 1 ? ' 2nd' : (slotIdx === 2 ? ' 3rd' : ` ${slotIdx + 1}th`));
-      kv.push([`ADetailer model${suf}`, u.model]);
-      if(u.detected === 0) kv.push([`ADetailer status${suf}`, t('studio.stage.notDetected')]);
-      else if(u.detected != null) kv.push([`ADetailer detected${suf}`, u.detected]);
-      if(u.prompt) kv.push([`ADetailer prompt${suf}`, JSON.stringify(u.prompt)]);
-      if(u.negative_prompt) kv.push([`ADetailer negative prompt${suf}`, JSON.stringify(u.negative_prompt)]);
-      if(u.denoise != null) kv.push([`ADetailer denoising strength${suf}`, u.denoise]);
-      if(u.confidence != null) kv.push([`ADetailer confidence${suf}`, u.confidence]);
+      ad.push([`ADetailer model${suf}`, u.model]);
+      if(u.detected === 0) ad.push([`ADetailer status${suf}`, t('studio.stage.notDetected')]);
+      else if(u.detected != null) ad.push([`ADetailer detected${suf}`, u.detected]);
+      if(u.prompt) ad.push([`ADetailer prompt${suf}`, u.prompt, true]);
+      if(u.negative_prompt) ad.push([`ADetailer negative prompt${suf}`, u.negative_prompt, true]);
+      if(u.denoise != null) ad.push([`ADetailer denoising strength${suf}`, u.denoise]);
+      if(u.confidence != null) ad.push([`ADetailer confidence${suf}`, u.confidence]);
     });
   }
-  if(p.template) kv.push(['Template', JSON.stringify(p.template)]);
-  if(p.negative_template) kv.push(['Negative Template', JSON.stringify(p.negative_template)]);
-  if(p.xy_plot) kv.push(['XYZ Plot', p.xy_plot]);
+  const other = group('other');
+  if(p.template) other.push(['Template', p.template, true]);
+  if(p.negative_template) other.push(['Negative Template', p.negative_template, true]);
+  if(p.xy_plot) other.push(['XYZ Plot', p.xy_plot]);
+  for(const g of groups) g.kv = g.kv.filter(([,v]) => v!==undefined && v!=='' && v!==null);
+  return groups.filter(g => g.kv.length);
+}
+export function infoText(p){
   const lines = [(p.positive || '').trim()];
   if(p.negative?.trim()) lines.push('Negative prompt: ' + p.negative.trim());
-  lines.push(kv.filter(([,v]) => v!==undefined && v!=='' && v!==null).map(([k,v]) => `${k}: ${v}`).join(', '));
+  lines.push(infoGroups(p).flatMap(g => g.kv).map(([k,v,q]) => `${k}: ${q ? JSON.stringify(v) : v}`).join(', '));
   return lines.join('\n');
 }
 // 生成時間（秒）の表示：18.4s / 2m05s

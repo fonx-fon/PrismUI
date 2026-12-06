@@ -436,6 +436,7 @@ export function openGalleryCtx(x, y, it){
     has && {label: t('core.menus.copyParameters'), action: () => copyText(infoText(p), t('core.menus.parameters'))},
     (p.template || p.positive) && {label: t('core.menus.copyPrompt'), action: () => copyText(p.template || p.positive, t('core.menus.prompt'))},
     p.seed != null && {label: t('core.menus.copySeed'), sub: String(p.seed), action: () => copyText(String(p.seed), 'Seed')},
+    it.rel && {label: t('core.menus.copyFileName'), sub: it.rel.split('/').pop(), action: () => copyText(it.rel.split('/').pop(), t('downloads.fileName'))},
     {sep: true},
     {label: t('core.menus.showExplorer'), action: () => postJSON('/api/gallery/reveal', {rel: it.rel, temp: !!it.temp})},
     {label: t('core.menus.openNewTab'), action: () => window.open(it.url, '_blank')},

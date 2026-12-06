@@ -77,13 +77,30 @@
 .glr { border-left: 1px solid var(--line); padding: 14px; display: flex; flex-direction: column; gap: 10px; background: var(--surface); }
 .glr .glnone { color: var(--mute); font-size: 13px; margin: auto; text-align: center; }
 /* 画像の縦横比で下のボタンが上下しないよう、枠の高さは固定して中に収める */
-.glr img { width: 100%; height: 50vh; flex: none; object-fit: contain; background: var(--canvas); border-radius: 10px; cursor: zoom-in; }
+.glr img { width: 100%; height: 35vh; flex: none; object-fit: contain; background: var(--canvas); border-radius: 10px; cursor: zoom-in; }
 .glr .meta { font: 11.5px/1.55 var(--mono); color: var(--mute); white-space: pre-wrap; overflow-wrap: anywhere; }
-.glr button.promote { background: var(--ok); border-color: var(--ok); color: #0e1a14; font-weight: 700; }
-.glr button.promote:hover { filter: brightness(1.06); }
-.glr button.danger { color: var(--err); border-color: rgb(242 109 125 / .45); background: rgb(242 109 125 / .08); }
-.glr button.danger:hover { background: rgb(242 109 125 / .18); border-color: var(--err); }
 .glr pre { margin: 0; font: 12px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; background: var(--bg); border: 1px solid var(--line); padding: 9px 11px; border-radius: 9px; }
+/* 生成パラメータ：まとまりごとに見出し＋中身 */
+.glr .gli-none { color: var(--mute); font-size: 12.5px; }
+.glr .gli-sec { flex: none; display: flex; flex-direction: column; gap: 6px; background: var(--bg); border: 1px solid var(--line); border-radius: 9px; padding: 8px 11px 10px; }
+.glr .gli-head { display: flex; align-items: center; gap: 8px; min-height: 22px; font-size: 11px; font-weight: 700; letter-spacing: .04em; color: var(--mute); }
+.glr .gli-head > span { flex: 1; }
+.glr summary.gli-head { cursor: pointer; list-style: none; }
+.glr summary.gli-head::-webkit-details-marker { display: none; }
+.glr summary.gli-head::before { content: '▸'; font-size: 10px; transition: transform .15s; }
+.glr details[open] > summary.gli-head::before { transform: rotate(90deg); }
+.glr details.gli-more:not([open]) { padding-bottom: 8px; }
+.glr .gli-copy { min-height: 22px; padding: 0 9px; font-size: 11px; font-weight: 600; border-radius: 6px; }
+.glr .gli-text { font-size: 13px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); user-select: text; }
+.glr .neg .gli-text { cursor: pointer; }
+.glr .gli-text.clamp { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.glr .gli-kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 3px 12px; margin: 0; font-size: 12px; }
+.glr .gli-kv dt { color: var(--mute); white-space: nowrap; }
+.glr .gli-kv dd { margin: 0; font-family: var(--mono); overflow-wrap: anywhere; cursor: copy; border-radius: 4px; }
+.glr .gli-kv dd:hover { background: rgb(255 255 255 / .07); }
+.glr .gli-kv dt.long { grid-column: 1 / -1; margin-top: 3px; }
+.glr .gli-kv dd.long { grid-column: 1 / -1; white-space: pre-wrap; font-family: inherit; }
+.glr .gli-more pre { background: none; border: 0; padding: 0; }
 
 /* ---------- ダウンロード（Civitai・モデル管理タブ内サブビュー） ---------- */
 .tabs .tbadge { font: 600 10px var(--mono); background: var(--acc); color: #fff; border-radius: 99px; padding: 0 6px; margin-left: 5px; line-height: 16px; }

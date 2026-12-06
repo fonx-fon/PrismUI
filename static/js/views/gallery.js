@@ -1,10 +1,9 @@
 import { t } from '../core/i18n.js';
-import { $, askConfirm, el, isTempUrl, postJSON, toast } from '../core/dom.js';
+import { $, askConfirm, copyText, el, isTempUrl, postJSON, toast } from '../core/dom.js';
 import { openFolder } from '../core/folders.js';
 import { applyPromotedToHistory, openGalleryCtx, removeFromStageHistory } from '../core/menus.js';
 import { appState } from '../core/state.js';
-import { runAdOnlyOnItem, sendItemToI2I } from '../studio/i2i-canvas.js';
-import { infoText, lbShow, openLb, renderHistory, showImage, syncStageTempUI, useParamsOf } from '../studio/stage.js';
+import { infoGroups, infoText, lbShow, openLb, renderHistory, showImage, syncStageTempUI, useParamsOf } from '../studio/stage.js';
 import { CMP_MAX, initGalleryCompare, openCompare } from './gallery-compare.js';
 import { setMode } from './sozai.js';
 
@@ -257,26 +256,69 @@ function glRenderSide(){
   const p = it.params || {};
   const im = el('img'); im.src = it.url; im.alt = ''; im.onclick = glOpen;
   im.oncontextmenu = e => { e.preventDefault(); openGalleryCtx(e.clientX, e.clientY, it); };
-  const label = it.temp ? t('gallery.temp2', {rel: it.rel}) : it.rel;
   const left = trashLeft(it);
-  const meta = el('div', 'meta', `${new Date(it.t).toLocaleString()} · ${it.w}×${it.h}` + (p.seed != null ? ` · Seed ${p.seed}` : '') + (left ? ' · ' + (left.days <= 1 ? left.text : t('gallery.autoDeleteDays', {days: Math.floor(left.days)})) : '') + `\n${label}`);
-  const row = el('div', 'btnrow');
-  const btn = (label, fn, cls, title) => { const b = el('button', cls, label); b.type = 'button'; b.onclick = fn; if(title) b.title = title; row.append(b); return b; };
-  if(it.temp){
-    btn(t('gallery.saveOutputFolder'), glPromote, 'promote', 'S');
-    btn(t('common.delete'), glDeleteTemp, 'danger', 'X');
-  } else if(it.trash){
-    btn(t('gallery.restoreRejects'), glTrash, null, 'X');
-  } else {
-    btn(t('gallery.reject2'), glTrash, null, 'X');
-  }
+  const meta = el('div', 'meta', `${new Date(it.t).toLocaleString()} · ${it.w}×${it.h}` + (left ? ' · ' + (left.days <= 1 ? left.text : t('gallery.autoDeleteDays', {days: Math.floor(left.days)})) : ''));
+  meta.title = it.rel;   // ファイル名はマウスを載せたときだけ
+  // 操作は右クリックメニューとキー（X / S / Enter / Space）で行う。ここは見るだけ
   const has = !!(p.positive || p.steps);
-  if(has){ btn(t('gallery.useTheseSettings'), () => glUse(false), 'go', 'Enter'); btn(t('gallery.promptOnly'), () => glUse(true)); }
-  btn(t('gallery.toImg2img'), () => sendItemToI2I(it, true));
-  btn(t('gallery.toADetailer'), () => runAdOnlyOnItem(it, true), null, t('gallery.setImageAsADetailerTarget'));
-  btn(t('gallery.showFolder'), () => postJSON('/api/gallery/reveal', {rel:it.rel, temp:!!it.temp}), 'ghost');
-  const pre = el('pre', null, has ? infoText(p) : t('gallery.imageHasNoGenerationParameters'));
-  box.append(im, meta, row, pre);
+  box.append(im, meta);
+  if(!has){ box.append(el('div', 'gli-none', t('gallery.imageHasNoGenerationParameters'))); return; }
+  box.append(...glInfoParts(p));
+}
+// 生成パラメータをまとまりごとに見せる。値はクリックでコピー
+const GL_GROUP_TITLE = {hires: 'Hires. fix', spectrum: 'Spectrum', adetailer: 'ADetailer'};
+const GL_LONG_KEYS = /prompt|Template|XYZ Plot/i;
+function glInfoParts(p){
+  const parts = [];
+  const head = (title, copy, copyLabel, tag = 'div') => {
+    const h = el(tag, 'gli-head'); h.append(el('span', null, title));
+    if(copy){ const b = el('button', 'gli-copy', t('common.copy')); b.type = 'button'; b.onclick = () => copyText(copy, copyLabel || title); h.append(b); }
+    return h;
+  };
+  const pos = (p.positive || '').trim(), neg = (p.negative || '').trim();
+  if(pos){
+    const sec = el('div', 'gli-sec');
+    sec.append(head(t('gallery.info.prompt'), pos), el('div', 'gli-text', pos));
+    parts.push(sec);
+  }
+  if(neg){
+    const sec = el('div', 'gli-sec neg');
+    const body = el('div', 'gli-text clamp', neg);
+    body.title = t('gallery.info.clickToExpand');
+    body.onclick = () => { if(!getSelection().toString()) body.classList.toggle('clamp'); };
+    sec.append(head(t('gallery.info.negative'), neg), body);
+    parts.push(sec);
+  }
+  const kvList = kv => {
+    const dl = el('dl', 'gli-kv');
+    for(const [k, v] of kv){
+      const dd = el('dd', GL_LONG_KEYS.test(k) ? 'long' : null, String(v));
+      dd.title = t('gallery.info.clickToCopy');
+      dd.onclick = () => copyText(v, k);
+      dl.append(el('dt', GL_LONG_KEYS.test(k) ? 'long' : null, k), dd);
+    }
+    return dl;
+  };
+  for(const g of infoGroups(p)){
+    if(g.id === 'main'){
+      const sec = el('div', 'gli-sec');
+      sec.append(head(t('gallery.info.settings')), kvList(g.kv));
+      parts.push(sec);
+    } else {
+      const d = el('details', 'gli-sec gli-more');
+      d.append(head(GL_GROUP_TITLE[g.id] || t('gallery.info.other'), null, null, 'summary'), kvList(g.kv));
+      parts.push(d);
+    }
+  }
+  const raw = el('details', 'gli-sec gli-more');
+  const rawText = infoText(p);
+  const rawHead = head(t('gallery.info.rawText'), null, null, 'summary');
+  const cp = el('button', 'gli-copy', t('common.copy')); cp.type = 'button';
+  cp.onclick = e => { e.preventDefault(); copyText(rawText, t('gallery.info.rawText')); };
+  rawHead.append(cp);
+  raw.append(rawHead, el('pre', null, rawText));
+  parts.push(raw);
+  return parts;
 }
 export function glUse(promptOnly){ const it = gl.items[gl.sel]; if(!it?.params) return; useParamsOf(it.params, promptOnly); setMode('gen'); }
 const glCtx = {list: () => gl.items, move: (h, i) => glSelect(i, 'nearest'), key: e => glKey(e, true)};
