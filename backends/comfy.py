@@ -14,6 +14,7 @@ from pathlib import Path
 
 import websockets
 
+import spectrum as spectrum_mod
 import vram
 from backends.base import Backend, BackendError, StepInterrupted
 from backends.mapping import match_backend_model
@@ -140,9 +141,20 @@ class ComfyBackend(Backend):
     async def options(self) -> dict:
         try:
             req = await self._node_inputs("KSampler")
-            return {"samplers": _combo(req["sampler_name"]), "schedulers": _combo(req["scheduler"])}
+            out = {"samplers": _combo(req["sampler_name"]), "schedulers": _combo(req["scheduler"])}
         except Exception as e:
             raise BackendError(tr("server.comfy.cannotGetSamplerListComfyUI", e=e), 502)
+        out["spectrum"] = {"available": await self.spectrum_available(), "install_url": spectrum_mod.COMFY_NODE_URL}
+        return out
+
+    async def spectrum_available(self) -> bool:
+        """Spectrum 用のカスタムノードが入っていて、使う入力がそろっているか"""
+        try:
+            req = await self._node_inputs(spectrum_mod.COMFY_NODE)
+        except Exception:
+            return False
+        need = ("model", "w", "m", "lam", "window_size", "flex_window", "warmup_steps", "stop_caching_step", "steps")
+        return all(k in req for k in need)
 
     async def list_models(self, profile: dict):
         cls, key = "CheckpointLoaderSimple", "ckpt_name"
@@ -360,6 +372,9 @@ class ComfyBackend(Backend):
             else:
                 comfy_clip = req_clip
 
+        if params.get("spectrum") and not await self.spectrum_available():
+            raise BackendError(tr("server.comfy.spectrumNodeMissing", url=spectrum_mod.COMFY_NODE_URL), 400)
+
         loras = available_loras if available_loras is not None else await self.list_loras()
         try:
             return build_workflow(
@@ -530,6 +545,7 @@ class ComfyBackend(Backend):
             st = h.get("status") or {}
             if not (st.get("completed") or st.get("status_str") in ("success", "error")):
                 return
+            self.hub.mark_ended(prompt_id)
             msgs = [m[0] for m in st.get("messages", []) if isinstance(m, list) and m]
             status = "done"
             if "execution_interrupted" in msgs or j.get("interrupted"):

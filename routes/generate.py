@@ -8,6 +8,7 @@ from pydantic import BaseModel
 import detector
 import pipeline as pipe_mod
 import promptexpand as pexp
+import spectrum as spectrum_mod
 import xyplot as xy_mod
 from backends import BackendError
 from jobs import model_sig
@@ -41,6 +42,7 @@ class GenReq(BaseModel):
     hires: dict | None = None
     adetailer: dict | None = None
     xyplot: dict | None = None
+    spectrum: dict | None = None  # Spectrum（高速化）。spectrum.normalize で範囲内に収める
 
 
 @router.post("/api/generate")
@@ -60,6 +62,7 @@ async def generate(req: GenReq):
     xy_active = bool(xy_req.get("enabled"))
     base.pop("backend", None)
     base.pop("profile", None)
+    base["spectrum"] = spectrum_mod.normalize(base.get("spectrum"))
     if not base.get("workflow"):
         base["workflow"] = prof.get("comfy_workflow") or "txt2img"
 
@@ -70,6 +73,14 @@ async def generate(req: GenReq):
         u.get("enabled") and (u.get("model") or "").strip() for u in ad_units_in
     )
     use_pipeline = (gen_mode != "txt2img") or hires_active or ad_active or xy_active
+    needs_diffusion = not (gen_mode == "upscale" and not hires_refine and not ad_active)
+
+    # バックエンドが起動していないときは、モデルや超解像が「見つからない」と誤って出る前に接続できないと伝える
+    # （X/Y/Z は軸ごとに使うバックエンドが変わるので、その中で個別に確かめる）
+    hr_up_name = str(hires_req.get("upscaler") or "Lanczos").strip()
+    needs_backend = needs_diffusion or (hires_active and not pipe_mod.is_builtin_upscaler(hr_up_name))
+    if needs_backend and not xy_active and not (await b.status()).get("ok"):
+        raise HTTPException(502, tr("server.generate.cannotConnectCheckRunningURL", label=b.label))
 
     # 入力画像・マスク・ADetailer モデルの事前チェック（キューに積む前に即時エラー返却）
     if gen_mode in ("img2img", "inpaint", "adetailer", "upscale"):
@@ -196,7 +207,7 @@ async def generate(req: GenReq):
             k: p.get(k)
             for k in (
                 "positive", "negative", "width", "height", "steps", "cfg",
-                "sampler_name", "scheduler", "batch_size", "checkpoint", "seed",
+                "sampler_name", "scheduler", "batch_size", "checkpoint", "seed", "spectrum",
             )
         }
         saved_params.update(
@@ -249,7 +260,6 @@ async def generate(req: GenReq):
         }
 
     # バッチ回数ぶんのループ前にバックエンド側のモデル・LoRA・追加モジュール一覧をまとめて取得
-    needs_diffusion = not (gen_mode == "upscale" and not hires_refine and not ad_active)
     avail_models = await b.list_models(prof) if (req.checkpoint and needs_diffusion) else None
     avail_loras = await b.list_loras() if needs_diffusion else []
     has_forge_mods = bool(prof.get("vae") or prof.get("text_encoder"))
@@ -322,6 +332,7 @@ async def generate(req: GenReq):
                     "batch_size",
                     "checkpoint",
                     "seed",
+                    "spectrum",
                 )
             }
             params.update(

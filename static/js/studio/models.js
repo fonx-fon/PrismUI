@@ -8,6 +8,7 @@ import { dictNames, sz, wildExists } from '../prompt/sozai-core.js';
 import { nsfwOk, openDetail } from './detail.js';
 import { applyForm, ensureOpt, save, updCanvasUI } from './form.js';
 import { loadUpscalers, syncHiresOptionLists } from './hires.js';
+import { setSpectrumAvailability, syncSpectrumUI } from './spectrum.js';
 import { onModelPicked, updPpUI } from './param-presets.js';
 import { poll } from './queue.js';
 
@@ -128,6 +129,7 @@ export async function switchProfile(pid, silent){
     if(!r.ok) throw new Error(j.detail || r.statusText);
     appState.curProfile = j.profile; appState.profList = j.profiles || appState.profList;
     renderBackendProfileUI();
+    syncSpectrumUI();
     const g = restoreGen(appState.curProfile);
     await Promise.all([loadCheckpoints(), loadLoras(), loadComponents()]);
     if(!silent){
@@ -241,6 +243,7 @@ export async function loadOptions(){
       ensureOpt(sel, cur); sel.value = cur;
     }
     syncHiresOptionLists(o.samplers, o.schedulers);
+    setSpectrumAvailability(o.spectrum, appState.curBackend);
   }catch{}
 }
 

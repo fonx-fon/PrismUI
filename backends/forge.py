@@ -13,6 +13,7 @@ import uuid
 
 import httpx
 
+import spectrum as spectrum_mod
 import vram
 from backends.base import Backend, BackendError, StepInterrupted
 from backends.mapping import (
@@ -195,7 +196,18 @@ class ForgeBackend(Backend):
         if not schedulers:
             schedulers = ["automatic", "normal", "karras", "exponential", "sgm_uniform", "simple", "beta"]
 
-        return {"samplers": samplers, "schedulers": schedulers}
+        return {"samplers": samplers, "schedulers": schedulers,
+                "spectrum": {"available": await self.spectrum_available()}}
+
+    async def spectrum_available(self) -> bool:
+        """組み込みスクリプト「Spectrum Integrated」があるか（Forge Neo の版による）"""
+        try:
+            r = await self.http.get(f"{self.url()}/sdapi/v1/scripts", timeout=10)
+            r.raise_for_status()
+            names = r.json().get("txt2img") or []
+        except Exception:
+            return False
+        return spectrum_mod.FORGE_SCRIPT.lower() in [str(n).lower() for n in names]
 
     async def list_models(self, profile: dict):
         try:
@@ -403,6 +415,13 @@ class ForgeBackend(Backend):
             payload["sampler_name"] = sampler
         if scheduler:
             payload["scheduler"] = scheduler
+
+        if params.get("spectrum"):
+            if not await self.spectrum_available():
+                raise BackendError(tr("server.forge.spectrumScriptMissing"), 400)
+            sp_args = spectrum_mod.forge_args(params["spectrum"], payload["steps"])
+            if sp_args:
+                payload["alwayson_scripts"] = {spectrum_mod.FORGE_SCRIPT: {"args": sp_args}}
 
         mode = (params.get("mode") or "txt2img").lower()
         endpoint = "/sdapi/v1/txt2img"
@@ -621,6 +640,7 @@ class ForgeBackend(Backend):
                 timeout = httpx.Timeout(connect=15.0, read=None, write=120.0, pool=15.0)
                 ep = item.get("endpoint") or "/sdapi/v1/txt2img"
                 r = await self.http.post(f"{self.url()}{ep}", json=item["payload"], timeout=timeout)
+                self.hub.mark_ended(jid)
                 if r.status_code != 200:
                     await self.hub.on_job_done(jid, "error", tr("server.forge.forgeNeoError", status_code=r.status_code, detail=_forge_error(r)))
                     return

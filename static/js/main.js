@@ -12,6 +12,7 @@ import { initAdetailer, loadAdModels, renderAdUnit } from './studio/adetailer.js
 import { initDetail } from './studio/detail.js';
 import { initForm, updCanvasUI } from './studio/form.js';
 import { initHires, loadUpscalers } from './studio/hires.js';
+import { initSpectrum } from './studio/spectrum.js';
 import { initI2iCanvas, syncMaskStyleUI } from './studio/i2i-canvas.js';
 import { initGenByProfile, initModels, loadCheckpoints, loadComponents, loadLoras, loadOptions } from './studio/models.js';
 import { initParamPresets, loadParamPresets } from './studio/param-presets.js';
@@ -52,6 +53,7 @@ initModelsMgr();
 initLlmView();
 initLayoutUi();
 initHires();
+initSpectrum();
 initI2iCanvas();
 initAdetailer();
 initXyPlot();

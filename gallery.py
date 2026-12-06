@@ -13,6 +13,7 @@ import time
 import zlib
 from pathlib import Path
 
+import spectrum as spectrum_mod
 from jobs import A1111_SAMPLER, A1111_SCHED
 from i18n import tr
 
@@ -107,6 +108,9 @@ def parse_params(text: str) -> dict:
          "negative_template": settings.get("Negative Template") or None}
     if settings.get("Denoising strength") is not None:
         p["denoise"] = _num(settings.get("Denoising strength"), float)
+    gt = _num(str(settings.get("Generation time") or "").rstrip("s"), float)
+    if gt is not None:
+        p["gen_time"] = gt
     if settings.get("Mask blur") is not None:
         p["mask_blur"] = _num(settings.get("Mask blur"), int)
     if settings.get("Inpaint area"):
@@ -129,6 +133,9 @@ def parse_params(text: str) -> dict:
             hr["scheduler"] = SCHED_REV.get(hr_sch.lower(), hr_sch)
         hr["refine"] = hr["denoise"] is not None or hr["steps"] is not None
         p["hires"] = {k: v for k, v in hr.items() if v is not None}
+    sp = spectrum_mod.from_infotext(settings)
+    if sp:
+        p["spectrum"] = sp
     ad_units = []
     for idx, suf in enumerate(("", " 2nd", " 3rd", " 4th")):
         m_name = settings.get(f"ADetailer model{suf}")

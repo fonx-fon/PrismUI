@@ -77,13 +77,30 @@
 .glr { border-left: 1px solid var(--line); padding: 14px; display: flex; flex-direction: column; gap: 10px; background: var(--surface); }
 .glr .glnone { color: var(--mute); font-size: 13px; margin: auto; text-align: center; }
 /* 画像の縦横比で下のボタンが上下しないよう、枠の高さは固定して中に収める */
-.glr img { width: 100%; height: 50vh; flex: none; object-fit: contain; background: var(--canvas); border-radius: 10px; cursor: zoom-in; }
+.glr img { width: 100%; height: 35vh; flex: none; object-fit: contain; background: var(--canvas); border-radius: 10px; cursor: zoom-in; }
 .glr .meta { font: 11.5px/1.55 var(--mono); color: var(--mute); white-space: pre-wrap; overflow-wrap: anywhere; }
-.glr button.promote { background: var(--ok); border-color: var(--ok); color: #0e1a14; font-weight: 700; }
-.glr button.promote:hover { filter: brightness(1.06); }
-.glr button.danger { color: var(--err); border-color: rgb(242 109 125 / .45); background: rgb(242 109 125 / .08); }
-.glr button.danger:hover { background: rgb(242 109 125 / .18); border-color: var(--err); }
 .glr pre { margin: 0; font: 12px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; background: var(--bg); border: 1px solid var(--line); padding: 9px 11px; border-radius: 9px; }
+/* 生成パラメータ：まとまりごとに見出し＋中身 */
+.glr .gli-none { color: var(--mute); font-size: 12.5px; }
+.glr .gli-sec { flex: none; display: flex; flex-direction: column; gap: 6px; background: var(--bg); border: 1px solid var(--line); border-radius: 9px; padding: 8px 11px 10px; }
+.glr .gli-head { display: flex; align-items: center; gap: 8px; min-height: 22px; font-size: 11px; font-weight: 700; letter-spacing: .04em; color: var(--mute); }
+.glr .gli-head > span { flex: 1; }
+.glr summary.gli-head { cursor: pointer; list-style: none; }
+.glr summary.gli-head::-webkit-details-marker { display: none; }
+.glr summary.gli-head::before { content: '▸'; font-size: 10px; transition: transform .15s; }
+.glr details[open] > summary.gli-head::before { transform: rotate(90deg); }
+.glr details.gli-more:not([open]) { padding-bottom: 8px; }
+.glr .gli-copy { min-height: 22px; padding: 0 9px; font-size: 11px; font-weight: 600; border-radius: 6px; }
+.glr .gli-text { font-size: 13px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); user-select: text; }
+.glr .neg .gli-text { cursor: pointer; }
+.glr .gli-text.clamp { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.glr .gli-kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 3px 12px; margin: 0; font-size: 12px; }
+.glr .gli-kv dt { color: var(--mute); white-space: nowrap; }
+.glr .gli-kv dd { margin: 0; font-family: var(--mono); overflow-wrap: anywhere; cursor: copy; border-radius: 4px; }
+.glr .gli-kv dd:hover { background: rgb(255 255 255 / .07); }
+.glr .gli-kv dt.long { grid-column: 1 / -1; margin-top: 3px; }
+.glr .gli-kv dd.long { grid-column: 1 / -1; white-space: pre-wrap; font-family: inherit; }
+.glr .gli-more pre { background: none; border: 0; padding: 0; }
 
 /* ---------- ダウンロード（Civitai・モデル管理タブ内サブビュー） ---------- */
 .tabs .tbadge { font: 600 10px var(--mono); background: var(--acc); color: #fff; border-radius: 99px; padding: 0 6px; margin-left: 5px; line-height: 16px; }
@@ -221,3 +238,60 @@
 .cf-tokens { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
 .cf-tokens button { min-height: 24px; padding: 0 7px; font: 11.5px var(--mono); }
 #c_savePreview { font-family: var(--mono); word-break: break-all; color: var(--ink); }
+
+/* ---------- 並べて比較（選んだ印とダイアログ） ---------- */
+.gi.cmp { border-color: var(--warn); }
+.gi.cmp.on { box-shadow: 0 0 0 3px rgb(240 179 90 / .3); }
+.gi-cmp { position: absolute; right: 6px; top: 6px; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 99px; display: grid; place-items: center; font: 700 11.5px var(--mono); color: #1a1408; background: var(--warn); box-shadow: 0 2px 6px rgb(0 0 0 / .4); pointer-events: none; }
+.gl-cmpbar { display: inline-flex; gap: 6px; align-items: center; }
+.gl-cmpbar button { min-height: 26px; padding: 0 10px; font-size: 11.5px; font-weight: 600; border-radius: 7px; }
+.gl-cmpbar .go-sm { background: var(--warn); border-color: var(--warn); color: #1a1408; }
+.gl-cmpbar .go-sm:hover:not(:disabled) { filter: brightness(1.08); }
+.gl-cmpbar .go-sm:disabled { opacity: .55; cursor: default; }
+.gl-cmpbar .ghost-sm { background: transparent; border-color: rgb(255 255 255 / .2); color: var(--hud-ink); }
+.gl-cmpbar .ghost-sm:hover { border-color: rgb(255 255 255 / .45); }
+
+dialog#gcDlg { border: 0; padding: 0; margin: 0; width: 100vw; height: 100vh; max-width: none; max-height: none; background: rgb(8 10 14 / .97); color: #e8ecf4; }
+dialog#gcDlg[open] { display: flex; flex-direction: column; }
+dialog#gcDlg::backdrop { background: transparent; }
+.gcbar { flex: none; display: flex; gap: 10px; align-items: center; padding: 10px 16px; font-size: 13px; border-bottom: 1px solid rgb(255 255 255 / .08); }
+.gcbar .grow { flex: 1; }
+#gcInfo { display: flex; gap: 12px; align-items: baseline; min-width: 0; }
+#gcInfo b { flex: none; }
+#gcInfo .gc-same { font: 11.5px var(--mono); color: #9aa4b8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gc-tip { font-size: 11.5px; color: #788399; white-space: nowrap; }
+.gcbar button { background: rgb(255 255 255 / .11); border-color: rgb(255 255 255 / .2); color: #eee; min-height: 30px; }
+.gcbar button:hover { border-color: #fff; background: rgb(255 255 255 / .2); }
+.gcbar button.xclose { width: 32px; min-height: 32px; padding: 0; font-size: 18px; line-height: 1; }
+#gcReset .pct { font-family: var(--mono); }
+
+.gcpanes { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(var(--cols, 2), minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); gap: 8px; padding: 8px; }
+.gcpanes[data-n="2"] { --cols: 2; }
+.gcpanes[data-n="3"] { --cols: 3; }
+.gcpanes[data-n="4"] { --cols: 4; }
+.gcpanes[data-n="5"], .gcpanes[data-n="6"] { --cols: 3; }
+.gcp { min-height: 0; min-width: 0; display: flex; flex-direction: column; background: #12151b; border: 1px solid rgb(255 255 255 / .07); border-radius: 10px; overflow: hidden; }
+.gcp-frame { position: relative; flex: 1; min-height: 0; overflow: hidden; display: flex; align-items: center; justify-content: center; }
+.gcp-pic { max-width: 100%; max-height: 100%; display: block; object-fit: contain; transform-origin: center; user-select: none; -webkit-user-drag: none; }
+#gcDlg.gc-zoomed .gcp-pic { cursor: grab; }
+#gcDlg.gc-panning .gcp-pic { cursor: grabbing; }
+.gcp-no { position: absolute; left: 8px; top: 8px; min-width: 24px; height: 24px; padding: 0 7px; border-radius: 99px; display: grid; place-items: center; font: 700 12px var(--mono); color: #1a1408; background: var(--warn); pointer-events: none; }
+.gcp-x { position: absolute; right: 8px; top: 8px; width: 28px; min-height: 28px; padding: 0; border-radius: 99px; font-size: 16px; line-height: 1; background: rgb(16 18 22 / .7); border: 1px solid rgb(255 255 255 / .18); color: #eee; opacity: 0; transition: opacity .15s; }
+.gcp:hover .gcp-x { opacity: 1; }
+.gcp-x:hover { background: var(--err); border-color: var(--err); }
+.gcp-cap { flex: none; max-height: 34%; overflow-y: auto; padding: 8px 10px 10px; border-top: 1px solid rgb(255 255 255 / .07); display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
+.gcp-head { font: 11px var(--mono); color: #788399; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gcp-none { color: #788399; font-size: 11.5px; }
+.gcp-kv { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; font: 11.5px/1.5 var(--mono); }
+.gcp-kv .k { color: #9aa4b8; }
+.gcp-kv .v { color: #ffd9a0; overflow-wrap: anywhere; }
+.gcp-kv .v.neg { color: var(--neg); max-height: 4.5em; overflow-y: auto; }
+.gcp-tags { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.gcp-tags small { color: #9aa4b8; font-size: 11px; margin-right: 2px; }
+.gcp-tags .tag { font: 11px var(--mono); padding: 1px 7px; border-radius: 6px; background: var(--tk-l-bg); color: var(--tk-l); border: 1px solid rgb(143 170 255 / .25); }
+.gcp-tags .tag.uniq { background: rgb(240 179 90 / .16); color: var(--warn); border-color: rgb(240 179 90 / .4); }
+.gl-pickn { font: 600 11.5px var(--mono); color: var(--warn); margin-right: 2px; white-space: nowrap; }
+.gl-cmpbar .save-sm { background: var(--ok); border-color: var(--ok); color: #0e1a14; }
+.gl-cmpbar .plain-sm { background: rgb(255 255 255 / .1); border-color: rgb(255 255 255 / .25); color: var(--hud-ink); }
+.gl-cmpbar button { white-space: nowrap; }
+#glCount { white-space: nowrap; }

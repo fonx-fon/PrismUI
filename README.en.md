@@ -143,6 +143,8 @@ A list of your saved images. Switch between "Saved", "Temp" and "Rejects".
 
 - Filters: text, date, model, LoRA
 - Keyboard: ←→↑↓ to select, `X` to reject, `S` to save a temp image, `Enter` to use these settings, `Space` to view large
+- Select many: `Ctrl+click` or `C` for one at a time, `Shift+click` for a range, `Ctrl+A` for everything shown (`Esc` to clear). The bar at the top, or `X` / `S`, then rejects, restores, saves or deletes them all at once
+- Compare side by side: select 2–6 images and press "Compare side by side". Wheel zoom and drag move them all together, and each image shows the settings and tags that differ from the others
 - Rejected images are not deleted right away. In Settings you can have them deleted automatically after a number of days
 
 ![Gallery](.github/images/gallery.png)

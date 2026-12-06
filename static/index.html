@@ -514,6 +514,43 @@
               </div>
             </div>
 
+            <div class="psec hr-sec sp-sec" id="spSec">
+              <div class="hr-head" id="spHead">
+                <label class="hr-chk" data-i18n-title="studio.spectrum.about"><input id="spEnabled" type="checkbox"> <span data-i18n="studio.spectrum.title">Spectrum（高速化）</span></label>
+                <span class="hr-preview" id="spPreview"></span>
+                <button type="button" class="hr-tog" id="spToggle" aria-expanded="false" aria-controls="spBody" title="開閉">▸</button>
+              </div>
+              <div class="hr-body" id="spBody" hidden>
+                <div class="sp-bar">
+                  <div class="hr-presets sp-presets" id="spPresets">
+                    <button type="button" data-p="quality" data-i18n="studio.spectrum.presetQuality">品質優先</button>
+                    <button type="button" data-p="balanced" data-i18n="studio.spectrum.presetBalanced">標準</button>
+                    <button type="button" data-p="fast" data-i18n="studio.spectrum.presetFast">高速</button>
+                    <button type="button" data-p="custom" data-i18n="studio.spectrum.presetCustom" data-i18n-title="studio.spectrum.customHint" title="今の値から自分で調整する（詳細設定が開きます）">カスタム</button>
+                  </div>
+                  <button type="button" class="hr-adv-tog" id="spAdvTog" aria-expanded="false" aria-controls="spAdvBody" data-i18n="studio.spectrum.advanced">詳細設定 ▾</button>
+                </div>
+                <p class="sp-note" id="spNote" hidden></p>
+                <p class="sp-warn" id="spWarn" hidden></p>
+                <div class="hr-adv-body sp-adv-body" id="spAdvBody" hidden>
+                  <div class="sp-viz" id="spViz">
+                    <div class="sp-viz-head">
+                      <span class="sp-viz-sum" id="spVizSum"></span>
+                      <span class="sp-viz-legend">
+                        <span class="sp-leg"><i class="sp-dot warmup"></i><span data-i18n="studio.spectrum.vizWarmup">最初</span></span>
+                        <span class="sp-leg"><i class="sp-dot real"></i><span data-i18n="studio.spectrum.vizReal">本計算</span></span>
+                        <span class="sp-leg"><i class="sp-dot pred"></i><span data-i18n="studio.spectrum.vizPred">予測</span></span>
+                        <span class="sp-leg"><i class="sp-dot tail"></i><span data-i18n="studio.spectrum.vizTail">仕上げ</span></span>
+                      </span>
+                    </div>
+                    <div class="sp-viz-bar" id="spVizBar" aria-hidden="true"></div>
+                  </div>
+                  <div class="sp-grid" id="spGrid"></div>
+                  <div class="sp-foot"><button type="button" class="hr-adv-tog" id="spReset" data-i18n="studio.spectrum.reset">標準の値に戻す</button></div>
+                </div>
+              </div>
+            </div>
+
             <div class="psec run-sec">
               <div class="run-grid">
                 <div class="stf seed-f">
@@ -788,6 +825,7 @@
     <div class="glbar">
       <span id="glCount"></span>
       <button type="button" class="danger-sm" id="glClearAll" hidden data-i18n="gallery.deleteAll2">すべて削除</button>
+      <span class="gl-cmpbar" id="glPickBar" hidden><span class="gl-pickn" id="glPickCount"></span><button type="button" class="danger-sm" id="glPickAct"></button><button type="button" class="danger-sm" id="glPickAct2" hidden></button><button type="button" class="go-sm" id="glCmpGo">並べて比較</button><button type="button" class="ghost-sm" id="glPickClear" title="Esc" data-i18n="gallery.pick.clear">選択を解除</button></span>
       <span class="hint" id="glHint"><span data-i18n="gallery.select">←→↑↓ 選ぶ ·</span> <kbd>X</kbd> <span data-i18n="gallery.reject">ボツ ·</span> <kbd>Enter</kbd> <span data-i18n="gallery.useSettings">設定を使う ·</span> <kbd>Space</kbd> <span data-i18n="gallery.zoomIn">拡大</span></span>
     </div>
     <div class="glgrid" id="glGrid"></div>
@@ -1079,6 +1117,10 @@
               <div class="cf-tokens" id="c_saveTokens"></div>
               <small><span data-i18n="settings.saveNamePreview">見本：</span> <code id="c_savePreview"></code></small>
               <small data-i18n="settings.saveNameNote">A1111 / Forge と同じ書き方です。フォルダ名は / で入れ子にできます。保存済みの画像の名前は変わりません</small>
+            </div>
+            <div class="cf">
+              <label class="cfchk"><input type="checkbox" id="c_genTimePng"><span data-i18n="settings.genTimeInPng">生成時間を画像に書き込む</span></label>
+              <small data-i18n="settings.genTimeInPngNote">PNG の生成情報に Generation time として残ります。A1111 の標準にはない項目なので、ほかのツールでは見慣れない1行として表示されます</small>
             </div>
             <div class="cf">
               <label for="c_temp" data-i18n="settings.tempFolder">一時保存フォルダ</label>
@@ -1412,6 +1454,18 @@
   </div>
   <button type="button" class="nav l" id="lbPrev" title="前（←）" data-i18n-title="studio.previous">‹</button>
   <button type="button" class="nav r" id="lbNext" title="次（→）" data-i18n-title="studio.next">›</button>
+</dialog>
+
+<!-- ギャラリー：選んだ画像を並べて比較 -->
+<dialog id="gcDlg">
+  <div class="gcbar">
+    <span id="gcInfo"></span>
+    <span class="grow"></span>
+    <span class="gc-tip" data-i18n="gallery.cmp.tip">ホイールでズーム・ドラッグで移動（全部そろって動きます）</span>
+    <button type="button" id="gcReset" hidden title="元の大きさに戻す（0・ダブルクリック）" data-i18n-title="gallery.cmp.reset"><span class="pct"></span> ×</button>
+    <button type="button" class="xclose" id="gcClose" title="閉じる（Esc）" data-i18n-title="studio.closeEsc" aria-label="閉じる" data-i18n-aria-label="common.close">×</button>
+  </div>
+  <div class="gcpanes" id="gcPanes"></div>
 </dialog>
 
 <!-- 確認ダイアログ -->

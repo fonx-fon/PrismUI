@@ -70,6 +70,7 @@ class ConfigReq(BaseModel):
     wildcards_dir: str = ""
     save_dir_pattern: str | None = None
     save_name_pattern: str | None = None
+    gen_time_in_png: bool | None = None
     adetailer_dir: str | None = None
     civitai_api_key: str | None = None  # None のときは変更しない
     auto_vram: bool | None = None
@@ -160,6 +161,8 @@ async def put_config(req: ConfigReq):
         CFG["save_dir_pattern"] = req.save_dir_pattern.strip()
     if req.save_name_pattern is not None:
         CFG["save_name_pattern"] = req.save_name_pattern.strip() or savename.DEFAULT_NAME
+    if req.gen_time_in_png is not None:
+        CFG["gen_time_in_png"] = bool(req.gen_time_in_png)
     if req.adetailer_dir is not None:
         CFG["adetailer_dir"] = req.adetailer_dir.strip()
     if req.civitai_api_key is not None:

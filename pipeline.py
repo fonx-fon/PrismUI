@@ -135,6 +135,8 @@ async def stage_refine_pass(
     in_bytes = await asyncio.to_thread(image_to_png_bytes, img.convert("RGB"))
     step_p = {
         **submit_params,
+        # Spectrum は元の生成にだけ掛ける（低 denoise の仕上げでは掛けるほど省ける計算がなく、崩れの元になる）
+        "spectrum": None,
         "mode": "img2img",
         "width": img.width,
         "height": img.height,
@@ -670,6 +672,7 @@ async def execute_pipeline(
                 mask_bytes = await asyncio.to_thread(image_to_png_bytes, plan.crop_mask)
                 step_p = {
                     **submit_params,
+                    "spectrum": None,  # ADetailer の部分描き直しには掛けない
                     "mode": "inpaint",
                     "positive": eff_pos,
                     "negative": eff_neg,

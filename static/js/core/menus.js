@@ -10,7 +10,7 @@ import { openDetail } from '../studio/detail.js';
 import { runAdOnlyOnItem, sendItemToI2I, sendItemToUpscale } from '../studio/i2i-canvas.js';
 import { LORA_RE, browsers, stemOf } from '../studio/models.js';
 import { bGridOn, batchOf, infoText, openLightbox, renderHistory, renderInfo, showBatchGrid, showImage, syncStageTempUI, updBatchBar, useParamsOf } from '../studio/stage.js';
-import { glDeleteTemp, glOpen, glPromote, glSoon, glTrash, glUse } from '../views/gallery.js';
+import { glDeleteTemp, glHasPicks, glOpen, glPickMenu, glPromote, glSoon, glTrash, glUse } from '../views/gallery.js';
 import { setMode, trySelect } from '../views/sozai.js';
 
 // ---------- 汎用ピッカー ----------
@@ -416,6 +416,7 @@ async function trashStageItem(h, rel){
 export function openGalleryCtx(x, y, it){
   if(!it) return;
   const p = it.params || {}, has = !!(p.positive || p.steps);
+  const bk = k => glHasPicks() ? undefined : k;   // 選んでいるときのキーはまとめ操作のほう
   openCtxMenu(x, y, [
     has && {label: t('core.menus.useTheseSettings'), key: 'Enter', action: () => glUse(false)},
     has && {label: t('core.menus.usePromptOnly'), action: () => glUse(true)},
@@ -424,15 +425,18 @@ export function openGalleryCtx(x, y, it){
     {label: t('core.menus.sendUpscale'), action: () => sendItemToUpscale(it, true)},
     {label: t('core.menus.viewLarger'), key: 'Space', action: () => glOpen()},
     {sep: true},
-    it.temp && {label: t('core.menus.saveOutputFolder'), key: 'S', cls: 'save', action: () => glPromote()},
-    it.temp && {label: t('common.delete'), key: 'X', cls: 'danger', action: () => glDeleteTemp()},
-    it.trash && {label: t('core.menus.restoreRejects'), key: 'X', action: () => glTrash()},
-    (!it.temp && !it.trash) && {label: t('core.menus.moveRejects'), key: 'X', cls: 'danger', action: () => glTrash()},
+    ...glPickMenu(it),
+    {sep: true},
+    it.temp && {label: t('core.menus.saveOutputFolder'), key: bk('S'), cls: 'save', action: () => glPromote()},
+    it.temp && {label: t('common.delete'), key: bk('X'), cls: 'danger', action: () => glDeleteTemp()},
+    it.trash && {label: t('core.menus.restoreRejects'), key: bk('X'), action: () => glTrash()},
+    (!it.temp && !it.trash) && {label: t('core.menus.moveRejects'), key: bk('X'), cls: 'danger', action: () => glTrash()},
     {sep: true},
     {label: t('core.menus.copyImage'), action: () => copyImageToClipboard(it.url)},
     has && {label: t('core.menus.copyParameters'), action: () => copyText(infoText(p), t('core.menus.parameters'))},
     (p.template || p.positive) && {label: t('core.menus.copyPrompt'), action: () => copyText(p.template || p.positive, t('core.menus.prompt'))},
     p.seed != null && {label: t('core.menus.copySeed'), sub: String(p.seed), action: () => copyText(String(p.seed), 'Seed')},
+    it.rel && {label: t('core.menus.copyFileName'), sub: it.rel.split('/').pop(), action: () => copyText(it.rel.split('/').pop(), t('downloads.fileName'))},
     {sep: true},
     {label: t('core.menus.showExplorer'), action: () => postJSON('/api/gallery/reveal', {rel: it.rel, temp: !!it.temp})},
     {label: t('core.menus.openNewTab'), action: () => window.open(it.url, '_blank')},

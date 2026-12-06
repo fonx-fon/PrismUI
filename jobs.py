@@ -7,7 +7,7 @@ Hub は共通のジョブ状態管理・画像保存（A1111 parameters 埋め�
   hub_queue  {"jobs": [...]}               待ちと実行中の一覧（変わるたび）
   progress   {"prompt_id", "value", "max"} ステップ進捗
   hub_saved  {"id", "url", "params"}       1枚保存した
-  hub_done   {"id", "status", "error"}     1件終わった（status: done / error / interrupted / lost）
+  hub_done   {"id", "status", "error", "elapsed"}  1件終わった（status: done / error / interrupted / lost。elapsed は実行秒数）
 """
 import asyncio
 import io
@@ -24,6 +24,7 @@ from backends.base import BackendError, StepInterrupted
 from backends.mapping import A1111_SAMPLER, A1111_SCHED
 import pipeline as pipe_mod
 import savename
+import spectrum as spectrum_mod
 from i18n import tr
 
 ACTIVE = ("queued", "waiting", "running")
@@ -49,13 +50,21 @@ def _num(v):
     return v
 
 
+def _elapsed(j: dict | None) -> float | None:
+    """実行を始めてからの秒数（キューや VRAM 待ちは含めない）。まだ始まっていなければ None"""
+    st = (j or {}).get("started")
+    if not st:
+        return None
+    return round(max(0.0, (j.get("ended") or time.time()) - st), 1)
+
+
 def _ord_suffix(idx: int) -> str:
     if idx <= 0:
         return ""
     return {1: " 2nd", 2: " 3rd"}.get(idx, f" {idx + 1}th")
 
 
-def info_text(p: dict) -> str:
+def info_text(p: dict, *, with_gen_time: bool = False) -> str:
     model = re.sub(r"\.(safetensors|ckpt|pt)$", "", (p.get("checkpoint") or "").replace("\\", "/").split("/")[-1], flags=re.I)
     kv = [
         ("Steps", p.get("steps")),
@@ -96,6 +105,8 @@ def info_text(p: dict) -> str:
             kv.append(("Hires sampler", A1111_SAMPLER.get(hr["sampler_name"], hr["sampler_name"])))
         if hr.get("scheduler"):
             kv.append(("Hires schedule type", A1111_SCHED.get(hr["scheduler"], hr["scheduler"])))
+    # Spectrum（Forge の Spectrum Integrated と同じキー）
+    kv.extend(spectrum_mod.infotext_pairs(p.get("spectrum")))
     # After Detailer（A1111 互換キー）
     ad_list = p.get("adetailer")
     if isinstance(ad_list, list):
@@ -140,6 +151,9 @@ def info_text(p: dict) -> str:
         kv.append(("Negative Template", json.dumps(p["negative_template"], ensure_ascii=False)))
     if p.get("xy_plot"):
         kv.append(("XYZ Plot", p["xy_plot"]))
+    # 生成時間は A1111 の標準にない項目なので、設定でオンのときだけ書く
+    if with_gen_time and p.get("gen_time") is not None:
+        kv.append(("Generation time", f"{float(p['gen_time']):.1f}s"))
     lines = [(p.get("positive") or "").strip()]
     if (p.get("negative") or "").strip():
         lines.append("Negative prompt: " + p["negative"].strip())
@@ -206,6 +220,8 @@ class Hub:
         # 保存するフォルダ名・ファイル名の書き方（設定から。services で差し替える）
         self.save_patterns = lambda: (savename.DEFAULT_DIR, savename.DEFAULT_NAME)
         self.profile_label = lambda pid: pid or ""
+        # 生成時間を PNG の parameters に書くか（設定から。services で差し替える）
+        self.gen_time_in_png = lambda: False
         # VRAM自動管理用フック（server.py から差し込む）
         self.vram_cfg_fn = None       # () -> {"enabled": bool, "ollama": bool, "margin_gb": float}
         self.free_ollama_fn = None    # async () -> list[str]
@@ -313,6 +329,7 @@ class Hub:
                 "seed": p.get("seed"),
                 "batch_size": p.get("batch_size"),
                 "save_mode": (j.get("meta") or {}).get("save_mode") or "save",
+                "elapsed": _elapsed(j),
                 "params": p,
             })
         return {"jobs": out}
@@ -830,6 +847,7 @@ class Hub:
         self._waiting_id = None
         j["status"] = "running"
         j["wait_msg"] = ""
+        j.setdefault("started", time.time())
         await self.send_queue()
 
         async def _set_stage(msg: str):
@@ -860,6 +878,7 @@ class Hub:
             s_dirs = self.sam_dirs_fn() if self.sam_dirs_fn else []
             spec = item["pipe_spec"]
             if spec.get("xy_plan"):
+                j["xy"] = True
                 async def _emit(ev_type: str, data: dict):
                     await self.broadcast({"type": ev_type, "data": data})
 
@@ -968,8 +987,15 @@ class Hub:
             j["status"] = status
             if status == "running":
                 j["wait_msg"] = ""
+                j.setdefault("started", time.time())
             self._persist()
             await self.send_queue()
+
+    def mark_ended(self, job_id: str):
+        """生成が終わった時刻を残す（このあと画像を受け取って保存する時間を生成時間に含めない）"""
+        j = self.jobs.get(job_id)
+        if j and j.get("started"):
+            j.setdefault("ended", time.time())
 
     async def on_progress(self, job_id: str | None, value: int, max_value: int, *, stage: str | None = None):
         data = {"prompt_id": job_id, "value": value, "max": max_value}
@@ -994,7 +1020,11 @@ class Hub:
         params = params_override if params_override is not None else (j["params"] if j else {})
         save_mode = save_mode_override or (((j.get("meta") or {}).get("save_mode") if j else None) or "save")
         is_temp = save_mode == "temp"
-        png = png_with_text(raw_bytes, "parameters", info_text(params))
+        # XYZ の画像は表全体の経過になってしまうので付けない
+        gt = _elapsed(j) if j and not j.get("xy") else None
+        if gt is not None:
+            params = {**params, "gen_time": gt}
+        png = png_with_text(raw_bytes, "parameters", info_text(params, with_gen_time=bool(self.gen_time_in_png())))
         async with self.save_lock:  # 連番がぶつからないように1枚ずつ
             seed = params.get("seed") if params.get("seed") is not None else 0
             if is_temp:
@@ -1045,6 +1075,7 @@ class Hub:
 
     async def on_job_done(self, job_id: str, status: str, error: str | None = None):
         j = self.jobs.pop(job_id, None)
+        elapsed = _elapsed(j) if j else None
         if j and status == "done":
             meta = j.get("meta") or {}
             sig = meta.get("model_sig")
@@ -1060,7 +1091,7 @@ class Hub:
             self._active_dispatched_id = None
             self._active_done_event.set()
         self._any_done_event.set()
-        await self.broadcast({"type": "hub_done", "data": {"id": job_id, "status": status, "error": error}})
+        await self.broadcast({"type": "hub_done", "data": {"id": job_id, "status": status, "error": error, "elapsed": elapsed}})
         await self.send_queue()
 
     # ---------- ライフサイクル ----------
