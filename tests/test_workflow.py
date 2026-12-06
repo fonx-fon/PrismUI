@@ -137,3 +137,9 @@ def test_img2img_with_vae_override():
 def test_resolve_lora_ambiguous_names():
     assert wfm.resolve_lora("c", ["x/c.safetensors", "y/c.safetensors"]) is None
     assert wfm.resolve_lora("style", ["a/Style_1234567.safetensors", "b/style_7654321.safetensors"]) is None
+
+
+def test_resolve_lora_subfolder_tail():
+    avail = ["SDXL/sub/foo.safetensors", "Pony/other/foo.safetensors"]
+    assert wfm.resolve_lora("sub/foo", avail) == "SDXL/sub/foo.safetensors"
+    assert wfm.resolve_lora("foo", avail) is None
