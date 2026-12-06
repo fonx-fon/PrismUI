@@ -8,6 +8,7 @@
 を 1 つのジョブとして直列実行し、進捗・プレビュー・中断・元画像比較を統一管理する。
 """
 import asyncio
+import math
 from pathlib import Path
 
 import detector
@@ -43,6 +44,25 @@ def _merge_prompt(main_text: str, unit_text: str, mode: str) -> str:
         m = (main_text or "").strip()
         return f"{m}, {u}" if m else u
     return u
+
+
+def _int_or(v, default: int, lo: int, hi: int) -> int:
+    """数値にできない値（None・文字列・inf など）は default にして、lo〜hi に収める"""
+    try:
+        n = int(float(v))
+    except (TypeError, ValueError, OverflowError):
+        n = default
+    return max(lo, min(hi, n))
+
+
+def _float_or(v, default: float, lo: float, hi: float) -> float:
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        f = default
+    if not math.isfinite(f):
+        f = default
+    return max(lo, min(hi, f))
 
 
 def _round8(v: float, lo: int = 64, hi: int = 8192) -> int:
@@ -421,16 +441,14 @@ async def execute_pipeline(
         pads = outpaint_mod.normalize_pads(i2i.get("outpaint"), src_img.width, src_img.height)
         if not pads.any:
             raise BackendError(tr("server.pipeline.outpaintNoArea"), 400)
-        overlap = max(0, min(256, int(i2i.get("outpaint_overlap", outpaint_mod.DEFAULT_OVERLAP))))
-        mask_blur = max(0, min(64, int(i2i.get("mask_blur", 16))))
-        denoise = max(0.01, min(1.0, float(i2i.get("denoise", 1.0))))
+        overlap = _int_or(i2i.get("outpaint_overlap"), outpaint_mod.DEFAULT_OVERLAP, 0, 256)
+        denoise = _float_or(i2i.get("denoise"), 1.0, 0.01, 1.0)
 
         padded = await asyncio.to_thread(outpaint_mod.pad_image, src_img, pads)
+        # マスクは境目のなだらかさまで作ってあるので、ここではぼかさない（生成にも貼り戻しにもそのまま使う）
         op_mask = await asyncio.to_thread(outpaint_mod.outpaint_mask, src_img.size, pads, overlap)
-        # 生成に渡すマスクは、元の画像に食い込む部分をなだらかにする（ComfyUI は濃淡のあるマスクで境目をなじませて描く）
-        soft_mask = await asyncio.to_thread(outpaint_mod.soften_mask, op_mask, overlap)
         plan = await asyncio.to_thread(
-            plan_crop, padded, soft_mask, mask_blur=mask_blur, mask_dilation=0, only_masked=False,
+            plan_crop, padded, op_mask, mask_blur=0, mask_dilation=0, only_masked=False,
         )
         if plan is None:
             raise BackendError(tr("server.pipeline.outpaintNoArea"), 400)
@@ -467,7 +485,6 @@ async def execute_pipeline(
             height=padded.height,
             denoise=denoise,
             mode="outpaint",
-            mask_blur=mask_blur,
             outpaint=pads.as_dict(),
             outpaint_overlap=overlap,
         )
@@ -809,7 +826,7 @@ async def execute_pipeline(
         final_mask_url = stage1_mask_url
         mask_layers: list[dict] = []
         if stage1_mask_url:
-            mask_layers.append({"unit": 0, "label": "inpaint", "model": "", "url": stage1_mask_url, "detected": 1})
+            mask_layers.append({"unit": 0, "label": mode, "model": "", "url": stage1_mask_url, "detected": 1})
         if has_ad_mask:
             ad_m_info = await asyncio.to_thread(input_store.save_image, ad_combined_mask, prefix="admask", as_mask=True)
             final_mask_url = ad_m_info["url"]

@@ -3,6 +3,7 @@ import { $, askConfirm, el, isTempUrl, relFromUrl, store, toast } from '../core/
 import { appState, applyLlmEnabled } from '../core/state.js';
 import { collect } from './form.js';
 import { ensureUploadedMask, isInpaintActive } from './i2i-canvas.js';
+import { isOutpaintActive } from './outpaint.js';
 import { LORA_RE, known, renderBackendProfileUI } from './models.js';
 import { bGridOn, fmtSec, renderHistory, renderInfo, setProgress, showBatchGrid, showImage } from './stage.js';
 import { isXyActive, onXyCell, onXyGrid, onXyStart, xyTotalCount } from './xyplot.js';
@@ -108,7 +109,7 @@ function onQueue(list){
 }
 function onSaved(d){
   if(appState.history.some(h => h.url === d.url)) return;
-  const followed = !appState.shown || appState.shown.src === appState.history[0]?.url || $('view').src.startsWith('blob:') || (isInpaintActive() && !d.is_before);
+  const followed = !appState.shown || appState.shown.src === appState.history[0]?.url || $('view').src.startsWith('blob:') || ((isInpaintActive() || isOutpaintActive()) && !d.is_before);
   const temp = !!d.temp || isTempUrl(d.url);
   const rel = d.rel || relFromUrl(d.url);
   appState.history.unshift({
@@ -225,6 +226,10 @@ export async function generate(overridePayload){
     if(payload.mode === 'adetailer'){
       const activeAd = (payload.adetailer?.units || []).filter(u => u.enabled && u.model);
       if(!activeAd.length) throw new Error(t('studio.queue.enableUnitDetectionModelADetailer'));
+    }
+    if(payload.mode === 'outpaint'){
+      const pads = payload.i2i?.outpaint || {};
+      if(!['left', 'top', 'right', 'bottom'].some(k => (+pads[k] || 0) > 0)) throw new Error(t('server.pipeline.outpaintNoArea'));
     }
     if(payload.mode === 'inpaint'){
       const maskId = await ensureUploadedMask();

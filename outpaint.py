@@ -2,10 +2,13 @@
 
 生成そのものは inpaint と同じ流れ（どちらのバックエンドも inpaint として送る）に乗せる。
 - 余白は元の画像の端の色を外へ伸ばしてぼかしたもので埋める（何もない灰色より、続きを描かせやすい）
-- マスクは広げた部分と、元の画像の端から overlap px 内側まで。境目をなじませるため端も少し描き直す
+- マスクは広げた部分（必ず白）と、元の画像の端から overlap px 内側まで。内側は端から奥へ白→黒になだらかに変わる。
+  このマスクを生成にも貼り戻しにもそのまま使う（重ねてぼかすと、元の画像の奥まで書き換わったり、余白に下地が透けたりする）
 """
+import math
 from dataclasses import dataclass
 
+import numpy as np
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 SIDES = ("left", "top", "right", "bottom")
@@ -33,9 +36,12 @@ class Pads:
 
 def _to_step(v) -> int:
     try:
-        n = round(float(v or 0))
+        f = float(v or 0)
     except (TypeError, ValueError):
         return 0
+    if not math.isfinite(f):
+        return 0
+    n = round(f)
     n = max(0, min(MAX_PAD, n))
     return (n // STEP) * STEP
 
@@ -53,6 +59,8 @@ def normalize_pads(raw, src_w: int, src_h: int) -> Pads:
         return p
     for a, b, size in (("left", "right", src_w), ("top", "bottom", src_h)):
         pa, pb = getattr(p, a), getattr(p, b)
+        if not (pa or pb):
+            continue
         room = MAX_SIDE - size
         if pa + pb > room:
             room = max(0, room)
@@ -63,12 +71,23 @@ def normalize_pads(raw, src_w: int, src_h: int) -> Pads:
             pa, pb = na, nb
         rem = (size + pa + pb) % STEP
         if rem and (pa or pb):
-            extra = STEP - rem
-            if size + pa + pb + extra > MAX_SIDE:
-                extra = -rem  # 上限に当たるときは削って合わせる
             side = b if pb else a
-            setattr(p, side, max(0, getattr(p, side) + extra))
+            cur = getattr(p, side)
+            extra = STEP - rem
+            if size + pa + pb + extra > MAX_SIDE or cur + extra > MAX_PAD:
+                extra = -rem  # 上限に当たるときは削って合わせる
+            setattr(p, side, max(0, cur + extra))
     return p
+
+
+def clamp_overlap(src_size: tuple[int, int], overlap) -> tuple[int, int]:
+    """元の画像の内側を描き直す幅（横, 縦）。元の画像を食い尽くさないよう、元の辺の 1/4 まで"""
+    w, h = src_size
+    try:
+        ov = max(0, int(overlap or 0))
+    except (TypeError, ValueError, OverflowError):
+        ov = 0
+    return min(ov, w // 4), min(ov, h // 4)
 
 
 def pad_image(img: Image.Image, p: Pads) -> Image.Image:
@@ -102,23 +121,26 @@ def pad_image(img: Image.Image, p: Pads) -> Image.Image:
 
 
 def outpaint_mask(src_size: tuple[int, int], p: Pads, overlap: int = DEFAULT_OVERLAP) -> Image.Image:
-    """描き直す範囲（白）。広げた部分と、元の画像のうち広げた辺から overlap px 内側まで"""
+    """描き直す範囲（白）。広げた部分は必ず白。元の画像は、広げた辺から overlap px 内側まで、
+    端の白から奥の黒へ直線的に変える（overlap が 0 なら元の画像は描き直さない）"""
     w, h = src_size
     W, H = w + p.left + p.right, h + p.top + p.bottom
-    ov = max(0, int(overlap or 0))
-    # 元の画像を食い尽くさないよう、内側に入る幅は元の辺の 1/4 まで
-    ov_x, ov_y = min(ov, w // 4), min(ov, h // 4)
-    x1 = p.left + (ov_x if p.left else 0)
-    y1 = p.top + (ov_y if p.top else 0)
-    x2 = p.left + w - (ov_x if p.right else 0)
-    y2 = p.top + h - (ov_y if p.bottom else 0)
+    ov_x, ov_y = clamp_overlap(src_size, overlap)
+    xs = np.arange(w, dtype=np.float32) + 0.5
+    ys = np.arange(h, dtype=np.float32) + 0.5
+    col = np.zeros(w, dtype=np.float32)
+    row = np.zeros(h, dtype=np.float32)
+    if ov_x:
+        if p.left:
+            col = np.maximum(col, 1 - xs / ov_x)
+        if p.right:
+            col = np.maximum(col, 1 - (w - xs) / ov_x)
+    if ov_y:
+        if p.top:
+            row = np.maximum(row, 1 - ys / ov_y)
+        if p.bottom:
+            row = np.maximum(row, 1 - (h - ys) / ov_y)
+    inner = np.maximum(np.clip(col, 0, 1)[None, :], np.clip(row, 0, 1)[:, None])
     mask = Image.new("L", (W, H), 255)
-    if x2 > x1 and y2 > y1:
-        ImageDraw.Draw(mask).rectangle((x1, y1, x2 - 1, y2 - 1), fill=0)
+    mask.paste(Image.fromarray(np.round(inner * 255).astype(np.uint8), "L"), (p.left, p.top))
     return mask
-
-
-def soften_mask(mask: Image.Image, overlap: int = DEFAULT_OVERLAP) -> Image.Image:
-    """マスクの境目（元の画像の内側 overlap px の位置）をなだらかにする。広げた部分は白のまま"""
-    radius = max(2, int(overlap or 0) // 2)
-    return mask.filter(ImageFilter.GaussianBlur(radius=radius))

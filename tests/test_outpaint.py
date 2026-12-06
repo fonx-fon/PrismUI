@@ -45,7 +45,7 @@ def test_mask_covers_new_area_and_overlap():
     m = op.outpaint_mask((256, 256), p, overlap=32)
     assert m.size == (320, 256)
     assert m.getpixel((300, 10)) == 255   # 広げた部分
-    assert m.getpixel((256 - 16, 10)) == 255  # 元の端から overlap 内
+    assert m.getpixel((256 - 16, 10)) > 0     # 元の端から overlap 内（なだらかに描き直す）
     assert m.getpixel((256 - 40, 10)) == 0    # それより内側は残す
     assert m.getpixel((0, 0)) == 0            # 広げていない辺は描き直さない
 
@@ -53,6 +53,39 @@ def test_mask_covers_new_area_and_overlap():
 def test_mask_overlap_is_limited_for_small_images():
     m = op.outpaint_mask((40, 40), op.Pads(left=8), overlap=100)
     assert m.getpixel((8 + 10, 20)) == 0  # 内側に入るのは元の幅の 1/4 まで
+    assert m.getpixel((8 + 39, 20)) == 0  # 反対側の端は描き直さない
+
+
+def test_normalize_handles_oversized_source_and_bad_values():
+    # 元の幅が上限を超えていても、広げない向きで落ちない
+    p = op.normalize_pads({"top": 64}, 4200, 1000)
+    assert p.as_dict() == {"left": 0, "top": 64, "right": 0, "bottom": 0}
+    assert not op.normalize_pads({"left": "inf", "right": "nan"}, 512, 512).any
+    # 端数を足しても 1 辺の上限は超えない
+    assert op.normalize_pads({"right": 2048}, 2045, 512).right <= op.MAX_PAD
+
+
+def test_mask_ramp_stays_inside_overlap():
+    w = 512
+    m = op.outpaint_mask((w, w), op.Pads(right=256), overlap=32)
+    assert all(m.getpixel((x, 100)) == 255 for x in range(w, w + 256))  # 余白は全部描き直す
+    assert m.getpixel((w - 33, 100)) == 0                                # overlap より奥は残す
+    assert 0 < m.getpixel((w - 16, 100)) < 255                           # overlap の中はなだらか
+    assert m.getpixel((w - 1, 100)) > m.getpixel((w - 16, 100))
+    # overlap 0 なら元の画像は描き直さない
+    m0 = op.outpaint_mask((w, w), op.Pads(right=256), overlap=0)
+    assert m0.getpixel((w - 1, 100)) == 0 and m0.getpixel((w, 100)) == 255
+
+
+def test_blend_mask_does_not_leak_padding_or_original():
+    # pipeline と同じ渡し方（マスクはそのまま、ぼかし 0）で、合成用マスクが余白で 255・overlap より奥で 0
+    src = Image.new("RGB", (128, 128), (50, 120, 200))
+    p = op.Pads(right=64)
+    plan = plan_crop(op.pad_image(src, p), op.outpaint_mask(src.size, p, overlap=200),
+                     mask_blur=0, mask_dilation=0, only_masked=False)
+    bm = plan.blend_mask
+    assert bm.getpixel((128, 64)) == 255 and bm.getpixel((191, 64)) == 255
+    assert bm.getpixel((0, 64)) == 0 and bm.getpixel((64, 64)) == 0
 
 
 def test_stitch_keeps_original_pixels_outside_mask():

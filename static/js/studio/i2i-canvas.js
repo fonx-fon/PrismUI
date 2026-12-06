@@ -6,7 +6,7 @@ import { adState, loadAdModels } from './adetailer.js';
 import { compareZoomActive, initCompareZoom, resetCompareZoom, syncCompareZoom } from './compare-zoom.js';
 import { hiresState, registerHiresHooks, syncHiresSizePreview } from './hires.js';
 import { setSubPane } from './models.js';
-import { onOutpaintImageChange, syncOutpaintUI } from './outpaint.js';
+import { isOutpaintEditing, onOutpaintImageChange, resetOutpaintView, syncOutpaintUI } from './outpaint.js';
 import { generate } from './queue.js';
 import { bGridOn, clearProgressErr, openLb, openLightbox } from './stage.js';
 import { setMode } from '../views/sozai.js';
@@ -231,6 +231,7 @@ function setGenMode(mode){
   if(isInp){
     appState.inpView = 'edit';
   }
+  if(isOp) resetOutpaintView();
   if(isAd || isUp || isOp){
     if(isAd) setSubPane('ad');
     if(!i2iState.imageId && appState.shown?.src){
@@ -751,7 +752,7 @@ async function applyMaskOverlay(h){
 export function syncBeforeAfterUI(){
   const h = currentHistoryItem();
   const isBlob = $('view').src && $('view').src.startsWith('blob:');
-  const blocked = isBlob || (isInpaintActive() && appState.inpView === 'edit') || bGridOn;
+  const blocked = isBlob || (isInpaintActive() && appState.inpView === 'edit') || isOutpaintEditing() || bGridOn;
   const hasBefore = !!(h && h.beforeUrl && !blocked);
   const effLayers = (!blocked && h) ? buildEffectiveLayers(h) : [];
   const hasDrawableLayer = effLayers.some(l => !!l.url);

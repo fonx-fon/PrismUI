@@ -9,6 +9,7 @@ import { insertAt, loraByStem, sz, thumbUrl } from '../prompt/sozai-core.js';
 import { openDetail } from '../studio/detail.js';
 import { runAdOnlyOnItem, sendItemToI2I, sendItemToOutpaint, sendItemToUpscale } from '../studio/i2i-canvas.js';
 import { LORA_RE, browsers, stemOf } from '../studio/models.js';
+import { syncOutpaintUI } from '../studio/outpaint.js';
 import { bGridOn, batchOf, infoText, openLightbox, renderHistory, renderInfo, showBatchGrid, showImage, syncStageTempUI, updBatchBar, useParamsOf } from '../studio/stage.js';
 import { glDeleteTemp, glHasPicks, glOpen, glPickMenu, glPromote, glSoon, glTrash, glUse } from '../views/gallery.js';
 import { setMode, trySelect } from '../views/sozai.js';
@@ -349,6 +350,7 @@ export function removeFromStageHistory(url){
     } else {
       appState.shown = null;
       $('view').hidden = true; $('bGrid').hidden = true; $('bBar').hidden = true; $('stageEmpty').hidden = false;
+      syncOutpaintUI();   // Outpaint の枠の編集中は、空の表示ではなく枠を出したままにする
       $('hudSummary').innerHTML = ''; $('infoText').textContent = ''; $('infoSheet').hidden = true;
       $('toggleInfo').classList.remove('on'); $('toggleInfo').disabled = true;
       syncStageTempUI();

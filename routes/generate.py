@@ -3,9 +3,11 @@ import random
 
 from fastapi import APIRouter, HTTPException
 from fastapi.concurrency import run_in_threadpool
+from PIL import Image
 from pydantic import BaseModel
 
 import detector
+import outpaint as outpaint_mod
 import pipeline as pipe_mod
 import promptexpand as pexp
 import spectrum as spectrum_mod
@@ -89,6 +91,14 @@ async def generate(req: GenReq):
     if gen_mode == "inpaint":
         if not i2i_req.get("mask_id") or not input_store.get_path(i2i_req.get("mask_id")):
             raise HTTPException(400, tr("server.generate.noMaskDrawnPaintArea"))
+    if gen_mode == "outpaint":
+        # 広げる幅がすべて 0 なら、キューに積む前に止める（丸めたあとで 0 になる場合も含む）
+        def _pads_any() -> bool:
+            with Image.open(input_store.get_path(i2i_req.get("image_id"))) as im:
+                w, h = im.size
+            return outpaint_mod.normalize_pads(i2i_req.get("outpaint"), w, h).any
+        if not await run_in_threadpool(_pads_any):
+            raise HTTPException(400, tr("server.pipeline.outpaintNoArea"))
     if gen_mode == "adetailer" and not ad_active:
         raise HTTPException(400, tr("server.common.afterDetailerHasNoEnabled"))
     if hires_active:

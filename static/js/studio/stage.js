@@ -62,6 +62,7 @@ export function updBatchBar(){
 }
 export function showBatchGrid(src){
   const grp = batchOf(src || appState.shown?.src); if(grp.length < 2) return;
+  onOutpaintResultShown();   // 枠の編集中なら結果の表示に切り替える（このあと並べて表示する）
   const total = Math.max(grp.length, grp[0].params?.batch_size || grp.length);
   const cols = Math.ceil(Math.sqrt(total)), rows = Math.ceil(total / cols);
   const G = $('bGrid'); G.innerHTML = ''; G.dataset.job = '';
