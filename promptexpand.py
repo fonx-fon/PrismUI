@@ -201,7 +201,11 @@ def _pick_variant(body: str, rng: random.Random) -> str:
             idx = rng.randrange(len(pool))
         else:
             r, acc = rng.uniform(0, total), 0.0
+            # 重み 0 の候補は選ばない（r が 0 ちょうどのときも）。小数の誤差で抜けたら最後の重みのある候補
+            idx = max(i for i, (w, _) in enumerate(pool) if w > 0)
             for i, (w, _) in enumerate(pool):
+                if w <= 0:
+                    continue
                 acc += w
                 if r <= acc:
                     idx = i
