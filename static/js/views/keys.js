@@ -1,5 +1,6 @@
-// ショートカット一覧（? キーかステータスバーのボタンで開く）と、マスク編集画面の操作ヒント
-// 一覧は今いる画面の節を先頭に並べる。キーの表記で '@' から始まるものは i18n のキー（ホイール・ドラッグなど）
+// ショートカット一覧（? キーかヘッダーのボタンで開く）と、マスク編集画面の操作ヒント
+// 一覧は今いるタブで効く節だけを出す（いちばん関係の深い節を先頭に）。ほかのタブの分は下のボタンで出せる
+// キーの表記で '@' から始まるものは i18n のキー（ホイール・ドラッグなど）。行の3番目はその行が効くタブ（なければどこでも）
 import { $, el, store } from '../core/dom.js';
 import { t } from '../core/i18n.js';
 import { appState } from '../core/state.js';
@@ -9,8 +10,9 @@ import { isInpaintActive } from '../studio/i2i-canvas.js';
 const SECTIONS = [
   {id: 'general', rows: [
     [['Ctrl+Enter'], 'generate'],
-    [['Ctrl+S'], 'savePreset'],
-    [['Ctrl+V'], 'pastePngInfo'],
+    [['Ctrl+S'], 'savePreset', ['gen']],
+    [['Ctrl+S'], 'saveItem', ['sozai']],
+    [['Ctrl+V'], 'pastePngInfo', ['gen']],
     [['?'], 'openKeys'],
     [['Esc'], 'close'],
   ]},
@@ -63,39 +65,76 @@ const SECTIONS = [
 ];
 
 const PAIRS = [['general', 'gallery'], ['mask', 'prompt'], ['compare', 'xy']];
+const MODE_LABEL = {gen: 'nav.studio', sozai: 'nav.prompts'};
 
-function currentSection(){
-  if(isInpaintActive() && appState.inpView === 'edit') return 'mask';
-  if(!$('gallery').hidden) return 'gallery';
-  if(compareZoomActive() && $('stage').offsetParent) return 'compare';
-  return 'general';
+let showAll = false;
+
+function currentMode(){
+  const c = document.body.classList;
+  for(const m of ['sozai', 'gallery', 'models', 'llm']) if(c.contains('mode-' + m)) return m;
+  return 'gen';
+}
+
+function xyInUse(){
+  return !$('xyStage').hidden || !$('xyNav').hidden || $('xyEnabled').checked;
+}
+
+// 今のタブで効く節（先頭がいちばん関係の深い節）
+function relevantSections(mode){
+  if(mode === 'gallery') return ['gallery', 'general'];
+  if(mode === 'sozai') return ['prompt', 'general'];
+  if(mode !== 'gen') return ['general'];
+  const list = ['general', 'prompt'];
+  if(isInpaintActive()) list.push('mask');
+  if(compareZoomActive()) list.push('compare');
+  if(xyInUse()) list.push('xy');
+  // 開いている画面の節を先頭に
+  let first = 'general';
+  if(isInpaintActive() && appState.inpView === 'edit') first = 'mask';
+  else if(compareZoomActive() && $('stage').offsetParent) first = 'compare';
+  else if(!$('xyStage').hidden || !$('xyNav').hidden) first = 'xy';
+  return [first, ...list.filter(x => x !== first)];
 }
 
 function keyLabel(k){ return k.startsWith('@') ? t(k.slice(1)) : k; }
 
+function renderSec(s, mode, cur, all){
+  const rows = s.rows.filter(r => all || !r[2] || r[2].includes(mode));
+  if(!rows.length) return null;
+  const sec = el('section', 'keys-sec' + (cur ? ' cur' : ''));
+  sec.append(el('h3', '', t('keys.sec.' + s.id)));
+  const tbl = el('div', 'keys-tbl');
+  for(const [keys, desc, modes] of rows){
+    const kc = el('div', 'kc');
+    keys.forEach((k, i) => { if(i) kc.append(el('span', 'or', '/')); kc.append(el('kbd', '', keyLabel(k))); });
+    const kd = el('div', 'kd', t('keys.d.' + desc));
+    // ほかのタブの分も並べているときは、タブを限る行にどのタブかを添える
+    if(all && modes) kd.append(el('span', 'kmode', modes.map(m => t(MODE_LABEL[m])).join(' / ')));
+    tbl.append(kc, kd);
+  }
+  sec.append(tbl);
+  return sec;
+}
+
 function render(){
-  const first = currentSection();
-  // 2段組みは行ごとに見出しの高さが揃うので、長さの近い節を組にする。今いる画面の組を先頭に、その節を左に置く
-  const pairs = PAIRS.map(p => p.includes(first) ? [first, ...p.filter(x => x !== first)] : p)
-    .sort((a, b) => b.includes(first) - a.includes(first));
-  const order = pairs.flat().map(id => SECTIONS.find(s => s.id === id));
+  const mode = currentMode();
+  const rel = relevantSections(mode);
+  // ほかのタブの分は、長さの近い節を組にした順で後ろに足す（2段組みで見出しの高さが揃う）
+  const rest = showAll ? PAIRS.flat().filter(id => !rel.includes(id)) : [];
   const body = $('keysBody');
   body.replaceChildren();
-  for(const s of order){
-    const sec = el('section', 'keys-sec' + (s.id === first ? ' cur' : ''));
-    sec.append(el('h3', '', t('keys.sec.' + s.id)));
-    const tbl = el('div', 'keys-tbl');
-    for(const [keys, desc] of s.rows){
-      const kc = el('div', 'kc');
-      keys.forEach((k, i) => { if(i) kc.append(el('span', 'or', '/')); kc.append(el('kbd', '', keyLabel(k))); });
-      tbl.append(kc, el('div', 'kd', t('keys.d.' + desc)));
-    }
-    sec.append(tbl);
-    body.append(sec);
+  for(const id of [...rel, ...rest]){
+    const sec = renderSec(SECTIONS.find(s => s.id === id), mode, id === rel[0] && (rel.length > 1 || showAll), showAll);
+    if(sec) body.append(sec);
   }
+  const more = el('button', 'ghost keys-more', t(showAll ? 'keys.showCurrent' : 'keys.showAll'));
+  more.type = 'button';
+  more.onclick = () => { showAll = !showAll; render(); };
+  body.append(more);
 }
 
 export function openKeys(){
+  showAll = false;
   render();
   if(!$('keysDlg').open) $('keysDlg').showModal();
   $('keysBody').scrollTop = 0;
