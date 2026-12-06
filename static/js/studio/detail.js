@@ -5,6 +5,7 @@ import { syncPromptHl } from '../prompt/highlight.js';
 import { dictNames, insertAt, loadSozai, makeEditor, sz } from '../prompt/sozai-core.js';
 import { applyForm, save } from './form.js';
 import { restoreHiresParams } from './hires.js';
+import { restoreSpectrumParams } from './spectrum.js';
 import { openPpSave } from './param-presets.js';
 import { LORA_RE, browsers, fixLoraNames, loraTags, markCkpt, renderChips, setSubPane, stemOf, toggleLora } from './models.js';
 import { cv, cvRender } from '../views/downloads.js';
@@ -173,6 +174,10 @@ export function applyMeta(m, all, ctx = {}){
       }
       restoreHiresParams(hrObj);
     }
+    // Spectrum（Forge の Spectrum Integrated と同じキー）。無い画像なら OFF に戻す
+    const spKeys = {w:'spec_w', m:'spec_m', lam:'spec_lam', window_size:'spec_window_size', flex_window:'spec_flex_window', warmup_steps:'spec_warmup_steps', stop:'spec_stop_caching_step'};
+    const sp = Object.values(spKeys).some(k => m[k] != null) ? Object.fromEntries(Object.entries(spKeys).map(([k, n]) => [k, m[n]])) : null;
+    if(restoreSpectrumParams(sp)) notes.push(t('studio.stage.spectrumRestoredToo'));
   }
   applyForm(f); save(); markCkpt(); browsers.ckpt.mark(); browsers.lora.mark();
   if($('det').open) $('det').close();

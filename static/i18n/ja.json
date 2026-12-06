@@ -632,6 +632,7 @@
       "imageUploadComfyUIFailed": "ComfyUIへの画像アップロードに失敗しました: {e}",
       "invalidWorkflowName": "ワークフロー名が不正です",
       "rejectedComfyUI": "ComfyUIに拒否されました: {detail}",
+      "spectrumNodeMissing": "Spectrum（高速化）を使うには、ComfyUI にカスタムノード ComfyUI-Spectrum-sdxl を入れて ComfyUI を再起動してください（{url}）",
       "workflowsJsonDoesNotExist": "workflows/{name}.json がありません"
     },
     "common": {
@@ -692,7 +693,8 @@
       "forgeNeoError": "Forge Neoエラー（{status_code}）: {detail}",
       "forgeNeoReturnedNoImage": "Forge Neoから画像が返りませんでした",
       "forgeNeoRunningButAPI": "Forge Neo は起動していますが API が無効です。起動引数に --api を付けてください",
-      "forgeNeoURLNotSet": "Forge Neo のURLが設定されていません"
+      "forgeNeoURLNotSet": "Forge Neo のURLが設定されていません",
+      "spectrumScriptMissing": "この Forge Neo には Spectrum（Spectrum Integrated）がありません。Forge Neo を更新するか、Spectrum を OFF にしてください"
     },
     "gallery": {
       "invalidTemporaryFolderSetting": "一時保存フォルダの設定が不正です"
@@ -1533,7 +1535,8 @@
       "text2": "（",
       "text3": "）",
       "usingOriginalPromptCommentsDictionary": "元の書き方（コメント・辞書等）で",
-      "hiresSettingsRestoredToo": "Hires.fix 設定も復元しました"
+      "hiresSettingsRestoredToo": "Hires.fix 設定も復元しました",
+      "spectrumRestoredToo": "Spectrum の設定も戻しました"
     },
     "steps": "ステップ",
     "swapWidthHeight": "幅と高さを入れ替え",
@@ -1660,6 +1663,32 @@
     },
     "compareZoom": {
       "reset": "元の大きさに戻す（0 / ダブルクリック）"
+    },
+    "spectrum": {
+      "about": "途中のステップの一部を計算せず予測で埋めて速くします（目安 1.5〜1.7 倍）。絵は少し変わります。仕上げ（Hires.fix・ADetailer）には掛かりません。",
+      "comfyMissing": "この ComfyUI には Spectrum のノードが入っていません。custom_nodes に次を入れて ComfyUI を再起動してください:",
+      "f_flex_window": "間隔の伸び",
+      "f_lam": "なめらかさ",
+      "f_m": "次数",
+      "f_stop": "予測を使う範囲",
+      "f_w": "予測の重み",
+      "f_warmup_steps": "最初の本計算",
+      "f_window_size": "本計算の間隔",
+      "forgeMissing": "この Forge Neo には Spectrum Integrated がありません（新しい Forge Neo に付いています）。",
+      "h_flex_window": "flex_window：後半ほど間隔を広げる量。おすすめ 0.25",
+      "h_lam": "lam：予測の正則化。大きいほどなめらか。おすすめ 0.1",
+      "h_m": "m：予測に使う多項式の次数。おすすめ 3",
+      "h_stop": "stop：全体の何割まで予測を使うか（残りは本計算）。おすすめ 0.9",
+      "h_w": "w：予測の混ぜ方（0〜1）。おすすめ 0.3",
+      "h_warmup_steps": "warmup_steps：最初に必ず本当に計算するステップ数。SDXL は 6、Anima などは 8〜10 がおすすめ",
+      "h_window_size": "window_size：何ステップごとに本当に計算するか。おすすめ 2",
+      "preview": "warmup {warmup} / {stop}%",
+      "reset": "おすすめ値に戻す",
+      "title": "Spectrum（高速化）",
+      "unavailableShort": "使えません",
+      "warnAncestral": "{smp} はまれに崩れることがあります。気になるときは ancestral でないサンプラーにしてください。",
+      "warnFewSteps": "ステップが {n} 未満なので Spectrum は掛かりません。",
+      "warnMultiEval": "{smp} は 1 ステップで何度も計算するサンプラーなので、絵が崩れることがあります。euler や dpmpp_2m などがおすすめです。"
     }
   },
   "setup": {

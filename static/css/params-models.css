@@ -417,6 +417,23 @@ body.temp-mode .deck-foot .go:hover {
 .hr-adv-body select, .hr-adv-body .stepper { background: var(--bg); }
 .hr-hint { font-size: 11px; color: var(--mute); white-space: nowrap; }
 
+/* Spectrum（高速化）。見た目は Hires.fix の折りたたみと共通 */
+.sp-sec .hr-hint { white-space: normal; margin: 0; }
+.sp-note, .sp-warn { margin: 0; font-size: 11px; line-height: 1.5; }
+.sp-note[hidden], .sp-warn[hidden] { display: none; }
+.sp-note { color: var(--mute); }
+.sp-note a { color: var(--acc); word-break: break-all; }
+.sp-warn { color: var(--warn, #b7791f); }
+.sp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); gap: 8px 10px; align-items: end; }
+.sp-grid .sp-f { min-width: 0; display: flex; flex-direction: column; }
+/* 上に英語の名前、下に日本語の意味。どの項目も2行にそろえて、入力欄の高さをそろえる */
+.sp-grid .sp-f > label.sp-lab { display: flex; flex-direction: column; gap: 1px; margin-bottom: 3px; line-height: 1.3; cursor: help; }
+.sp-grid .sp-lab .sp-key { display: block; font-size: 13px; font-weight: 600; color: var(--ink); letter-spacing: .02em; }
+.sp-grid .sp-lab .sp-sub { display: block; font-size: 10.5px; color: var(--mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sp-grid .sp-f input { width: 100%; height: 30px; min-height: 30px; padding: 3px 8px; font: 500 12px var(--mono); background: var(--surface); box-sizing: border-box; }
+.sp-foot { display: flex; justify-content: flex-end; }
+.sp-sec:has(#spEnabled:disabled) .hr-chk { opacity: .55; cursor: default; }
+
 /* ---------- パラメータプリセット ---------- */
 .pp-row { display: flex; align-items: center; gap: 6px; }
 .pp-pick {

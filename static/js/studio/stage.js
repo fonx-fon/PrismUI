@@ -4,6 +4,7 @@ import { openStageCtx } from '../core/menus.js';
 import { A1111_SAMPLER, A1111_SCHED, appState } from '../core/state.js';
 import { restoreAdParams } from './adetailer.js';
 import { restoreHiresParams } from './hires.js';
+import { restoreSpectrumParams } from './spectrum.js';
 import { applyForm, save } from './form.js';
 import { isInpaintActive, setI2iDenoise, setInpaintStageView, syncBeforeAfterUI, syncInpaintStageUI } from './i2i-canvas.js';
 import { browsers, markCkpt, rememberCkpt, switchProfile } from './models.js';
@@ -100,6 +101,12 @@ export function infoText(p){
     if(p.hires.sampler_name) kv.push(['Hires sampler', A1111_SAMPLER[p.hires.sampler_name] || p.hires.sampler_name]);
     if(p.hires.scheduler) kv.push(['Hires schedule type', A1111_SCHED[p.hires.scheduler] || p.hires.scheduler]);
   }
+  if(p.spectrum && typeof p.spectrum === 'object'){
+    // Forge の Spectrum Integrated と同じキー名（hub/spectrum.py の INFOTEXT_KEYS）
+    for(const [k, name] of [['w','spec_w'],['m','spec_m'],['lam','spec_lam'],['window_size','spec_window_size'],['flex_window','spec_flex_window'],['warmup_steps','spec_warmup_steps'],['stop','spec_stop_caching_step']]){
+      if(p.spectrum[k] != null) kv.push([name, p.spectrum[k]]);
+    }
+  }
   if(Array.isArray(p.adetailer)){
     p.adetailer.forEach((u, i) => {
       if(!u?.model) return;
@@ -136,6 +143,11 @@ export function renderInfo(p){
     const hrPill = el('span', 'hud-pill', p.hires.scale ? `HR ${p.hires.scale}x` : 'HR');
     hrPill.title = `${p.hires.upscaler}` + (p.hires.refine && p.hires.denoise != null ? ` / Den ${p.hires.denoise}` : '');
     sum.append(hrPill);
+  }
+  if(p.spectrum && typeof p.spectrum === 'object'){
+    const spPill = el('span', 'hud-pill', 'Spectrum');
+    spPill.title = `warmup ${p.spectrum.warmup_steps} / w ${p.spectrum.w} / window ${p.spectrum.window_size}`;
+    sum.append(spPill);
   }
   if(Array.isArray(p.adetailer) && p.adetailer.length){
     const miss = p.adetailer.filter(u => u?.detected === 0).length;
@@ -198,6 +210,7 @@ export async function useParamsOf(p, promptOnly){
       restoreHiresParams(p.hires);
       notes.push(t('studio.stage.hiresSettingsRestoredToo'));
     }
+    if(restoreSpectrumParams(p.spectrum)) notes.push(t('studio.stage.spectrumRestoredToo'));
     if(Array.isArray(p.adetailer) && p.adetailer.length && typeof restoreAdParams === 'function'){
       restoreAdParams(p.adetailer);
       notes.push(t('studio.stage.adetailerSettingsRestoredToo'));

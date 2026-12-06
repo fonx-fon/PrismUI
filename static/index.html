@@ -514,6 +514,21 @@
               </div>
             </div>
 
+            <div class="psec hr-sec sp-sec" id="spSec">
+              <div class="hr-head" id="spHead">
+                <label class="hr-chk"><input id="spEnabled" type="checkbox"> <span data-i18n="studio.spectrum.title">Spectrum（高速化）</span></label>
+                <span class="hr-preview" id="spPreview"></span>
+                <button type="button" class="hr-tog" id="spToggle" aria-expanded="false" aria-controls="spBody" title="開閉">▸</button>
+              </div>
+              <div class="hr-body" id="spBody" hidden>
+                <p class="hr-hint" data-i18n="studio.spectrum.about">途中のステップの一部を計算せず予測で埋めて速くします。絵は少し変わります。</p>
+                <p class="sp-note" id="spNote" hidden></p>
+                <p class="sp-warn" id="spWarn" hidden></p>
+                <div class="sp-grid" id="spGrid"></div>
+                <div class="sp-foot"><button type="button" class="hr-adv-tog" id="spReset" data-i18n="studio.spectrum.reset">おすすめ値に戻す</button></div>
+              </div>
+            </div>
+
             <div class="psec run-sec">
               <div class="run-grid">
                 <div class="stf seed-f">

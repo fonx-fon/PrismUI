@@ -24,6 +24,7 @@ from backends.base import BackendError, StepInterrupted
 from backends.mapping import A1111_SAMPLER, A1111_SCHED
 import pipeline as pipe_mod
 import savename
+import spectrum as spectrum_mod
 from i18n import tr
 
 ACTIVE = ("queued", "waiting", "running")
@@ -96,6 +97,8 @@ def info_text(p: dict) -> str:
             kv.append(("Hires sampler", A1111_SAMPLER.get(hr["sampler_name"], hr["sampler_name"])))
         if hr.get("scheduler"):
             kv.append(("Hires schedule type", A1111_SCHED.get(hr["scheduler"], hr["scheduler"])))
+    # Spectrum（Forge の Spectrum Integrated と同じキー）
+    kv.extend(spectrum_mod.infotext_pairs(p.get("spectrum")))
     # After Detailer（A1111 互換キー）
     ad_list = p.get("adetailer")
     if isinstance(ad_list, list):

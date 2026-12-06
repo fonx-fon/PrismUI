@@ -8,6 +8,7 @@ from pydantic import BaseModel
 import detector
 import pipeline as pipe_mod
 import promptexpand as pexp
+import spectrum as spectrum_mod
 import xyplot as xy_mod
 from backends import BackendError
 from jobs import model_sig
@@ -41,6 +42,7 @@ class GenReq(BaseModel):
     hires: dict | None = None
     adetailer: dict | None = None
     xyplot: dict | None = None
+    spectrum: dict | None = None  # Spectrum（高速化）。spectrum.normalize で範囲内に収める
 
 
 @router.post("/api/generate")
@@ -60,6 +62,7 @@ async def generate(req: GenReq):
     xy_active = bool(xy_req.get("enabled"))
     base.pop("backend", None)
     base.pop("profile", None)
+    base["spectrum"] = spectrum_mod.normalize(base.get("spectrum"))
     if not base.get("workflow"):
         base["workflow"] = prof.get("comfy_workflow") or "txt2img"
 
@@ -204,7 +207,7 @@ async def generate(req: GenReq):
             k: p.get(k)
             for k in (
                 "positive", "negative", "width", "height", "steps", "cfg",
-                "sampler_name", "scheduler", "batch_size", "checkpoint", "seed",
+                "sampler_name", "scheduler", "batch_size", "checkpoint", "seed", "spectrum",
             )
         }
         saved_params.update(
@@ -329,6 +332,7 @@ async def generate(req: GenReq):
                     "batch_size",
                     "checkpoint",
                     "seed",
+                    "spectrum",
                 )
             }
             params.update(

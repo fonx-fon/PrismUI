@@ -4,6 +4,7 @@ import { FIELDS } from '../core/state.js';
 import { syncPromptHl } from '../prompt/highlight.js';
 import { collectAd } from './adetailer.js';
 import { collectHires, syncHiresSizePreview } from './hires.js';
+import { collectSpectrum } from './spectrum.js';
 import { collectI2I, effectiveGenMode, genMode } from './i2i-canvas.js';
 import { renderChips } from './models.js';
 import { collectXy, isXyActive, syncXySummaryUI } from './xyplot.js';
@@ -32,6 +33,8 @@ export function collect(){
   } else {
     const hrPayload = collectHires(false);
     if(hrPayload) base.hires = hrPayload;
+    const spPayload = collectSpectrum();
+    if(spPayload) base.spectrum = spPayload;
     const adPayload = collectAd(false);
     if(adPayload) base.adetailer = adPayload;
   }

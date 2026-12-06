@@ -632,6 +632,7 @@
       "imageUploadComfyUIFailed": "Image upload to ComfyUI failed: {e}",
       "invalidWorkflowName": "Invalid workflow name",
       "rejectedComfyUI": "Rejected by ComfyUI: {detail}",
+      "spectrumNodeMissing": "To use Spectrum (speed-up), install the custom node ComfyUI-Spectrum-sdxl in ComfyUI and restart ComfyUI ({url})",
       "workflowsJsonDoesNotExist": "workflows/{name}.json does not exist"
     },
     "common": {
@@ -692,7 +693,8 @@
       "forgeNeoError": "Forge Neo error ({status_code}): {detail}",
       "forgeNeoReturnedNoImage": "Forge Neo returned no image",
       "forgeNeoRunningButAPI": "Forge Neo is running but its API is disabled. Add --api to its launch arguments",
-      "forgeNeoURLNotSet": "Forge Neo URL is not set"
+      "forgeNeoURLNotSet": "Forge Neo URL is not set",
+      "spectrumScriptMissing": "This Forge Neo has no Spectrum (Spectrum Integrated). Update Forge Neo, or turn Spectrum off"
     },
     "gallery": {
       "invalidTemporaryFolderSetting": "Invalid temporary folder setting"
@@ -1533,7 +1535,8 @@
       "text2": " (",
       "text3": ")",
       "usingOriginalPromptCommentsDictionary": "Using the original prompt (comments, dictionary etc.)",
-      "hiresSettingsRestoredToo": "Hires.fix settings were also restored"
+      "hiresSettingsRestoredToo": "Hires.fix settings were also restored",
+      "spectrumRestoredToo": "Spectrum settings restored too"
     },
     "steps": "Steps",
     "swapWidthHeight": "Swap width and height",
@@ -1660,6 +1663,32 @@
     },
     "compareZoom": {
       "reset": "Back to fit (0 / double-click)"
+    },
+    "spectrum": {
+      "about": "Skips some middle steps by forecasting them (about 1.5–1.7x faster). The image changes slightly. Not applied to Hires.fix or ADetailer passes.",
+      "comfyMissing": "This ComfyUI doesn't have the Spectrum node. Install this into custom_nodes and restart ComfyUI:",
+      "f_flex_window": "Interval growth",
+      "f_lam": "Smoothing",
+      "f_m": "Degree",
+      "f_stop": "Forecast range",
+      "f_w": "Blend weight",
+      "f_warmup_steps": "Warmup steps",
+      "f_window_size": "Real-step interval",
+      "forgeMissing": "This Forge Neo doesn't have Spectrum Integrated (newer Forge Neo builds include it).",
+      "h_flex_window": "flex_window: widen the interval toward later steps. Recommended 0.25",
+      "h_lam": "lam: regularization of the forecast. Recommended 0.1",
+      "h_m": "m: polynomial degree used for forecasting. Recommended 3",
+      "h_stop": "stop: fraction of steps that may use forecasts (the rest is computed). Recommended 0.9",
+      "h_w": "w: how much forecast is mixed in (0–1). Recommended 0.3",
+      "h_warmup_steps": "warmup_steps: steps always computed at the start. 6 for SDXL, 8–10 for Anima etc.",
+      "h_window_size": "window_size: run the model every N steps. Recommended 2",
+      "preview": "warmup {warmup} / {stop}%",
+      "reset": "Reset to recommended",
+      "title": "Spectrum (speed-up)",
+      "unavailableShort": "Unavailable",
+      "warnAncestral": "{smp} occasionally glitches. Use a non-ancestral sampler if it bothers you.",
+      "warnFewSteps": "Spectrum is skipped below {n} steps.",
+      "warnMultiEval": "{smp} evaluates the model several times per step, so the image may break. euler or dpmpp_2m are recommended."
     }
   },
   "setup": {

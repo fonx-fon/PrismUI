@@ -13,6 +13,7 @@ LoRAは SAMPLER の model 入力と POSITIVE の clip 入力の参照元を調�
 import copy
 import random
 import re
+import spectrum as spectrum_mod
 from i18n import tr
 
 LORA_RE = re.compile(r"<lora:([^:>]+)(?::\s*([-\d.]+))?(?::\s*([-\d.]+))?\s*>", re.I)
@@ -328,6 +329,18 @@ def build_workflow(template, p, available_loras):
                     elif clip_ref and val == clip_ref:
                         v["inputs"][key] = cur_c
 
+    # Spectrum（高速化）: SAMPLER の model 入力の手前に SpectrumSDXL を挟む（LoRA の後ろ）
+    spectrum_used = False
+    sp_inputs = spectrum_mod.comfy_inputs(p.get("spectrum"), int(si.get("steps") or 0)) if p.get("spectrum") else None
+    if sp_inputs and isinstance(si.get("model"), list):
+        wf["hub_spectrum"] = {
+            "class_type": spectrum_mod.COMFY_NODE,
+            "inputs": {"model": list(si["model"]), **sp_inputs},
+            "_meta": {"title": "Hub Spectrum"},
+        }
+        si["model"] = ["hub_spectrum", 0]
+        spectrum_used = True
+
     # 本保存はハブ側でやるので、ComfyUI側は一時保存（PreviewImage）にする
     save_nodes = []
     for k, v in wf.items():
@@ -336,4 +349,5 @@ def build_workflow(template, p, available_loras):
                      "_meta": v.get("_meta", {})}
             save_nodes.append(k)
 
-    return wf, {"seed": seed, "loras": used, "missing": missing, "save_nodes": save_nodes}
+    return wf, {"seed": seed, "loras": used, "missing": missing, "save_nodes": save_nodes,
+                "spectrum": spectrum_used}
