@@ -78,7 +78,7 @@ function renderChips(){
   }
 }
 export function cvEnsureBrowse(){
-  if(!cv.model && !cvSearch.loaded && !cvSearch.loading) cvRunSearch(true);
+  if(!cv.model && !cv.busy && !cvSearch.loaded && !cvSearch.loading) cvRunSearch(true);   // モデルを開いている途中なら一覧は後で
 }
 function cvBackToList(){
   cv.model = null;

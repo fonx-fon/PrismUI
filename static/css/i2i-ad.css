@@ -222,7 +222,9 @@ input.sl-num { width:72px !important; min-height:24px !important; height:24px; p
 .op-quick { flex-wrap:wrap; }
 .op-size-row { color:var(--mute); }
 .op-size-row b { color:var(--ink); font-family:var(--mono); font-weight:600; }
-.op-method{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-bottom:8px}
-.op-method.warn{color:var(--warn, #e0a040)}
+.op-method{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;color:var(--mute);margin-bottom:8px}
+.op-method.warn{color:var(--warn)}
+.op-method button{min-height:26px;padding:0 9px;font-size:11.5px;border-radius:6px}
 .op-gradual{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;margin-bottom:8px}
-.op-gradual-n{color:var(--muted)}
+.op-gradual label{display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:11.5px;color:var(--ink)}
+.op-gradual-n{color:var(--mute)}

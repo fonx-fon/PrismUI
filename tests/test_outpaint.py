@@ -137,6 +137,18 @@ def test_with_extend_lora_adds_once():
     assert "<lora:" + name not in op.with_extend_lora("extend image, <lora:extend_image_anima:1>", name)
 
 
+def test_with_extend_lora_avoids_duplicates():
+    # 名前に anima がなくても、使う LoRA と同じ名前（フォルダつきでも）なら足さない
+    for own in ("<lora:extend_v1:0.8>", "<lora:Anima/extend_v1:0.8>"):
+        assert op.with_extend_lora(f"a, extend image, {own}", "extend_v1").count("<lora:") == 1
+    # 閉じない「<」があっても、あとのトリガーワードを見落とさない
+    p = "1girl, <3, extend image, <lora:foo:1>"
+    assert op.with_extend_lora(p, "x").count("extend image") == 1
+    # 下線や空白の数が違っても同じトリガーワードとみなす
+    for p in ("a, extend_image", "a,  Extend   Image"):
+        assert "extend image" not in op.with_extend_lora(p, "x")[len(p):]
+
+
 def test_is_extend_lora():
     assert op.is_extend_lora("Extend Image (Anima Edit) v1")
     assert op.is_extend_lora("Anima/extend-image")

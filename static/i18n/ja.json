@@ -872,7 +872,8 @@
       "outpaintNoArea": "広げる幅が 0 です。上下左右のどこかを広げてください",
       "generatingOutpaint": "Outpaint 生成中…",
       "n12GeneratingOutpaint": "[1/2] Outpaint 生成中…",
-      "generatingOutpaintStep": "Outpaint 生成中（{i}/{n} 回目）…"
+      "generatingOutpaintStep": "{img_prefix}Outpaint 生成中（{i}/{n} 回目）…",
+      "n12GeneratingOutpaintStep": "[1/2] {img_prefix}Outpaint 生成中（{i}/{n} 回目）…"
     },
     "sozai": {
       "alreadyExists": "「${name}」はもうあります",

@@ -196,6 +196,14 @@ async def outpaint_reference_lora(backend, profile) -> str | None:
     return await backend.find_lora(outpaint_mod.is_extend_lora)
 
 
+def _loras_for_reference(available_loras, ref_lora):
+    """参考画像方式で送るときの LoRA 一覧。キューに積んだときの一覧に ref_lora がない（あとから入れた）なら None
+    （送るときに取り直させる。古い一覧のままだと、足した LoRA が「見つからない」として外されてしまう）"""
+    if available_loras is None or any(ref_lora in (x.get("name"), x.get("alias")) for x in available_loras):
+        return available_loras
+    return None
+
+
 async def _outpaint_by_inpaint(
     backend, profile, submit_params, src_img, pads, op_mask, denoise, results, *,
     set_stage, ad_active, available_models, available_loras, available_modules,
@@ -244,7 +252,7 @@ async def _outpaint_by_inpaint(
 
 
 async def _outpaint_by_reference(
-    backend, profile, submit_params, src_img, pads, overlap, results, *,
+    backend, profile, submit_params, src_img, pads, overlap, op_mask, results, *,
     gradual, set_stage, ad_active, available_models, available_loras, available_modules,
     on_progress, on_preview, cancel_event,
 ) -> None:
@@ -257,38 +265,38 @@ async def _outpaint_by_reference(
     )
     steps = outpaint_mod.plan_gradual(src_img.size, pads) if gradual else [pads]
 
-    async def stage(i: int, n: int):
-        if n > 1:
-            msg = tr("server.pipeline.generatingOutpaintStep", i=i + 1, n=n)
-            await set_stage(f"[1/2] {msg}" if ad_active else msg)
-        else:
-            await set_stage(tr("server.pipeline.n12GeneratingOutpaint") if ad_active else tr("server.pipeline.generatingOutpaint"))
-
     if len(steps) == 1:
-        await stage(0, 1)
-        results.extend(await _reference_once(backend, profile, submit_params, src_img, pads, overlap, run_kw))
+        await set_stage(tr("server.pipeline.n12GeneratingOutpaint") if ad_active else tr("server.pipeline.generatingOutpaint"))
+        results.extend(await _reference_once(backend, profile, submit_params, src_img, pads, op_mask, run_kw))
         return
 
     # 段階的に広げる: 生成する枚数ごとに、回数分つなげて生成する（各回は 1 枚ずつ）
     batch = max(1, int(submit_params.get("batch_size") or 1))
     seed0 = submit_params.get("seed")
+    key = "server.pipeline.n12GeneratingOutpaintStep" if ad_active else "server.pipeline.generatingOutpaintStep"
+    final_canvas = await asyncio.to_thread(outpaint_mod.pad_black, src_img, pads)
     for k in range(batch):
         params = {**submit_params, "batch_size": 1}
         if seed0 is not None and seed0 >= 0:
-            params["seed"] = seed0 + k
+            params["seed"] = (seed0 + k) % 2**32
+        img_prefix = f"({k + 1}/{batch}) " if batch > 1 else ""
         img, seed = src_img, params.get("seed")
         for i, sp in enumerate(steps):
-            await stage(i, len(steps))
-            out = await _reference_once(backend, profile, params, img, sp, overlap, run_kw)
+            if cancel_event.is_set():
+                raise StepInterrupted()
+            await set_stage(tr(key, img_prefix=img_prefix, i=i + 1, n=len(steps)))
+            mask = await asyncio.to_thread(outpaint_mod.outpaint_mask, img.size, sp, overlap)
+            out = await _reference_once(backend, profile, params, img, sp, mask, run_kw)
             img, seed = out[0]
             params["seed"] = seed   # 2 回目以降も同じシードで（ランダム指定だった場合も最初の値にそろえる）
+        # 元の画像の部分は、1 回で広げたときと同じマスクで貼り戻す（回を重ねて元の画像の内側まで描き直されないように）
+        img = await asyncio.to_thread(Image.composite, img, final_canvas, op_mask)
         results.append((img, int(seed)))
 
 
-async def _reference_once(backend, profile, params, img, pads, overlap, run_kw) -> list[tuple]:
-    """参考画像方式で 1 回広げる。[(広げた画像, シード)] を返す"""
+async def _reference_once(backend, profile, params, img, pads, mask, run_kw) -> list[tuple]:
+    """参考画像方式で 1 回広げる。mask は広げたあとの大きさの、描き直す範囲（outpaint_mask）。[(広げた画像, シード)] を返す"""
     canvas = await asyncio.to_thread(outpaint_mod.pad_black, img, pads)
-    mask = await asyncio.to_thread(outpaint_mod.outpaint_mask, img.size, pads, overlap)
     iw, ih = outpaint_mod.ref_infer_size(canvas.size)
     infer = canvas if (iw, ih) == canvas.size else await asyncio.to_thread(
         canvas.resize, (iw, ih), Image.Resampling.LANCZOS,
@@ -577,12 +585,13 @@ async def execute_pipeline(
         ref_lora = await outpaint_reference_lora(backend, profile)
         use_ref = ref_lora is not None
         if use_ref:
+            ref_loras = _loras_for_reference(available_loras, ref_lora)
             await _outpaint_by_reference(
                 backend, profile, {**submit_params, "positive": outpaint_mod.with_extend_lora(submit_params.get("positive", ""), ref_lora)},
-                src_img, pads, overlap, stage1_results,
+                src_img, pads, overlap, op_mask, stage1_results,
                 gradual=bool(i2i.get("outpaint_gradual")),
                 set_stage=set_stage, ad_active=ad_active,
-                available_models=available_models, available_loras=available_loras,
+                available_models=available_models, available_loras=ref_loras,
                 available_modules=available_modules, on_progress=on_progress,
                 on_preview=on_preview, cancel_event=cancel_event,
             )

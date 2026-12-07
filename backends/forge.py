@@ -110,6 +110,7 @@ class ForgeBackend(Backend):
             err = str(e)
             # 接続自体に失敗したときはそのまま返す（タイムアウト遅延を避ける）
             if isinstance(e, (httpx.ConnectError, httpx.TimeoutException)):
+                self._ref_keys.pop(self.url(), None)   # 落ちている間に版が変わるかもしれないので、次につながったとき調べ直す
                 return {"ok": False, "error": err}
         if not ok:
             # /sdapi/v1/memory 未対応ビルド向けフォールバック疎通
@@ -210,6 +211,8 @@ class ForgeBackend(Backend):
         if not key:
             return None
         url = self.url()
+        if not url:
+            return None
         if url not in self._ref_keys:
             try:
                 r = await self.http.get(f"{url}/sdapi/v1/options", timeout=10)
@@ -255,22 +258,22 @@ class ForgeBackend(Backend):
             pass
         return None
 
-    async def find_lora(self, match) -> str | None:
+    async def find_lora(self, match, *, refresh: bool = False) -> str | None:
         def pick(items):
             for x in items or []:
-                for key in ("name", "alias"):
-                    if x.get(key) and match(x[key]):
-                        return x["name"]
+                label = x.get("name") or x.get("alias")
+                # Forge の name / alias にはフォルダが入らないので、path のフォルダ名＋ファイル名も見る
+                near = "/".join(str(x.get("path") or "").replace("\\", "/").split("/")[-2:])
+                if label and any(c and match(str(c)) for c in (x.get("name"), x.get("alias"), near)):
+                    return label
             return None
-        hit = pick(await self.list_loras())
-        if hit is None:
-            # 置いたばかりの LoRA は、Forge が一覧を読み直すまで見えない
+        if refresh:
+            # 置いた・消したばかりの LoRA は、Forge が一覧を読み直すまで反映されない。読み直しは重いので、頼まれたときだけ
             try:
                 await self.http.post(f"{self.url()}/sdapi/v1/refresh-loras", json={}, timeout=60)
             except Exception:
                 return None
-            hit = pick(await self.list_loras())
-        return hit
+        return pick(await self.list_loras())
 
     async def list_modules(self) -> list[dict]:
         """Forge Neo の /sdapi/v1/sd-modules（VAE / TextEncoder 等）一覧"""

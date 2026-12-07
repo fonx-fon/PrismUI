@@ -75,8 +75,7 @@ def test_reset_reference_after_use():
     assert posted == []
 
 
-def test_find_lora_refreshes_once_when_missing():
-    lists = [[{"name": "other"}], [{"name": "Extend Image (Anima Edit) v1", "alias": "x"}]]
+def _lora_backend(lists):
     posted = []
 
     class _LoraHttp(_Http):
@@ -87,7 +86,29 @@ def test_find_lora_refreshes_once_when_missing():
             posted.append(url)
             return _Resp({})
 
-    b = ForgeBackend(_LoraHttp({}), lambda: "http://forge", hub=None)
+    return ForgeBackend(_LoraHttp({}), lambda: "http://forge", hub=None), posted
+
+
+def test_find_lora_does_not_refresh_unless_asked():
     import outpaint
-    assert asyncio.run(b.find_lora(outpaint.is_extend_lora)) == "Extend Image (Anima Edit) v1"
+    b, posted = _lora_backend([[{"name": "other"}]])
+    assert asyncio.run(b.find_lora(outpaint.is_extend_lora)) is None
+    assert posted == []  # 画面の表示や生成のたびに Forge の一覧を読み直さない
+
+
+def test_find_lora_refresh_reads_list_again():
+    import outpaint
+    b, posted = _lora_backend([[{"name": "Extend Image (Anima Edit) v1", "alias": "x"}]])
+    assert asyncio.run(b.find_lora(outpaint.is_extend_lora, refresh=True)) == "Extend Image (Anima Edit) v1"
     assert posted == ["http://forge/sdapi/v1/refresh-loras"]
+
+
+def test_find_lora_looks_at_folder_and_alias_only_items():
+    import outpaint
+    # name にフォルダは入らない。path のフォルダ名（Anima）で見つける
+    b, _ = _lora_backend([[{"name": "extend-image", "alias": "Extend BG",
+                            "path": r"C:\Forge\models\Lora\Anima\extend-image.safetensors"}]])
+    assert asyncio.run(b.find_lora(outpaint.is_extend_lora)) == "extend-image"
+    # name がないときは alias を書く
+    b, _ = _lora_backend([[{"alias": "Extend Image Anima"}]])
+    assert asyncio.run(b.find_lora(outpaint.is_extend_lora)) == "Extend Image Anima"

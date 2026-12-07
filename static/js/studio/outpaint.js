@@ -102,19 +102,29 @@ function resultSize(pads = op.pads){
 }
 
 // ---------- どの方式で描くか（Forge＋Anima なら参考画像方式） ----------
-let methodKey = null;    // 調べたときの「バックエンド|プロファイル」
+let methodKey = null;    // 案内を出している「バックエンド|プロファイル」
 let methodInfo = null;   // /api/outpaint/method の結果
+let methodSeq = 0;       // 最後に頼んだ問い合わせの番号（遅れて返った古い答えを捨てる）
+let refreshing = 0;      // LoRA 一覧を読み直させている問い合わせの番号（その答えを待つ）
 
-export async function refreshOutpaintMethod(force = false){
-  const key = `${appState.curBackend}|${appState.curProfile}`;
-  if(!force && key === methodKey) return;
-  methodKey = key;
+// 方式を調べ直す。refresh は LoRA を入れた・消したあと（サーバーに LoRA 一覧を読み直させる。重いのでそのときだけ）
+export async function refreshOutpaintMethod({refresh = false} = {}){
+  const backend = appState.curBackend, profile = appState.curProfile;
+  if(!backend || !profile) return;
+  const key = `${backend}|${profile}`;
+  if(key !== methodKey){ methodKey = key; methodInfo = null; renderMethod(); }   // 切り替えた直後は前の案内を消す
+  else if(!refresh && refreshing) return;   // 読み直しの答えを待っている間は、ふだんの問い合わせはしない
+  const seq = ++methodSeq;
+  if(refresh) refreshing = seq;
   let info = null;
   try{
-    const r = await fetch('/api/outpaint/method');
+    const q = new URLSearchParams({backend, profile});
+    if(refresh) q.set('refresh', '1');
+    const r = await fetch('/api/outpaint/method?' + q);
     if(r.ok) info = await r.json();
   }catch{ /* 案内が出ないだけ */ }
-  if(key !== methodKey) return;   // 調べている間に切り替わった
+  if(refreshing === seq) refreshing = 0;
+  if(seq !== methodSeq) return;   // あとから別の問い合わせをした
   methodInfo = info;
   renderMethod();
 }
@@ -182,7 +192,7 @@ export function onOutpaintImageChange(){
 export function resetOutpaintView(){
   endDrag();
   op.view = 'edit';
-  refreshOutpaintMethod(true);   // LoRA を入れた・消したあとでも合うように、開くたびに調べる
+  refreshOutpaintMethod();
 }
 
 export function syncOutpaintUI(){
@@ -290,12 +300,18 @@ export function initOutpaint(){
   const gr = $('opGradual');
   gr.checked = op.gradual;
   gr.onchange = () => { op.gradual = gr.checked; saveOpts(); renderGradualSteps(); };
-  $('opLoraDl').onclick = async () => {
+  $('opLoraDl').onclick = () => {
     if(!methodInfo) return;
+    // 先にモデルを開き始める（ダウンロード画面を初めて開いたときの一覧の検索を走らせない）
+    const opening = cvOpen(`https://civitai.com/models/${methodInfo.lora_model_id}`);
     setMode('dl');
-    await cvOpen(`https://civitai.com/models/${methodInfo.lora_model_id}`);
-    methodKey = null;   // 戻ってきたら調べ直す
+    return opening;
   };
+  // スタジオに戻ったとき・LoRA を入れたときに、方式の案内を合わせる
+  window.addEventListener('modechange', e => { if(e.detail === 'gen' && isOutpaintActive()) refreshOutpaintMethod(); });
+  window.addEventListener('hub:models-changed', e => {
+    if(e.detail?.sync || e.detail?.kind === 'lora') refreshOutpaintMethod({refresh: true});
+  });
   $('opViewEdit').onclick = () => setOutpaintView('edit');
   $('opViewRes').onclick = () => setOutpaintView('result');
   for(const h of $('opFrame').querySelectorAll('.op-h')){

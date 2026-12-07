@@ -48,13 +48,14 @@ class GenReq(BaseModel):
 
 
 @router.get("/api/outpaint/method")
-async def outpaint_method(backend: str | None = None, profile: str | None = None):
+async def outpaint_method(backend: str | None = None, profile: str | None = None, refresh: bool = False):
     """Outpaint をどの方式で描くか（画面の案内用）。reference: 参考画像方式 / inpaint: ふつうの方式。
-    参考画像方式が使えるのに LoRA がないときは lora_missing と、ダウンロードする Civitai のモデル ID を返す"""
+    参考画像方式が使えるのに LoRA がないときは lora_missing と、ダウンロードする Civitai のモデル ID を返す。
+    refresh は LoRA を入れた・消したあと（バックエンドの LoRA 一覧を読み直す。重いので、そのときだけ）"""
     b = get_backend(backend)
     _pid, prof = get_profile(profile)
     capable = await b.supports_reference(prof)
-    lora = await pipe_mod.outpaint_reference_lora(b, prof) if capable else None
+    lora = await b.find_lora(outpaint_mod.is_extend_lora, refresh=refresh) if capable else None
     return {
         "method": "reference" if lora else "inpaint",
         "lora_missing": bool(capable and not lora),
@@ -115,7 +116,7 @@ async def generate(req: GenReq):
             return outpaint_mod.normalize_pads(i2i_req.get("outpaint"), w, h).any
         if not await run_in_threadpool(_pads_any):
             raise HTTPException(400, tr("server.pipeline.outpaintNoArea"))
-        if await b.supports_reference(prof) and await pipe_mod.outpaint_reference_lora(b, prof) is None:
+        if await b.supports_reference(prof) and await b.find_lora(outpaint_mod.is_extend_lora) is None:
             pre_warnings.append(tr("server.generate.outpaintExtendLoraMissing"))
     if gen_mode == "adetailer" and not ad_active:
         raise HTTPException(400, tr("server.common.afterDetailerHasNoEnabled"))
@@ -199,7 +200,7 @@ async def generate(req: GenReq):
         sig = model_sig(pid, first_sp, first_prof)
         m_bytes = await run_in_threadpool(estimate_model_bytes, pid, first_sp, first_prof)
 
-        st, warnings = pstore(), []
+        st, warnings = pstore(), list(pre_warnings)
         p = dict(base)
         p["seed"] = first_seed
         p["batch_size"] = 1

@@ -872,7 +872,8 @@
       "outpaintNoArea": "Nothing to extend. Widen at least one side",
       "generatingOutpaint": "Generating outpaint…",
       "n12GeneratingOutpaint": "[1/2] Generating outpaint…",
-      "generatingOutpaintStep": "Generating outpaint ({i}/{n})…"
+      "generatingOutpaintStep": "{img_prefix}Generating outpaint ({i}/{n})…",
+      "n12GeneratingOutpaintStep": "[1/2] {img_prefix}Generating outpaint ({i}/{n})…"
     },
     "sozai": {
       "alreadyExists": "\"${name}\" already exists",

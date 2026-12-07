@@ -362,7 +362,10 @@ export function initModels() {
   for(const b of $('subtabs').querySelectorAll('button')) b.onclick = () => setSubPane(curPane === b.dataset.pane ? 'gen' : b.dataset.pane);
   $('paneBack').onclick = () => setSubPane('gen');
   $('ckpt').addEventListener('change', () => { markCkpt(); rememberCkpt(); browsers.ckpt.mark(); onModelPicked(); });
-  $('rescan').onclick = () => { loadCheckpoints(); loadComponents(); loadLoras().then(() => toast(t('studio.models.foldersRescanned'))); };
+  $('rescan').onclick = () => {
+    loadCheckpoints(); loadComponents(); loadLoras().then(() => toast(t('studio.models.foldersRescanned')));
+    refreshOutpaintMethod({refresh: true});   // Outpaint の LoRA を置いた・消したときも合うように
+  };
   $('cmpVae').onclick = () => openCompPicker('vae');
   $('cmpTe').onclick = () => openCompPicker('text_encoder');
   FIELDS.forEach(f => { $(f).addEventListener('input', save); $(f).addEventListener('change', save); });

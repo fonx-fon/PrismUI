@@ -186,12 +186,22 @@ def is_extend_lora(name: str) -> bool:
     return EXTEND_LORA_KEY in n and "anima" in n
 
 
+def _loose(text: str) -> str:
+    return re.sub(r"[\s_\-]+", " ", str(text or "")).strip().lower()
+
+
 def with_extend_lora(prompt: str, lora_name: str) -> str:
     """プロンプトに Extend Image の LoRA とトリガーワードがなければ足す（書いてあればそのまま）"""
     text = prompt or ""
-    has_lora = any(is_extend_lora(m) for m in re.findall(r"<lora:([^:>]+)", text, flags=re.IGNORECASE))
+    mine = _loose(lora_name)
+    has_lora = any(
+        is_extend_lora(m) or _loose(m.replace("\\", "/").split("/")[-1]) == mine
+        for m in re.findall(r"<lora:([^:>]+)", text, flags=re.IGNORECASE)
+    )
+    # トリガーワードは、LoRA などのタグの中を除いて探す（「extend_image」や空白の数の違いも同じとみなす）
+    plain = _loose(re.sub(r"<(?:lora|lyco|hypernet):[^>]*>", " ", text, flags=re.IGNORECASE))
     add = []
-    if not re.search(r"(?<![\w])" + re.escape(EXTEND_TRIGGER) + r"(?![\w])", re.sub(r"<[^>]*>", " ", text), re.IGNORECASE):
+    if not re.search(r"(?<![\w])" + re.escape(EXTEND_TRIGGER) + r"(?![\w])", plain):
         add.append(EXTEND_TRIGGER)
     if not has_lora:
         add.append(f"<lora:{lora_name}:1>")
