@@ -23,7 +23,7 @@ PrismUI のスタジオ画面は **「左：履歴 → 中央：キャンバス�
 ## 2. 確定した技術ルール（既存コードとのすり合わせ済み）
 
 - **遅延登録と即時登録の使い分け**
-  - **履歴・ギャラリー画像**: クリック・タブ切替・右クリック「〜に送る」時点では `/api/inputs/from-gallery` を呼ばない（`.cache/inputs/` は 120 件・3 日上限のため）。生成実行・自動マスク実行の直前に `ensureActiveInputId()` で登録し、同一画像はフロントの `galleryInputCache` を再利用する。
+  - **履歴・ギャラリー画像**: クリック・タブ切替・ギャラリー・XY の右クリック「〜で開く」時点では `/api/inputs/from-gallery` を呼ばない（`.cache/inputs/` は 120 件・3 日上限のため）。生成実行・自動マスク実行の直前に `ensureActiveInputId()` で登録し、同一画像はフロントの `galleryInputCache` を再利用する。
   - **外部画像（ファイル選択 / D&D / 貼付）**: 元画像の `rel`/`temp` がないため、読み込んだその場で `/api/inputs` へ登録する。
 - **キャッシュ切れ（404）への自動リトライ**
   - `routes/generate.py` は `image_id` / `mask_id` が空なら `400`、ID 指定ありでファイル欠損なら `404` を返す（`routes/inputs_ad.py` と統一済み）。

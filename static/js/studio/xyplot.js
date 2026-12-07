@@ -760,7 +760,7 @@ function renderXyStage() {
             url: c.url,
             temp: !!c.temp,
             params: c.params,
-          });
+          }, {openIn: true});
         };
         box.append(im);
         if (c.params?.backend && (axX.type === 'backend' || axY.type === 'backend' || axZ.type === 'backend')) {

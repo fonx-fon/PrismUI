@@ -428,10 +428,10 @@ export function openGalleryCtx(x, y, it){
   openCtxMenu(x, y, [
     has && {label: t('core.menus.useTheseSettings'), key: 'Enter', action: () => glUse(false)},
     has && {label: t('core.menus.usePromptOnly'), action: () => glUse(true)},
-    {label: t('core.menus.sendImg2img'), action: () => sendItemToI2I(it, true)},
-    {label: t('core.menus.sendOutpaint'), action: () => sendItemToOutpaint(it, true)},
-    {label: t('core.menus.sendADetailer'), action: () => runAdOnlyOnItem(it, true)},
-    {label: t('core.menus.sendUpscale'), action: () => sendItemToUpscale(it, true)},
+    {label: t('core.menus.openInImg2img'), action: () => sendItemToI2I(it, true)},
+    {label: t('core.menus.openInOutpaint'), action: () => sendItemToOutpaint(it, true)},
+    {label: t('core.menus.openInADetailer'), action: () => runAdOnlyOnItem(it, true)},
+    {label: t('core.menus.openInUpscale'), action: () => sendItemToUpscale(it, true)},
     {label: t('core.menus.viewLarger'), key: 'Space', action: () => glOpen()},
     {sep: true},
     ...glPickMenu(it),
@@ -451,23 +451,25 @@ export function openGalleryCtx(x, y, it){
     {label: t('core.menus.openNewTab'), action: () => window.open(it.url, '_blank')},
   ]);
 }
-export function openStageCtx(x, y, h){
+// openIn: 「○○ で開く」を出すか。キャンバスや履歴の画像はクリックすればキャンバスに出て、
+// あとはタブを切り替えるだけなので出さない。XY のマスはクリックしてもキャンバスに出ないので出す
+export function openStageCtx(x, y, h, {openIn = false} = {}){
   if(!h || !h.url) return;
   const p = h.params || {}, has = !!(p.positive || p.steps);
   const impMeta = h.imported ? h.pngMeta?.meta : null;
   const temp = !!h.temp || isTempUrl(h.url);
   const rel = h.imported ? null : (h.rel || relFromUrl(h.url));
-  const canSend = !!(rel || h.imported);
+  const canSend = openIn && !!(rel || h.imported);
   const sendItem = h.imported ? h : {rel, temp, url: h.url, params: p};
   openCtxMenu(x, y, [
     has && {label: t('core.menus.useTheseSettings'), action: () => useParamsOf(p, false)},
     has && {label: t('core.menus.usePromptOnly'), action: () => useParamsOf(p, true)},
     (!has && impMeta) && {label: t('core.menus.useTheseSettings'), action: () => applyMeta(impMeta, true)},
     (!has && impMeta) && {label: t('core.menus.usePromptOnly'), action: () => applyMeta(impMeta.Template ? {...impMeta, prompt: impMeta.Template, negativePrompt: impMeta['Negative Template'] ?? impMeta.negativePrompt} : impMeta, false)},
-    canSend && {label: t('core.menus.sendImg2img'), action: () => sendItemToI2I(sendItem, false)},
-    canSend && {label: t('core.menus.sendOutpaint'), action: () => sendItemToOutpaint(sendItem, false)},
-    canSend && {label: t('core.menus.sendADetailer'), action: () => runAdOnlyOnItem(sendItem, false)},
-    canSend && {label: t('core.menus.sendUpscale'), action: () => sendItemToUpscale(sendItem, false)},
+    canSend && {label: t('core.menus.openInImg2img'), action: () => sendItemToI2I(sendItem, false)},
+    canSend && {label: t('core.menus.openInOutpaint'), action: () => sendItemToOutpaint(sendItem, false)},
+    canSend && {label: t('core.menus.openInADetailer'), action: () => runAdOnlyOnItem(sendItem, false)},
+    canSend && {label: t('core.menus.openInUpscale'), action: () => sendItemToUpscale(sendItem, false)},
     {label: t('core.menus.viewLarger'), action: () => { if(h.params || h.imported){ showImage(h.url, h.params); renderHistory(); } openLightbox(); }},
     (rel || h.imported) && {sep: true},
     h.imported && {label: t('core.menus.removeFromHistory'), cls: 'danger', action: () => removeFromStageHistory(h.url)},

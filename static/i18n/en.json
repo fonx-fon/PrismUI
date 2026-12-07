@@ -98,8 +98,8 @@
       "searchEverything": "Search everything…",
       "selectAll": "Select all",
       "selectedText": "Selected text",
-      "sendADetailer": "Send to ADetailer",
-      "sendImg2img": "Send to img2img",
+      "openInADetailer": "Open in ADetailer",
+      "openInImg2img": "Open in img2img",
       "showExplorer": "Show in Explorer",
       "tempImageDeleted": "Temp image deleted",
       "text": "{n}",
@@ -109,8 +109,8 @@
       "useTheseSettings": "Use these settings",
       "viewLarger": "View larger",
       "wrapChoices": "Wrap in choices { | }",
-      "sendUpscale": "Send to Upscale",
-      "sendOutpaint": "Send to Outpaint",
+      "openInUpscale": "Open in Upscale",
+      "openInOutpaint": "Open in Outpaint",
       "removeFromHistory": "Remove from history"
     }
   },

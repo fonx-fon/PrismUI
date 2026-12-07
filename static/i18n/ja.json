@@ -98,8 +98,8 @@
       "searchEverything": "すべてから検索…",
       "selectAll": "すべて選択",
       "selectedText": "選択テキスト",
-      "sendADetailer": "ADetailer へ送る",
-      "sendImg2img": "img2img へ送る",
+      "openInADetailer": "ADetailer で開く",
+      "openInImg2img": "img2img で開く",
       "showExplorer": "エクスプローラーで表示",
       "tempImageDeleted": "一時画像を削除しました",
       "text": "{n}件",
@@ -109,8 +109,8 @@
       "useTheseSettings": "この設定を使う",
       "viewLarger": "拡大表示",
       "wrapChoices": "選択肢 { | } で囲む",
-      "sendUpscale": "アップスケールに送る",
-      "sendOutpaint": "Outpaint へ送る",
+      "openInUpscale": "アップスケールで開く",
+      "openInOutpaint": "Outpaint で開く",
       "removeFromHistory": "履歴から外す"
     }
   },
