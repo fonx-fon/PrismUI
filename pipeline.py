@@ -189,6 +189,141 @@ async def stage_refine_pass(
     return await asyncio.to_thread(bytes_to_image, res["images"][0][0])
 
 
+async def outpaint_reference_lora(backend, profile) -> str | None:
+    """Outpaint を参考画像方式で描けるなら、使う LoRA の名前。描けない（設定か LoRA がない）なら None"""
+    if not await backend.supports_reference(profile):
+        return None
+    return await backend.find_lora(outpaint_mod.is_extend_lora)
+
+
+def _loras_for_reference(available_loras, ref_lora):
+    """参考画像方式で送るときの LoRA 一覧。キューに積んだときの一覧に ref_lora がない（あとから入れた）なら None
+    （送るときに取り直させる。古い一覧のままだと、足した LoRA が「見つからない」として外されてしまう）"""
+    if available_loras is None or any(ref_lora in (x.get("name"), x.get("alias")) for x in available_loras):
+        return available_loras
+    return None
+
+
+async def _outpaint_by_inpaint(
+    backend, profile, submit_params, src_img, pads, op_mask, denoise, results, *,
+    set_stage, ad_active, available_models, available_loras, available_modules,
+    on_progress, on_preview, cancel_event,
+) -> tuple[int, int]:
+    """Outpaint（ふつうの方式）: 余白を端の色で埋め、マスクの部分を inpaint として描き直す。仕上がりの大きさを返す"""
+    padded = await asyncio.to_thread(outpaint_mod.pad_image, src_img, pads)
+    plan = await asyncio.to_thread(
+        plan_crop, padded, op_mask, mask_blur=0, mask_dilation=0, only_masked=False,
+    )
+    if plan is None:
+        raise BackendError(tr("server.pipeline.outpaintNoArea"), 400)
+
+    in_bytes = await asyncio.to_thread(image_to_png_bytes, plan.crop_image)
+    send_mask = plan.crop_mask
+    if backend.binary_inpaint_mask:
+        # 濃淡を使えないバックエンドには、なじませる幅を全部描き直させる（なじませは貼り戻しの1回だけで行う）。
+        # 濃淡のまま送ると、描き直すのが幅の外側半分だけになり、さらに元の画像と2回重なって境目が目立つ
+        send_mask = await asyncio.to_thread(outpaint_mod.binarize_mask, plan.crop_mask)
+    mask_bytes = await asyncio.to_thread(image_to_png_bytes, send_mask)
+
+    await set_stage(tr("server.pipeline.n12GeneratingOutpaint") if ad_active else tr("server.pipeline.generatingOutpaint"))
+    res = await backend.run_step(
+        {
+            **submit_params,
+            "mode": "inpaint",
+            "width": plan.infer_w,
+            "height": plan.infer_h,
+            "denoise": denoise,
+        },
+        profile,
+        input_image_bytes=in_bytes,
+        mask_image_bytes=mask_bytes,
+        available_models=available_models,
+        available_loras=available_loras,
+        available_modules=available_modules,
+        on_progress=on_progress,
+        on_preview=on_preview,
+        cancel_event=cancel_event,
+    )
+    for raw, s in res["images"]:
+        gen_im = await asyncio.to_thread(bytes_to_image, raw)
+        stitched = await asyncio.to_thread(stitch_crop, padded, gen_im, plan)
+        results.append((stitched, int(s)))
+    return padded.size
+
+
+async def _outpaint_by_reference(
+    backend, profile, submit_params, src_img, pads, overlap, op_mask, results, *,
+    gradual, set_stage, ad_active, available_models, available_loras, available_modules,
+    on_progress, on_preview, cancel_event,
+) -> None:
+    """Outpaint（参考画像方式）: 黒い枠をつけた画像を参考として見せ、全体を描き直させる（Anima Edit 用の LoRA を使う前提）。
+    描き直した画像は元の大きさに戻し、マスクの外は元の画像を貼り戻す（参考画像方式は元の部分の色も少しずれるため）。
+    gradual なら何回かに分けて広げ、前の回の結果を次の回の入力にする（大きく広げても崩れにくい。時間は回数分かかる）"""
+    run_kw = dict(
+        available_models=available_models, available_loras=available_loras, available_modules=available_modules,
+        on_progress=on_progress, on_preview=on_preview, cancel_event=cancel_event,
+    )
+    steps = outpaint_mod.plan_gradual(src_img.size, pads) if gradual else [pads]
+
+    if len(steps) == 1:
+        await set_stage(tr("server.pipeline.n12GeneratingOutpaint") if ad_active else tr("server.pipeline.generatingOutpaint"))
+        results.extend(await _reference_once(backend, profile, submit_params, src_img, pads, op_mask, run_kw))
+        return
+
+    # 段階的に広げる: 生成する枚数ごとに、回数分つなげて生成する（各回は 1 枚ずつ）
+    batch = max(1, int(submit_params.get("batch_size") or 1))
+    seed0 = submit_params.get("seed")
+    key = "server.pipeline.n12GeneratingOutpaintStep" if ad_active else "server.pipeline.generatingOutpaintStep"
+    final_canvas = await asyncio.to_thread(outpaint_mod.pad_black, src_img, pads)
+    for k in range(batch):
+        params = {**submit_params, "batch_size": 1}
+        if seed0 is not None and seed0 >= 0:
+            params["seed"] = (seed0 + k) % 2**32
+        img_prefix = f"({k + 1}/{batch}) " if batch > 1 else ""
+        img, seed = src_img, params.get("seed")
+        for i, sp in enumerate(steps):
+            if cancel_event.is_set():
+                raise StepInterrupted()
+            await set_stage(tr(key, img_prefix=img_prefix, i=i + 1, n=len(steps)))
+            mask = await asyncio.to_thread(outpaint_mod.outpaint_mask, img.size, sp, overlap)
+            out = await _reference_once(backend, profile, params, img, sp, mask, run_kw)
+            img, seed = out[0]
+            params["seed"] = seed   # 2 回目以降も同じシードで（ランダム指定だった場合も最初の値にそろえる）
+        # 元の画像の部分は、1 回で広げたときと同じマスクで貼り戻す（回を重ねて元の画像の内側まで描き直されないように）
+        img = await asyncio.to_thread(Image.composite, img, final_canvas, op_mask)
+        results.append((img, int(seed)))
+
+
+async def _reference_once(backend, profile, params, img, pads, mask, run_kw) -> list[tuple]:
+    """参考画像方式で 1 回広げる。mask は広げたあとの大きさの、描き直す範囲（outpaint_mask）。[(広げた画像, シード)] を返す"""
+    canvas = await asyncio.to_thread(outpaint_mod.pad_black, img, pads)
+    iw, ih = outpaint_mod.ref_infer_size(canvas.size)
+    infer = canvas if (iw, ih) == canvas.size else await asyncio.to_thread(
+        canvas.resize, (iw, ih), Image.Resampling.LANCZOS,
+    )
+    in_bytes = await asyncio.to_thread(image_to_png_bytes, infer)
+    res = await backend.run_step(
+        {
+            **params,
+            "mode": "img2img",
+            "width": iw,
+            "height": ih,
+            "denoise": 1.0,      # 黒い枠を残さないよう全部描き直す（元の画像は参考として見せる）
+            "reference": True,
+        },
+        profile,
+        input_image_bytes=in_bytes,
+        **run_kw,
+    )
+    out = []
+    for raw, s in res["images"]:
+        gen_im = (await asyncio.to_thread(bytes_to_image, raw)).convert("RGB")
+        if gen_im.size != canvas.size:
+            gen_im = await asyncio.to_thread(gen_im.resize, canvas.size, Image.Resampling.LANCZOS)
+        out.append((await asyncio.to_thread(Image.composite, gen_im, canvas, mask), int(s)))
+    return out
+
+
 async def execute_pipeline(
     *,
     backend,
@@ -444,57 +579,45 @@ async def execute_pipeline(
         overlap = _int_or(i2i.get("outpaint_overlap"), outpaint_mod.DEFAULT_OVERLAP, 0, 256)
         denoise = _float_or(i2i.get("denoise"), 1.0, 0.01, 1.0)
 
-        padded = await asyncio.to_thread(outpaint_mod.pad_image, src_img, pads)
         # マスクは境目のなだらかさまで作ってあるので、ここではぼかさない（生成にも貼り戻しにもそのまま使う）
         op_mask = await asyncio.to_thread(outpaint_mod.outpaint_mask, src_img.size, pads, overlap)
-        plan = await asyncio.to_thread(
-            plan_crop, padded, op_mask, mask_blur=0, mask_dilation=0, only_masked=False,
-        )
-        if plan is None:
-            raise BackendError(tr("server.pipeline.outpaintNoArea"), 400)
-
-        in_bytes = await asyncio.to_thread(image_to_png_bytes, plan.crop_image)
-        send_mask = plan.crop_mask
-        if backend.binary_inpaint_mask:
-            # 濃淡を使えないバックエンドには、なじませる幅を全部描き直させる（なじませは貼り戻しの1回だけで行う）。
-            # 濃淡のまま送ると、描き直すのが幅の外側半分だけになり、さらに元の画像と2回重なって境目が目立つ
-            send_mask = await asyncio.to_thread(outpaint_mod.binarize_mask, plan.crop_mask)
-        mask_bytes = await asyncio.to_thread(image_to_png_bytes, send_mask)
-
-        await set_stage(tr("server.pipeline.n12GeneratingOutpaint") if ad_active else tr("server.pipeline.generatingOutpaint"))
-        res = await backend.run_step(
-            {
-                **submit_params,
-                "mode": "inpaint",
-                "width": plan.infer_w,
-                "height": plan.infer_h,
-                "denoise": denoise,
-            },
-            profile,
-            input_image_bytes=in_bytes,
-            mask_image_bytes=mask_bytes,
-            available_models=available_models,
-            available_loras=available_loras,
-            available_modules=available_modules,
-            on_progress=on_progress,
-            on_preview=on_preview,
-            cancel_event=cancel_event,
-        )
-        for raw, s in res["images"]:
-            gen_im = await asyncio.to_thread(bytes_to_image, raw)
-            stitched = await asyncio.to_thread(stitch_crop, padded, gen_im, plan)
-            stage1_results.append((stitched, int(s)))
+        # 参考画像方式（Forge＋Anima）が使えて、その LoRA があればそちらで描く。なければふつうの方式
+        ref_lora = await outpaint_reference_lora(backend, profile)
+        use_ref = ref_lora is not None
+        if use_ref:
+            ref_loras = _loras_for_reference(available_loras, ref_lora)
+            await _outpaint_by_reference(
+                backend, profile, {**submit_params, "positive": outpaint_mod.with_extend_lora(submit_params.get("positive", ""), ref_lora)},
+                src_img, pads, overlap, op_mask, stage1_results,
+                gradual=bool(i2i.get("outpaint_gradual")),
+                set_stage=set_stage, ad_active=ad_active,
+                available_models=available_models, available_loras=ref_loras,
+                available_modules=available_modules, on_progress=on_progress,
+                on_preview=on_preview, cancel_event=cancel_event,
+            )
+            padded_size = (src_img.width + pads.left + pads.right, src_img.height + pads.top + pads.bottom)
+            denoise = 1.0
+        else:
+            padded_size = await _outpaint_by_inpaint(
+                backend, profile, submit_params, src_img, pads, op_mask, denoise, stage1_results,
+                set_stage=set_stage, ad_active=ad_active,
+                available_models=available_models, available_loras=available_loras,
+                available_modules=available_modules, on_progress=on_progress,
+                on_preview=on_preview, cancel_event=cancel_event,
+            )
 
         stage1_params_extra.update(
-            width=padded.width,
-            height=padded.height,
+            width=padded_size[0],
+            height=padded_size[1],
             denoise=denoise,
             mode="outpaint",
             outpaint=pads.as_dict(),
             outpaint_overlap=overlap,
+            outpaint_method="reference" if use_ref else "inpaint",
+            outpaint_gradual=bool(use_ref and i2i.get("outpaint_gradual")),
         )
         # 比べる元画像は、仕上がりと同じ大きさに広げて余白を暗い灰色にしたもの（どこを描き足したか分かるように）
-        before_img = Image.new("RGB", padded.size, (40, 42, 48))
+        before_img = Image.new("RGB", padded_size, (40, 42, 48))
         before_img.paste(src_img, (pads.left, pads.top))
         before_info = await asyncio.to_thread(input_store.save_image, before_img, prefix="opbefore")
         stage1_before_url = before_info["url"]

@@ -107,3 +107,64 @@ def test_binarize_mask_covers_whole_ramp():
     assert b.getpixel((256 - 31, 10)) == 255  # なじませる幅の奥まで描き直す
     assert b.getpixel((256 - 40, 10)) == 0
     assert set(b.histogram()[1:255]) == {0}  # 中間の濃さはない
+
+
+def test_pad_black_keeps_original():
+    src = Image.new("RGB", (40, 30), (200, 100, 50))
+    out = op.pad_black(src, op.Pads(left=8, bottom=16))
+    assert out.size == (48, 46)
+    assert out.getpixel((0, 0)) == (0, 0, 0)
+    assert out.getpixel((8, 0)) == (200, 100, 50)
+    assert out.getpixel((20, 40)) == (0, 0, 0)
+
+
+def test_ref_infer_size_limits_area_and_keeps_ratio():
+    assert op.ref_infer_size((1024, 768)) == (1024, 768)        # 収まるならそのまま
+    w, h = op.ref_infer_size((1792, 1536))
+    assert w * h <= op.REF_MAX_AREA and w % 16 == 0 and h % 16 == 0
+    assert abs(w / h - 1792 / 1536) < 0.03
+
+
+def test_with_extend_lora_adds_once():
+    name = "Extend Image (Anima Edit) v1"
+    assert op.with_extend_lora("masterpiece, best quality,", name) == \
+        f"masterpiece, best quality, extend image, <lora:{name}:1>"
+    assert op.with_extend_lora("", name) == f"extend image, <lora:{name}:1>"
+    # 自分で書いてあれば重みも含めてそのまま
+    own = f"1girl, extend image, <lora:{name}:0.8>"
+    assert op.with_extend_lora(own, name) == own
+    # 名前違い（下線）で書いてあっても足さない
+    assert "<lora:" + name not in op.with_extend_lora("extend image, <lora:extend_image_anima:1>", name)
+
+
+def test_with_extend_lora_avoids_duplicates():
+    # 名前に anima がなくても、使う LoRA と同じ名前（フォルダつきでも）なら足さない
+    for own in ("<lora:extend_v1:0.8>", "<lora:Anima/extend_v1:0.8>"):
+        assert op.with_extend_lora(f"a, extend image, {own}", "extend_v1").count("<lora:") == 1
+    # 閉じない「<」があっても、あとのトリガーワードを見落とさない
+    p = "1girl, <3, extend image, <lora:foo:1>"
+    assert op.with_extend_lora(p, "x").count("extend image") == 1
+    # 下線や空白の数が違っても同じトリガーワードとみなす
+    for p in ("a, extend_image", "a,  Extend   Image"):
+        assert "extend image" not in op.with_extend_lora(p, "x")[len(p):]
+
+
+def test_is_extend_lora():
+    assert op.is_extend_lora("Extend Image (Anima Edit) v1")
+    assert op.is_extend_lora("Anima/extend-image")
+    assert not op.is_extend_lora("extend image sdxl")
+
+
+def test_plan_gradual_sums_to_total_and_limits_each_step():
+    pads = op.Pads(left=512, bottom=1024)
+    steps = op.plan_gradual((1024, 1536), pads)
+    assert len(steps) > 1
+    assert sum(s.left for s in steps) == 512 and sum(s.bottom for s in steps) == 1024
+    w, h = 1024, 1536
+    for s in steps:
+        assert s.left <= max(op.GRADUAL_MIN, w // 4) + op.GRADUAL_MIN  # 端数まとめの分だけ超えることがある
+        assert s.bottom <= max(op.GRADUAL_MIN, h // 4) + op.GRADUAL_MIN
+        w += s.left + s.right
+        h += s.top + s.bottom
+    # 小さく広げるときは 1 回
+    assert len(op.plan_gradual((1536, 1536), op.Pads(right=256))) == 1

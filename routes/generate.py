@@ -47,6 +47,22 @@ class GenReq(BaseModel):
     spectrum: dict | None = None  # Spectrum（高速化）。spectrum.normalize で範囲内に収める
 
 
+@router.get("/api/outpaint/method")
+async def outpaint_method(backend: str | None = None, profile: str | None = None, refresh: bool = False):
+    """Outpaint をどの方式で描くか（画面の案内用）。reference: 参考画像方式 / inpaint: ふつうの方式。
+    参考画像方式が使えるのに LoRA がないときは lora_missing と、ダウンロードする Civitai のモデル ID を返す。
+    refresh は LoRA を入れた・消したあと（バックエンドの LoRA 一覧を読み直す。重いので、そのときだけ）"""
+    b = get_backend(backend)
+    _pid, prof = get_profile(profile)
+    capable = await b.supports_reference(prof)
+    lora = await b.find_lora(outpaint_mod.is_extend_lora, refresh=refresh) if capable else None
+    return {
+        "method": "reference" if lora else "inpaint",
+        "lora_missing": bool(capable and not lora),
+        "lora_model_id": outpaint_mod.EXTEND_LORA_MODEL_ID,
+    }
+
+
 @router.post("/api/generate")
 async def generate(req: GenReq):
     b = get_backend(req.backend)
@@ -84,6 +100,7 @@ async def generate(req: GenReq):
     if needs_backend and not xy_active and not (await b.status()).get("ok"):
         raise HTTPException(502, tr("server.generate.cannotConnectCheckRunningURL", label=b.label))
 
+    pre_warnings: list[str] = []
     # 入力画像・マスク・ADetailer モデルの事前チェック（キューに積む前に即時エラー返却）
     if gen_mode in ("img2img", "inpaint", "outpaint", "adetailer", "upscale"):
         if not i2i_req.get("image_id") or not input_store.get_path(i2i_req.get("image_id")):
@@ -99,6 +116,8 @@ async def generate(req: GenReq):
             return outpaint_mod.normalize_pads(i2i_req.get("outpaint"), w, h).any
         if not await run_in_threadpool(_pads_any):
             raise HTTPException(400, tr("server.pipeline.outpaintNoArea"))
+        if await b.supports_reference(prof) and await b.find_lora(outpaint_mod.is_extend_lora) is None:
+            pre_warnings.append(tr("server.generate.outpaintExtendLoraMissing"))
     if gen_mode == "adetailer" and not ad_active:
         raise HTTPException(400, tr("server.common.afterDetailerHasNoEnabled"))
     if hires_active:
@@ -181,7 +200,7 @@ async def generate(req: GenReq):
         sig = model_sig(pid, first_sp, first_prof)
         m_bytes = await run_in_threadpool(estimate_model_bytes, pid, first_sp, first_prof)
 
-        st, warnings = pstore(), []
+        st, warnings = pstore(), list(pre_warnings)
         p = dict(base)
         p["seed"] = first_seed
         p["batch_size"] = 1
@@ -288,7 +307,7 @@ async def generate(req: GenReq):
     sig = model_sig(pid, base, prof)
     m_bytes = await run_in_threadpool(estimate_model_bytes, pid, base, prof)
 
-    st, warnings, missing, jobs_out = pstore(), [], [], []
+    st, warnings, missing, jobs_out = pstore(), list(pre_warnings), [], []
     first_seed = None
     if managed or use_pipeline:
         s0 = base.get("seed")

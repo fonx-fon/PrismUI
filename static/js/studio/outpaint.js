@@ -1,4 +1,8 @@
+import { t } from '../core/i18n.js';
 import { $, store } from '../core/dom.js';
+import { appState } from '../core/state.js';
+import { cvOpen } from '../views/downloads.js';
+import { setMode } from '../views/sozai.js';
 import { genMode, i2iImageInfo, syncInpaintStageUI } from './i2i-canvas.js';
 import { hideXyStage } from './xyplot.js';
 
@@ -19,6 +23,7 @@ const op = {
   pads: {left: 0, top: 0, right: 0, bottom: 0},
   denoise: clampNum(saved.denoise, 0.01, 1, 1),
   overlap: clampNum(saved.overlap, 0, 256, 32),
+  gradual: !!saved.gradual,   // 段階的に広げる（参考画像方式のときだけ効く）
   view: 'edit',     // 'edit'（枠を編集）| 'result'（生成結果）
   drag: null,       // ドラッグ中の {side, startX, startY, startPad, scale, anchor}
   scale: 1,         // 最後に描いたときの倍率（画面の px / 画像の px）
@@ -28,7 +33,7 @@ function clampNum(v, lo, hi, d){
   const n = parseFloat(v);
   return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : d;
 }
-function saveOpts(){ store.set('outpaint', {denoise: op.denoise, overlap: op.overlap}); }
+function saveOpts(){ store.set('outpaint', {denoise: op.denoise, overlap: op.overlap, gradual: op.gradual}); }
 
 export const isOutpaintActive = () => genMode === 'outpaint';
 // 枠を編集している間（生成結果の比較表示やズームを出さない）
@@ -39,6 +44,7 @@ export function collectOutpaint(){
     denoise: op.denoise,
     outpaint: {...op.pads},
     outpaint_overlap: op.overlap,
+    outpaint_gradual: op.gradual,
   };
 }
 
@@ -95,6 +101,74 @@ function resultSize(pads = op.pads){
   return [info.width + pads.left + pads.right, info.height + pads.top + pads.bottom];
 }
 
+// ---------- どの方式で描くか（Forge＋Anima なら参考画像方式） ----------
+let methodKey = null;    // 案内を出している「バックエンド|プロファイル」
+let methodInfo = null;   // /api/outpaint/method の結果
+let methodSeq = 0;       // 最後に頼んだ問い合わせの番号（遅れて返った古い答えを捨てる）
+let refreshing = 0;      // LoRA 一覧を読み直させている問い合わせの番号（その答えを待つ）
+
+// 方式を調べ直す。refresh は LoRA を入れた・消したあと（サーバーに LoRA 一覧を読み直させる。重いのでそのときだけ）
+export async function refreshOutpaintMethod({refresh = false} = {}){
+  const backend = appState.curBackend, profile = appState.curProfile;
+  if(!backend || !profile) return;
+  const key = `${backend}|${profile}`;
+  if(key !== methodKey){ methodKey = key; methodInfo = null; renderMethod(); }   // 切り替えた直後は前の案内を消す
+  else if(!refresh && refreshing) return;   // 読み直しの答えを待っている間は、ふだんの問い合わせはしない
+  const seq = ++methodSeq;
+  if(refresh) refreshing = seq;
+  let info = null;
+  try{
+    const q = new URLSearchParams({backend, profile});
+    if(refresh) q.set('refresh', '1');
+    const r = await fetch('/api/outpaint/method?' + q);
+    if(r.ok) info = await r.json();
+  }catch{ /* 案内が出ないだけ */ }
+  if(refreshing === seq) refreshing = 0;
+  if(seq !== methodSeq) return;   // あとから別の問い合わせをした
+  methodInfo = info;
+  renderMethod();
+}
+
+function renderMethod(){
+  const box = $('opMethod'), dlBtn = $('opLoraDl');
+  const m = methodInfo;
+  const ref = m?.method === 'reference';
+  box.hidden = !m || (!ref && !m.lora_missing);   // ふつうの方式しかないときは何も出さない
+  box.classList.toggle('warn', !!m?.lora_missing);
+  $('opMethodTxt').textContent = ref ? t('studio.outpaint.methodRef') : (m?.lora_missing ? t('studio.outpaint.loraMissing') : '');
+  dlBtn.hidden = !m?.lora_missing;
+  $('opDenoiseRow').hidden = ref;   // 参考画像方式は全部描き直すので、描き直しの強さは使わない
+  $('opGradualRow').hidden = !ref;  // 段階的に広げるのは参考画像方式だけ
+  renderGradualSteps();
+}
+
+// 段階的に広げるときの回数（outpaint.py の plan_gradual と同じ決め方）
+const GRADUAL_RATIO = 0.25, GRADUAL_MIN = 64;
+function gradualSteps(){
+  const info = i2iImageInfo();
+  let w = info.width || 0, h = info.height || 0;
+  if(!w || !h) return 0;
+  const rem = serverPads();
+  let n = 0;
+  while(SIDES.some(k => rem[k] > 0) && n < 100){
+    const limX = Math.max(GRADUAL_MIN, Math.floor(Math.floor(w * GRADUAL_RATIO) / STEP) * STEP);
+    const limY = Math.max(GRADUAL_MIN, Math.floor(Math.floor(h * GRADUAL_RATIO) / STEP) * STEP);
+    const take = {};
+    for(const k of SIDES){
+      const lim = (k === 'left' || k === 'right') ? limX : limY;
+      let v = Math.min(rem[k], lim);
+      if(rem[k] - v < GRADUAL_MIN) v = rem[k];
+      take[k] = v; rem[k] -= v;
+    }
+    w += take.left + take.right; h += take.top + take.bottom; n++;
+  }
+  return n;
+}
+function renderGradualSteps(){
+  const n = gradualSteps();
+  $('opGradualSteps').textContent = op.gradual && n > 1 ? t('studio.outpaint.gradualSteps', {n}) : '';
+}
+
 // ---------- 表示 ----------
 export function setOutpaintView(v){
   endDrag();
@@ -118,6 +192,7 @@ export function onOutpaintImageChange(){
 export function resetOutpaintView(){
   endDrag();
   op.view = 'edit';
+  refreshOutpaintMethod();
 }
 
 export function syncOutpaintUI(){
@@ -147,6 +222,7 @@ function renderOutpaint(){
   const [W, H] = resultSize();
   const [sw, sh] = resultSize(serverPads());   // 実際の仕上がり（端数を足したあと）
   $('opSizeTxt').textContent = hasImg ? `${info.width}×${info.height} → ${sw}×${sh}` : '—';
+  renderGradualSteps();
   $('opEmptyNote').hidden = hasImg;
   $('opFrame').hidden = !hasImg;
   if(!hasImg || $('opStage').hidden) return;
@@ -221,6 +297,30 @@ function endDrag(){
 }
 
 export function initOutpaint(){
+  const gr = $('opGradual');
+  gr.checked = op.gradual;
+  gr.onchange = () => { op.gradual = gr.checked; saveOpts(); renderGradualSteps(); };
+  $('opLoraDl').onclick = () => {
+    if(!methodInfo) return;
+    // 先にモデルを開き始める（ダウンロード画面を初めて開いたときの一覧の検索を走らせない）
+    const opening = cvOpen(`https://civitai.com/models/${methodInfo.lora_model_id}`);
+    setMode('dl');
+    return opening;
+  };
+  // スタジオに戻ったとき・LoRA を入れたときに、方式の案内を合わせる
+  window.addEventListener('modechange', e => { if(e.detail === 'gen' && isOutpaintActive()) refreshOutpaintMethod(); });
+  window.addEventListener('hub:models-changed', e => {
+    const tx = e.detail || {};
+    if(!tx.sync && tx.kind !== 'lora') return;
+    if(tx.profile && (tx.profile !== appState.curProfile || appState.curBackend !== 'forge')){
+      // 今と違うプロファイル・バックエンドで入れた LoRA も、Forge に読み直させておく（切り替えたときにすぐ使えるように。
+      // サーバーは参考画像方式が使えるプロファイルのときだけ読み直す）
+      const q = new URLSearchParams({backend: 'forge', profile: tx.profile, refresh: '1'});
+      fetch('/api/outpaint/method?' + q).catch(() => {});
+      return;
+    }
+    refreshOutpaintMethod({refresh: true});
+  });
   $('opViewEdit').onclick = () => setOutpaintView('edit');
   $('opViewRes').onclick = () => setOutpaintView('result');
   for(const h of $('opFrame').querySelectorAll('.op-h')){

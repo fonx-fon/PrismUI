@@ -6,6 +6,7 @@
   このマスクを生成にも貼り戻しにもそのまま使う（重ねてぼかすと、元の画像の奥まで書き換わったり、余白に下地が透けたりする）
 """
 import math
+import re
 from dataclasses import dataclass
 
 import numpy as np
@@ -149,3 +150,91 @@ def outpaint_mask(src_size: tuple[int, int], p: Pads, overlap: int = DEFAULT_OVE
 def binarize_mask(mask: Image.Image) -> Image.Image:
     """少しでも描き直す画素は白、それ以外は黒（濃淡を使えないバックエンドに送る用）"""
     return mask.convert("L").point(lambda v: 255 if v else 0)
+
+
+# ---------- 参考画像方式（Anima Edit の Extend Image LoRA など） ----------
+# 元の画像を「参考」として見せ、黒い枠をつけた画像全体を描き直させる。マスクは使わない
+REF_MAX_AREA = 1024 * 1024   # 推論する大きさの上限（LoRA の推奨が 1024×1024 まで）
+REF_STEP = 16
+
+
+def pad_black(img: Image.Image, p: Pads) -> Image.Image:
+    """広げた部分を黒で埋める（参考画像方式の LoRA は黒い枠で学習されている）"""
+    src = img.convert("RGB")
+    canvas = Image.new("RGB", (src.width + p.left + p.right, src.height + p.top + p.bottom), (0, 0, 0))
+    canvas.paste(src, (p.left, p.top))
+    return canvas
+
+
+def ref_infer_size(size: tuple[int, int], max_area: int = REF_MAX_AREA) -> tuple[int, int]:
+    """推論する大きさ。面積が max_area を超えるときは縦横比を保って縮める。辺は REF_STEP の倍数"""
+    w, h = size
+    scale = min(1.0, math.sqrt(max_area / float(w * h))) if w and h else 1.0
+    iw = max(REF_STEP, int(w * scale) // REF_STEP * REF_STEP)
+    ih = max(REF_STEP, int(h * scale) // REF_STEP * REF_STEP)
+    return iw, ih
+
+
+# 参考画像方式で使う LoRA（Civitai: Extend Image - Image Edit (Anima Edit)）。PrismUI が自動でプロンプトに足す
+EXTEND_LORA_MODEL_ID = 2752978
+EXTEND_LORA_KEY = "extend image"     # ファイル名にこの語を含む LoRA を探す
+EXTEND_TRIGGER = "extend image"
+
+
+def is_extend_lora(name: str) -> bool:
+    n = re.sub(r"[_\-]+", " ", str(name or "")).lower()
+    return EXTEND_LORA_KEY in n and "anima" in n
+
+
+def _loose(text: str) -> str:
+    return re.sub(r"[\s_\-]+", " ", str(text or "")).strip().lower()
+
+
+def with_extend_lora(prompt: str, lora_name: str) -> str:
+    """プロンプトに Extend Image の LoRA とトリガーワードがなければ足す（書いてあればそのまま）"""
+    text = prompt or ""
+    mine = _loose(lora_name)
+    has_lora = any(
+        is_extend_lora(m) or _loose(m.replace("\\", "/").split("/")[-1]) == mine
+        for m in re.findall(r"<lora:([^:>]+)", text, flags=re.IGNORECASE)
+    )
+    # トリガーワードは、LoRA などのタグの中を除いて探す（「extend_image」や空白の数の違いも同じとみなす）
+    plain = _loose(re.sub(r"<(?:lora|lyco|hypernet):[^>]*>", " ", text, flags=re.IGNORECASE))
+    add = []
+    if not re.search(r"(?<![\w])" + re.escape(EXTEND_TRIGGER) + r"(?![\w])", plain):
+        add.append(EXTEND_TRIGGER)
+    if not has_lora:
+        add.append(f"<lora:{lora_name}:1>")
+    if not add:
+        return text
+    sep = "" if not text.strip() else (" " if text.rstrip().endswith(",") else ", ")
+    return text.rstrip() + sep + ", ".join(add)
+
+
+# ---------- 段階的に広げる（参考画像方式で大きく広げるとき） ----------
+GRADUAL_RATIO = 0.25   # 1 回に足すのは、今の辺の長さのこの割合まで
+GRADUAL_MIN = 64       # 1 回に足す最小の幅。残りがこれ未満なら前の回にまとめる
+
+
+def plan_gradual(src_size: tuple[int, int], p: Pads) -> list[Pads]:
+    """広げる幅を何回かに分ける。各回の上下左右に足す幅を返す（合計は p と同じ）"""
+    w, h = src_size
+    rem = p.as_dict()
+    steps: list[Pads] = []
+    while any(rem.values()):
+        lim_x = max(GRADUAL_MIN, int(w * GRADUAL_RATIO) // STEP * STEP)
+        lim_y = max(GRADUAL_MIN, int(h * GRADUAL_RATIO) // STEP * STEP)
+        take = {}
+        for side in SIDES:
+            lim = lim_x if side in ("left", "right") else lim_y
+            n = min(rem[side], lim)
+            if rem[side] - n < GRADUAL_MIN:
+                n = rem[side]
+            take[side] = n
+            rem[side] -= n
+        step = Pads(**take)
+        steps.append(step)
+        w += step.left + step.right
+        h += step.top + step.bottom
+    return steps
+

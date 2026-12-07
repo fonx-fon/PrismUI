@@ -21,6 +21,15 @@ class Backend(ABC):
     # inpaint のマスクの濃淡を「描き直す強さ」として使えないバックエンドは True（白黒として扱われる）
     binary_inpaint_mask: bool = False
 
+    async def supports_reference(self, profile: dict) -> bool:
+        """入力画像を「参考」としてモデルに見せる生成（Anima Edit など）ができるか。params の reference=True で使う"""
+        return False
+
+    async def find_lora(self, match, *, refresh: bool = False) -> str | None:
+        """match(名前) が真になる LoRA の、プロンプトに書く名前。見つからなければ None。
+        refresh なら、先にバックエンドの LoRA 一覧を読み直させる（入れた・消したあと。重いので頼まれたときだけ）"""
+        return None
+
     def __init__(self, http, url_fn: Callable[[], str], hub):
         self.http = http
         self.url_fn = url_fn

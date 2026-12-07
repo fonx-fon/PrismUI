@@ -29,6 +29,8 @@ from backends.mapping import (
 from i18n import tr
 
 PROGRESS_POLL_SEC = 0.5
+# 入力画像を「参考」としてモデルに見せる設定（Forge Neo の Settings → Stable Diffusion）。プリセットごと
+REFERENCE_OPTION = {"anima": "anima_do_reference"}
 
 
 def _decode_b64_image(s: str) -> bytes | None:
@@ -71,6 +73,7 @@ class ForgeBackend(Backend):
         self._interrupted: set[str] = set()
         self._seq = int(time.time() * 1000)
         self._raw_samplers: list[str] = []
+        self._ref_keys: dict[str, set[str]] = {}  # URL → その Forge にある参考画像の設定名
         self._raw_schedulers: list[dict] = []
 
     def capabilities(self) -> dict:
@@ -107,6 +110,7 @@ class ForgeBackend(Backend):
             err = str(e)
             # 接続自体に失敗したときはそのまま返す（タイムアウト遅延を避ける）
             if isinstance(e, (httpx.ConnectError, httpx.TimeoutException)):
+                self._ref_keys.pop(self.url(), None)   # 落ちている間に版が変わるかもしれないので、次につながったとき調べ直す
                 return {"ok": False, "error": err}
         if not ok:
             # /sdapi/v1/memory 未対応ビルド向けフォールバック疎通
@@ -201,6 +205,26 @@ class ForgeBackend(Backend):
         return {"samplers": samplers, "schedulers": schedulers,
                 "spectrum": {"available": await self.spectrum_available()}}
 
+    async def _reference_key(self, profile: dict) -> str | None:
+        """このプロファイルで参考画像を切り替える Forge の設定名。Forge にその設定がなければ None"""
+        key = REFERENCE_OPTION.get(((profile or {}).get("forge_preset") or "").strip().lower())
+        if not key:
+            return None
+        url = self.url()
+        if not url:
+            return None
+        if url not in self._ref_keys:
+            try:
+                r = await self.http.get(f"{url}/sdapi/v1/options", timeout=10)
+                r.raise_for_status()
+                self._ref_keys[url] = {k for k in REFERENCE_OPTION.values() if k in r.json()}
+            except Exception:
+                return None  # 取れなかったときは覚えず、次にまた確かめる
+        return key if key in self._ref_keys[url] else None
+
+    async def supports_reference(self, profile: dict) -> bool:
+        return await self._reference_key(profile) is not None
+
     async def spectrum_available(self) -> bool:
         """組み込みスクリプト「Spectrum Integrated」があるか（Forge Neo の版による）"""
         try:
@@ -233,6 +257,23 @@ class ForgeBackend(Backend):
         except Exception:
             pass
         return None
+
+    async def find_lora(self, match, *, refresh: bool = False) -> str | None:
+        def pick(items):
+            for x in items or []:
+                label = x.get("name") or x.get("alias")
+                # Forge の name / alias にはフォルダが入らないので、path のフォルダ名＋ファイル名も見る
+                near = "/".join(str(x.get("path") or "").replace("\\", "/").split("/")[-2:])
+                if label and any(c and match(str(c)) for c in (x.get("name"), x.get("alias"), near)):
+                    return label
+            return None
+        if refresh:
+            # 置いた・消したばかりの LoRA は、Forge が一覧を読み直すまで反映されない。読み直しは重いので、頼まれたときだけ
+            try:
+                await self.http.post(f"{self.url()}/sdapi/v1/refresh-loras", json={}, timeout=60)
+            except Exception:
+                return None
+        return pick(await self.list_loras())
 
     async def list_modules(self) -> list[dict]:
         """Forge Neo の /sdapi/v1/sd-modules（VAE / TextEncoder 等）一覧"""
@@ -392,6 +433,11 @@ class ForgeBackend(Backend):
         override["forge_additional_modules"] = [
             match_forge_module(m, mods_catalog) for m in raw_mods
         ]
+        # 参考画像の設定は送るたびにはっきり決める。設定は生成のあとも戻らないので、
+        # 一度オンで送ったあと、普通の img2img まで参考画像として扱われないようにする
+        ref_key = await self._reference_key(profile)
+        if ref_key:
+            override[ref_key] = bool(params.get("reference"))
 
         sampler = to_a1111_sampler(params.get("sampler_name"), self._raw_samplers)
         scheduler = to_a1111_scheduler(params.get("scheduler"), self._raw_schedulers)
@@ -557,7 +603,18 @@ class ForgeBackend(Backend):
                 prog_task.cancel()
                 if cancel_task:
                     cancel_task.cancel()
+                await self._reset_reference(payload)
                 self._step_running = False
+
+    async def _reset_reference(self, payload: dict) -> None:
+        """参考画像の設定をオンで送ったときは、終わったらオフに戻す（Forge の画面で普通の img2img を使えるように）"""
+        on = [k for k, v in (payload.get("override_settings") or {}).items() if k in REFERENCE_OPTION.values() and v]
+        if not on:
+            return
+        try:
+            await self.http.post(f"{self.url()}/sdapi/v1/options", json=dict.fromkeys(on, False), timeout=15)
+        except Exception:
+            pass  # 戻せなくても、次に Anima で送るときにオフを送るので PrismUI からの生成は困らない
 
     async def cancel(self, job: dict) -> bool:
         jid = job["id"]

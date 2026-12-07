@@ -11,6 +11,7 @@ import { loadUpscalers, syncHiresOptionLists } from './hires.js';
 import { setSpectrumAvailability, syncSpectrumUI } from './spectrum.js';
 import { onModelPicked, updPpUI } from './param-presets.js';
 import { poll } from './queue.js';
+import { isOutpaintActive, refreshOutpaintMethod } from './outpaint.js';
 
 export let loras = [];
 // ---------- チェックポイント / LoRA の一覧 ----------
@@ -99,6 +100,7 @@ export function initGenByProfile(){
 }
 
 export function renderBackendProfileUI(){
+  if(isOutpaintActive()) refreshOutpaintMethod();
   for(const b of $('backendSw').querySelectorAll('button')) b.classList.toggle('on', b.dataset.backend === appState.curBackend);
   const sw = $('profileSw'); sw.innerHTML = '';
   for(const p of appState.profList){
@@ -360,7 +362,10 @@ export function initModels() {
   for(const b of $('subtabs').querySelectorAll('button')) b.onclick = () => setSubPane(curPane === b.dataset.pane ? 'gen' : b.dataset.pane);
   $('paneBack').onclick = () => setSubPane('gen');
   $('ckpt').addEventListener('change', () => { markCkpt(); rememberCkpt(); browsers.ckpt.mark(); onModelPicked(); });
-  $('rescan').onclick = () => { loadCheckpoints(); loadComponents(); loadLoras().then(() => toast(t('studio.models.foldersRescanned'))); };
+  $('rescan').onclick = () => {
+    loadCheckpoints(); loadComponents(); loadLoras().then(() => toast(t('studio.models.foldersRescanned')));
+    refreshOutpaintMethod({refresh: true});   // Outpaint の LoRA を置いた・消したときも合うように
+  };
   $('cmpVae').onclick = () => openCompPicker('vae');
   $('cmpTe').onclick = () => openCompPicker('text_encoder');
   FIELDS.forEach(f => { $(f).addEventListener('input', save); $(f).addEventListener('change', save); });

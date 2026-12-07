@@ -3,6 +3,7 @@ import { $, askConfirm, el, postJSON, store, toast } from '../core/dom.js';
 import { appState } from '../core/state.js';
 import { addToPrompt, civModelUrl, nsfwOk, openDetail } from '../studio/detail.js';
 import { browsers, loadCheckpoints, loadComponents, loadLoras, loraTags, stemOf, switchProfile, toggleLora } from '../studio/models.js';
+import { refreshOutpaintMethod } from '../studio/outpaint.js';
 import { openLb } from '../studio/stage.js';
 import { cv, cvEnsureBrowse, cvRender } from './downloads.js';
 
@@ -191,7 +192,7 @@ async function syncStudioLists(touchedKinds, touchedProfiles) {
   if (touchedProfiles && !touchedProfiles.has(cur)) return;
   const tasks = [];
   if (!touchedKinds || touchedKinds.has('ckpt')) tasks.push(loadCheckpoints());
-  if (!touchedKinds || touchedKinds.has('lora')) tasks.push(loadLoras());
+  if (!touchedKinds || touchedKinds.has('lora')) tasks.push(loadLoras(), refreshOutpaintMethod({ refresh: true }));
   if (!touchedKinds || touchedKinds.has('vae') || touchedKinds.has('te')) tasks.push(loadComponents());
   await Promise.all(tasks);
 }
