@@ -15,7 +15,6 @@ import { setMode } from '../views/sozai.js';
 // I2I（img2img / Inpaint 中央キャンバス直接描画）& After Detailer
 // ======================================================================
 export let genMode = 'txt2img';
-
 const i2iState = {
   imageId: null,
   imageUrl: '',
@@ -232,6 +231,11 @@ function setGenMode(mode){
     appState.inpView = 'edit';
   }
   if(isOp) resetOutpaintView();
+  // ADetailer タブが自動で開いたサブパネルは、どのタブへ移っても閉じる
+  // （Upscale / Outpaint へ移ったときに残ると、そのタブの設定が隠れてしまう）
+  if(prevMode === 'adetailer' && !isAd && $('pane-ad').classList.contains('on')){
+    setSubPane('gen');
+  }
   if(isAd || isUp || isOp){
     if(isAd) setSubPane('ad');
     if(!i2iState.imageId && appState.shown?.src){
@@ -244,8 +248,6 @@ function setGenMode(mode){
           .catch(() => {});
       }
     }
-  } else if(prevMode === 'adetailer' && $('pane-ad').classList.contains('on')){
-    setSubPane('gen');
   }
   syncHiresSizePreview();
   syncInpaintStageUI();
