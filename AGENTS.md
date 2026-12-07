@@ -6,7 +6,7 @@
 
 **PrismUI** は、ComfyUI / Stable Diffusion WebUI Forge Neo（画像生成）と Ollama（LLM）をバックエンドに統合して扱う自作 Web UI（デザインコンセプト: **Atelier Slate** — 左に履歴、中央にキャンバス、右に作業台）。
 
-- **動作環境**: Windows / Python 3.11+（`uv` で環境・依存管理）
+- **動作環境**: Windows / Python 3.12（`uv` で環境・依存管理。バージョンは `.python-version` で固定）
 - **起動方法**: `start.bat` または `uv run server.py` → `http://127.0.0.1:7870`
 - **初回起動挙動**: `uv` が `.venv` を構築し、`userdata/` を自動作成して `userdata/config.json` がなければ `config.example.json` から自動生成する
 
@@ -15,7 +15,7 @@
 ## 2. 技術スタック
 
 ### バックエンド
-- **言語 / ランタイム**: Python >= 3.11（管理: `uv`, `pyproject.toml`, `uv.lock`）
+- **言語 / ランタイム**: Python 3.12（管理: `uv`, `.python-version`, `pyproject.toml`, `uv.lock`）
 - **Web サーバー**: FastAPI + Uvicorn（REST API `/api/*` + WebSocket `/ws` + 静的ファイル配信）
 - **HTTP / WS クライアント**: `httpx`, `websockets`
 - **画像・設定処理**: `pillow` (PIL), `pyyaml`
