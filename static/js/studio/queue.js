@@ -2,7 +2,7 @@ import { t } from '../core/i18n.js';
 import { $, askConfirm, el, isTempUrl, relFromUrl, store, toast } from '../core/dom.js';
 import { appState, applyLlmEnabled } from '../core/state.js';
 import { collect } from './form.js';
-import { ensureActiveInputId, ensureUploadedMask, getActiveTarget, getActiveTargetStatus, hasUnsentStageEdit, invalidateInputCache, isInpaintActive, markStageEditSent } from './i2i-canvas.js';
+import { ensureActiveInputId, ensureUploadedMask, getActiveTarget, getActiveTargetStatus, hasImportedBytes, hasUnsentStageEdit, invalidateInputCache, isInpaintActive, markStageEditSent, recordLastUsedMask, snapshotCurrentMaskBlob, syncUploadedMaskId, uploadMaskBlob } from './i2i-canvas.js';
 import { isOutpaintActive } from './outpaint.js';
 import { LORA_RE, known, renderBackendProfileUI } from './models.js';
 import { bGridOn, fmtSec, renderHistory, renderInfo, setProgress, showBatchGrid, showImage } from './stage.js';
@@ -13,6 +13,39 @@ import { HIST_MAX, glSoon } from '../views/gallery.js';
 
 let jobs = [], runningId = null, runningHasSpectrum = false, previewUrl = null;
 const NON_BASE_STAGE = /Hires|ADetailer|拡大中|Upscal/i;
+// I2I 系ジョブ ID → 入力スナップショット（結果画像への派生元紐づけ・やり直し用）
+const JOB_ORIGIN_MAX = 200;
+const jobOriginMap = new Map();
+function recordJobOrigins(jobList, origin){
+  if(!origin || !Array.isArray(jobList)) return;
+  for(const jb of jobList){
+    if(!jb?.id) continue;
+    jobOriginMap.delete(jb.id);
+    jobOriginMap.set(jb.id, origin);
+  }
+  if(jobOriginMap.size > JOB_ORIGIN_MAX){
+    const activeIds = new Set(jobs.map(x => x.id));
+    for(const k of jobOriginMap.keys()){
+      if(jobOriginMap.size <= JOB_ORIGIN_MAX) break;
+      if(!activeIds.has(k)) jobOriginMap.delete(k);
+    }
+  }
+}
+export function migrateJobOriginKey(oldKey, newKey, info){
+  if(!oldKey || !newKey || oldKey === newKey) return;
+  const newUrl = info?.url || null;
+  const newRel = info?.rel || null;
+  const newName = newRel ? (newRel.split('/').pop() || '') : '';
+  for(const orig of jobOriginMap.values()){
+    if(orig && orig.targetKey === oldKey){
+      orig.targetKey = newKey;
+      if(newRel) orig.rel = newRel;
+      orig.temp = false;
+      if(newUrl) orig.url = newUrl;
+      if(newName) orig.name = newName;
+    }
+  }
+}
 // ---------- 生成中の経過時間 ----------
 // runStart は実行を始めた時刻（performance.now 基準。開き直したときはサーバーの経過秒から逆算）
 let runStart = 0, runBase = null, runPainted = '', runTimer = null, doneTimer = null;
@@ -113,6 +146,7 @@ function onSaved(d){
   const followed = !appState.shown || appState.shown.src === appState.history[0]?.url || $('view').src.startsWith('blob:') || ((isInpaintActive() || isOutpaintActive()) && !d.is_before);
   const temp = !!d.temp || isTempUrl(d.url);
   const rel = d.rel || relFromUrl(d.url);
+  const origin = !d.is_before ? (jobOriginMap.get(d.id) || null) : null;
   appState.history.unshift({
     url:d.url, rel, temp, params:d.params, t:Date.now(),
     g: d.params?.batch_size > 1 ? 'job:' + d.id : undefined,
@@ -122,6 +156,7 @@ function onSaved(d){
     isBefore: !!d.is_before,
     adApplied: !!d.adetailer_applied,
     hiresApplied: !!d.hires_applied,
+    origin,
   });
   appState.history = appState.history.slice(0, HIST_MAX);
   if(!$('gallery').hidden) glSoon();
@@ -190,20 +225,45 @@ function renderQueue(){
 let sending = false;
 export async function generate(overridePayload){
   if(sending) return;
-  const count = overridePayload?.count ?? Math.max(1, +$('bcount').value || 1);
-  const prePayload = overridePayload ? {...collect(), ...overridePayload, count} : {...collect(), count};
+  const retryOrigin = overridePayload?._retryOrigin || null;
+  const cleanOverride = overridePayload ? Object.fromEntries(Object.entries(overridePayload).filter(([k]) => k !== '_retryOrigin')) : null;
+  const count = cleanOverride?.count ?? Math.max(1, +$('bcount').value || 1);
+  // 別タブから「同じ入力でやり直す」を押したとき、他タブの hires / adetailer / xyplot 等が混ざらないよう対象モードで collect する
+  const modeForCollect = retryOrigin?.mode || cleanOverride?.mode || null;
+  const collected = collect(modeForCollect, {includeXy: !retryOrigin});
+  const prePayload = cleanOverride
+    ? {
+        ...collected,
+        ...cleanOverride,
+        ...(cleanOverride.i2i ? {i2i: {...(collected.i2i || {}), ...cleanOverride.i2i}} : {}),
+        count,
+      }
+    : {...collected, count};
   // collect() と同じ瞬間に表示中の対象も確定させる（後段の await poll() や確認ダイアログ中に別画像へ切り替わってもズレない）
   const isI2iReq = prePayload.mode === 'img2img' || prePayload.mode === 'inpaint' || prePayload.mode === 'outpaint' || prePayload.mode === 'adetailer' || prePayload.mode === 'upscale';
-  // overridePayload.i2i.image_id は 1b の「同じ入力でやり直す」等で入力を明示指定する経路向け
-  const hasOverrideInput = !!overridePayload?.i2i?.image_id;
-  const targetStatus = (isI2iReq && !hasOverrideInput) ? getActiveTargetStatus() : null;
-  const targetSnap = targetStatus?.target ? {...targetStatus.target} : null;
+  const hasExplicitInput = !retryOrigin && !!cleanOverride?.i2i?.image_id;
+  const targetStatus = (isI2iReq && !retryOrigin && !hasExplicitInput) ? getActiveTargetStatus() : null;
+  const targetSnap = retryOrigin ? {
+    key: retryOrigin.targetKey,
+    url: retryOrigin.url,
+    rel: retryOrigin.rel || null,
+    temp: !!retryOrigin.temp,
+    inputId: retryOrigin.inputId || null,
+    importHash: retryOrigin.importHash || null,
+    importNo: retryOrigin.importNo || null,
+    width: retryOrigin.width || 0,
+    height: retryOrigin.height || 0,
+    imported: !!retryOrigin.imported,
+    name: retryOrigin.name || '',
+    pngMeta: retryOrigin.pngMeta || null,
+  } : (targetStatus?.target ? {...targetStatus.target} : null);
   const activeAdUnits = (prePayload.adetailer?.units || []).filter(u => u.enabled && u.model);
   const needsDiffusion = !(prePayload.mode === 'upscale' && !prePayload.hires?.refine && !(prePayload.adetailer?.enabled && activeAdUnits.length));
   if(needsDiffusion && !$('ckpt').value){ toast(t('studio.queue.chooseCheckpoint')); return; }
   // 左下が赤（未接続）なら送らない。表示が古いこともあるので、送る前に一度だけ確かめ直す
   const bid = prePayload.backend || appState.curBackend;
-  if(needsDiffusion && !isXyActive() && svcOk[bid] === false){
+  const xyRun = !retryOrigin && isXyActive();
+  if(needsDiffusion && !xyRun && svcOk[bid] === false){
     await poll();
     if(svcOk[bid] === false){
       const label = bid === 'forge' ? 'Forge Neo' : 'ComfyUI';
@@ -211,7 +271,7 @@ export async function generate(overridePayload){
       return;
     }
   }
-  if(isXyActive()){
+  if(xyRun){
     const total = xyTotalCount();
     if(total <= 0){ toast(t('studio.queue.setValuesXYZPlotAxes')); return; }
     if(total > 25){
@@ -227,7 +287,7 @@ export async function generate(overridePayload){
   if(!jobs.length) setProgress(0.01, t('studio.queue.sending'));
   try{
     const payload = prePayload;
-    if(isI2iReq && !hasOverrideInput && !targetSnap){
+    if(isI2iReq && !hasExplicitInput && !targetSnap){
       const reason = targetStatus?.reason;
       if(reason === 'grid') throw new Error(t('studio.queue.selectOneFromGrid'));
       if(reason === 'xy') throw new Error(t('studio.queue.selectOneFromXy'));
@@ -241,36 +301,70 @@ export async function generate(overridePayload){
       const pads = payload.i2i?.outpaint || {};
       if(!['left', 'top', 'right', 'bottom'].some(k => (+pads[k] || 0) > 0)) throw new Error(t('server.pipeline.outpaintNoArea'));
     }
-    if(payload.mode === 'inpaint' && !overridePayload?.i2i?.mask_id){
-      // 接続確認や確認ダイアログの待ち中に別画像へ切り替わっていたら、別画像のマスクと混ざるのを防ぐ
-      if(targetSnap && getActiveTarget()?.key !== targetSnap.key){
-        throw new Error(t('studio.queue.targetChangedAborted'));
+    let maskSnap = retryOrigin?.maskBlob || null;
+    if(payload.mode === 'inpaint'){
+      if(retryOrigin){
+        if(!payload.i2i?.mask_id){
+          if(!maskSnap) throw new Error(t('studio.queue.noMaskPaintedPaintArea'));
+          const mid = await uploadMaskBlob(maskSnap);
+          if(!mid) throw new Error(t('studio.queue.noMaskPaintedPaintArea'));
+          payload.i2i = {...(payload.i2i || {}), mask_id: mid};
+        }
+      } else if(!cleanOverride?.i2i?.mask_id){
+        // 接続確認や確認ダイアログの待ち中に別画像へ切り替わっていたら、別画像のマスクと混ざるのを防ぐ
+        if(targetSnap && getActiveTarget()?.key !== targetSnap.key){
+          throw new Error(t('studio.queue.targetChangedAborted'));
+        }
+        maskSnap = await snapshotCurrentMaskBlob();
+        if(!maskSnap) throw new Error(t('studio.queue.noMaskPaintedPaintArea'));
+        if(targetSnap && maskSnap.targetKey !== targetSnap.key){
+          throw new Error(t('studio.queue.targetChangedAborted'));
+        }
+        const maskId = await ensureUploadedMask(false, maskSnap, targetSnap?.key || maskSnap.targetKey);
+        if(!maskId) throw new Error(t('studio.queue.noMaskPaintedPaintArea'));
+        payload.i2i.mask_id = maskId;
       }
-      const maskId = await ensureUploadedMask();
-      if(!maskId) throw new Error(t('studio.queue.noMaskPaintedPaintArea'));
-      payload.i2i.mask_id = maskId;
     }
     const postGenerate = async forceRefresh => {
       if(targetSnap){
-        const info = await ensureActiveInputId(targetSnap, {forceRefresh});
-        if(!info?.id) throw new Error(t('studio.queue.chooseInputImage'));
+        let info;
+        if(retryOrigin && !forceRefresh && targetSnap.inputId){
+          info = {id: targetSnap.inputId, url: targetSnap.url, width: targetSnap.width, height: targetSnap.height, cached: !targetSnap.imported};
+        } else if(forceRefresh && targetSnap.imported && !hasImportedBytes(targetSnap.importHash) && targetSnap.inputId){
+          // 外部画像の元バイト列はメモリにないがマスクだけ切れたケースでは既存 ID のまま再試行
+          info = {id: targetSnap.inputId, url: targetSnap.url, width: targetSnap.width, height: targetSnap.height, cached: false};
+        } else {
+          info = await ensureActiveInputId(targetSnap, {forceRefresh});
+        }
+        if(!info?.id){
+          throw new Error(targetSnap.imported ? t('studio.queue.externalInputExpired') : t('studio.queue.chooseInputImage'));
+        }
+        targetSnap.inputId = info.id;
+        if(info.url && targetSnap.imported) targetSnap.url = info.url;
         payload.i2i = {...(payload.i2i || {}), image_id: info.id, source_url: targetSnap.url};
         const r = await fetch('/api/generate', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)});
         if(r.status === 404 && !forceRefresh){
-          // キャッシュ掃除による欠損時は入力画像・マスクを再登録して1回だけリトライ
+          // キャッシュ掃除による欠損時は入力画像・マスクを退避済みスナップショットから再登録して1回だけリトライ
           let retried = false;
-          if(info.cached){
+          if(!targetSnap.imported && targetSnap.rel){
             invalidateInputCache(targetSnap.key);
             retried = true;
+          } else if(targetSnap.imported && hasImportedBytes(targetSnap.importHash)){
+            retried = true;
           }
-          if(payload.mode === 'inpaint' && !overridePayload?.i2i?.mask_id && getActiveTarget()?.key === targetSnap.key){
-            const retryMaskId = await ensureUploadedMask(true);
+          if(payload.mode === 'inpaint' && maskSnap){
+            const retryMaskId = await uploadMaskBlob(maskSnap);
             if(retryMaskId){
               payload.i2i.mask_id = retryMaskId;
+              if(!retryOrigin) syncUploadedMaskId(targetSnap.key, retryMaskId, maskSnap.maskRev);
               retried = true;
             }
           }
           if(retried) return postGenerate(true);
+          if(targetSnap.imported) throw new Error(t('studio.queue.externalInputExpired'));
+        }
+        if(r.status === 404 && forceRefresh && targetSnap.imported){
+          throw new Error(t('studio.queue.externalInputExpired'));
         }
         return r;
       }
@@ -280,7 +374,36 @@ export async function generate(overridePayload){
     const j = await r.json().catch(()=>({}));
     if(!r.ok) throw new Error(j.detail || r.statusText);
     // 送信が確定したので、この対象での未送信フラグを落とす（そのまま待っていれば結果表示へ切り替わる）
-    if(targetSnap) markStageEditSent(targetSnap.key);
+    if(!retryOrigin && targetSnap) markStageEditSent(targetSnap.key);
+    if(payload.mode === 'inpaint' && maskSnap){
+      recordLastUsedMask(maskSnap, targetSnap?.key);
+    }
+    if(isI2iReq && targetSnap && Array.isArray(j.jobs)){
+      const runRecord = {
+        mode: payload.mode,
+        targetKey: targetSnap.key,
+        url: targetSnap.url,
+        rel: targetSnap.rel || null,
+        temp: !!targetSnap.temp,
+        imported: !!targetSnap.imported,
+        inputId: payload.i2i?.image_id || targetSnap.inputId || null,
+        importHash: targetSnap.importHash || null,
+        importNo: targetSnap.importNo || null,
+        name: targetSnap.name || '',
+        width: targetSnap.width || 0,
+        height: targetSnap.height || 0,
+        pngMeta: targetSnap.pngMeta || null,
+        maskId: payload.mode === 'inpaint' ? (payload.i2i?.mask_id || null) : null,
+        maskBlob: payload.mode === 'inpaint' ? maskSnap : null,
+        outpaint: payload.mode === 'outpaint' ? {...(payload.i2i?.outpaint || {})} : null,
+      };
+      if(retryOrigin){
+        retryOrigin.inputId = runRecord.inputId;
+        retryOrigin.url = runRecord.url;
+        if(runRecord.maskId) retryOrigin.maskId = runRecord.maskId;
+      }
+      recordJobOrigins(j.jobs, runRecord);
+    }
     if(j.seed != null) store.set('lastSeed', j.seed);
     const notes = [...(j.warnings || [])];
     if(j.missing?.length) notes.push(t('studio.queue.skippedMissingLoRAs') + j.missing.join(', '));

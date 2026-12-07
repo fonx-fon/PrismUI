@@ -6,8 +6,8 @@ import { adjustWeight, findCommentAt, findTagRangeAt, replaceRange, toggleBlockC
 import { llmCtxItems } from '../prompt/llm-assist.js';
 import { openPrSave } from '../prompt/presets.js';
 import { insertAt, loraByStem, sz, thumbUrl } from '../prompt/sozai-core.js';
-import { openDetail } from '../studio/detail.js';
-import { runAdOnlyOnItem, sendItemToI2I, sendItemToOutpaint, sendItemToUpscale, syncTargetFromStage } from '../studio/i2i-canvas.js';
+import { applyMeta, openDetail } from '../studio/detail.js';
+import { migrateTargetKey, runAdOnlyOnItem, sendItemToI2I, sendItemToOutpaint, sendItemToUpscale, syncTargetFromStage } from '../studio/i2i-canvas.js';
 import { LORA_RE, browsers, stemOf } from '../studio/models.js';
 import { bGridOn, batchOf, infoText, openLightbox, renderHistory, renderInfo, showBatchGrid, showImage, syncStageTempUI, updBatchBar, useParamsOf } from '../studio/stage.js';
 import { glDeleteTemp, glHasPicks, glOpen, glPickMenu, glPromote, glSoon, glTrash, glUse } from '../views/gallery.js';
@@ -363,6 +363,10 @@ export function removeFromStageHistory(url){
 export function applyPromotedToHistory(oldUrl, newItem){
   if(!newItem || !newItem.url) return;
   const hh = appState.history.find(x => x.url === oldUrl);
+  const oldRel = hh?.rel || relFromUrl(oldUrl);
+  if(oldRel && newItem.rel){
+    migrateTargetKey(`temp:${oldRel}`, `saved:${newItem.rel}`, {oldUrl, url: newItem.url, rel: newItem.rel});
+  }
   if(hh){
     hh.url = newItem.url;
     hh.rel = newItem.rel;
@@ -450,17 +454,23 @@ export function openGalleryCtx(x, y, it){
 export function openStageCtx(x, y, h){
   if(!h || !h.url) return;
   const p = h.params || {}, has = !!(p.positive || p.steps);
+  const impMeta = h.imported ? h.pngMeta?.meta : null;
   const temp = !!h.temp || isTempUrl(h.url);
-  const rel = h.rel || relFromUrl(h.url);
+  const rel = h.imported ? null : (h.rel || relFromUrl(h.url));
+  const canSend = !!(rel || h.imported);
+  const sendItem = h.imported ? h : {rel, temp, url: h.url, params: p};
   openCtxMenu(x, y, [
     has && {label: t('core.menus.useTheseSettings'), action: () => useParamsOf(p, false)},
     has && {label: t('core.menus.usePromptOnly'), action: () => useParamsOf(p, true)},
-    rel && {label: t('core.menus.sendImg2img'), action: () => sendItemToI2I({rel, temp, url: h.url, params: p}, false)},
-    rel && {label: t('core.menus.sendOutpaint'), action: () => sendItemToOutpaint({rel, temp, url: h.url, params: p}, false)},
-    rel && {label: t('core.menus.sendADetailer'), action: () => runAdOnlyOnItem({rel, temp, url: h.url, params: p}, false)},
-    rel && {label: t('core.menus.sendUpscale'), action: () => sendItemToUpscale({rel, temp, url: h.url, params: p}, false)},
-    {label: t('core.menus.viewLarger'), action: () => { if(h.params){ showImage(h.url, h.params); renderHistory(); } openLightbox(); }},
-    rel && {sep: true},
+    (!has && impMeta) && {label: t('core.menus.useTheseSettings'), action: () => applyMeta(impMeta, true)},
+    (!has && impMeta) && {label: t('core.menus.usePromptOnly'), action: () => applyMeta(impMeta.Template ? {...impMeta, prompt: impMeta.Template, negativePrompt: impMeta['Negative Template'] ?? impMeta.negativePrompt} : impMeta, false)},
+    canSend && {label: t('core.menus.sendImg2img'), action: () => sendItemToI2I(sendItem, false)},
+    canSend && {label: t('core.menus.sendOutpaint'), action: () => sendItemToOutpaint(sendItem, false)},
+    canSend && {label: t('core.menus.sendADetailer'), action: () => runAdOnlyOnItem(sendItem, false)},
+    canSend && {label: t('core.menus.sendUpscale'), action: () => sendItemToUpscale(sendItem, false)},
+    {label: t('core.menus.viewLarger'), action: () => { if(h.params || h.imported){ showImage(h.url, h.params); renderHistory(); } openLightbox(); }},
+    (rel || h.imported) && {sep: true},
+    h.imported && {label: t('core.menus.removeFromHistory'), cls: 'danger', action: () => removeFromStageHistory(h.url)},
     (rel && temp) && {label: t('core.menus.saveOutputFolder'), cls: 'save', action: () => promoteStageItem(h, rel)},
     (rel && temp) && {label: t('core.menus.deleteTempImage'), cls: 'danger', action: () => deleteStageTempItem(h, rel)},
     (rel && !temp) && {label: t('core.menus.moveRejects'), cls: 'danger', action: () => trashStageItem(h, rel)},

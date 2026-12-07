@@ -72,32 +72,31 @@ PrismUI のスタジオ画面は **「左：履歴 → 中央：キャンバス�
 
 ---
 
-### ステップ 1b：次に実装する内容
+### ステップ 1b：実装済み
 
+**実装内容**
 1. **外部画像の履歴「読込」アイテム化（`Ctrl+V`・ハッシュ重複判定）**
-   - ファイル選択・D&D・`Ctrl+V` で読み込んだ画像を `appState.history` の先頭へ「読込」アイテム（`imported: true`）として追加する。
-   - フィルムストリップでは点線枠＋📥バッジで生成画像と見分けられるようにする。実体は `InputStore`（`.cache/inputs/`）に置き、`output_dir` には保存しない。
-   - **重複判定**: 画像バイト列の SHA-256（`crypto.subtle.digest('SHA-256', buf)` 等）で同一画像を判定し、同じ画像を何度貼り付けても履歴が増えないようにする（既存アイテムを選択状態にして先頭へ寄せるかそのまま表示）。
-   - **重要（1a レビュー指摘）**: 外部画像の `targetKey` は `inp:<id>` ではなく **ハッシュ基準（例: `imp:<hash>`）** に揃える。これにより同じ画像を貼り直しても下書きが正しく引き継がれる。
-   - **`Ctrl+V` 対応**: I2I 系モード中、テキスト入力欄（`INPUT` / `TEXTAREA` / `contentEditable`）にフォーカスがありクリップボードの中身がテキストのときは横取りしない。画像ファイルが含まれる場合（かつ PNG Info ペインが開いていない場合）に入力画像として取り込む。
-   - **派生元の表示**: 外部画像や履歴画像から生成した結果には、元画像の参照（例：`← #読込3 から` 相当のラベルや履歴リンク）を辿れるようにする。
-
+   - ファイル選択・D&D・`Ctrl+V` で読み込んだ画像を `appState.history` の先頭へ「読込」アイテム（`imported: true`, `importHash`, `importNo`）として追加（フィルムストリップに点線枠＋📥バッジ表示。実体は `.cache/inputs/` のみ、`output_dir` には書かない）。
+   - SHA-256（非 Secure Context 時は 64bit フォールバック）で重複判定し、同一画像は新規追加せず既存アイテムを選択・先頭移動（キャッシュ切れ時は自動再アップロード）。
+   - 外部画像の `targetKey` をハッシュ基準（`imp:<hash>`）に統一し、再読込や履歴復帰時も下書きが引き継がれるようにした。
+   - `Ctrl+V` 対応（I2I 系モード中かつ PNG Info 非表示時。テキスト入力欄にフォーカスがありクリップボードにテキストがある場合は横取りしない）。
+   - 外部画像の右クリックメニュー（I2I/Outpaint/ADetailer/Upscale 送り・PNG Info プロンプト/設定読込・履歴から外す）および「閉じる」ボタンの履歴除外対応。
+   - 生成ジョブ ID 経由で結果履歴アイテムへ派生元（`origin`）を紐づけ、`#i2iStageBar` に派生元チップ（`← 読込 #N` / `← ファイル名`）を表示してワンクリックで元画像へ戻せるようにした。
 2. **画像ごとの下書き保持（マスク＆Outpaint 枠の LRU）**
-   - `targetKey` をキーに、直近 20 件程度の LRU Map で以下をメモリ保持する（必要なら `.cache/` ではなくメモリで十分）：
-     - Inpaint マスク（`ImageData` または オフスクリーン `Canvas`、`maskId` / `maskDirty` / `hasMask` / Undo スタック）
-     - Outpaint 拡張枠（`pads: {left, top, right, bottom}`）
-   - `syncTargetFromStage()` で `targetKey` が切り替わるとき、直前対象の編集内容を退避し、新対象の下書きがあれば復元する（なければ初期化）。
-   - 下書きが存在する画像は、左のフィルムストリップのサムネに小さなバッジ（マスク／枠アイコン等）を付ける。
-   - **確認ダイアログ（`askConfirm`）**: 実際にデータを失う「マスク全消去」には確認ダイアログを挟む（AGENTS.md の UX 原則）。履歴切替時は下書きが残るため確認不要。
-
+   - `targetKey` 単位の LRU Map（最大 20 件）に Inpaint マスク（オフスクリーン `Canvas`・直近 5 手の Undo スタック・`maskId`/`maskDirty`/`editDirty`）と Outpaint 拡張枠（`pads`/`editDirty`）を保持。
+   - `syncTargetFromStage()` の対象切替時に自動退避・自動復元。一時保存→通常保存の昇格時（`migrateTargetKey`）も下書きとキャッシュを引き継ぐ。
+   - 下書きのある画像は左フィルムストリップのサムネ右下にバッジ（`塗` / `枠`）を表示。
+   - マスク全消去（`clearMaskCanvas`）に確認ダイアログ（`askConfirm`）を挿入。
 3. **「↻ 同じ入力でやり直す」「元画像に戻す」「前のマスクを再利用」「プロンプト読込」**
-   - **↻ 同じ入力でやり直す**:
-     - I2I 系ジョブ投入時に、入力スナップショット（`image_id`, `rel`, `temp`, `source_url`, `mask_id`, `maskCanvasSnapshot`, `mode`, `outpaint` 等）を直前ジョブ記録（および生成結果の履歴アイテム）に紐づけておく。
-     - 結果画像を表示している状態でステージバー（または比較バー）に **「↻ 同じ入力でやり直す」** ボタンを表示し、クリック時は `generate(overridePayload)` で元入力（A）に対して現在の設定（プロンプト・Denoising・シード等）で再実行する。
-     - **キャッシュ切れ対策（必須）**: `.cache/inputs/` の 120 件・3 日上限で `image_id` が消えていても、記録しておいた `rel` / `temp` から `/api/inputs/from-gallery` で再登録できる二段構えにする（外部画像でキャッシュ切れの場合のみ分かりやすいエラー通知）。
-   - **元画像に戻す**: 比較バー（`#baBar`）またはソースバーに「元画像に戻す」ボタンを置き、元画像（履歴／読込アイテム）をステージへ戻してそのまま再編集できるようにする。
-   - **前のマスクを再利用**: Inpaint のツールバー（`#inpBar`）に配置。直前に使用したマスク（同サイズ、またはリサイズして適用可）を 1 クリックで現在の画像へ復元する（自動では持ち越さない）。
-   - **プロンプト読込チップ**: 外部画像や履歴画像に PNG Info（`parameters` / `prompt` 等）が含まれていてもプロンプト欄へ自動反映はしない。ステージバーに小さく **「プロンプト読込」** チップを出し、押したときだけ反映する。
+   - **↻ 同じ入力でやり直す**: 結果画像表示時に `#i2iStageBar`（`txt2img` モード時は `#baBar`）へ表示し、元入力（と当時のマスク／Outpaint 枠）に対して現在の設定で再実行。キャッシュ切れ（404）時はギャラリー画像なら `/api/inputs/from-gallery`、外部画像ならメモリ LRU キャッシュから自動再登録して 1 回リトライ（再登録不可時は分かりやすいエラー通知）。
+   - **元画像に戻す**: `#baBar`（および `#i2iStageBar` の派生元チップ）から元画像へ戻り、LRU 下書きを復元した状態で再編集可能。
+   - **前のマスクを再利用**: `#inpBar` に配置（直前に使用したマスクがある場合のみ表示）。1 クリックで同サイズ復元／異サイズ時は自動リサイズ適用（Undo 対応）。
+   - **プロンプト読込チップ**: 外部画像（PNG Info 抽出）や履歴画像にプロンプト情報がある場合のみ `#i2iStageBar` にチップを表示し、押したときだけプロンプト欄へ反映（自動反映はしない）。
+
+**変更ファイル（1b）**
+- Backend: `routes/inputs_ad.py`（`HEAD /api/inputs/{input_id}` 追加）
+- Frontend JS: `static/js/studio/form.js`, `static/js/studio/i2i-canvas.js`, `static/js/studio/stage.js`, `static/js/studio/outpaint.js`, `static/js/studio/queue.js`, `static/js/studio/png-info.js`, `static/js/core/menus.js`
+- HTML / CSS / i18n: `static/index.html`, `static/css/i2i-ad.css`, `static/css/studio.css`, `static/i18n/ja.json`, `static/i18n/en.json`
 
 ---
 

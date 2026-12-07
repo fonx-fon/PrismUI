@@ -77,6 +77,8 @@ body.mode-sozai .app, body.mode-gallery .app { display: none !important; }
 }
 .hist img:hover { transform: scale(1.04); border-color: var(--line-strong); }
 .hist .hi.temp img { border-style: dashed; border-color: rgb(240 179 90 / .6); }
+.hist .hi.imported img { border-style: dashed; border-color: rgb(101 132 255 / .65); }
+.hist .hi.imported img.sel { border-style: solid; border-color: var(--acc); box-shadow: 0 0 0 2px var(--acc-soft); }
 .hist .hi.temp::after {
   content: "TEMP";
   position: absolute;

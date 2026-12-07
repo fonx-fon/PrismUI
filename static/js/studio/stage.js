@@ -6,7 +6,7 @@ import { restoreAdParams } from './adetailer.js';
 import { restoreHiresParams } from './hires.js';
 import { restoreSpectrumParams } from './spectrum.js';
 import { applyForm, save } from './form.js';
-import { isInpaintActive, setI2iDenoise, syncBeforeAfterUI, syncInpaintStageUI, syncTargetDims, syncTargetFromStage } from './i2i-canvas.js';
+import { getItemDraftFlags, isInpaintActive, itemTargetKey, recoverExpiredImport, setI2iDenoise, syncBeforeAfterUI, syncInpaintStageUI, syncTargetDims, syncTargetFromStage } from './i2i-canvas.js';
 import { browsers, markCkpt, rememberCkpt, switchProfile } from './models.js';
 import { isOutpaintActive, onOutpaintResultShown, resetOutpaintView } from './outpaint.js';
 import { getXyLbContext, syncXyActiveUrl } from './xyplot.js';
@@ -43,21 +43,25 @@ export function showImage(src, params, opts = {}){
   $('stageEmpty').hidden = true; $('view').hidden = false; $('view').src = src;
   if($('xyStage')) $('xyStage').hidden = true;
   if(!isBlob){
-    if(opts.imported){
+    const histItem = appState.history.find(h => h.url === src);
+    const isImported = !!(opts.imported || histItem?.imported);
+    if(isImported){
       appState.shown = {
         src,
         params: null,
         rel: null,
         temp: false,
         imported: true,
-        inputId: opts.inputId || null,
-        width: opts.width || 0,
-        height: opts.height || 0,
-        name: opts.name || '',
+        inputId: opts.inputId ?? histItem?.inputId ?? null,
+        importHash: opts.importHash ?? histItem?.importHash ?? null,
+        importNo: opts.importNo ?? histItem?.importNo ?? null,
+        width: opts.width || histItem?.width || 0,
+        height: opts.height || histItem?.height || 0,
+        name: opts.name ?? histItem?.name ?? '',
+        pngMeta: opts.pngMeta ?? histItem?.pngMeta ?? null,
       };
       clearStageHud();
     } else {
-      const histItem = appState.history.find(h => h.url === src);
       const p = params ?? histItem?.params ?? null;
       const rel = opts.rel ?? histItem?.rel ?? relFromUrl(src);
       const temp = opts.temp !== undefined ? !!opts.temp : (histItem ? !!histItem.temp : isTempUrl(src));
@@ -68,9 +72,12 @@ export function showImage(src, params, opts = {}){
         temp,
         imported: false,
         inputId: null,
+        importHash: null,
+        importNo: null,
         width: opts.width || p?.width || 0,
         height: opts.height || p?.height || 0,
         name: '',
+        pngMeta: null,
       };
       if(p) renderInfo(p);
       else clearStageHud();
@@ -264,22 +271,88 @@ export function setProgress(frac, text, err){
   const c = $('counter'); c.textContent = text || ''; c.classList.toggle('on', !!text); c.classList.toggle('err', !!err);
   if(err && text){ progErrTimer = setTimeout(clearProgressErr, 6000); }
 }
+function applyDraftBadges(wrap, h){
+  let box = wrap.querySelector('.hi-drafts');
+  const flags = getItemDraftFlags(h);
+  if(!flags.mask && !flags.outpaint){
+    if(box) box.remove();
+    return;
+  }
+  if(!box){
+    box = el('div', 'hi-drafts');
+    wrap.append(box);
+  }
+  box.innerHTML = '';
+  if(flags.mask){
+    const b = el('span', 'hi-draft mask', t('studio.i2i.draftMaskShort'));
+    b.title = t('studio.i2i.draftMaskTip');
+    box.append(b);
+  }
+  if(flags.outpaint){
+    const b = el('span', 'hi-draft op', t('studio.i2i.draftOutpaintShort'));
+    b.title = t('studio.i2i.draftOutpaintTip');
+    box.append(b);
+  }
+}
+export function syncHistoryDraftBadges(){
+  const box = $('hist');
+  if(!box) return;
+  const byKey = new Map();
+  for(const h of appState.history){
+    const k = itemTargetKey(h);
+    if(k) byKey.set(k, h);
+  }
+  for(const wrap of box.querySelectorAll('.hi[data-tkey]')){
+    const h = byKey.get(wrap.dataset.tkey);
+    if(h) applyDraftBadges(wrap, h);
+  }
+}
 export function renderHistory(){
   const box = $('hist'); box.innerHTML = '';
   $('histCnt').textContent = appState.history.length;
   if(!appState.history.length){ box.replaceChildren(el('span', 'none', t('common.noHistory'))); return; }
   for(const h of appState.history){
-    const wrap = el('div', 'hi' + (h.temp ? ' temp' : ''));
-    const im = document.createElement('img'); im.src = h.url; im.loading='lazy'; im.title = (h.temp ? t('studio.stage.temp2') : '') + (h.params?.gen_time != null ? `⏱ ${fmtSec(h.params.gen_time)}
-` : '') + (h.params?.positive || '').slice(0,200);
+    const cls = 'hi' + (h.temp ? ' temp' : '') + (h.imported ? ' imported' : '') + (h.expired ? ' expired' : '');
+    const wrap = el('div', cls);
+    const tkey = itemTargetKey(h);
+    if(tkey) wrap.dataset.tkey = tkey;
+    const im = document.createElement('img'); im.src = h.url; im.loading='lazy';
+    if(h.imported){
+      const tag = h.importNo ? t('studio.i2i.importLabel', {n: h.importNo}) : t('studio.i2i.externalImage');
+      const dim = (h.width > 0 && h.height > 0) ? ` (${h.width}×${h.height})` : '';
+      im.title = h.expired
+        ? t('studio.queue.externalInputExpired')
+        : `[${tag}] ${h.name || t('studio.i2i.externalImage')}${dim}`;
+    } else {
+      im.title = (h.temp ? t('studio.stage.temp2') : '') + (h.params?.gen_time != null ? `⏱ ${fmtSec(h.params.gen_time)}\n` : '') + (h.params?.positive || '').slice(0,200);
+    }
     if(appState.shown && appState.shown.src===h.url) im.className='sel';
-    im.onclick = () => { showImage(h.url, h.params); renderHistory(); };
+    im.onclick = () => {
+      if(h.imported && h.expired){
+        recoverExpiredImport(h).then(ok => { if(ok){ showImage(h.url, h.params); renderHistory(); } });
+        return;
+      }
+      showImage(h.url, h.params);
+      renderHistory();
+    };
     im.oncontextmenu = e => { e.preventDefault(); openStageCtx(e.clientX, e.clientY, h); };
-    im.onerror = () => wrap.remove();
+    im.onerror = () => {
+      if(!h.imported){ wrap.remove(); return; }
+      if(h._recoverTried) return;
+      h._recoverTried = true;
+      recoverExpiredImport(h, {silent: true}).then(ok => {
+        if(ok) h._recoverTried = false;
+      });
+    };
     wrap.append(im);
-    if(h.isBefore) wrap.append(el('span', 'hi-badge before', t('studio.stage.orig')));
+    if(h.imported){
+      const ib = el('span', 'hi-badge import', h.expired ? '!' : '📥');
+      ib.title = h.expired ? t('studio.queue.externalInputExpired') : t('studio.i2i.importBadgeTitle');
+      wrap.append(ib);
+    } else if(h.isBefore) wrap.append(el('span', 'hi-badge before', t('studio.stage.orig')));
     else if(h.adApplied || h.params?.adetailer?.length) wrap.append(el('span', 'hi-badge', 'AD'));
     else if(h.hiresApplied || h.params?.hires?.upscaler) wrap.append(el('span', 'hi-badge', 'HR'));
+    applyDraftBadges(wrap, h);
     box.append(wrap);
   }
 }
@@ -318,7 +391,10 @@ export function lbShow(src){
   lbIdx = list.findIndex(h => h.url === src);
   $('lbImg').src = src; $('lb').classList.remove('full');
   const h = list[lbIdx];
-  $('lbInfo').textContent = lbIdx >= 0 ? `${lbIdx + 1} / ${list.length}　` + (h?.params ? `${h.params.width}x${h.params.height} · Seed ${h.params.seed}` : '') + (h?.temp ? t('studio.stage.temp3') : '') : '';
+  const lbMeta = h?.imported
+    ? `${h.name || t('studio.i2i.externalImage')}` + (h.width && h.height ? ` · ${h.width}x${h.height}` : '')
+    : (h?.params ? `${h.params.width}x${h.params.height} · Seed ${h.params.seed}` : '') + (h?.temp ? t('studio.stage.temp3') : '');
+  $('lbInfo').textContent = lbIdx >= 0 ? `${lbIdx + 1} / ${list.length}　` + lbMeta : '';
   $('lbPrev').hidden = !(lbIdx > 0); $('lbNext').hidden = !(lbIdx >= 0 && lbIdx < list.length - 1);
 }
 export function openLb(src, ctx){ lbCtx = ctx; lbShow(src); lbCtx?.onOpen?.(); if(!$('lb').open) $('lb').showModal(); }
@@ -336,6 +412,7 @@ function lbMove(d){
 export function initStage() {
   $('bGridBtn').onclick = () => bGridOn ? showImage(appState.shown.src, appState.shown.params) : showBatchGrid(appState.shown?.src);
   $('counter').addEventListener('click', clearProgressErr);
+  window.addEventListener('i2idraftchange', syncHistoryDraftBadges);
   renderHistory();
   $('view').addEventListener('load', () => {
     const curSrc = $('view').getAttribute('src') || '';
@@ -346,6 +423,16 @@ export function initStage() {
       appState.shown.height = nh;
       syncTargetDims(nw, nh);
     }
+  });
+  $('view').addEventListener('error', () => {
+    const curSrc = $('view').getAttribute('src') || '';
+    if(!curSrc || curSrc.startsWith('blob:') || !appState.shown?.imported || appState.shown.src !== curSrc) return;
+    const h = appState.history.find(x => x.url === curSrc) || appState.shown;
+    if(h._stageRecoverTried) return;
+    h._stageRecoverTried = true;
+    recoverExpiredImport(h).then(ok => {
+      if(ok) h._stageRecoverTried = false;
+    });
   });
   $('view').addEventListener('click', openLightbox);
   $('view').addEventListener('contextmenu', e => {

@@ -1,14 +1,17 @@
 import { t } from '../core/i18n.js';
-import { $, el, isTempUrl, relFromUrl, saveMode, store, toast } from '../core/dom.js';
-import { closePop } from '../core/menus.js';
+import { $, askConfirm, el, isTempUrl, relFromUrl, saveMode, store, toast } from '../core/dom.js';
+import { closePop, removeFromStageHistory } from '../core/menus.js';
 import { appState } from '../core/state.js';
 import { adState, loadAdModels } from './adetailer.js';
 import { compareZoomActive, initCompareZoom, resetCompareZoom, syncCompareZoom } from './compare-zoom.js';
+import { applyMeta } from './detail.js';
 import { hiresState, registerHiresHooks, syncHiresSizePreview } from './hires.js';
 import { setSubPane } from './models.js';
-import { clearOutpaintEditDirty, hasUnsentOutpaintEdit, isOutpaintEditing, onOutpaintImageChange, resetOutpaintView, syncOutpaintUI } from './outpaint.js';
-import { generate } from './queue.js';
-import { bGridOn, clearProgressErr, openLb, openLightbox, renderHistory, showImage, syncStageTempUI } from './stage.js';
+import { clearOutpaintEditDirty, getOutpaintDraft, hasOutpaintPads, hasUnsentOutpaintEdit, isOutpaintEditing, resetOutpaintView, restoreOutpaintDraft, syncOutpaintUI } from './outpaint.js';
+import { parseImageMeta } from './png-info.js';
+import { generate, migrateJobOriginKey } from './queue.js';
+import { bGridOn, clearProgressErr, openLb, openLightbox, renderHistory, showImage, useParamsOf } from './stage.js';
+import { HIST_MAX } from '../views/gallery.js';
 import { setMode } from '../views/sozai.js';
 
 // ======================================================================
@@ -24,6 +27,8 @@ const i2iState = {
   rel: null,
   temp: false,
   imported: false,
+  importHash: null,
+  importNo: null,
   name: '',
   width: 0,
   height: 0,
@@ -41,10 +46,156 @@ const i2iState = {
   maskDirty: true,
   hasMask: false,
   editDirty: false,  // 未送信のマスク変更があるか（前のジョブ結果で描きかけを消さないため）
+  maskRev: 0,        // マスク変更の単調増加リビジョン（送信中の塗り足しで maskDirty を誤消去しないため）
 };
+let maskRevSeq = 0;
+function bumpMaskRev(){
+  i2iState.maskRev = ++maskRevSeq;
+}
 
 // 履歴・ギャラリー画像の InputStore 登録キャッシュ（実行時のみ登録し、同じ画像は再利用）
 const galleryInputCache = new Map();
+
+// 外部画像のバイト列 LRU キャッシュ（重複判定とキャッシュ切れ時の自動再登録用）
+const IMPORT_BYTES_MAX = 20;
+const IMPORT_BYTES_MAX_TOTAL = 80 * 1024 * 1024; // 合計 80MB 上限
+const importedBytesCache = new Map();
+let importedBytesTotal = 0;
+let importSeq = 0;
+let uploadRequestSeq = 0;
+const inflightImports = new Map();
+const inflightReuploads = new Map();
+
+// 画像ごとの下書き LRU（targetKey -> {mask, outpaint, bytes}）
+const DRAFT_MAX = 20;
+const DRAFT_MAX_BYTES = 128 * 1024 * 1024; // 合計 128MB 上限
+const MASK_DRAFT_UNDO_MAX = 2;
+const stageDrafts = new Map();
+let stageDraftsBytes = 0;
+
+// 直前に Inpaint で使用したマスク（PNG Blob で保持。「前のマスクを再利用」用）
+let lastUsedMask = null;
+
+function notifyDraftChange(){
+  window.dispatchEvent(new Event('i2idraftchange'));
+}
+
+function cloneCanvas(src){
+  if(!src || !src.width || !src.height) return null;
+  const out = document.createElement('canvas');
+  out.width = src.width;
+  out.height = src.height;
+  out.getContext('2d').drawImage(src, 0, 0);
+  return out;
+}
+
+function rememberImportedBytes(hash, buf, type){
+  if(!hash || !buf) return;
+  const prev = importedBytesCache.get(hash);
+  if(prev){
+    importedBytesTotal -= prev.bytes;
+    importedBytesCache.delete(hash);
+  }
+  const bytes = buf.byteLength || 0;
+  importedBytesCache.set(hash, {buf, type: type || 'application/octet-stream', bytes});
+  importedBytesTotal += bytes;
+  while(importedBytesCache.size > 1 && (importedBytesCache.size > IMPORT_BYTES_MAX || importedBytesTotal > IMPORT_BYTES_MAX_TOTAL)){
+    const oldestKey = importedBytesCache.keys().next().value;
+    const oldest = importedBytesCache.get(oldestKey);
+    importedBytesTotal -= oldest?.bytes || 0;
+    importedBytesCache.delete(oldestKey);
+  }
+}
+
+export function hasImportedBytes(hash){
+  return !!(hash && importedBytesCache.has(hash));
+}
+
+async function hashArrayBuffer(buf){
+  try{
+    if(globalThis.crypto?.subtle?.digest){
+      const dig = await crypto.subtle.digest('SHA-256', buf);
+      return [...new Uint8Array(dig)].slice(0, 12).map(b => b.toString(16).padStart(2, '0')).join('');
+    }
+  }catch{}
+  // 非 Secure Context 等でのフォールバック（64bit FNV-1a 風 2 系統 + 長さ）
+  const u = new Uint8Array(buf);
+  let h1 = 0x811c9dc5, h2 = 0x9e3779b9;
+  for(let i = 0; i < u.length; i++){
+    h1 = Math.imul(h1 ^ u[i], 0x01000193) >>> 0;
+    h2 = Math.imul(h2 ^ u[i], 0x85ebca6b) >>> 0;
+  }
+  return `${h1.toString(16).padStart(8, '0')}${h2.toString(16).padStart(8, '0')}${u.length.toString(16)}`;
+}
+
+// 任意の履歴アイテム・表示オブジェクトから一意の targetKey を得る（外部画像はハッシュ基準）
+export function itemTargetKey(item){
+  if(!item) return null;
+  if(item.imported){
+    if(item.importHash) return 'imp:' + item.importHash;
+    if(item.inputId) return 'inp:' + item.inputId;
+    return null;
+  }
+  const url = item.url || item.src || '';
+  const rel = item.rel || relFromUrl(url);
+  if(!rel) return null;
+  const temp = !!item.temp || isTempUrl(url);
+  return `${temp ? 'temp' : 'saved'}:${rel}`;
+}
+
+export function getItemDraftFlags(item){
+  const key = itemTargetKey(item);
+  if(!key) return {mask: false, outpaint: false};
+  if(key === i2iState.targetKey){
+    return {mask: !!i2iState.hasMask, outpaint: hasOutpaintPads()};
+  }
+  const d = stageDrafts.get(key);
+  return {mask: !!d?.mask?.hasMask, outpaint: !!d?.outpaint};
+}
+
+// 一時保存から通常保存へ昇格したとき、キャッシュ・下書き・状態・派生元を新しいキーへ引き継ぐ
+export function migrateTargetKey(oldKey, newKey, info = null){
+  if(!oldKey || !newKey || oldKey === newKey) return;
+  if(galleryInputCache.has(oldKey)){
+    const v = galleryInputCache.get(oldKey);
+    galleryInputCache.delete(oldKey);
+    galleryInputCache.set(newKey, v);
+  }
+  if(stageDrafts.has(oldKey)){
+    const d = stageDrafts.get(oldKey);
+    stageDrafts.delete(oldKey);
+    stageDrafts.set(newKey, d);
+  }
+  const newUrl = info?.url || null;
+  const newRel = info?.rel || null;
+  const oldUrl = info?.oldUrl || null;
+  const newName = newRel ? (newRel.split('/').pop() || '') : '';
+  if(i2iState.targetKey === oldKey){
+    i2iState.targetKey = newKey;
+    if(newRel) i2iState.rel = newRel;
+    i2iState.temp = false;
+    if(newUrl){
+      i2iState.imageUrl = newUrl;
+      i2iState.sourceUrl = newUrl;
+      if($('inpImg') && $('inpImg').getAttribute('src') !== newUrl) $('inpImg').src = newUrl;
+    }
+    if(newName) i2iState.name = newName;
+  }
+  for(const h of appState.history){
+    if(h.origin && h.origin.targetKey === oldKey){
+      h.origin.targetKey = newKey;
+      if(newRel) h.origin.rel = newRel;
+      h.origin.temp = false;
+      if(newUrl) h.origin.url = newUrl;
+      if(newName) h.origin.name = newName;
+    }
+    if(oldUrl && newUrl && h.beforeUrl === oldUrl){
+      h.beforeUrl = newUrl;
+    }
+  }
+  migrateJobOriginKey(oldKey, newKey, info);
+  notifyDraftChange();
+}
 
 export function isI2iFamilyMode(){
   return genMode !== 'txt2img';
@@ -74,15 +225,18 @@ export function getActiveTargetStatus(){
   if(s.imported && s.inputId){
     return {
       target: {
-        key: 'inp:' + s.inputId,
+        key: s.importHash ? ('imp:' + s.importHash) : ('inp:' + s.inputId),
         url: s.src,
         rel: null,
         temp: false,
         inputId: s.inputId,
+        importHash: s.importHash || null,
+        importNo: s.importNo || null,
         width: s.width || 0,
         height: s.height || 0,
         imported: true,
         name: s.name || '',
+        pngMeta: s.pngMeta || null,
       },
       reason: 'ok',
     };
@@ -99,10 +253,13 @@ export function getActiveTargetStatus(){
       rel,
       temp,
       inputId: cached?.id || null,
+      importHash: null,
+      importNo: null,
       width: s.width || cached?.width || s.params?.width || 0,
       height: s.height || cached?.height || s.params?.height || 0,
       imported: false,
       name: rel.split('/').pop() || '',
+      pngMeta: null,
     },
     reason: 'ok',
   };
@@ -116,11 +273,87 @@ export function invalidateInputCache(key){
   if(key) galleryInputCache.delete(key);
 }
 
+// 外部画像のキャッシュ切れ時にメモリ上の元バイト列から再登録を試みる（並列呼出は 1 本にまとめる）
+export async function reuploadImportedByHash(hash){
+  if(!hash) return null;
+  if(inflightReuploads.has(hash)) return inflightReuploads.get(hash);
+  const entry = importedBytesCache.get(hash);
+  if(!entry) return null;
+  const task = (async () => {
+    const r = await fetch('/api/inputs', {method:'POST', headers:{'Content-Type': entry.type}, body: entry.buf});
+    const j = await r.json().catch(() => ({}));
+    if(!r.ok) throw new Error(j.detail || r.statusText);
+    // 履歴と表示中の URL / inputId も新しいキャッシュへ合わせる
+    const oldUrls = new Set();
+    for(const h of appState.history){
+      if(h.imported && h.importHash === hash){
+        if(h.url) oldUrls.add(h.url);
+        h.inputId = j.id;
+        h.url = j.url;
+        h.width = j.width;
+        h.height = j.height;
+        h.expired = false;
+      }
+      if(h.origin?.imported && h.origin.importHash === hash){
+        h.origin.inputId = j.id;
+        h.origin.url = j.url;
+      }
+    }
+    if(appState.shown?.imported && appState.shown.importHash === hash){
+      if(appState.shown.src) oldUrls.add(appState.shown.src);
+      appState.shown.inputId = j.id;
+      appState.shown.src = j.url;
+      appState.shown.width = j.width;
+      appState.shown.height = j.height;
+      // 非表示中（Inpaint/Outpaint 編集画面など）でも、古い URL が入ったままなら差し替えて整合性を保つ
+      const vSrc = $('view')?.getAttribute('src') || '';
+      if($('view') && (!vSrc || oldUrls.has(vSrc))) $('view').src = j.url;
+    }
+    if(i2iState.targetKey === 'imp:' + hash){
+      if(i2iState.imageUrl) oldUrls.add(i2iState.imageUrl);
+      i2iState.imageId = j.id;
+      i2iState.imageUrl = j.url;
+      i2iState.sourceUrl = j.url;
+      if($('inpImg') && $('inpImg').getAttribute('src') !== j.url) $('inpImg').src = j.url;
+      const opSrc = $('opImg')?.getAttribute('src') || '';
+      if($('opImg') && oldUrls.has(opSrc)) $('opImg').src = j.url;
+    }
+    renderHistory();
+    return j;
+  })();
+  inflightReuploads.set(hash, task);
+  try{
+    return await task;
+  }finally{
+    inflightReuploads.delete(hash);
+  }
+}
+
+// キャッシュ切れの外部画像を検知したときに自動再登録を試み、不可なら期限切れ通知する
+export async function recoverExpiredImport(item, {silent = false} = {}){
+  if(!item?.imported) return false;
+  if(item.importHash && hasImportedBytes(item.importHash)){
+    try{
+      const re = await reuploadImportedByHash(item.importHash);
+      if(re) return true;
+    }catch{}
+  }
+  item.expired = true;
+  if(!silent) toast(t('studio.queue.externalInputExpired'), 4500);
+  renderHistory();
+  return false;
+}
+
 // 実行直前（生成・自動マスク）に InputStore へ遅延登録し image_id を確定する
 export async function ensureActiveInputId(targetSnap, {forceRefresh = false} = {}){
   const tgt = targetSnap || getActiveTarget();
   if(!tgt) return null;
   if(tgt.imported){
+    if(forceRefresh && tgt.importHash){
+      const re = await reuploadImportedByHash(tgt.importHash);
+      if(re) return {id: re.id, url: re.url, width: re.width, height: re.height, cached: false};
+      return null;
+    }
     if(!tgt.inputId) return null;
     return {id: tgt.inputId, url: tgt.url, width: tgt.width, height: tgt.height, cached: false};
   }
@@ -211,11 +444,16 @@ export function hasUnsentStageEdit(){
     || hasUnsentOutpaintEdit();
 }
 
-// 送信確定した対象の未送信フラグを落とす（対象がすでに別画像へ移っていれば落とさない）
+// 送信確定した対象の未送信フラグを落とす（退避済み下書き側の editDirty も合わせて落とす）
 export function markStageEditSent(targetKey){
   if(!targetKey || i2iState.targetKey === targetKey){
     i2iState.editDirty = false;
     clearOutpaintEditDirty();
+  }
+  if(targetKey && stageDrafts.has(targetKey)){
+    const d = stageDrafts.get(targetKey);
+    if(d?.mask) d.mask.editDirty = false;
+    if(d?.outpaint) d.outpaint.editDirty = false;
   }
 }
 
@@ -398,8 +636,24 @@ export function syncMaskButtons(){
   $('inpToolErase').classList.toggle('on', inpTool === 'erase');
   $('inpToolPan').classList.toggle('on', inpTool === 'pan');
   $('inpUndo').disabled = maskUndoStack.length === 0;
+  $('inpClear').disabled = !i2iState.hasMask;
   $('inpAutoMask').disabled = !hasActiveTarget();
+  const reuseBtn = $('inpReuseMask');
+  if(reuseBtn){
+    const editing = isInpaintActive() && appState.inpView === 'edit';
+    reuseBtn.hidden = !(editing && !!lastUsedMask);
+    reuseBtn.disabled = !hasActiveTarget();
+  }
   if(typeof syncPanCursor === 'function') syncPanCursor();
+}
+
+function resetMaskState(){
+  maskUndoStack = [];
+  i2iState.maskId = null;
+  i2iState.maskDirty = true;
+  i2iState.hasMask = false;
+  i2iState.editDirty = false;
+  bumpMaskRev();
 }
 
 function initMaskCanvas(w, h){
@@ -407,11 +661,7 @@ function initMaskCanvas(w, h){
   c.width = Math.max(1, w);
   c.height = Math.max(1, h);
   c.getContext('2d').clearRect(0, 0, c.width, c.height);
-  maskUndoStack = [];
-  i2iState.maskId = null;
-  i2iState.maskDirty = true;
-  i2iState.hasMask = false;
-  i2iState.editDirty = false;
+  resetMaskState();
   syncMaskButtons();
 }
 
@@ -432,19 +682,30 @@ function undoMask(){
   i2iState.maskDirty = true;
   i2iState.hasMask = checkMaskHasPixels();
   i2iState.editDirty = i2iState.hasMask;
+  bumpMaskRev();
   syncMaskButtons();
+  notifyDraftChange();
 }
 
-function clearMaskCanvas(){
+async function clearMaskCanvas(){
   const c = $('maskCanvas');
   if(!c.width || !c.height) return;
+  if(!i2iState.hasMask && !checkMaskHasPixels()) return;
+  const ok = await askConfirm({
+    title: t('studio.i2i.clearMaskTitle'),
+    message: t('studio.i2i.clearMaskMsg'),
+    okLabel: t('studio.clear'),
+  });
+  if(!ok) return;
   pushMaskUndo();
   c.getContext('2d').clearRect(0, 0, c.width, c.height);
   i2iState.maskId = null;
   i2iState.maskDirty = true;
   i2iState.hasMask = false;
   i2iState.editDirty = false;
+  bumpMaskRev();
   syncMaskButtons();
+  notifyDraftChange();
 }
 
 function checkMaskHasPixels(){
@@ -453,6 +714,172 @@ function checkMaskHasPixels(){
   const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
   for(let i = 3; i < d.length; i += 4) if(d[i] > 10) return true;
   return false;
+}
+
+// 現在の対象の下書き（マスク・Outpaint 枠）を LRU Map へ退避（件数・バイト数上限つき）
+function removeStageDraft(key){
+  const prev = stageDrafts.get(key);
+  if(!prev) return;
+  stageDraftsBytes -= prev.bytes || 0;
+  stageDrafts.delete(key);
+}
+
+function saveCurrentDraft(key){
+  if(!key) return;
+  const c = $('maskCanvas');
+  let maskDraft = null;
+  let bytes = 0;
+  if(i2iState.hasMask && c && c.width > 0 && c.height > 0){
+    const snap = cloneCanvas(c);
+    if(snap){
+      const undoSlice = maskUndoStack.slice(-MASK_DRAFT_UNDO_MAX);
+      bytes = c.width * c.height * 4 * (1 + undoSlice.length);
+      maskDraft = {
+        canvas: snap,
+        width: c.width,
+        height: c.height,
+        maskId: i2iState.maskId,
+        maskDirty: i2iState.maskDirty,
+        hasMask: true,
+        editDirty: i2iState.editDirty,
+        maskRev: i2iState.maskRev,
+        undoStack: undoSlice,
+      };
+    }
+  }
+  const opDraft = getOutpaintDraft();
+  removeStageDraft(key);
+  if(!maskDraft && !opDraft) return;
+  stageDrafts.set(key, {mask: maskDraft, outpaint: opDraft, bytes});
+  stageDraftsBytes += bytes;
+  while(stageDrafts.size > 1 && (stageDrafts.size > DRAFT_MAX || stageDraftsBytes > DRAFT_MAX_BYTES)){
+    const oldest = stageDrafts.keys().next().value;
+    removeStageDraft(oldest);
+  }
+}
+
+// 新しい対象の下書きがあれば復元、なければ初期化
+function restoreDraftForTarget(key, target){
+  const draft = key ? stageDrafts.get(key) : null;
+  if(draft){
+    // LRU 更新（末尾へ移動）
+    stageDrafts.delete(key);
+    stageDrafts.set(key, draft);
+  }
+  if(target && draft?.mask?.canvas){
+    const c = $('maskCanvas');
+    c.width = Math.max(1, draft.mask.width);
+    c.height = Math.max(1, draft.mask.height);
+    const ctx = c.getContext('2d');
+    ctx.clearRect(0, 0, c.width, c.height);
+    ctx.drawImage(draft.mask.canvas, 0, 0);
+    recolorMaskCanvas();
+    maskUndoStack = (draft.mask.undoStack || []).slice();
+    i2iState.maskId = draft.mask.maskId || null;
+    i2iState.maskDirty = !!draft.mask.maskDirty;
+    i2iState.hasMask = !!draft.mask.hasMask;
+    i2iState.editDirty = !!draft.mask.editDirty;
+    i2iState.maskRev = draft.mask.maskRev ?? ++maskRevSeq;
+    syncMaskButtons();
+  } else if(target && target.width > 0 && target.height > 0){
+    initMaskCanvas(target.width, target.height);
+  } else {
+    resetMaskState();
+    syncMaskButtons();
+  }
+  restoreOutpaintDraft(target ? (draft?.outpaint || null) : null);
+}
+
+// マスク用キャンバスから二値化 PNG Blob を生成（軽量保持・送信共通）
+async function canvasToMaskBlob(canvas){
+  if(!canvas || !canvas.width || !canvas.height) return null;
+  const out = document.createElement('canvas');
+  out.width = canvas.width; out.height = canvas.height;
+  const octx = out.getContext('2d');
+  const src = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+  const dst = octx.createImageData(canvas.width, canvas.height);
+  const sd = src.data, dd = dst.data;
+  let any = false;
+  for(let i = 0; i < sd.length; i += 4){
+    const v = sd[i + 3] > 10 ? 255 : 0;
+    if(v) any = true;
+    dd[i] = v; dd[i + 1] = v; dd[i + 2] = v; dd[i + 3] = 255;
+  }
+  if(!any) return null;
+  octx.putImageData(dst, 0, 0);
+  const blob = await new Promise(res => out.toBlob(res, 'image/png'));
+  if(!blob) return null;
+  return {blob, width: canvas.width, height: canvas.height};
+}
+
+// 現在のマスクを圧縮済み PNG Blob としてスナップショット取得（toBlob 待ち前の対象キーとリビジョンを記録）
+export async function snapshotCurrentMaskBlob(){
+  const c = $('maskCanvas');
+  if(!c || !c.width || !c.height || !checkMaskHasPixels()) return null;
+  const targetKey = i2iState.targetKey;
+  const maskRev = i2iState.maskRev;
+  const res = await canvasToMaskBlob(c);
+  if(!res) return null;
+  return {...res, targetKey, maskRev};
+}
+
+// Inpaint 送信成功時に直前マスク（PNG Blob）を記録（自動持ち越しはせず、ボタンで明示復元する）
+export function recordLastUsedMask(maskBlobObj, targetKey){
+  if(!maskBlobObj?.blob || !maskBlobObj.width || !maskBlobObj.height) return;
+  lastUsedMask = {blob: maskBlobObj.blob, width: maskBlobObj.width, height: maskBlobObj.height, targetKey: targetKey || null};
+  syncMaskButtons();
+}
+
+async function reuseLastMask(){
+  if(!lastUsedMask?.blob || !hasActiveTarget()) return;
+  const snapKey = i2iState.targetKey;
+  const srcMask = lastUsedMask;
+  const url = URL.createObjectURL(srcMask.blob);
+  try{
+    const im = await loadImg(url);
+    // 画像の読み込み待ちの間に別画像へ切り替わっていたら描画しない
+    if(i2iState.targetKey !== snapKey) return;
+    const c = $('maskCanvas');
+    const targetW = i2iState.width || $('inpImg').naturalWidth || srcMask.width;
+    const targetH = i2iState.height || $('inpImg').naturalHeight || srcMask.height;
+    if(!c.width || !c.height || (targetW > 0 && targetH > 0 && !i2iState.hasMask && (c.width !== targetW || c.height !== targetH))){
+      c.width = Math.max(1, targetW);
+      c.height = Math.max(1, targetH);
+    }
+    pushMaskUndo();
+    const tmp = document.createElement('canvas');
+    tmp.width = c.width; tmp.height = c.height;
+    const tctx = tmp.getContext('2d');
+    tctx.drawImage(im, 0, 0, c.width, c.height);
+    const sd = tctx.getImageData(0, 0, c.width, c.height).data;
+    const ctx = c.getContext('2d');
+    const dst = ctx.createImageData(c.width, c.height);
+    const dd = dst.data;
+    const [mr, mg, mb] = hexToRgb(maskColor);
+    for(let i = 0; i < sd.length; i += 4){
+      if(sd[i] > 127){
+        dd[i] = mr; dd[i + 1] = mg; dd[i + 2] = mb; dd[i + 3] = 255;
+      } else {
+        dd[i + 3] = 0;
+      }
+    }
+    ctx.putImageData(dst, 0, 0);
+    i2iState.maskId = null;
+    i2iState.maskDirty = true;
+    i2iState.hasMask = checkMaskHasPixels();
+    i2iState.editDirty = i2iState.hasMask;
+    bumpMaskRev();
+    if(maskHidden){
+      maskHidden = false;
+      syncMaskStyleUI();
+    }
+    syncMaskButtons();
+    notifyDraftChange();
+    const resized = srcMask.width !== c.width || srcMask.height !== c.height;
+    toast(resized ? t('studio.i2i.prevMaskRestoredResized') : t('studio.i2i.prevMaskRestored'), 1800);
+  }finally{
+    URL.revokeObjectURL(url);
+  }
 }
 
 function fitInpCanvasWrap(){
@@ -470,8 +897,121 @@ function fitInpCanvasWrap(){
 
 function targetDisplayName(tgt){
   if(!tgt) return '';
-  if(tgt.imported) return tgt.name || t('studio.i2i.externalImage');
+  if(tgt.imported){
+    const tag = tgt.importNo ? t('studio.i2i.importLabel', {n: tgt.importNo}) : t('studio.i2i.externalImage');
+    return tgt.name ? `${tag} · ${tgt.name}` : tag;
+  }
   return tgt.name || t('studio.i2i.historyImage');
+}
+
+function originDisplayName(origin){
+  if(!origin) return '';
+  if(origin.imported){
+    return origin.importNo ? t('studio.i2i.importLabel', {n: origin.importNo}) : (origin.name || t('studio.i2i.externalImage'));
+  }
+  return origin.name || origin.rel?.split('/').pop() || t('studio.i2i.historyImage');
+}
+
+function targetHasLoadablePrompt(target){
+  if(!target) return false;
+  if(target.imported) return !!target.pngMeta?.meta;
+  const p = appState.shown?.params;
+  return !!(p && (p.template || p.positive || p.negative_template || p.negative));
+}
+
+function loadPromptFromActiveTarget(){
+  const s = appState.shown;
+  if(!s) return;
+  if(s.imported && s.pngMeta?.meta){
+    const m = s.pngMeta.meta;
+    applyMeta(m.Template ? {...m, prompt: m.Template, negativePrompt: m['Negative Template'] ?? m.negativePrompt} : m, false);
+    return;
+  }
+  if(s.params && (s.params.template || s.params.positive || s.params.negative_template || s.params.negative)){
+    useParamsOf(s.params, true);
+  }
+}
+
+async function goBackToOriginal(histItem){
+  const h = histItem || currentHistoryItem();
+  if(!h) return;
+  const orig = h.origin || null;
+  if(orig){
+    const hit = appState.history.find(x => (orig.targetKey && itemTargetKey(x) === orig.targetKey) || (orig.url && x.url === orig.url));
+    if(hit){
+      showImage(hit.url, hit.params);
+      renderHistory();
+      return;
+    }
+    if(orig.imported){
+      // 履歴から流れた外部画像でもキャッシュが生きていれば（または再登録できれば）復元する
+      let url = orig.url, inputId = orig.inputId, w = orig.width || 0, hi = orig.height || 0;
+      let alive = false;
+      if(inputId){
+        try{ alive = (await fetch('/api/inputs/' + encodeURIComponent(inputId), {method: 'HEAD'})).ok; }catch{}
+      }
+      if(!alive && orig.importHash){
+        try{
+          const re = await reuploadImportedByHash(orig.importHash);
+          if(re){ url = re.url; inputId = re.id; w = re.width; hi = re.height; alive = true; }
+        }catch{}
+      }
+      if(!alive){
+        toast(t('studio.queue.externalInputExpired'), 4500);
+        return;
+      }
+      const restored = {
+        url, rel: null, temp: false, imported: true, inputId,
+        importHash: orig.importHash || null, importNo: orig.importNo || (++importSeq),
+        name: orig.name || '', width: w, height: hi, pngMeta: orig.pngMeta || null,
+        params: null, t: Date.now(),
+      };
+      appState.history.unshift(restored);
+      appState.history = appState.history.slice(0, HIST_MAX);
+      showImage(url, null, restored);
+      renderHistory();
+      return;
+    }
+    if(orig.rel){
+      showImage(orig.url, null, {rel: orig.rel, temp: !!orig.temp});
+      renderHistory();
+      return;
+    }
+  }
+  if(h.beforeUrl){
+    const hit = appState.history.find(x => x.url === h.beforeUrl);
+    if(hit){
+      showImage(hit.url, hit.params);
+      renderHistory();
+      return;
+    }
+    const rel = relFromUrl(h.beforeUrl);
+    if(rel){
+      showImage(h.beforeUrl, null, {rel, temp: isTempUrl(h.beforeUrl)});
+      renderHistory();
+      return;
+    }
+  }
+  toast(t('studio.i2i.originNotFound'), 2500);
+}
+
+function retryFromOrigin(origin){
+  if(!origin || !origin.mode) return;
+  const m = origin.mode;
+  // モード固有のフォーム項目は queue.js 側で collect(origin.mode, {includeXy: false}) により組み立てる
+  const i2iOverride = {
+    image_id: origin.inputId || null,
+    source_url: origin.url || null,
+    mask_id: m === 'inpaint' ? (origin.maskId || null) : null,
+  };
+  if(m === 'outpaint'){
+    i2iOverride.outpaint = {...(origin.outpaint || {})};
+  }
+  generate({
+    mode: m,
+    i2i: i2iOverride,
+    _retryOrigin: origin,
+  });
 }
 
 function emptyReasonText(reason){
@@ -492,7 +1032,22 @@ function syncTargetUI(target, reason){
   if(chip) chip.hidden = !showI2i;
   if(!showI2i) return;
 
+  const curHist = target ? currentHistoryItem() : null;
+  const origin = curHist?.origin || null;
   if($('i2iCloseImport')) $('i2iCloseImport').hidden = !(target && target.imported);
+  if($('i2iOriginBtn')){
+    if(origin){
+      const oname = originDisplayName(origin);
+      $('i2iOriginBtn').textContent = t('studio.i2i.originFrom', {name: oname});
+      $('i2iOriginBtn').title = t('studio.i2i.originJumpTip', {name: oname});
+      $('i2iOriginBtn').hidden = false;
+    } else {
+      $('i2iOriginBtn').hidden = true;
+    }
+  }
+  if($('i2iLoadPromptBtn')) $('i2iLoadPromptBtn').hidden = !targetHasLoadablePrompt(target);
+  if($('i2iRetryBtn')) $('i2iRetryBtn').hidden = !origin;
+
   if(target){
     const lbl = targetDisplayName(target);
     const dim = (target.width > 0 && target.height > 0) ? `${target.width}×${target.height}` : '';
@@ -561,8 +1116,11 @@ export function syncTargetDims(w, h){
 export function syncTargetFromStage(){
   const {target, reason} = getActiveTargetStatus();
   const nextKey = target?.key || null;
-  const changed = nextKey !== i2iState.targetKey;
+  const prevKey = i2iState.targetKey;
+  const changed = nextKey !== prevKey;
   if(changed){
+    // 切り替わる直前の編集（マスク・Outpaint 枠）を LRU 下書きへ退避
+    if(prevKey) saveCurrentDraft(prevKey);
     clearProgressErr();
     i2iState.targetKey = nextKey;
     i2iState.imageId = target?.inputId || null;
@@ -571,29 +1129,20 @@ export function syncTargetFromStage(){
     i2iState.rel = target?.rel || null;
     i2iState.temp = !!target?.temp;
     i2iState.imported = !!target?.imported;
+    i2iState.importHash = target?.importHash || null;
+    i2iState.importNo = target?.importNo || null;
     i2iState.name = target?.name || '';
     i2iState.width = target?.width || 0;
     i2iState.height = target?.height || 0;
     if(target){
       if($('inpImg').getAttribute('src') !== target.url) $('inpImg').src = target.url;
-      if(target.width > 0 && target.height > 0) initMaskCanvas(target.width, target.height);
-      else {
-        maskUndoStack = [];
-        i2iState.maskId = null;
-        i2iState.maskDirty = true;
-        i2iState.hasMask = false;
-        i2iState.editDirty = false;
-      }
+      restoreDraftForTarget(nextKey, target);
       resetInpZoom();
     } else {
       $('inpImg').removeAttribute('src');
-      maskUndoStack = [];
-      i2iState.maskId = null;
-      i2iState.maskDirty = true;
-      i2iState.hasMask = false;
-      i2iState.editDirty = false;
+      restoreDraftForTarget(null, null);
     }
-    onOutpaintImageChange();
+    notifyDraftChange();
   } else if(target){
     // 同じ画像でも遅延登録後の imageId や読込後のサイズを同期
     if(target.inputId && !i2iState.imageId) i2iState.imageId = target.inputId;
@@ -609,37 +1158,105 @@ export function syncTargetFromStage(){
 
 function closeImportedImage(){
   if(!appState.shown?.imported) return;
-  if(appState.history.length){
-    const h = appState.history[0];
-    showImage(h.url, h.params);
-    renderHistory();
-  } else {
-    appState.shown = null;
-    $('view').hidden = true;
-    $('view').removeAttribute('src');
-    $('stageEmpty').hidden = false;
-    syncStageTempUI();
-    syncTargetFromStage();
-  }
+  removeFromStageHistory(appState.shown.src);
 }
 
 export async function uploadInputFile(file){
   if(!file) return;
+  const reqSeq = ++uploadRequestSeq;
   try{
     const buf = await file.arrayBuffer();
-    const r = await fetch('/api/inputs', {method:'POST', headers:{'Content-Type': file.type || 'application/octet-stream'}, body: buf});
-    const j = await r.json().catch(() => ({}));
-    if(!r.ok) throw new Error(j.detail || r.statusText);
-    // 外部画像は読み込んだその場で登録し、中央ステージに表示してそのまま対象にする
-    showImage(j.url, null, {
-      imported: true,
-      inputId: j.id,
-      width: j.width,
-      height: j.height,
-      name: file.name || '',
-    });
-    renderHistory();
-    toast(t('studio.i2i.inputImageSet', {width: j.width, height: j.height}), 1800);
+    const hash = await hashArrayBuffer(buf);
+    const mime = file.type || 'application/octet-stream';
+    rememberImportedBytes(hash, buf, mime);
+
+    // 同一ハッシュの登録が進行中なら 1 本にまとめる（連打・連続貼付の二重登録防止）
+    if(inflightImports.has(hash)){
+      const res = await inflightImports.get(hash);
+      if(res?.item && reqSeq === uploadRequestSeq){
+        showImage(res.item.url, null, res.item);
+        renderHistory();
+        toast(t('studio.i2i.importDuplicateSelected'), 1800);
+      }
+      return;
+    }
+
+    const task = (async () => {
+      // 同一ハッシュの外部画像がすでに履歴にあれば重複追加せず既存アイテムを使う
+      const dupIdx = appState.history.findIndex(h => h.imported && h.importHash === hash);
+      if(dupIdx >= 0){
+        const existing = appState.history[dupIdx];
+        let alive = false;
+        if(existing.inputId){
+          try{ alive = (await fetch('/api/inputs/' + encodeURIComponent(existing.inputId), {method: 'HEAD'})).ok; }catch{}
+        }
+        if(!alive){
+          const r = await fetch('/api/inputs', {method:'POST', headers:{'Content-Type': mime}, body: buf});
+          const j = await r.json().catch(() => ({}));
+          if(!r.ok) throw new Error(j.detail || r.statusText);
+          existing.inputId = j.id;
+          existing.url = j.url;
+          existing.width = j.width;
+          existing.height = j.height;
+        }
+        existing.expired = false;
+        if(!existing.pngMeta) existing.pngMeta = await parseImageMeta(buf);
+        const curIdx = appState.history.indexOf(existing);
+        if(curIdx > 0){
+          appState.history.splice(curIdx, 1);
+          appState.history.unshift(existing);
+        }
+        return {item: existing, duplicated: true};
+      }
+
+      const r = await fetch('/api/inputs', {method:'POST', headers:{'Content-Type': mime}, body: buf});
+      const j = await r.json().catch(() => ({}));
+      if(!r.ok) throw new Error(j.detail || r.statusText);
+      const pngMeta = await parseImageMeta(buf);
+      const importNo = ++importSeq;
+      const item = {
+        url: j.url,
+        rel: null,
+        temp: false,
+        imported: true,
+        inputId: j.id,
+        importHash: hash,
+        importNo,
+        width: j.width,
+        height: j.height,
+        name: file.name || '',
+        pngMeta,
+        params: null,
+        t: Date.now(),
+        expired: false,
+      };
+      // 外部画像を履歴の先頭へ「読込」アイテムとして追加
+      appState.history.unshift(item);
+      appState.history = appState.history.slice(0, HIST_MAX);
+      return {item, duplicated: false};
+    })();
+
+    inflightImports.set(hash, task);
+    let res;
+    try{
+      res = await task;
+    }finally{
+      inflightImports.delete(hash);
+    }
+
+    // 別の画像が後から貼られていた場合、履歴には追加しつつステージ表示は最新リクエストを優先する
+    if(reqSeq === uploadRequestSeq){
+      showImage(res.item.url, null, res.item);
+      renderHistory();
+      toast(
+        res.duplicated
+          ? t('studio.i2i.importDuplicateSelected')
+          : t('studio.i2i.inputImageSet', {width: res.item.width, height: res.item.height}),
+        1800,
+      );
+    } else {
+      renderHistory();
+    }
   }catch(e){ toast(t('studio.i2i.couldnTLoadInputImage') + e.message, 5000); }
 }
 
@@ -656,6 +1273,14 @@ async function registerGalleryAsInput(rel, temp){
 
 function openItemInMode(item, targetMode, switchToStudio, toastKey){
   if(!item) return;
+  if(item.imported){
+    if(switchToStudio) setMode('gen');
+    showImage(item.url, null, item);
+    setGenMode(targetMode);
+    renderHistory();
+    toast(t(toastKey), 1800);
+    return;
+  }
   const rel = item.rel || relFromUrl(item.url);
   if(!rel){ toast(t('studio.i2i.imageCanTSent'), 2500); return; }
   const temp = !!item.temp || isTempUrl(item.url);
@@ -682,39 +1307,55 @@ export function sendItemToUpscale(item, switchToStudio){
   openItemInMode(item, 'upscale', switchToStudio, 'studio.i2i.setAsUpscaleTarget');
 }
 
-export async function ensureUploadedMask(forceUpload = false){
-  const snapKey = i2iState.targetKey;
-  if(!forceUpload && !i2iState.maskDirty && i2iState.maskId && i2iState.hasMask) return i2iState.maskId;
+// 圧縮済みマスク PNG Blob を InputStore へ送信し mask_id を返す
+export async function uploadMaskBlob(maskBlobObj){
+  const blob = maskBlobObj?.blob || maskBlobObj;
+  if(!blob) return null;
+  const r = await fetch('/api/inputs?as_mask=true', {method:'POST', headers:{'Content-Type':'image/png'}, body: blob});
+  const j = await r.json().catch(() => ({}));
+  if(!r.ok) throw new Error(j.detail || t('studio.i2i.couldnTSendMask'));
+  return j.id;
+}
+
+// 送信完了・404 再送完了時に、対象とリビジョンが一致するときだけ maskId 状態を同期する
+export function syncUploadedMaskId(targetKey, maskId, expectedRev = null){
+  if(!targetKey || !maskId) return;
+  if(i2iState.targetKey === targetKey){
+    if(expectedRev == null || i2iState.maskRev === expectedRev){
+      i2iState.maskId = maskId;
+      i2iState.maskDirty = false;
+      i2iState.hasMask = true;
+    }
+    return;
+  }
+  const d = stageDrafts.get(targetKey);
+  if(d?.mask && (expectedRev == null || d.mask.maskRev === expectedRev)){
+    d.mask.maskId = maskId;
+    d.mask.maskDirty = false;
+  }
+}
+
+export async function ensureUploadedMask(forceUpload = false, prebuiltBlob = null, expectedKey = null){
+  const snapKey = expectedKey ?? prebuiltBlob?.targetKey ?? i2iState.targetKey;
+  const snapRev = prebuiltBlob?.maskRev ?? i2iState.maskRev;
+  if(!forceUpload && i2iState.targetKey === snapKey && i2iState.maskRev === snapRev && !i2iState.maskDirty && i2iState.maskId && i2iState.hasMask){
+    return i2iState.maskId;
+  }
   const c = $('maskCanvas');
-  if(!c.width || !c.height || !checkMaskHasPixels()){
-    if(i2iState.targetKey === snapKey){
+  if(!prebuiltBlob && (!c.width || !c.height || !checkMaskHasPixels())){
+    if(i2iState.targetKey === snapKey && i2iState.maskRev === snapRev){
       i2iState.hasMask = false;
       i2iState.maskId = null;
     }
     return null;
   }
-  const out = document.createElement('canvas');
-  out.width = c.width; out.height = c.height;
-  const octx = out.getContext('2d');
-  const src = c.getContext('2d').getImageData(0, 0, c.width, c.height);
-  const dst = octx.createImageData(c.width, c.height);
-  const sd = src.data, dd = dst.data;
-  for(let i = 0; i < sd.length; i += 4){
-    const v = sd[i + 3] > 10 ? 255 : 0;
-    dd[i] = v; dd[i + 1] = v; dd[i + 2] = v; dd[i + 3] = 255;
-  }
-  octx.putImageData(dst, 0, 0);
-  const blob = await new Promise(res => out.toBlob(res, 'image/png'));
-  const r = await fetch('/api/inputs?as_mask=true', {method:'POST', headers:{'Content-Type':'image/png'}, body: blob});
-  const j = await r.json().catch(() => ({}));
-  if(!r.ok) throw new Error(j.detail || t('studio.i2i.couldnTSendMask'));
-  // 送信待ちの間に別画像へ切り替わっていたら、新しい対象のマスク状態を上書きしない
-  if(i2iState.targetKey === snapKey){
-    i2iState.maskId = j.id;
-    i2iState.maskDirty = false;
-    i2iState.hasMask = true;
-  }
-  return j.id;
+  const maskBlob = prebuiltBlob || await canvasToMaskBlob(c);
+  if(!maskBlob) return null;
+  const maskId = await uploadMaskBlob(maskBlob);
+  if(!maskId) return null;
+  // 送信待ちの間に別画像へ切り替わった・塗り足された場合は上書きしない
+  syncUploadedMaskId(snapKey, maskId, snapRev);
+  return maskId;
 }
 
 // ズーム・パン & マスクキャンバス描画バインド
@@ -961,12 +1602,19 @@ export function syncBeforeAfterUI(){
   const hasDrawableLayer = effLayers.some(l => !!l.url);
   const hasMissLayer = effLayers.some(l => !l.url && l.detected === 0);
   const hasMask = !!(h && (h.maskUrl || hasDrawableLayer) && !blocked);
+  const hasBackSource = !!(h && !blocked && (h.origin || (h.beforeUrl && (appState.history.some(x => x.url === h.beforeUrl) || relFromUrl(h.beforeUrl)))));
+  // I2I モード中で origin がある場合は #i2iStageBar の派生元チップで戻れるため、比較バーとの二重表示を避ける
+  const canBackOrig = !!(hasBackSource && (!isI2iFamilyMode() || !h?.origin));
+  const canRetryInBa = !!(h && h.origin && !blocked && !isI2iFamilyMode());
 
-  $('baBar').hidden = !(hasBefore || hasMask || hasMissLayer);
+  $('baBar').hidden = !(hasBefore || hasMask || hasMissLayer || canBackOrig || canRetryInBa);
   $('baSeg').hidden = !hasBefore;
   $('baMaskToggle').hidden = !hasMask;
   $('baMaskToggle').classList.toggle('on', baShowMask && hasMask);
   renderBaLegend(effLayers, baShowMask && hasMask);
+  if($('baActSep')) $('baActSep').hidden = !((hasBefore || hasMask || hasMissLayer) && (canBackOrig || canRetryInBa));
+  if($('baBackOrig')) $('baBackOrig').hidden = !canBackOrig;
+  if($('baRetryOrig')) $('baRetryOrig').hidden = !canRetryInBa;
 
   if(!hasBefore){
     if(baMode !== 'after') baMode = 'after';
@@ -1095,6 +1743,7 @@ export function initI2iCanvas() {
       ctx.fill();
       ctx.restore();
       i2iState.maskDirty = true;
+      bumpMaskRev();
       if(!maskDrawErase){
         i2iState.hasMask = true;
         i2iState.editDirty = true;
@@ -1141,6 +1790,7 @@ export function initI2iCanvas() {
       }
       updateBrushCursor(e);
       syncMaskButtons();
+      notifyDraftChange();
     };
     c.addEventListener('pointerup', endDraw);
     c.addEventListener('pointercancel', endDraw);
@@ -1154,6 +1804,7 @@ export function initI2iCanvas() {
   $('inpBrushSize').oninput = e => { inpBrushSize = +e.target.value || 44; $('inpBrushVal').textContent = inpBrushSize; updateBrushCursor(null); };
   $('inpUndo').onclick = undoMask;
   $('inpClear').onclick = clearMaskCanvas;
+  $('inpReuseMask').onclick = reuseLastMask;
   for(const b of $('maskSwatches').querySelectorAll('button')){
     b.onclick = () => {
       maskColor = b.dataset.col;
@@ -1206,7 +1857,7 @@ export function initI2iCanvas() {
     try{
       const callPreview = async forceRefresh => {
         const info = await ensureActiveInputId(targetSnap, {forceRefresh});
-        if(!info?.id) throw new Error(t('studio.queue.chooseInputImage'));
+        if(!info?.id) throw new Error(targetSnap.imported ? t('studio.queue.externalInputExpired') : t('studio.queue.chooseInputImage'));
         const r = await fetch('/api/adetailer/preview-mask', {
           method: 'POST',
           headers: {'Content-Type': 'application/json'},
@@ -1221,8 +1872,8 @@ export function initI2iCanvas() {
             sam_mask_threshold: autoMaskOpt.samThreshold,
           }),
         });
-        if(r.status === 404 && info.cached && !forceRefresh){
-          invalidateInputCache(targetSnap.key);
+        if(r.status === 404 && !forceRefresh && (info.cached || (targetSnap.imported && targetSnap.importHash))){
+          if(!targetSnap.imported) invalidateInputCache(targetSnap.key);
           return callPreview(true);
         }
         const j = await r.json().catch(() => ({}));
@@ -1262,7 +1913,9 @@ export function initI2iCanvas() {
       i2iState.maskDirty = true;
       i2iState.hasMask = checkMaskHasPixels();
       i2iState.editDirty = i2iState.hasMask;
+      bumpMaskRev();
       if(maskHidden){ maskHidden = false; syncMaskStyleUI(); }
+      notifyDraftChange();
       const samNote = j.sam_used ? t('studio.i2i.samRefined') : '';
       const msg = autoMaskOpt.mode === 'add'
         ? t('studio.i2i.detectedAddedMask', {count: j.count, samNote})
@@ -1481,6 +2134,11 @@ export function initI2iCanvas() {
   const openFilePicker = () => $('i2iFile').click();
   $('i2iOpenFile').onclick = openFilePicker;
   $('i2iCloseImport').onclick = closeImportedImage;
+  $('i2iOriginBtn').onclick = () => goBackToOriginal();
+  $('i2iLoadPromptBtn').onclick = loadPromptFromActiveTarget;
+  $('i2iRetryBtn').onclick = () => { const h = currentHistoryItem(); if(h?.origin) retryFromOrigin(h.origin); };
+  $('baBackOrig').onclick = () => goBackToOriginal();
+  $('baRetryOrig').onclick = () => { const h = currentHistoryItem(); if(h?.origin) retryFromOrigin(h.origin); };
   $('inpEmptyNote').onclick = openFilePicker;
   $('opEmptyNote').onclick = openFilePicker;
   $('stageEmpty').onclick = () => { if(isI2iFamilyMode()) openFilePicker(); };
@@ -1518,6 +2176,14 @@ export function initI2iCanvas() {
     const nw = $('inpImg').naturalWidth, nh = $('inpImg').naturalHeight;
     if(nw > 0 && nh > 0) syncTargetDims(nw, nh);
     fitInpCanvasWrap();
+  });
+  $('inpImg').addEventListener('error', () => {
+    const curSrc = $('inpImg').getAttribute('src') || '';
+    if(!curSrc || !appState.shown?.imported || appState.shown.src !== curSrc) return;
+    const h = appState.history.find(x => x.url === curSrc) || appState.shown;
+    if(h._inpRecoverTried) return;
+    h._inpRecoverTried = true;
+    recoverExpiredImport(h).then(ok => { if(ok) h._inpRecoverTried = false; });
   });
   if(typeof ResizeObserver !== 'undefined'){
     const ro = new ResizeObserver(() => { syncViewMaskRect(); fitInpCanvasWrap(); });

@@ -1,7 +1,7 @@
 """入力画像・マスク（I2I / Inpaint）と After Detailer（検出モデル一覧・自動マスク下書き）"""
 import base64
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
@@ -66,6 +66,14 @@ async def input_from_gallery(req: InputFromGalleryReq):
         raise HTTPException(400, tr("server.ad.couldNotReadImage", e=e))
     input_store.cleanup(keep_ids=hub.active_input_ids() | {info["id"]})
     return info
+
+
+@router.head("/api/inputs/{input_id}")
+async def head_input(input_id: str):
+    p = input_store.get_path(input_id)
+    if not p:
+        raise HTTPException(404, tr("server.ad.inputImageNotFound"))
+    return Response(status_code=200, headers={"Cache-Control": "no-cache"})
 
 
 @router.get("/api/inputs/{input_id}")

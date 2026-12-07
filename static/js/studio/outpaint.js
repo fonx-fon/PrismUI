@@ -39,8 +39,34 @@ function saveOpts(){ store.set('outpaint', {denoise: op.denoise, overlap: op.ove
 export const isOutpaintActive = () => genMode === 'outpaint';
 // 枠を編集している間（生成結果の比較表示やズームを出さない）
 export const isOutpaintEditing = () => isOutpaintActive() && op.view === 'edit';
-export const hasUnsentOutpaintEdit = () => isOutpaintEditing() && op.editDirty && SIDES.some(k => op.pads[k] > 0);
+export const hasOutpaintPads = () => SIDES.some(k => op.pads[k] > 0);
+export const hasUnsentOutpaintEdit = () => isOutpaintEditing() && op.editDirty && hasOutpaintPads();
 export function clearOutpaintEditDirty(){ op.editDirty = false; }
+
+function notifyOutpaintDraftChange(){
+  window.dispatchEvent(new Event('i2idraftchange'));
+}
+
+export function getOutpaintDraft(){
+  if(!hasOutpaintPads()) return null;
+  return {pads: {...op.pads}, editDirty: !!op.editDirty};
+}
+
+export function restoreOutpaintDraft(draft){
+  endDrag();
+  if(draft?.pads){
+    for(const side of SIDES){
+      const raw = +draft.pads[side] || 0;
+      op.pads[side] = Math.max(0, Math.min(MAX_PAD, Math.round(raw / STEP) * STEP));
+    }
+    const info = i2iImageInfo();
+    if(info.width > 0 && info.height > 0) fitAll();
+    op.editDirty = !!draft.editDirty && hasOutpaintPads();
+  } else {
+    for(const side of SIDES) op.pads[side] = 0;
+    op.editDirty = false;
+  }
+}
 
 export function collectOutpaint(){
   return {
@@ -184,13 +210,6 @@ export function onOutpaintResultShown(){
   if(isOutpaintActive() && op.view === 'edit') setOutpaintView('result');
 }
 
-// 入力画像が替わったら広げる幅を 0 に戻す（前の画像で広げた分を、新しい画像に持ち越さない）
-export function onOutpaintImageChange(){
-  endDrag();
-  for(const side of SIDES) op.pads[side] = 0;
-  op.editDirty = false;
-}
-
 // Outpaint に切り替えたときは枠の編集から始める（setGenMode から呼ぶ。表示の更新は呼び出し側で行う）
 export function resetOutpaintView(){
   endDrag();
@@ -292,8 +311,9 @@ function moveDrag(e){
   const delta = {left: -dx, right: dx, top: -dy, bottom: dy}[d.side];
   const step = e.shiftKey ? STEP : SNAP;
   setPad(d.side, Math.round((d.startPad + delta) / step) * step);
-  op.editDirty = SIDES.some(k => op.pads[k] > 0);
+  op.editDirty = hasOutpaintPads();
   renderOutpaint();
+  notifyOutpaintDraftChange();
 }
 function endDrag(){
   if(!op.drag) return;
@@ -339,8 +359,8 @@ export function initOutpaint(){
   for(const side of SIDES){
     const inp = $(INPUT_ID[side]);
     // 入力中も反映する（フォーカスしたまま Ctrl+Enter で生成しても、打った値で送られるように）。欄の表示を整えるのは確定したとき
-    inp.addEventListener('input', () => { setPad(side, +inp.value || 0); op.editDirty = SIDES.some(k => op.pads[k] > 0); renderOutpaint(); });
-    inp.addEventListener('change', () => { setPad(side, +inp.value || 0); inp.value = op.pads[side]; op.editDirty = SIDES.some(k => op.pads[k] > 0); renderOutpaint(); });
+    inp.addEventListener('input', () => { setPad(side, +inp.value || 0); op.editDirty = hasOutpaintPads(); renderOutpaint(); notifyOutpaintDraftChange(); });
+    inp.addEventListener('change', () => { setPad(side, +inp.value || 0); inp.value = op.pads[side]; op.editDirty = hasOutpaintPads(); renderOutpaint(); notifyOutpaintDraftChange(); });
   }
   for(const b of $('opQuick').querySelectorAll('button')){
     b.onclick = () => {
@@ -348,8 +368,9 @@ export function initOutpaint(){
       if(k === 'reset') for(const side of SIDES) op.pads[side] = 0;
       else if(k === 'lr'){ op.pads.left += QUICK; op.pads.right += QUICK; fitAll(); }
       else setPad(k, op.pads[k] + QUICK);
-      op.editDirty = SIDES.some(k => op.pads[k] > 0);
+      op.editDirty = hasOutpaintPads();
       if(op.view !== 'edit') setOutpaintView('edit'); else renderOutpaint();
+      notifyOutpaintDraftChange();
     };
   }
   const den = $('opDenoise'), denNum = $('opDenoiseNum');

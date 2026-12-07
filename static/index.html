@@ -83,9 +83,13 @@
         <span class="isb-name" id="i2iStageName"></span>
         <span class="isb-dim num" id="i2iStageDim" hidden></span>
       </div>
+      <!-- 狭いときはこのグループごと 2 段目へ折り返す（ボタン同士が重なって押し間違えないように） -->
       <div class="isb-acts">
+        <button type="button" class="isb-chip isb-origin" id="i2iOriginBtn" hidden></button>
+        <button type="button" class="isb-chip isb-prompt" id="i2iLoadPromptBtn" hidden data-i18n="studio.i2i.loadPrompt" data-i18n-title="studio.i2i.loadPromptTip" title="この画像のプロンプトを入力欄へ反映する">プロンプト読込</button>
+        <button type="button" class="ib-btn retry" id="i2iRetryBtn" hidden data-i18n="studio.i2i.retrySameInput" data-i18n-title="studio.i2i.retrySameInputTip" title="元画像（と当時のマスク／枠）を使って現在の設定で再実行する">↻ 同じ入力でやり直す</button>
         <button type="button" class="ib-btn" id="i2iOpenFile" data-i18n="studio.i2i.openFile">ファイルを開く</button>
-        <button type="button" class="ib-btn" id="i2iCloseImport" hidden data-i18n="studio.i2i.closeExternal">閉じる</button>
+        <button type="button" class="ib-btn" id="i2iCloseImport" hidden data-i18n="studio.i2i.closeExternal" data-i18n-title="studio.i2i.closeExternalTip" title="この外部画像を履歴から外す">閉じる</button>
       </div>
       <input id="i2iFile" type="file" accept="image/png,image/jpeg,image/webp" hidden>
     </div>
@@ -117,6 +121,7 @@
       </button>
       <button type="button" class="ib-btn" id="inpUndo" disabled title="1手戻す (Ctrl+Z)" data-i18n-title="studio.undoCtrlZ" data-i18n="studio.undo">戻す</button>
       <button type="button" class="ib-btn" id="inpClear" title="マスクを全消去" data-i18n-title="studio.clearEntireMask" data-i18n="studio.clear">消去</button>
+      <button type="button" class="ib-btn" id="inpReuseMask" hidden title="直前に使用したマスクを現在の画像へ復元する" data-i18n-title="studio.i2i.reusePrevMaskTip" data-i18n="studio.i2i.reusePrevMask">前のマスクを再利用</button>
       <button type="button" class="ib-btn" id="inpAutoMask" data-popbtn="1" data-i18n="studio.autoMask">自動マスク ▾</button>
       <span class="ib-sep" id="inpZoomSep"></span>
       <div class="inp-zoom-grp" id="inpZoomGrp" title="ホイール: ズーム / 0: リセット" data-i18n-title="studio.wheelZoom0Reset">
@@ -141,6 +146,9 @@
       </div>
       <button type="button" class="ba-mask-btn" id="baMaskToggle" hidden data-i18n="studio.maskOverlay">マスク重ね</button>
       <div class="ba-legend" id="baLegend" hidden></div>
+      <span class="ba-sep" id="baActSep" hidden></span>
+      <button type="button" class="ba-act-btn" id="baBackOrig" hidden data-i18n="studio.i2i.backToOriginal" data-i18n-title="studio.i2i.backToOriginalTip" title="元画像をステージに戻して再編集する">元画像に戻す</button>
+      <button type="button" class="ba-act-btn retry" id="baRetryOrig" hidden data-i18n="studio.i2i.retrySameInput" data-i18n-title="studio.i2i.retrySameInputTip" title="元画像（と当時のマスク／枠）を使って現在の設定で再実行する">↻ 同じ入力でやり直す</button>
     </div>
     <div class="stage" id="stage">
       <div class="bar" id="bar"></div>
