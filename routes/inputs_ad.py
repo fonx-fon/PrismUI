@@ -8,8 +8,8 @@ from pydantic import BaseModel
 
 import detector
 from services import hub, input_store
-from settings import CFG, adetailer_dirs, output_root, sam_dirs, temp_root
-from util import safe_join
+from settings import CFG, TEMP_THUMB_DIR, adetailer_dirs, output_root, sam_dirs, temp_root
+from util import safe_join, serve_thumb
 from i18n import tr
 
 router = APIRouter()
@@ -74,6 +74,15 @@ async def head_input(input_id: str):
     if not p:
         raise HTTPException(404, tr("server.ad.inputImageNotFound"))
     return Response(status_code=200, headers={"Cache-Control": "no-cache"})
+
+
+@router.get("/api/inputs/{input_id}/thumb")
+async def get_input_thumb(input_id: str):
+    """入力キャッシュ画像の縮小版（キュー一覧等の軽量表示用）"""
+    p = input_store.get_path(input_id)
+    if not p:
+        raise HTTPException(404, tr("server.ad.inputImageNotFound"))
+    return await serve_thumb(p, f"inp/{input_id}", TEMP_THUMB_DIR, cache_control="no-cache")
 
 
 @router.get("/api/inputs/{input_id}")

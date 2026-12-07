@@ -217,6 +217,15 @@ function renderQueue(){
       body.append(w);
     }
     body.append(meta);
+    if(j.input_thumb){
+      const im = document.createElement('img');
+      im.className = 'q-thumb';
+      im.src = j.input_thumb;
+      im.loading = 'lazy';
+      im.alt = '';
+      im.onerror = () => im.remove();
+      li.append(im);
+    }
     li.append(body, x); ol.append(li);
   }
 }

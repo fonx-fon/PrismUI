@@ -1409,7 +1409,18 @@
       "draftOutpaintTip": "Has Outpaint frame draft",
       "draftMaskShort": "M",
       "draftOutpaintShort": "OP",
-      "originNotFound": "Original image was not found"
+      "originNotFound": "Original image was not found",
+      "outputSizeSame": "Base size {w}×{h} (same as input)",
+      "outputSizeDiff": "Base size {w}×{h} ({ratio} of input)"
+    },
+    "galleryPicker": {
+      "openBtn": "From gallery",
+      "title": "Pick from gallery",
+      "allDates": "All dates",
+      "allModels": "All models",
+      "count": "{n} images",
+      "hint": "Select an image (double-click to pick)",
+      "useImage": "Use this image"
     },
     "increaseBatchCount": "Increase batch count",
     "increaseBatchSize": "Increase batch size",

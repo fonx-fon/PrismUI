@@ -5,7 +5,7 @@ import { syncPromptHl } from '../prompt/highlight.js';
 import { collectAd } from './adetailer.js';
 import { collectHires, syncHiresSizePreview } from './hires.js';
 import { collectSpectrum } from './spectrum.js';
-import { collectI2I, effectiveGenMode, genMode } from './i2i-canvas.js';
+import { collectI2I, effectiveGenMode, genMode, syncI2iSizePreview } from './i2i-canvas.js';
 import { collectOutpaint } from './outpaint.js';
 import { renderChips } from './models.js';
 import { collectXy, isXyActive, syncXySummaryUI } from './xyplot.js';
@@ -71,6 +71,7 @@ export function updCanvasUI(){
     b.classList.toggle('on', +b.dataset.w === w && +b.dataset.h === h);
   }
   syncHiresSizePreview();
+  syncI2iSizePreview();
   if(isXyActive()){
     syncXySummaryUI();
   } else {

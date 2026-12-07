@@ -311,10 +311,25 @@ class Hub:
         return [j for j in self.jobs.values() if j.get("backend") == backend_id and not j.get("managed")]
 
     # ---------- 画面への配信 ----------
+    @staticmethod
+    def _input_thumb(meta: dict | None) -> str | None:
+        if not meta:
+            return None
+        src = str(meta.get("source_url") or "")
+        if src.startswith("/api/out/"):
+            return "/api/othumb/" + src[len("/api/out/"):]
+        if src.startswith("/api/temp/"):
+            return "/api/tthumb/" + src[len("/api/temp/"):]
+        if src.startswith("/api/inputs/"):
+            return src if src.endswith("/thumb") else src.rstrip("/") + "/thumb"
+        img_id = meta.get("image_id")
+        return f"/api/inputs/{img_id}/thumb" if img_id else None
+
     def summary(self):
         out = []
         for j in sorted(self.jobs.values(), key=lambda x: (x.get("created", 0), x.get("number", 0))):
             p = j["params"]
+            meta = j.get("meta") or {}
             out.append({
                 "id": j["id"],
                 "backend": j.get("backend", "comfy"),
@@ -328,7 +343,8 @@ class Hub:
                 "height": p.get("height"),
                 "seed": p.get("seed"),
                 "batch_size": p.get("batch_size"),
-                "save_mode": (j.get("meta") or {}).get("save_mode") or "save",
+                "save_mode": meta.get("save_mode") or "save",
+                "input_thumb": self._input_thumb(meta),
                 "elapsed": _elapsed(j),
                 "params": p,
             })
@@ -473,6 +489,7 @@ class Hub:
             "model_bytes": int(model_bytes or 0),
             "save_mode": smode,
             "image_id": i2i.get("image_id"),
+            "source_url": i2i.get("source_url") or "",
             "mask_id": i2i.get("mask_id"),
         }
         self.jobs[job_id] = {

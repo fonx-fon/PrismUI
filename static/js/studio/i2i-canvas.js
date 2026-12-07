@@ -5,6 +5,7 @@ import { appState } from '../core/state.js';
 import { adState, loadAdModels } from './adetailer.js';
 import { compareZoomActive, initCompareZoom, resetCompareZoom, syncCompareZoom } from './compare-zoom.js';
 import { applyMeta } from './detail.js';
+import { openGalleryPicker } from './gallery-picker.js';
 import { hiresState, registerHiresHooks, syncHiresSizePreview } from './hires.js';
 import { setSubPane } from './models.js';
 import { clearOutpaintEditDirty, getOutpaintDraft, hasOutpaintPads, hasUnsentOutpaintEdit, isOutpaintEditing, resetOutpaintView, restoreOutpaintDraft, syncOutpaintUI } from './outpaint.js';
@@ -1091,6 +1092,48 @@ function syncTargetUI(target, reason){
   }
 }
 
+function round8Floor(v, min = 64, max = 4096){
+  const n = Math.max(min, Math.min(max, Math.round(v)));
+  return Math.max(min, Math.floor(n / 8) * 8);
+}
+
+function fmtSizeScale(r){
+  const n = Math.round(r * 100) / 100;
+  if(Math.abs(n - Math.round(n * 10) / 10) < 0.005) return n.toFixed(1);
+  return n.toFixed(2);
+}
+
+// img2img / Inpaint の出力サイズをサーバー（cropstitch.compute_target_size）と同じ計算で事前表示する
+export function syncI2iSizePreview(){
+  const pv = $('i2iSizePreview');
+  if(!pv) return;
+  const sw = i2iState.width, sh = i2iState.height;
+  if(genMode !== 'img2img' || !(sw > 0 && sh > 0)){
+    pv.hidden = true;
+    return;
+  }
+  let tw, th;
+  if(i2iState.sizeMode === 'scale'){
+    const sc = Math.max(0.25, Math.min(4.0, parseFloat(i2iState.scale) || 1.0));
+    tw = round8Floor(sw * sc);
+    th = round8Floor(sh * sc);
+  } else if(i2iState.sizeMode === 'custom'){
+    tw = round8Floor(parseInt($('w')?.value, 10) || sw);
+    th = round8Floor(parseInt($('h')?.value, 10) || sh);
+  } else {
+    tw = round8Floor(sw);
+    th = round8Floor(sh);
+  }
+  const same = tw === sw && th === sh;
+  const rx = tw / sw, ry = th / sh;
+  const ratio = Math.abs(rx - ry) < 0.02 ? `×${fmtSizeScale(rx)}` : `×${fmtSizeScale(rx)} / ×${fmtSizeScale(ry)}`;
+  pv.textContent = same
+    ? t('studio.i2i.outputSizeSame', {w: tw, h: th})
+    : t('studio.i2i.outputSizeDiff', {w: tw, h: th, ratio});
+  pv.classList.toggle('changed', !same);
+  pv.hidden = false;
+}
+
 export function syncTargetDims(w, h){
   if(!(w > 0 && h > 0) || !i2iState.targetKey) return;
   const changed = i2iState.width !== w || i2iState.height !== h;
@@ -1106,6 +1149,7 @@ export function syncTargetDims(w, h){
   }
   if(changed){
     syncHiresSizePreview();
+    syncI2iSizePreview();
     const {target, reason} = getActiveTargetStatus();
     syncTargetUI(target, reason);
     syncOutpaintUI();
@@ -1152,6 +1196,7 @@ export function syncTargetFromStage(){
     }
   }
   syncHiresSizePreview();
+  syncI2iSizePreview();
   syncTargetUI(target, reason);
   syncInpaintStageUI();
 }
@@ -2132,6 +2177,7 @@ export function initI2iCanvas() {
 
   // 中央ステージ・対象チップのファイル操作
   const openFilePicker = () => $('i2iFile').click();
+  $('i2iOpenGallery').onclick = openGalleryPicker;
   $('i2iOpenFile').onclick = openFilePicker;
   $('i2iCloseImport').onclick = closeImportedImage;
   $('i2iOriginBtn').onclick = () => goBackToOriginal();
@@ -2141,7 +2187,8 @@ export function initI2iCanvas() {
   $('baRetryOrig').onclick = () => { const h = currentHistoryItem(); if(h?.origin) retryFromOrigin(h.origin); };
   $('inpEmptyNote').onclick = openFilePicker;
   $('opEmptyNote').onclick = openFilePicker;
-  $('stageEmpty').onclick = () => { if(isI2iFamilyMode()) openFilePicker(); };
+  $('stageEmptyGalBtn').onclick = e => { e.stopPropagation(); openGalleryPicker(); };
+  $('stageEmpty').onclick = e => { if(isI2iFamilyMode() && !e.target.closest('button')) openFilePicker(); };
   $('i2iFile').onchange = () => { uploadInputFile($('i2iFile').files[0]); $('i2iFile').value = ''; };
   $('i2iTargetChip').onclick = () => {
     const {target, reason} = getActiveTargetStatus();
@@ -2162,8 +2209,12 @@ export function initI2iCanvas() {
   $('i2iSizeMode').onchange = e => {
     i2iState.sizeMode = e.target.value;
     $('i2iScale').hidden = i2iState.sizeMode !== 'scale';
+    syncI2iSizePreview();
   };
-  $('i2iScale').oninput = e => { i2iState.scale = Math.max(0.25, Math.min(3, parseFloat(e.target.value) || 1.5)); };
+  $('i2iScale').oninput = e => {
+    i2iState.scale = Math.max(0.25, Math.min(3, parseFloat(e.target.value) || 1.5));
+    syncI2iSizePreview();
+  };
   $('i2iMaskEnabled').onchange = e => setMaskEnabled(e.target.checked);
   $('inpOnlyMasked').onchange = e => { i2iState.onlyMasked = e.target.checked; };
   $('inpMaskInvert').onchange = e => { i2iState.maskInvert = e.target.checked; };

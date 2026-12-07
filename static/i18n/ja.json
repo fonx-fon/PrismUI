@@ -1409,7 +1409,18 @@
       "draftOutpaintTip": "Outpaint 枠の下書きあり",
       "draftMaskShort": "塗",
       "draftOutpaintShort": "枠",
-      "originNotFound": "元画像が見つかりませんでした"
+      "originNotFound": "元画像が見つかりませんでした",
+      "outputSizeSame": "生成サイズ {w}×{h}（入力と同じ）",
+      "outputSizeDiff": "生成サイズ {w}×{h}（入力から {ratio}）"
+    },
+    "galleryPicker": {
+      "openBtn": "ギャラリーから",
+      "title": "ギャラリーから選ぶ",
+      "allDates": "すべての日付",
+      "allModels": "すべてのモデル",
+      "count": "{n}枚",
+      "hint": "画像を選んで決定（ダブルクリックで即決定）",
+      "useImage": "この画像を使う"
     },
     "increaseBatchCount": "バッチ回数を増やす",
     "increaseBatchSize": "バッチサイズを増やす",
