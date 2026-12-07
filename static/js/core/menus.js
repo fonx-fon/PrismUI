@@ -7,9 +7,8 @@ import { llmCtxItems } from '../prompt/llm-assist.js';
 import { openPrSave } from '../prompt/presets.js';
 import { insertAt, loraByStem, sz, thumbUrl } from '../prompt/sozai-core.js';
 import { openDetail } from '../studio/detail.js';
-import { runAdOnlyOnItem, sendItemToI2I, sendItemToOutpaint, sendItemToUpscale } from '../studio/i2i-canvas.js';
+import { runAdOnlyOnItem, sendItemToI2I, sendItemToOutpaint, sendItemToUpscale, syncTargetFromStage } from '../studio/i2i-canvas.js';
 import { LORA_RE, browsers, stemOf } from '../studio/models.js';
-import { syncOutpaintUI } from '../studio/outpaint.js';
 import { bGridOn, batchOf, infoText, openLightbox, renderHistory, renderInfo, showBatchGrid, showImage, syncStageTempUI, updBatchBar, useParamsOf } from '../studio/stage.js';
 import { glDeleteTemp, glHasPicks, glOpen, glPickMenu, glPromote, glSoon, glTrash, glUse } from '../views/gallery.js';
 import { setMode, trySelect } from '../views/sozai.js';
@@ -349,11 +348,11 @@ export function removeFromStageHistory(url){
       renderHistory();
     } else {
       appState.shown = null;
-      $('view').hidden = true; $('bGrid').hidden = true; $('bBar').hidden = true; $('stageEmpty').hidden = false;
-      syncOutpaintUI();   // Outpaint の枠の編集中は、空の表示ではなく枠を出したままにする
+      $('view').hidden = true; $('view').removeAttribute('src'); $('bGrid').hidden = true; $('bBar').hidden = true; $('stageEmpty').hidden = false;
       $('hudSummary').innerHTML = ''; $('infoText').textContent = ''; $('infoSheet').hidden = true;
       $('toggleInfo').classList.remove('on'); $('toggleInfo').disabled = true;
       syncStageTempUI();
+      syncTargetFromStage();
     }
   } else if(bGridOn){
     const grp = batchOf(appState.shown?.src);
@@ -371,10 +370,13 @@ export function applyPromotedToHistory(oldUrl, newItem){
   }
   if(appState.shown && appState.shown.src === oldUrl){
     appState.shown.src = newItem.url;
+    appState.shown.rel = newItem.rel;
+    appState.shown.temp = false;
     if(!bGridOn && !$('view').hidden) $('view').src = newItem.url;
     renderInfo(appState.shown.params);
     if(bGridOn) showBatchGrid(newItem.url);
     else updBatchBar();
+    syncTargetFromStage();
   }
   renderHistory();
 }

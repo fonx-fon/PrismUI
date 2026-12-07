@@ -208,11 +208,18 @@ export function initPngInfo() {
   $('piOther').onclick = () => $('piFile').click();
   $('piImg').onclick = () => $('piFile').click();
   $('piFile').onchange = () => { readInfo($('piFile').files[0]); $('piFile').value = ''; };
-  document.addEventListener('dragover', e => { if(!isFileDrag(e)) return; e.preventDefault(); $('piDrop').classList.add('over'); $('piImg').classList.add('over'); $('i2iCard')?.classList.add('over'); });
-  document.addEventListener('dragleave', e => { if(!e.relatedTarget){ $('piDrop').classList.remove('over'); $('piImg').classList.remove('over'); $('i2iCard')?.classList.remove('over'); } });
-  document.addEventListener('drop', e => { if(!isFileDrag(e)) return; e.preventDefault(); $('piDrop').classList.remove('over'); $('piImg').classList.remove('over'); $('i2iCard')?.classList.remove('over');
+  const setDragOver = on => {
+    $('piDrop').classList.toggle('over', on);
+    $('piImg').classList.toggle('over', on);
+    $('i2iCard')?.classList.toggle('over', on);
+    const i2iActive = on && genMode !== 'txt2img' && !$('pane-info').classList.contains('on') && $('gallery').hidden && $('sozai').hidden && $('dlv').hidden;
+    $('stage')?.classList.toggle('i2i-over', i2iActive);
+  };
+  document.addEventListener('dragover', e => { if(!isFileDrag(e)) return; e.preventDefault(); setDragOver(true); });
+  document.addEventListener('dragleave', e => { if(!e.relatedTarget) setDragOver(false); });
+  document.addEventListener('drop', e => { if(!isFileDrag(e)) return; e.preventDefault(); setDragOver(false);
     const f = [...e.dataTransfer.files].find(f => f.type.startsWith('image/')); if(!f) return;
-    const onI2iTarget = e.target?.closest?.('#i2iCard, #inpStage, #opStage') || (genMode !== 'txt2img' && !$('pane-info').classList.contains('on') && $('gallery').hidden && $('sozai').hidden && $('dlv').hidden);
+    const onI2iTarget = e.target?.closest?.('#i2iCard, #inpStage, #opStage, #i2iStageBar, #i2iTargetChip') || (genMode !== 'txt2img' && !$('pane-info').classList.contains('on') && $('gallery').hidden && $('sozai').hidden && $('dlv').hidden);
     if(onI2iTarget && typeof uploadInputFile === 'function'){ uploadInputFile(f); return; }
     readInfo(f); });
   document.addEventListener('paste', e => {

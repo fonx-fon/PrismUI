@@ -103,11 +103,17 @@ async def generate(req: GenReq):
     pre_warnings: list[str] = []
     # 入力画像・マスク・ADetailer モデルの事前チェック（キューに積む前に即時エラー返却）
     if gen_mode in ("img2img", "inpaint", "outpaint", "adetailer", "upscale"):
-        if not i2i_req.get("image_id") or not input_store.get_path(i2i_req.get("image_id")):
+        img_id = i2i_req.get("image_id")
+        if not img_id:
             raise HTTPException(400, tr("server.generate.noInputImageSet"))
+        if not input_store.get_path(img_id):
+            raise HTTPException(404, tr("server.ad.inputImageNotFound"))
     if gen_mode == "inpaint":
-        if not i2i_req.get("mask_id") or not input_store.get_path(i2i_req.get("mask_id")):
+        mask_id = i2i_req.get("mask_id")
+        if not mask_id:
             raise HTTPException(400, tr("server.generate.noMaskDrawnPaintArea"))
+        if not input_store.get_path(mask_id):
+            raise HTTPException(404, tr("server.generate.noMaskDrawnPaintArea"))
     if gen_mode == "outpaint":
         # 広げる幅がすべて 0 なら、キューに積む前に止める（丸めたあとで 0 になる場合も含む）
         def _pads_any() -> bool:

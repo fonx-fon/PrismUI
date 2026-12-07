@@ -1,14 +1,14 @@
 import { t } from '../core/i18n.js';
-import { $, el, isTempUrl, toast } from '../core/dom.js';
+import { $, el, isTempUrl, relFromUrl, toast } from '../core/dom.js';
 import { openStageCtx } from '../core/menus.js';
 import { A1111_SAMPLER, A1111_SCHED, appState } from '../core/state.js';
 import { restoreAdParams } from './adetailer.js';
 import { restoreHiresParams } from './hires.js';
 import { restoreSpectrumParams } from './spectrum.js';
 import { applyForm, save } from './form.js';
-import { isInpaintActive, setI2iDenoise, setInpaintStageView, syncBeforeAfterUI, syncInpaintStageUI } from './i2i-canvas.js';
+import { isInpaintActive, setI2iDenoise, syncBeforeAfterUI, syncInpaintStageUI, syncTargetDims, syncTargetFromStage } from './i2i-canvas.js';
 import { browsers, markCkpt, rememberCkpt, switchProfile } from './models.js';
-import { onOutpaintResultShown } from './outpaint.js';
+import { isOutpaintActive, onOutpaintResultShown, resetOutpaintView } from './outpaint.js';
 import { getXyLbContext, syncXyActiveUrl } from './xyplot.js';
 
 // ---------- ステージ表示 & HUD ----------
@@ -20,18 +20,66 @@ export function syncStageTempUI(){
   btn.hidden = !isTemp;
   btn.disabled = !isTemp;
 }
-export function showImage(src, params){
-  if(typeof setInpaintStageView === 'function' && isInpaintActive() && appState.inpView === 'edit'){
-    appState.inpView = 'result';
-    syncInpaintStageUI();
+function clearStageHud(){
+  $('hudSummary').innerHTML = '';
+  $('infoText').textContent = '';
+  $('infoSheet').hidden = true;
+  $('toggleInfo').classList.remove('on');
+  $('toggleInfo').disabled = true;
+}
+export function showImage(src, params, opts = {}){
+  const isBlob = typeof src === 'string' && src.startsWith('blob:');
+  if(opts.fromGeneration){
+    if(isInpaintActive() && appState.inpView === 'edit'){
+      appState.inpView = 'result';
+      if(isBlob) syncInpaintStageUI();
+    }
+    onOutpaintResultShown();
+  } else if(!isBlob){
+    // ユーザーが履歴・外部画像・ギャラリーから選んだときは編集ビューで開く
+    if(isInpaintActive()) appState.inpView = 'edit';
+    if(isOutpaintActive()) resetOutpaintView();
   }
-  onOutpaintResultShown();
   $('stageEmpty').hidden = true; $('view').hidden = false; $('view').src = src;
   if($('xyStage')) $('xyStage').hidden = true;
-  if(params){ appState.shown = {src, params}; renderInfo(params); }
+  if(!isBlob){
+    if(opts.imported){
+      appState.shown = {
+        src,
+        params: null,
+        rel: null,
+        temp: false,
+        imported: true,
+        inputId: opts.inputId || null,
+        width: opts.width || 0,
+        height: opts.height || 0,
+        name: opts.name || '',
+      };
+      clearStageHud();
+    } else {
+      const histItem = appState.history.find(h => h.url === src);
+      const p = params ?? histItem?.params ?? null;
+      const rel = opts.rel ?? histItem?.rel ?? relFromUrl(src);
+      const temp = opts.temp !== undefined ? !!opts.temp : (histItem ? !!histItem.temp : isTempUrl(src));
+      appState.shown = {
+        src,
+        params: p,
+        rel,
+        temp,
+        imported: false,
+        inputId: null,
+        width: opts.width || p?.width || 0,
+        height: opts.height || p?.height || 0,
+        name: '',
+      };
+      if(p) renderInfo(p);
+      else clearStageHud();
+    }
+  }
   bGridOn = false; $('bGrid').hidden = true; updBatchBar();
   syncStageTempUI();
-  if(typeof syncBeforeAfterUI === 'function') syncBeforeAfterUI();
+  if(!isBlob) syncTargetFromStage();
+  else if(typeof syncBeforeAfterUI === 'function') syncBeforeAfterUI();
   if(typeof syncXyActiveUrl === 'function') syncXyActiveUrl(src);
 }
 // ---------- バッチ（バッチサイズ2以上）をまとめて見る ----------
@@ -78,10 +126,24 @@ export function showBatchGrid(src){
     G.append(cell);
   }
   $('view').hidden = true; $('viewMaskOv').hidden = true; $('cmpView').hidden = true; if($('xyStage')) $('xyStage').hidden = true; G.hidden = false; bGridOn = true;
-  if(grp[0].params){ appState.shown = {src: grp[grp.length - 1].url, params: grp[grp.length - 1].params}; renderInfo(appState.shown.params); }
+  if(grp[0].params){
+    const last = grp[grp.length - 1];
+    appState.shown = {
+      src: last.url,
+      params: last.params,
+      rel: last.rel || relFromUrl(last.url),
+      temp: !!last.temp || isTempUrl(last.url),
+      imported: false,
+      inputId: null,
+      width: last.params?.width || 0,
+      height: last.params?.height || 0,
+      name: '',
+    };
+    renderInfo(appState.shown.params);
+  }
   updBatchBar();
   syncStageTempUI();
-  if(typeof syncBeforeAfterUI === 'function') syncBeforeAfterUI();
+  syncTargetFromStage();
   if(typeof syncXyActiveUrl === 'function') syncXyActiveUrl(null);
 }
 // 生成パラメータを A1111 のキー名でまとまりごとに返す（infoText とギャラリーの詳細表示で共用）
@@ -275,6 +337,16 @@ export function initStage() {
   $('bGridBtn').onclick = () => bGridOn ? showImage(appState.shown.src, appState.shown.params) : showBatchGrid(appState.shown?.src);
   $('counter').addEventListener('click', clearProgressErr);
   renderHistory();
+  $('view').addEventListener('load', () => {
+    const curSrc = $('view').getAttribute('src') || '';
+    if(curSrc.startsWith('blob:') || !appState.shown || appState.shown.src !== curSrc) return;
+    const nw = $('view').naturalWidth, nh = $('view').naturalHeight;
+    if(nw > 0 && nh > 0){
+      appState.shown.width = nw;
+      appState.shown.height = nh;
+      syncTargetDims(nw, nh);
+    }
+  });
   $('view').addEventListener('click', openLightbox);
   $('view').addEventListener('contextmenu', e => {
     if($('view').hidden) return;

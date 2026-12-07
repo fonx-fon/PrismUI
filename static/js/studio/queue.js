@@ -2,7 +2,7 @@ import { t } from '../core/i18n.js';
 import { $, askConfirm, el, isTempUrl, relFromUrl, store, toast } from '../core/dom.js';
 import { appState, applyLlmEnabled } from '../core/state.js';
 import { collect } from './form.js';
-import { ensureUploadedMask, isInpaintActive } from './i2i-canvas.js';
+import { ensureActiveInputId, ensureUploadedMask, getActiveTarget, getActiveTargetStatus, hasUnsentStageEdit, invalidateInputCache, isInpaintActive, markStageEditSent } from './i2i-canvas.js';
 import { isOutpaintActive } from './outpaint.js';
 import { LORA_RE, known, renderBackendProfileUI } from './models.js';
 import { bGridOn, fmtSec, renderHistory, renderInfo, setProgress, showBatchGrid, showImage } from './stage.js';
@@ -58,9 +58,10 @@ export function connect(){
 function onBinary(buf){
   if(!runningId) return;
   if(!$('xyStage')?.hidden) return;  // XYZ ライブ表を表示中はプレビューで上書きしない
+  if(hasUnsentStageEdit()) return;  // 次のジョブ用にマスクや枠を編集中なら上書きしない
   if(previewUrl) URL.revokeObjectURL(previewUrl);
   previewUrl = URL.createObjectURL(new Blob([buf]));
-  showImage(previewUrl, null);   // 生成中は途中経過を1枚で大きく（バッチは終わったら並べて表示）
+  showImage(previewUrl, null, {fromGeneration: true});   // 生成中は途中経過を1枚で大きく（バッチは終わったら並べて表示）
 }
 function restTag(){ const n = jobs.length - 1; return n > 0 ? t('studio.queue.more', {n}) : ''; }
 function onMsg(m){
@@ -125,10 +126,10 @@ function onSaved(d){
   appState.history = appState.history.slice(0, HIST_MAX);
   if(!$('gallery').hidden) glSoon();
   // バッチは届いた順に並べて表示（全部そろうまで残りは「生成中…」）
-  // XYZ ライブ表を表示中はセル／グリッド保存で勝手に1枚表示へ切り替えない
+  // XYZ ライブ表を表示中、または次のジョブ向けにマスク・枠を編集中は画面を切り替えない
   const xyOpen = !$('xyStage')?.hidden;
-  if((followed || bGridOn) && !(xyOpen && (d.xy_cell || d.xy_grid))){
-    (d.params?.batch_size > 1 && !d.is_before ? showBatchGrid(d.url) : showImage(d.url, d.params));
+  if((followed || bGridOn) && !(xyOpen && (d.xy_cell || d.xy_grid)) && !hasUnsentStageEdit()){
+    (d.params?.batch_size > 1 && !d.is_before ? showBatchGrid(d.url) : showImage(d.url, d.params, {fromGeneration: true, rel, temp}));
   }
   renderHistory();
 }
@@ -191,6 +192,12 @@ export async function generate(overridePayload){
   if(sending) return;
   const count = overridePayload?.count ?? Math.max(1, +$('bcount').value || 1);
   const prePayload = overridePayload ? {...collect(), ...overridePayload, count} : {...collect(), count};
+  // collect() と同じ瞬間に表示中の対象も確定させる（後段の await poll() や確認ダイアログ中に別画像へ切り替わってもズレない）
+  const isI2iReq = prePayload.mode === 'img2img' || prePayload.mode === 'inpaint' || prePayload.mode === 'outpaint' || prePayload.mode === 'adetailer' || prePayload.mode === 'upscale';
+  // overridePayload.i2i.image_id は 1b の「同じ入力でやり直す」等で入力を明示指定する経路向け
+  const hasOverrideInput = !!overridePayload?.i2i?.image_id;
+  const targetStatus = (isI2iReq && !hasOverrideInput) ? getActiveTargetStatus() : null;
+  const targetSnap = targetStatus?.target ? {...targetStatus.target} : null;
   const activeAdUnits = (prePayload.adetailer?.units || []).filter(u => u.enabled && u.model);
   const needsDiffusion = !(prePayload.mode === 'upscale' && !prePayload.hires?.refine && !(prePayload.adetailer?.enabled && activeAdUnits.length));
   if(needsDiffusion && !$('ckpt').value){ toast(t('studio.queue.chooseCheckpoint')); return; }
@@ -220,8 +227,11 @@ export async function generate(overridePayload){
   if(!jobs.length) setProgress(0.01, t('studio.queue.sending'));
   try{
     const payload = prePayload;
-    if(payload.mode === 'img2img' || payload.mode === 'inpaint' || payload.mode === 'outpaint' || payload.mode === 'adetailer' || payload.mode === 'upscale'){
-      if(!payload.i2i?.image_id) throw new Error(payload.mode === 'adetailer' ? t('studio.queue.chooseTargetImageADetailer') : (payload.mode === 'upscale' ? t('studio.queue.chooseTargetImageUpscale') : t('studio.queue.chooseInputImage')));
+    if(isI2iReq && !hasOverrideInput && !targetSnap){
+      const reason = targetStatus?.reason;
+      if(reason === 'grid') throw new Error(t('studio.queue.selectOneFromGrid'));
+      if(reason === 'xy') throw new Error(t('studio.queue.selectOneFromXy'));
+      throw new Error(payload.mode === 'adetailer' ? t('studio.queue.chooseTargetImageADetailer') : (payload.mode === 'upscale' ? t('studio.queue.chooseTargetImageUpscale') : t('studio.queue.chooseInputImage')));
     }
     if(payload.mode === 'adetailer'){
       const activeAd = (payload.adetailer?.units || []).filter(u => u.enabled && u.model);
@@ -231,14 +241,46 @@ export async function generate(overridePayload){
       const pads = payload.i2i?.outpaint || {};
       if(!['left', 'top', 'right', 'bottom'].some(k => (+pads[k] || 0) > 0)) throw new Error(t('server.pipeline.outpaintNoArea'));
     }
-    if(payload.mode === 'inpaint'){
+    if(payload.mode === 'inpaint' && !overridePayload?.i2i?.mask_id){
+      // 接続確認や確認ダイアログの待ち中に別画像へ切り替わっていたら、別画像のマスクと混ざるのを防ぐ
+      if(targetSnap && getActiveTarget()?.key !== targetSnap.key){
+        throw new Error(t('studio.queue.targetChangedAborted'));
+      }
       const maskId = await ensureUploadedMask();
       if(!maskId) throw new Error(t('studio.queue.noMaskPaintedPaintArea'));
       payload.i2i.mask_id = maskId;
     }
-    const r = await fetch('/api/generate', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)});
+    const postGenerate = async forceRefresh => {
+      if(targetSnap){
+        const info = await ensureActiveInputId(targetSnap, {forceRefresh});
+        if(!info?.id) throw new Error(t('studio.queue.chooseInputImage'));
+        payload.i2i = {...(payload.i2i || {}), image_id: info.id, source_url: targetSnap.url};
+        const r = await fetch('/api/generate', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)});
+        if(r.status === 404 && !forceRefresh){
+          // キャッシュ掃除による欠損時は入力画像・マスクを再登録して1回だけリトライ
+          let retried = false;
+          if(info.cached){
+            invalidateInputCache(targetSnap.key);
+            retried = true;
+          }
+          if(payload.mode === 'inpaint' && !overridePayload?.i2i?.mask_id && getActiveTarget()?.key === targetSnap.key){
+            const retryMaskId = await ensureUploadedMask(true);
+            if(retryMaskId){
+              payload.i2i.mask_id = retryMaskId;
+              retried = true;
+            }
+          }
+          if(retried) return postGenerate(true);
+        }
+        return r;
+      }
+      return fetch('/api/generate', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)});
+    };
+    const r = await postGenerate(false);
     const j = await r.json().catch(()=>({}));
     if(!r.ok) throw new Error(j.detail || r.statusText);
+    // 送信が確定したので、この対象での未送信フラグを落とす（そのまま待っていれば結果表示へ切り替わる）
+    if(targetSnap) markStageEditSent(targetSnap.key);
     if(j.seed != null) store.set('lastSeed', j.seed);
     const notes = [...(j.warnings || [])];
     if(j.missing?.length) notes.push(t('studio.queue.skippedMissingLoRAs') + j.missing.join(', '));

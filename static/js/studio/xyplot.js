@@ -2,6 +2,7 @@ import { t } from '../core/i18n.js';
 import { $, askConfirm, el, saveMode, store, toast } from '../core/dom.js';
 import { openStageCtx } from '../core/menus.js';
 import { A1111_SAMPLER, A1111_SCHED, appState } from '../core/state.js';
+import { syncTargetFromStage } from './i2i-canvas.js';
 import { LORA_RE, browsers, getVaeList, loras } from './models.js';
 import { onOutpaintResultShown } from './outpaint.js';
 import { showImage } from './stage.js';
@@ -601,10 +602,12 @@ export function getXyLbContext() {
 
 export function hideXyStage(keepBackBtn = false) {
   const st = $('xyStage');
+  const wasOpen = st && !st.hidden;
   if (st) st.hidden = true;
   if (liveSession) liveSession.open = false;
   if (keepBackBtn && liveSession) updateXyNav();
   else if ($('xyNav')) $('xyNav').hidden = true;
+  if (wasOpen) syncTargetFromStage();
 }
 
 export function openXyStage() {
@@ -620,6 +623,7 @@ export function openXyStage() {
   $('xyStage').hidden = false;
   if ($('xyNav')) $('xyNav').hidden = true;
   renderXyStage();
+  syncTargetFromStage();
 }
 
 export function onXyStart(d) {
@@ -833,6 +837,7 @@ export function initXyPlot() {
       showImage(appState.history[0].url, appState.history[0].params);
     } else {
       $('stageEmpty').hidden = false;
+      syncTargetFromStage();
     }
   };
   $('xyBackBtn').onclick = () => openXyStage();

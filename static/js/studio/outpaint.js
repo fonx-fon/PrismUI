@@ -3,7 +3,7 @@ import { $, store } from '../core/dom.js';
 import { appState } from '../core/state.js';
 import { cvOpen } from '../views/downloads.js';
 import { setMode } from '../views/sozai.js';
-import { genMode, i2iImageInfo, syncInpaintStageUI } from './i2i-canvas.js';
+import { genMode, i2iImageInfo, syncInpaintStageUI, syncTargetDims } from './i2i-canvas.js';
 import { hideXyStage } from './xyplot.js';
 
 // ======================================================================
@@ -27,6 +27,7 @@ const op = {
   view: 'edit',     // 'edit'（枠を編集）| 'result'（生成結果）
   drag: null,       // ドラッグ中の {side, startX, startY, startPad, scale, anchor}
   scale: 1,         // 最後に描いたときの倍率（画面の px / 画像の px）
+  editDirty: false, // 未送信の枠変更があるか（前のジョブ結果で書き換えないため）
 };
 
 function clampNum(v, lo, hi, d){
@@ -38,6 +39,8 @@ function saveOpts(){ store.set('outpaint', {denoise: op.denoise, overlap: op.ove
 export const isOutpaintActive = () => genMode === 'outpaint';
 // 枠を編集している間（生成結果の比較表示やズームを出さない）
 export const isOutpaintEditing = () => isOutpaintActive() && op.view === 'edit';
+export const hasUnsentOutpaintEdit = () => isOutpaintEditing() && op.editDirty && SIDES.some(k => op.pads[k] > 0);
+export function clearOutpaintEditDirty(){ op.editDirty = false; }
 
 export function collectOutpaint(){
   return {
@@ -181,11 +184,11 @@ export function onOutpaintResultShown(){
   if(isOutpaintActive() && op.view === 'edit') setOutpaintView('result');
 }
 
-// 入力画像が替わったら枠の編集に戻り、広げる幅も 0 に戻す（前の画像で広げた分を、新しい画像に持ち越さない）
+// 入力画像が替わったら広げる幅を 0 に戻す（前の画像で広げた分を、新しい画像に持ち越さない）
 export function onOutpaintImageChange(){
   endDrag();
-  op.view = 'edit';
   for(const side of SIDES) op.pads[side] = 0;
+  op.editDirty = false;
 }
 
 // Outpaint に切り替えたときは枠の編集から始める（setGenMode から呼ぶ。表示の更新は呼び出し側で行う）
@@ -214,18 +217,22 @@ export function syncOutpaintUI(){
 
 function renderOutpaint(){
   const info = i2iImageInfo();
-  const hasImg = !!info.id;
+  const hasImg = !!info.url;
   for(const side of SIDES){
     const inp = $(INPUT_ID[side]);
     if(document.activeElement !== inp) inp.value = op.pads[side];
   }
+  const hasDims = hasImg && info.width > 0 && info.height > 0;
   const [W, H] = resultSize();
   const [sw, sh] = resultSize(serverPads());   // 実際の仕上がり（端数を足したあと）
-  $('opSizeTxt').textContent = hasImg ? `${info.width}×${info.height} → ${sw}×${sh}` : '—';
+  $('opSizeTxt').textContent = hasDims ? `${info.width}×${info.height} → ${sw}×${sh}` : '—';
   renderGradualSteps();
   $('opEmptyNote').hidden = hasImg;
   $('opFrame').hidden = !hasImg;
   if(!hasImg || $('opStage').hidden) return;
+  const img = $('opImg');
+  if(img.getAttribute('src') !== info.url) img.src = info.url;
+  if(!hasDims) return;
 
   const st = $('opStage'), frame = $('opFrame');
   let s, left = null, top = null;
@@ -252,8 +259,6 @@ function renderOutpaint(){
     frame.style.left = Math.round(left) + 'px';
     frame.style.top = Math.round(top) + 'px';
   }
-  const img = $('opImg');
-  if(img.getAttribute('src') !== info.url) img.src = info.url;
   for(const el of [img, $('opOrig')]){
     el.style.left = Math.round(op.pads.left * s) + 'px';
     el.style.top = Math.round(op.pads.top * s) + 'px';
@@ -287,6 +292,7 @@ function moveDrag(e){
   const delta = {left: -dx, right: dx, top: -dy, bottom: dy}[d.side];
   const step = e.shiftKey ? STEP : SNAP;
   setPad(d.side, Math.round((d.startPad + delta) / step) * step);
+  op.editDirty = SIDES.some(k => op.pads[k] > 0);
   renderOutpaint();
 }
 function endDrag(){
@@ -333,8 +339,8 @@ export function initOutpaint(){
   for(const side of SIDES){
     const inp = $(INPUT_ID[side]);
     // 入力中も反映する（フォーカスしたまま Ctrl+Enter で生成しても、打った値で送られるように）。欄の表示を整えるのは確定したとき
-    inp.addEventListener('input', () => { setPad(side, +inp.value || 0); renderOutpaint(); });
-    inp.addEventListener('change', () => { setPad(side, +inp.value || 0); inp.value = op.pads[side]; renderOutpaint(); });
+    inp.addEventListener('input', () => { setPad(side, +inp.value || 0); op.editDirty = SIDES.some(k => op.pads[k] > 0); renderOutpaint(); });
+    inp.addEventListener('change', () => { setPad(side, +inp.value || 0); inp.value = op.pads[side]; op.editDirty = SIDES.some(k => op.pads[k] > 0); renderOutpaint(); });
   }
   for(const b of $('opQuick').querySelectorAll('button')){
     b.onclick = () => {
@@ -342,6 +348,7 @@ export function initOutpaint(){
       if(k === 'reset') for(const side of SIDES) op.pads[side] = 0;
       else if(k === 'lr'){ op.pads.left += QUICK; op.pads.right += QUICK; fitAll(); }
       else setPad(k, op.pads[k] + QUICK);
+      op.editDirty = SIDES.some(k => op.pads[k] > 0);
       if(op.view !== 'edit') setOutpaintView('edit'); else renderOutpaint();
     };
   }
@@ -360,5 +367,9 @@ export function initOutpaint(){
   ovl.value = op.overlap;
   ovl.oninput = () => { op.overlap = Math.round(clampNum(ovl.value, 0, 256, op.overlap)); saveOpts(); };
   ovl.onchange = () => { op.overlap = Math.round(clampNum(ovl.value, 0, 256, 32)); ovl.value = op.overlap; saveOpts(); };
+  $('opImg').addEventListener('load', () => {
+    const nw = $('opImg').naturalWidth, nh = $('opImg').naturalHeight;
+    if(nw > 0 && nh > 0) syncTargetDims(nw, nh);
+  });
   new ResizeObserver(() => { if(isOutpaintActive() && !op.drag) renderOutpaint(); }).observe($('opStage'));
 }
