@@ -31,6 +31,8 @@ from i18n import tr
 PROGRESS_POLL_SEC = 0.5
 # 入力画像を「参考」としてモデルに見せる設定（Forge Neo の Settings → Stable Diffusion）。プリセットごと
 REFERENCE_OPTION = {"anima": "anima_do_reference"}
+# 同じプロンプトなら変換結果を使い回す設定（Forge の初期値はオン）
+COND_CACHE_OPTION = "persistent_cond_cache"
 
 
 def _decode_b64_image(s: str) -> bytes | None:
@@ -221,6 +223,15 @@ class ForgeBackend(Backend):
             except Exception:
                 return None  # 取れなかったときは覚えず、次にまた確かめる
         return key if key in self._ref_keys[url] else None
+
+    async def _cond_cache_on(self) -> bool:
+        """Forge でプロンプト変換結果の使い回しがオンか（取れなければオンとみなして切る）"""
+        try:
+            r = await self.http.get(f"{self.url()}/sdapi/v1/options", timeout=10)
+            r.raise_for_status()
+            return bool(r.json().get(COND_CACHE_OPTION, True))
+        except Exception:
+            return True
 
     async def supports_reference(self, profile: dict) -> bool:
         return await self._reference_key(profile) is not None
@@ -438,6 +449,11 @@ class ForgeBackend(Backend):
         ref_key = await self._reference_key(profile)
         if ref_key:
             override[ref_key] = bool(params.get("reference"))
+        # 参考画像はプロンプトを変換するときに一緒に渡される。Forge は前回と同じプロンプト・サイズ・入力画像なら
+        # 変換をやり直さず使い回す（シードは条件に入らない）ので、シード違いで送り直すと参考画像が渡らず別の絵になる。
+        # 参考画像で送るときは使い回しを切り、生成の後片付けで覚えた分も消させる（終わったら _reset_reference で戻す）
+        if ref_key and params.get("reference") and await self._cond_cache_on():
+            override[COND_CACHE_OPTION] = False
 
         sampler = to_a1111_sampler(params.get("sampler_name"), self._raw_samplers)
         scheduler = to_a1111_scheduler(params.get("scheduler"), self._raw_schedulers)
@@ -607,12 +623,16 @@ class ForgeBackend(Backend):
                 self._step_running = False
 
     async def _reset_reference(self, payload: dict) -> None:
-        """参考画像の設定をオンで送ったときは、終わったらオフに戻す（Forge の画面で普通の img2img を使えるように）"""
-        on = [k for k, v in (payload.get("override_settings") or {}).items() if k in REFERENCE_OPTION.values() and v]
-        if not on:
+        """参考画像の設定をオンで送ったときは、終わったらオフに戻す（Forge の画面で普通の img2img を使えるように）。
+        プロンプト変換結果の使い回しを切って送ったときは、オンに戻す"""
+        override = payload.get("override_settings") or {}
+        restore = {k: False for k, v in override.items() if k in REFERENCE_OPTION.values() and v}
+        if override.get(COND_CACHE_OPTION) is False:
+            restore[COND_CACHE_OPTION] = True
+        if not restore:
             return
         try:
-            await self.http.post(f"{self.url()}/sdapi/v1/options", json=dict.fromkeys(on, False), timeout=15)
+            await self.http.post(f"{self.url()}/sdapi/v1/options", json=restore, timeout=15)
         except Exception:
             pass  # 戻せなくても、次に Anima で送るときにオフを送るので PrismUI からの生成は困らない
 
