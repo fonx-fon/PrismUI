@@ -1,0 +1,118 @@
+# ディレクトリ構成とモジュール責務
+
+> いつ読むか: ファイルの置き場所や責務を知りたいとき、ファイルを追加・移動・削除するとき。
+> 設計原則と開発ルールは `AGENTS.md` を参照。
+
+```text
+hub/
+├── AGENTS.md               # AI エージェント向けのプロジェクト全体像・開発方針（Claude Code / Antigravity 共通）
+├── CLAUDE.md               # Claude Code に AGENTS.md を確実に読ませるための1行（@AGENTS.md）
+├── docs/                   # AGENTS.md から参照する詳細ドキュメント（構成・i18n・ロードマップ等）
+├── README.md               # ユーザー向け機能説明
+├── pyproject.toml          # uv 依存管理（torch/torchvision は pytorch-cpu 指定）
+├── uv.lock                 # 依存ロックファイル
+├── start.bat               # Windows 起動スクリプト（uv run server.py）
+├── config.example.json     # 設定テンプレート（Git 管理対象）
+│
+├── server.py               # FastAPI エントリポイント（lifespan・ルーター登録・LLM ルーター・静的ファイル配信のみ）
+├── i18n.py                 # サーバーの文言の翻訳 tr()（static/i18n/<言語>.json を使う。言語は ui_state.json の lang）
+├── settings.py             # 設定（config.json 読込/正規化/保存）・PROFILE_DEFS・パス定数・プロファイル/フォルダ解決・プリセット保存（土台。下記どれにも依存しない）
+├── modelscan.py            # プロファイルのモデルフォルダ走査（scan_items・model_path・必要容量見積もり）
+├── services.py             # 共有シングルトン（http・hub・各バックエンド・input_store・gallery・model_registry・downloader）と横断処理（起動時掃除・ボツ箱期限削除・ckpt 対応表）
+├── routes/                 # API ルート（機能ごとの APIRouter。依存方向: settings → modelscan → services → routes → server）
+│   ├── system.py           # 状態・バックエンド/プロファイル切替・/api/view・中断・VRAM 解放・/ws
+│   ├── models.py           # チェックポイント/LoRA/VAE/TE 一覧・モデル詳細・プレビューサムネ
+│   ├── downloads.py        # Civitai（サンプル・ギャラリー・モデル情報）とダウンロードキュー
+│   ├── models_manage.py    # モデル管理タブ（台帳・同期・編集・削除・情報補完）
+│   ├── inputs_ad.py        # 入力画像/マスクと After Detailer（検出モデル・マスク下書き）
+│   ├── generate.py         # 生成リクエスト・キュー操作
+│   ├── sozai.py            # 辞書・ワイルドカード・プリセット・展開プレビュー
+│   ├── images.py           # ギャラリー（保存/一時/ボツ箱）と画像・サムネ配信
+│   ├── tags.py             # Danbooru タグ補完（語彙・更新・日本語別名）
+│   ├── config.py           # 設定画面の読み書き
+│   └── ui_state.py         # 画面の状態（入力中プロンプト・生成設定・テーマ等）の保存 → userdata/ui_state.json
+├── jobs.py                 # 共通生成キュー（Hub）・画像保存（A1111 parameters 埋め込み）・WS 配信・VRAM 自動管理制御
+├── pipeline.py             # 2段階生成パイプライン（1段目: txt2img/img2img/inpaint/outpaint → 2段目: After Detailer）および X/Y/Z Plot 実行
+├── xyplot.py               # X/Y/Z Plot（軸パース・実行順最適化・パラメータ適用・ラベル付きグリッド画像合成）
+├── detector.py             # CPU YOLO / SAM 物体検出エンジン（ADetailer モデル自動探索・キャッシュ）
+├── cropstitch.py           # マスク前処理・パディング付きクロップ＆リサイズ・境界フェザリング合成（Inpaint / AD 共通）
+├── outpaint.py             # Outpaint の下ごしらえ（広げる幅の正規化・余白の埋め方・描き直す範囲のマスク）
+├── inputs.py               # I2I / Inpaint / AD 用の入力画像・マスク一時ストア（.cache/inputs/<id>.png）
+├── vram.py                 # ローカル GPU の物理 VRAM ＆ プロセス別専用 VRAM 計測（NVML / DXGI+PDH）
+├── workflow.py             # ComfyUI ワークフロー雛形への値注入・LoRA 鎖状挿入・VAE 差し替え
+├── promptexpand.py         # プロンプト展開（辞書 $name・ワイルドカード __name__・{a|b}・コメント除去）
+├── gallery.py              # 出力画像（output_dir）・一時画像（temp_dir）・ボツ箱（_trash）の索引と PNG Info 読取
+├── modelinfo.py            # サイドカー（.cm-info.json 等）および safetensors ヘッダの学習タグ情報読取
+├── modelmgr.py             # モデル管理台帳（ModelRegistry・差分同期・初回ヘッダ判定・参照チェック・削除・Civitai/CivArchive情報補完）
+├── civdl.py                # Civitai ダウンロードキュー（Range 4分割並列・SHA256検証・.cm-info.json/preview 保存）
+├── organize.py             # Civitai ベースモデル・タグからの保存先フォルダ推測ルール（RULES）
+├── civitai.py              # Civitai API 呼び出し共通（APIキー付与・エラーの日本語化。CivitaiError）
+├── llm.py                  # LLM 機能（Ollama：タグ→自然文・説明文から作る・プロンプト整理。APIRouter）
+├── tagdb.py                # Danbooru タグ補完の語彙（同梱版 / Hugging Face から更新・日本語別名）
+├── util.py                 # 共通処理（safe_join/safe_image パス検証・atomic_write_json 安全保存・reveal_in_explorer・serve_thumb）
+│
+├── backends/               # 画像生成バックエンド抽象化層
+│   ├── __init__.py
+│   ├── base.py             # 抽象基底クラス Backend・BackendError・StepInterrupted
+│   ├── comfy.py            # ComfyUI アダプタ（/prompt 投入、/ws 監視、/queue・/history 補完）
+│   ├── forge.py            # Forge Neo アダプタ（/sdapi/v1 順次実行、/progress ポーリング）
+│   └── mapping.py          # サンプラー・スケジューラー・モデル名・LoRA 記法の双方向正規化
+│
+├── workflows/              # ComfyUI 用 API 形式ワークフロー雛形（ノードタイトル駆動）
+│   ├── txt2img.json        # SDXL 用
+│   └── anima.json          # Anima 用
+│
+└── static/                 # フロントエンド（ビルド不要）
+    ├── index.html          # 単一ページ HTML（スタジオ / プロンプト管理 / ギャラリー / モデル管理 / ダイアログ群）
+    ├── i18n/               # 言語辞書（階層ネスト JSON・ID キー方式。ja.json / en.json）
+    ├── css/
+    │   ├── base.css            # テーマ変数（dark/light）・リセット・共通部品
+    │   ├── topbar.css          # 上部バー・タブ・バックエンド/プロファイル切替・モデル選択
+    │   ├── studio.css          # スタジオ 3ペイン構成（左:履歴 / 中央:ステージ / 右:作業台）
+    │   ├── params-models.css   # 生成パラメータ・モデル/LoRA カード
+    │   ├── i2i-ad.css          # I2I / Inpaint キャンバス・マスクツール・After Detailer UI
+    │   ├── xyplot.css          # X/Y/Z Plot 設定パネル・ライブマトリクス表
+    │   ├── sozai.css           # プロンプト管理（辞書・ワイルドカード・プリセット）
+    │   ├── gallery-dl.css      # ギャラリー・ダウンロードサブビュー
+    │   ├── models-mgr.css      # モデル管理タブ（3ペイン一覧・詳細インスペクタ・一括補完・削除）
+    │   └── dialogs.css         # モーダル（モデル詳細・PNG Info・設定・拡大ライトボックス・確認）
+    └── js/
+        ├── main.js             # エントリポイント（各モジュールの init 呼び出しと初回データ読込）
+        ├── core/
+        │   ├── i18n.js         # 表示言語（ja/en）・t()・index.html の固定文言の自動翻訳（最初に読み込む）
+        │   ├── state.js        # 共有定数（DEF, FIELDS, A1111変換表）と appState
+        │   ├── dom.js          # DOM ヘルパー（$, el, store, toast, postJSON, confirm 等）
+        │   ├── layout-ui.js    # テーマ・パネル開閉・タブ切替・レイアウト制御
+        │   └── menus.js        # コンテキストメニュー・ポップオーバー・共通ピッカー
+        ├── prompt/
+        │   ├── highlight.js    # プロンプト構文ハイライト・コメント切替・重み調整（Ctrl+↑↓）
+        │   ├── assist.js       # 補完ポップアップ（$辞書 / __ワイルドカード__ / LoRA）・展開プレビュー
+        │   ├── presets.js      # プロンプトプリセット管理（presets.json）
+        │   └── sozai-core.js   # 素材データ読込・共通状態
+        ├── studio/
+        │   ├── form.js         # 生成フォーム状態・ローカル保存・キャンバスモード UI
+        │   ├── models.js       # チェックポイント・LoRA・VAE・TE 一覧・プロファイル別設定記憶
+        │   ├── stage.js        # 中央ステージ表示・履歴フィルムストリップ・拡大ライトボックス・比較
+        │   ├── queue.js        # WebSocket 接続・生成キュー操作・進捗/プレビュー反映・ステータスバー
+        │   ├── i2i-canvas.js   # I2I / Inpaint 入力管理・マスク描画キャンバス・マスクスタイル
+        │   ├── outpaint.js     # Outpaint の枠（辺のドラッグ・数値入力・クイックボタンで広げる幅を決める）
+        │   ├── hires.js        # Hires.fix（折りたたみパネル）＆ 単体アップスケール（Upscale モード）管理
+        │   ├── adetailer.js    # After Detailer ユニット設定・検出マスクプレビュー
+        │   ├── xyplot.js       # X/Y/Z Plot 設定UI・枚数見積もり・中央ステージライブマトリクス表
+        │   ├── detail.js       # モデル詳細モーダル（.cm-info.json / safetensors タグ / Civitai サンプル）
+        │   └── png-info.js     # D&D / 貼付による PNG Info 解析（A1111 / ComfyUI / NovelAI 対応）
+        └── views/
+            ├── sozai.js        # プロンプト管理ビュー（辞書・ワイルドカード編集・参照ジャンプ・循環チェック）
+            ├── gallery.js      # ギャラリービュー（検索/絞り込み・キーボード操作・ボツ箱・一時画像昇格）
+            ├── models-mgr.js   # モデル管理ビュー（一覧・フィルタ・容量集計・削除・Civitai/CivArchive情報補完・DLサブビュー統合）
+            ├── downloads.js    # Civitai ダウンロードサブビュー（URL解析・保存先推測・進捗管理）
+            └── settings.js     # 設定モーダル（URL・フォルダ・VRAM自動管理・Civitai APIキー等）
+```
+
+### Git 管理外のローカルファイル（`.gitignore` 対象）
+- `userdata/`: ユーザー個人データ・設定一式（無ければ起動時に自動作成・バックアップ対象）
+  - `config.json`: 環境依存パス・URL・APIキー・プロファイル選択
+  - `models_registry.json`: モデル管理台帳（ベースモデル確定値・手動分類・メモ・計算済みSHA256・付随ファイル情報）
+  - `presets.json`, `prompt_dict.json`, `gallery_marks.json`: プロンプト資産・ギャラリー個人データ
+  - `ui_state.json`: 画面の状態（入力中のプロンプト・プロファイル別の生成設定/モデル・ADetailer・テーマ等。`static/js/core/dom.js` の `SYNC_KEYS`）
+- `.cache/`: 再生成可能な一時キャッシュ（`thumbs/`, `thumbs_temp/`, `gallery.json`, `downloads.json`, `inputs/`, ultralytics / SAM キャッシュ）
