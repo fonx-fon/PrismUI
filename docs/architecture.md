@@ -8,7 +8,10 @@ hub/
 ├── AGENTS.md               # AI エージェント向けのプロジェクト全体像・開発方針（Claude Code / Antigravity 共通）
 ├── CLAUDE.md               # Claude Code に AGENTS.md を確実に読ませるための1行（@AGENTS.md）
 ├── docs/                   # AGENTS.md から参照する詳細ドキュメント（構成・i18n・ロードマップ等）
-├── README.md               # ユーザー向け機能説明
+├── README.md               # ユーザー向け機能説明（英語版は README.en.md）
+├── LICENSE
+├── .gitattributes          # 改行コード（LF / .bat は CRLF）・配布 zip に入れないもの（export-ignore）
+├── .python-version         # uv が使う Python のバージョン
 ├── pyproject.toml          # uv 依存管理（torch/torchvision は pytorch-cpu 指定）
 ├── uv.lock                 # 依存ロックファイル
 ├── start.bat               # Windows 起動スクリプト（uv run server.py）
@@ -30,6 +33,8 @@ hub/
 │   ├── images.py           # ギャラリー（保存/一時/ボツ箱）と画像・サムネ配信
 │   ├── tags.py             # Danbooru タグ補完（語彙・更新・日本語別名）
 │   ├── config.py           # 設定画面の読み書き
+│   ├── setup.py            # かんたん設定（ウィザード）と接続の確認
+│   ├── param_presets.py    # パラメータプリセット（モデル・サンプラー・ステップ・CFG・サイズ等。プロファイルごと）
 │   └── ui_state.py         # 画面の状態（入力中プロンプト・生成設定・テーマ等）の保存 → userdata/ui_state.json
 ├── jobs.py                 # 共通生成キュー（Hub）・画像保存（A1111 parameters 埋め込み）・WS 配信・VRAM 自動管理制御
 ├── pipeline.py             # 2段階生成パイプライン（1段目: txt2img/img2img/inpaint/outpaint → 2段目: After Detailer）および X/Y/Z Plot 実行
@@ -50,6 +55,11 @@ hub/
 ├── llm.py                  # LLM 機能（Ollama：タグ→自然文・説明文から作る・プロンプト整理。APIRouter）
 ├── tagdb.py                # Danbooru タグ補完の語彙（同梱版 / Hugging Face から更新・日本語別名）
 ├── util.py                 # 共通処理（safe_join/safe_image パス検証・atomic_write_json 安全保存・reveal_in_explorer・serve_thumb）
+├── savename.py             # 保存する画像のフォルダ名・ファイル名を設定の書き方（[seed] 等の語）から作る
+├── spectrum.py             # Spectrum（ステップの一部を予測で省く高速化）の設定を両バックエンド向けに変換
+├── setupwiz.py             # かんたん設定：StabilityMatrix のデータフォルダからモデルフォルダ・接続先を推測
+├── folderpick.py           # OS 標準のフォルダ選択画面（サーバーから別プロセスで起動）
+├── updatecheck.py          # 新しい版の確認（GitHub の最新リリースと比較。1日1回まで・知らせるだけ）
 │
 ├── backends/               # 画像生成バックエンド抽象化層
 │   ├── __init__.py
@@ -61,6 +71,12 @@ hub/
 ├── workflows/              # ComfyUI 用 API 形式ワークフロー雛形（ノードタイトル駆動）
 │   ├── txt2img.json        # SDXL 用
 │   └── anima.json          # Anima 用
+│
+├── data/                   # 同梱データ（tags_ac.json.gz: タグ補完の同梱版。出典は NOTICE.md）
+├── scripts/
+│   └── install-uv.ps1      # uv が見つからないとき start.bat から呼び、確認してから PrismUI フォルダ内に入れる
+├── tests/                  # pytest（mapping・workflow・promptexpand・outpaint・savename・spectrum 等）
+├── .github/                # リリース用 Actions（release.yml・配布 zip の起動確認 smoke-test.ps1）と README 用画像
 │
 └── static/                 # フロントエンド（ビルド不要）
     ├── index.html          # 単一ページ HTML（スタジオ / プロンプト管理 / ギャラリー / モデル管理 / ダイアログ群）
@@ -75,6 +91,7 @@ hub/
     │   ├── sozai.css           # プロンプト管理（辞書・ワイルドカード・プリセット）
     │   ├── gallery-dl.css      # ギャラリー・ダウンロードサブビュー
     │   ├── models-mgr.css      # モデル管理タブ（3ペイン一覧・詳細インスペクタ・一括補完・削除）
+    │   ├── llm.css             # LLM（スタジオの ✦ LLM ボタン・メニュー・結果欄）
     │   └── dialogs.css         # モーダル（モデル詳細・PNG Info・設定・拡大ライトボックス・確認）
     └── js/
         ├── main.js             # エントリポイント（各モジュールの init 呼び出しと初回データ読込）
@@ -83,12 +100,15 @@ hub/
         │   ├── state.js        # 共有定数（DEF, FIELDS, A1111変換表）と appState
         │   ├── dom.js          # DOM ヘルパー（$, el, store, toast, postJSON, confirm 等）
         │   ├── layout-ui.js    # テーマ・パネル開閉・タブ切替・レイアウト制御
-        │   └── menus.js        # コンテキストメニュー・ポップオーバー・共通ピッカー
+        │   ├── menus.js        # コンテキストメニュー・ポップオーバー・共通ピッカー
+        │   └── folders.js      # エクスプローラーでフォルダを開く（サーバーが決めたフォルダだけ）
         ├── prompt/
         │   ├── highlight.js    # プロンプト構文ハイライト・コメント切替・重み調整（Ctrl+↑↓）
         │   ├── assist.js       # 補完ポップアップ（$辞書 / __ワイルドカード__ / LoRA）・展開プレビュー
         │   ├── presets.js      # プロンプトプリセット管理（presets.json）
-        │   └── sozai-core.js   # 素材データ読込・共通状態
+        │   ├── sozai-core.js   # 素材データ読込・共通状態
+        │   ├── tagindex.js     # Danbooru タグ補完（一覧の読み込み・検索・確定時の書き方・日本語補完の設定）
+        │   └── llm-assist.js   # LLM 補助（スタジオの ✦ LLM メニュー・右クリック・結果欄）
         ├── studio/
         │   ├── form.js         # 生成フォーム状態・ローカル保存・キャンバスモード UI
         │   ├── models.js       # チェックポイント・LoRA・VAE・TE 一覧・プロファイル別設定記憶
@@ -100,13 +120,21 @@ hub/
         │   ├── adetailer.js    # After Detailer ユニット設定・検出マスクプレビュー
         │   ├── xyplot.js       # X/Y/Z Plot 設定UI・枚数見積もり・中央ステージライブマトリクス表
         │   ├── detail.js       # モデル詳細モーダル（.cm-info.json / safetensors タグ / Civitai サンプル）
-        │   └── png-info.js     # D&D / 貼付による PNG Info 解析（A1111 / ComfyUI / NovelAI 対応）
+        │   ├── png-info.js     # D&D / 貼付による PNG Info 解析（A1111 / ComfyUI / NovelAI 対応）
+        │   ├── param-presets.js # パラメータプリセット（プロファイルごと。保存した項目だけを適用時に切り替える）
+        │   ├── spectrum.js     # Spectrum 高速化の設定 UI（プロファイルごと。範囲は hub/spectrum.py と揃える）
+        │   └── compare-zoom.js # 元画像と生成後の比較で同じ場所をズーム（img2img / ADetailer / Upscale）
         └── views/
             ├── sozai.js        # プロンプト管理ビュー（辞書・ワイルドカード編集・参照ジャンプ・循環チェック）
             ├── gallery.js      # ギャラリービュー（検索/絞り込み・キーボード操作・ボツ箱・一時画像昇格）
             ├── models-mgr.js   # モデル管理ビュー（一覧・フィルタ・容量集計・削除・Civitai/CivArchive情報補完・DLサブビュー統合）
             ├── downloads.js    # Civitai ダウンロードサブビュー（URL解析・保存先推測・進捗管理）
-            └── settings.js     # 設定モーダル（URL・フォルダ・VRAM自動管理・Civitai APIキー等）
+            ├── settings.js     # 設定モーダル（URL・フォルダ・VRAM自動管理・Civitai APIキー等）
+            ├── gallery-compare.js # ギャラリーで選んだ画像を並べて比較（同期ズーム・設定やタグの違いを表示）
+            ├── llm.js          # LLM タブ（機能ごとのプリセット編集・試し実行・履歴）
+            ├── setup.js        # かんたん設定（ウィザード）画面（場所 → 見つかった内容 → 接続の確認）
+            ├── keys.js         # ショートカット一覧（? キー）とマスク編集画面の操作ヒント
+            └── update.js       # 新しい版の知らせ（ステータスバー）
 ```
 
 ### Git 管理外のローカルファイル（`.gitignore` 対象）
