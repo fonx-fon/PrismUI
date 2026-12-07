@@ -310,7 +310,16 @@ export function initOutpaint(){
   // スタジオに戻ったとき・LoRA を入れたときに、方式の案内を合わせる
   window.addEventListener('modechange', e => { if(e.detail === 'gen' && isOutpaintActive()) refreshOutpaintMethod(); });
   window.addEventListener('hub:models-changed', e => {
-    if(e.detail?.sync || e.detail?.kind === 'lora') refreshOutpaintMethod({refresh: true});
+    const tx = e.detail || {};
+    if(!tx.sync && tx.kind !== 'lora') return;
+    if(tx.profile && (tx.profile !== appState.curProfile || appState.curBackend !== 'forge')){
+      // 今と違うプロファイル・バックエンドで入れた LoRA も、Forge に読み直させておく（切り替えたときにすぐ使えるように。
+      // サーバーは参考画像方式が使えるプロファイルのときだけ読み直す）
+      const q = new URLSearchParams({backend: 'forge', profile: tx.profile, refresh: '1'});
+      fetch('/api/outpaint/method?' + q).catch(() => {});
+      return;
+    }
+    refreshOutpaintMethod({refresh: true});
   });
   $('opViewEdit').onclick = () => setOutpaintView('edit');
   $('opViewRes').onclick = () => setOutpaintView('result');
