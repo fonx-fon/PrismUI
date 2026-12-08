@@ -45,7 +45,9 @@ Claude Code と Antigravity（Gemini）は、片方が実装し、もう片方�
    - 作業ツリーのファイルは直接開かない（別のブランチや未コミットの変更を読んでしまうため）。周りのコードを見るときも `git -C app show <head>:<パス>` で読む。
    - 2 周目からは、前回の head から新しい head までの差分を中心に見る。
 4. **返答（実装側）**: 全部の指摘を試し、`NN-reply.md` を書き、`LOG.md` に 1 行足す。
-5. **完了**: Blocker と Major が 0 件なら APPROVED。実装側が `--no-ff` でマージ先にマージし（`docs/branching.md`）、そのあと `SUMMARY.md` を書いて `LOG.md` に 1 行足す。マージが止まったら `SUMMARY.md` は書かず、人に聞く。
+5. **完了**: Blocker と Major が 0 件なら APPROVED。
+   - Minor・Nit が残っていれば、実装側が `NN-reply.md` に全件の対応を書く（見送るときは人に聞く）。直したコミットは再レビューに出さない。指摘が 0 件なら reply は書かない。
+   - 実装側が `--no-ff` でマージ先にマージし（`docs/branching.md`）、そのあと `SUMMARY.md` を書いて `LOG.md` に 1 行足す。マージが止まったら `SUMMARY.md` は書かず、人に聞く。
 
 レビュー中にそのブランチへコミットするのは、実装した側だけ。
 
