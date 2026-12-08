@@ -1,6 +1,6 @@
 # エンジン導入（ComfyUI / Forge Neo を PrismUI から入れる）設計
 
-> いつ読むか: ブランチ `feature/engine-install` とその派生で、エンジン導入・起動管理を実装・レビューするとき。
+> いつ読むか: エンジン導入・起動管理（設計は `feature/engine-install` で作成）を実装・レビューするとき。
 > 2026-12-09 に人と Claude Code で方針を決め、Antigravity のレビュー（`.review/2026-12-09_feature-engine-install/`）を反映した。完了・`dev` マージ後は要点を `docs/architecture.md` と `AGENTS.md` に移し、このファイルはアーカイブまたは削除する。
 
 ---
@@ -60,7 +60,7 @@ PrismUI/                        ← 配布 zip を展開したフォルダ（= a
 - `start.bat` は PC の uv（PATH・`%USERPROFILE%\.local\bin`）を探さず、常に `.tools\uv` を使う。無ければ `install-uv.ps1` で入れる。
 - `start.bat` でも 9 章の uv 用の環境変数（`UV_PYTHON_PREFERENCE=only-managed`・`UV_NO_CONFIG=1`・`UV_TOOL_BIN_DIR` など）を設定し、PC の Python や `%APPDATA%\uv\uv.toml` に左右されないようにする。
 - `install-uv.ps1` の文言は「見つかりませんでした」前提をやめ、「PrismUI 用の uv をフォルダ内に入れます」にする。今まで PC の uv で起動していた人は、更新後に初めてこの確認が出るので、なぜ出るのかを文言で説明する。
-- uv の版・URL・sha256 は `engines.json` に固定し、`install-uv.ps1` とサーバーの両方がそれを使う（`latest` と `.sha256` を別々に取ると、新しい版が出た瞬間に食い違うため）。`install-uv.ps1` にも sha256 の照合を足す。
+- uv の版・URL・sha256 は `engines.json` に CPU の種類ごと（`x86_64`・`aarch64`・`i686`。今の `install-uv.ps1` と同じ 3 つ）に固定し、`install-uv.ps1` とサーバーの両方がそれを使う（`latest` と `.sha256` を別々に取ると、新しい版が出た瞬間に食い違うため）。`install-uv.ps1` にも sha256 の照合を足す。
 - **既存の `.venv` を自動で作り直さない**。PC の uv で作られた `.venv` も、指している Python が残っていればそのまま動く。開発中はコマンドラインで PC の uv を使う（`uv --directory app run ...`）ので、自動で作り直すと `start.bat` と交互に作り直しを繰り返してしまう。
 - 過去に PC 側へ置かれたもの（キャッシュ `%LOCALAPPDATA%\uv\cache`・Python `%APPDATA%\uv\python`）は PrismUI からは消さない（利用者自身の uv のもの）。README に片付け方を書く。片付けるなら `.venv` も消して `start.bat` で作り直す、と書く（PC 側の Python を消すと今の `.venv` は動かなくなる）。
 - `.github/scripts/smoke-test.ps1` に「PC に uv がある環境でも `.tools\uv` が使われる」確認を足す。
@@ -71,7 +71,10 @@ PrismUI/                        ← 配布 zip を展開したフォルダ（= a
 
 ```json
 {
-  "uv":  { "version": "0.x.y", "url": "...uv-x86_64-pc-windows-msvc.zip", "sha256": "..." },
+  "uv":  { "version": "0.x.y", "files": {
+    "x86_64":  { "url": "...uv-x86_64-pc-windows-msvc.zip",  "sha256": "..." },
+    "aarch64": { "url": "...uv-aarch64-pc-windows-msvc.zip", "sha256": "..." },
+    "i686":    { "url": "...uv-i686-pc-windows-msvc.zip",    "sha256": "..." } } },
   "git": { "version": "2.x.y", "url": "...MinGit-2.x.y-64-bit.zip", "sha256": "..." },
   "torch": {
     "packages": ["torch==2.14.0+cu130", "torchvision==0.29.0+cu130"],
@@ -123,7 +126,7 @@ PrismUI/                        ← 配布 zip を展開したフォルダ（= a
 ## 7. モデルの共有
 
 - **ComfyUI**: `extra_model_paths.yaml` で `models/` の各フォルダを割り当てる。`checkpoints`（StableDiffusion）・`loras`・`vae`・`text_encoders`・`diffusion_models`・`upscale_models`（ESRGAN）など。
-- **Forge Neo**: 起動引数でフォルダごとに渡す。`modules/cmd_args.py`（neo）に `--ckpt-dirs`・`--lora-dirs`・`--vae-dirs`・`--text-encoder-dirs`・`--esrgan-models-path` がある（2026-12-09 に確認。README にある `--model-ref` は `cmd_args.py` に見当たらない）。実際に読まれるかは 11 章で確かめる。
+- **Forge Neo**: 起動引数でフォルダごとに渡す。チェックポイントは `models/StableDiffusion`（SDXL）と `models/DiffusionModels`（Anima）の両方を `--ckpt-dirs` で渡す（`action="append"` なので繰り返して指定する）。`modules/cmd_args.py`（neo）に `--ckpt-dirs`・`--lora-dirs`・`--vae-dirs`・`--text-encoder-dirs`・`--esrgan-models-path` がある（2026-12-09 に確認。README にある `--model-ref` は `cmd_args.py` に見当たらない）。実際に読まれるかは 11 章で確かめる。
 - `extra_model_paths.yaml` と Forge の引数は、**起動のたびに今の場所から作り直す**。PrismUI フォルダを動かしてもモデルのフォルダが付いてくる。
 - 新規に入れた人のプロファイル（`sdxl` / `anima`）のフォルダは `models/` の下に自動で設定する。設定には、既定の `models/` の下なら PrismUI フォルダからの相対パスで書き、読むときに PrismUI フォルダ基準で解決する（`wildcards_cfg_value` と同じ考え方。`settings.py` のフォルダ解決に足す）。
 - PrismUI の ADetailer（`detector.py`）が使う `Ultralytics`・`Sams` も `models/` の下に作る。
@@ -171,7 +174,7 @@ AGENTS.md の決まりどおり `config.example.json` と `settings.py` の `_no
 | pip | `PIP_CACHE_DIR`・`PIP_CONFIG_FILE`（PC の `pip.ini` を読ませない） |
 | git | `GIT_CONFIG_NOSYSTEM=1`・`GIT_CONFIG_GLOBAL`（`.tools/git` の専用ファイル）。PC の `.gitconfig`（proxy・`insteadOf`・`autocrlf` など）に左右されない |
 | モデル・学習系のキャッシュ | `HF_HOME`・`TORCH_HOME`・`TRITON_CACHE_DIR`・`TORCHINDUCTOR_CACHE_DIR`・`CUDA_CACHE_PATH`・`MPLCONFIGDIR`・`YOLO_CONFIG_DIR`・`XDG_CACHE_HOME` |
-| 一時ファイル | `TEMP`・`TMP`・`GRADIO_TEMP_DIR` を `engines/cache/tmp` に。エンジンを起動する前に中身を消す |
+| 一時ファイル | `TEMP`・`TMP`・`GRADIO_TEMP_DIR` を `engines/cache/tmp/<名前>`（エンジンごとに別）に。エンジンを起動する前に自分のフォルダの中身だけ消す（動いているもう片方の一時ファイルを消さない） |
 | PC 側の設定を消す | `HUGGINGFACE_HUB_CACHE`・`HF_HUB_CACHE`・`TRANSFORMERS_CACHE`（`HF_HOME` より優先されるため、PC に設定されていたら子プロセスには渡さない） |
 
 ## 10. 画面・API・ファイル（仮）
@@ -194,7 +197,7 @@ AGENTS.md の決まりどおり `config.example.json` と `settings.py` の `_no
 
 実機で確かめること:
 - [ ] Forge Neo を `venv\Scripts\python.exe launch.py` で直接起動できるか（依存を uv で先に入れた状態での初回・2 回目以降。`--skip-prepare-environment` が要るか）
-- [ ] Forge Neo の起動引数で渡したフォルダから、SDXL・Anima（`DiffusionModels`・`TextEncoders`・`VAE`）が両方見えるか。ComfyUI の `extra_model_paths.yaml` も同じ
+- [ ] Forge Neo の起動引数で渡したフォルダから、SDXL・Anima（`DiffusionModels`・`TextEncoders`・`VAE`）が両方見えるか（`--ckpt-dirs` を 2 回指定して両方読まれるか）。ComfyUI の `extra_model_paths.yaml` も同じ
 - [ ] モデルが 0 個の状態で両方を起動したとき、既定のモデルを勝手にダウンロードしないか・起動エラーにならないか（neo の `cmd_args.py` には `--no-download-sd-model` が無い）
 - [ ] ComfyUI の依存を入れたあとも `torch.cuda.is_available()` が真のままで、torch が Forge Neo とキャッシュをハードリンクで共有できているか
 - [ ] 9 章の環境変数で、PrismUI フォルダの外への書き込みが本当にゼロになるか（`%LOCALAPPDATA%`・`%APPDATA%`・`%USERPROFILE%\.cache`・`%TEMP%` の残りを見る）
