@@ -77,12 +77,23 @@
 
   <!-- 中央：フルハイト・カンバスステージ -->
   <section class="stage-col">
-    <div class="inp-bar" id="inpBar" hidden>
-      <div class="inp-seg">
-        <button type="button" id="inpViewEdit" class="on" data-i18n="studio.editMask">マスク編集</button>
-        <button type="button" id="inpViewRes" data-i18n="studio.result">生成結果</button>
+    <div class="i2i-stage-bar" id="i2iStageBar" hidden>
+      <div class="isb-info">
+        <span class="isb-k" data-i18n="studio.i2i.target">入力</span>
+        <span class="isb-name" id="i2iStageName"></span>
+        <span class="isb-dim num" id="i2iStageDim" hidden></span>
       </div>
-      <span class="ib-sep" id="inpDrawSep"></span>
+      <!-- 狭いときはこのグループごと 2 段目へ折り返す（ボタン同士が重なって押し間違えないように） -->
+      <div class="isb-acts">
+        <button type="button" class="ib-btn" id="i2iBackInputBtn" hidden></button>
+        <button type="button" class="isb-chip isb-prompt" id="i2iLoadPromptBtn" hidden data-i18n="studio.i2i.loadPrompt" data-i18n-title="studio.i2i.loadPromptTip" title="この画像のプロンプトを入力欄へ反映する">プロンプト読込</button>
+        <button type="button" class="ib-btn" id="i2iOpenGallery" data-i18n="studio.galleryPicker.openBtn">ギャラリーから</button>
+        <button type="button" class="ib-btn" id="i2iOpenFile" data-i18n="studio.i2i.openFile">ファイルを開く</button>
+        <button type="button" class="ib-btn" id="i2iCloseImport" hidden data-i18n="studio.i2i.closeExternal" data-i18n-title="studio.i2i.closeExternalTip" title="この外部画像を履歴から外す">閉じる</button>
+      </div>
+      <input id="i2iFile" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+    </div>
+    <div class="inp-bar" id="inpBar" hidden>
       <div class="inp-seg" id="inpToolSeg">
         <button type="button" id="inpToolBrush" class="on" title="ブラシ (B)" data-i18n-title="studio.brushB" data-i18n="studio.brush">ブラシ</button>
         <button type="button" id="inpToolErase" title="消しゴム (E)" data-i18n-title="studio.eraserE" data-i18n="studio.eraser">消しゴム</button>
@@ -114,11 +125,6 @@
       </div>
     </div>
     <div class="inp-bar" id="opBar" hidden>
-      <div class="inp-seg">
-        <button type="button" id="opViewEdit" class="on" data-i18n="studio.outpaint.editFrame">枠を編集</button>
-        <button type="button" id="opViewRes" data-i18n="studio.result">生成結果</button>
-      </div>
-      <span class="ib-sep" id="opHintSep"></span>
       <span class="op-hint" id="opHint" data-i18n="studio.outpaint.dragHint">辺のつまみをドラッグして広げる（64px 単位・Shift で 8px 単位）</span>
     </div>
     <div class="ba-bar" id="baBar" hidden>
@@ -132,14 +138,20 @@
     </div>
     <div class="stage" id="stage">
       <div class="bar" id="bar"></div>
+      <!-- 候補・生成結果を 1 枚見ているときの「編集」（四角に上矢印） -->
+      <button type="button" class="use-btn stage-use" id="stageUseBtn" hidden data-i18n-title="studio.i2i.editImageTip" data-i18n-aria-label="studio.i2i.editImage" title="この画像を編集 ― 次の生成の入力にする" aria-label="この画像を編集"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"></path><path d="M12 14V3"></path><path d="M8 7l4-4 4 4"></path></svg></button>
       <div class="empty" id="stageEmpty">
         <div class="empty-frame" aria-hidden="true">
           <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><path d="M21 15l-5-5L5 21"></path></svg>
         </div>
-        <p><kbd>Ctrl+Enter</kbd> <span data-i18n="studio.generateDropPNGInfo">生成 · ドロップで PNG Info</span></p>
+        <p id="stageEmptyTxt"><kbd>Ctrl+Enter</kbd> <span data-i18n="studio.generateDropPNGInfo">生成 · ドロップで PNG Info</span></p>
+        <div class="empty-i2i" id="stageEmptyI2i" hidden>
+          <p data-i18n="studio.i2i.clickOrDropImage">クリックして画像を開く · ドロップでも読み込み</p>
+          <button type="button" class="empty-gal-btn" id="stageEmptyGalBtn" data-i18n="studio.galleryPicker.openBtn">ギャラリーから</button>
+        </div>
       </div>
       <div class="inp-stage" id="inpStage" hidden>
-        <div class="inp-empty-note" id="inpEmptyNote" data-i18n="studio.dropImage">画像をドロップ</div>
+        <button type="button" class="inp-empty-note" id="inpEmptyNote" data-i18n="studio.i2i.clickOrDropImage">クリックして画像を開く · ドロップでも読み込み</button>
         <div class="inp-canvas-wrap" id="inpCanvasWrap" hidden>
           <img id="inpImg" alt="">
           <canvas id="maskCanvas"></canvas>
@@ -151,7 +163,7 @@
         </div>
       </div>
       <div class="op-stage" id="opStage" hidden>
-        <div class="inp-empty-note" id="opEmptyNote" data-i18n="studio.dropImage">画像をドロップ</div>
+        <button type="button" class="inp-empty-note" id="opEmptyNote" data-i18n="studio.i2i.clickOrDropImage">クリックして画像を開く · ドロップでも読み込み</button>
         <div class="op-frame" id="opFrame" hidden>
           <img id="opImg" alt="" draggable="false">
           <div class="op-orig" id="opOrig"></div>
@@ -211,6 +223,14 @@
     </div>
 
     <div class="stage-hud">
+      <!-- I2I 系: 入力から作った候補の引き出し（下に引っ込み、つまみを押すと上に伸びる） -->
+      <div class="cand-drawer" id="candDrawer" hidden>
+        <div class="cd-panel" id="candPanel">
+          <button type="button" class="cd-grid" id="candGridBtn" title="候補を並べて見る" data-i18n-title="studio.i2i.candidatesGridTip" data-i18n="studio.grid">▦ 並べる</button>
+          <div class="cd-list" id="candList"></div>
+        </div>
+        <button type="button" class="cd-handle" id="candHandle" aria-expanded="false"></button>
+      </div>
       <div class="info-sheet" id="infoSheet" hidden>
         <div class="info-sheet-h">
           <span data-i18n="studio.generationParametersFull">生成パラメータ（全文）</span>
@@ -234,11 +254,19 @@
   <section class="left" id="deck">
     <div class="deck-head">
       <nav class="wf-tabs" id="wfTabs" aria-label="生成モード" data-i18n-aria-label="studio.generationMode">
-        <button class="on" type="button" data-wf="txt2img">txt2img</button>
-        <button type="button" data-wf="img2img">img2img</button>
-        <button type="button" data-wf="outpaint">Outpaint</button>
-        <button type="button" data-wf="adetailer">ADetailer</button>
-        <button type="button" data-wf="upscale">Upscale</button>
+        <!-- 「生成」（何もないところから作る）と「編集」（入力の画像に何かをする）のまとまり -->
+        <div class="wf-grp" role="group" aria-labelledby="wfGrpGen">
+          <span class="wf-grp-lbl" id="wfGrpGen" data-i18n="studio.wfGroupGenerate">生成</span>
+          <button class="on" type="button" data-wf="txt2img">txt2img</button>
+        </div>
+        <span class="wf-sep" aria-hidden="true"></span>
+        <div class="wf-grp" role="group" aria-labelledby="wfGrpEdit">
+          <span class="wf-grp-lbl" id="wfGrpEdit" data-i18n="studio.wfGroupEdit">編集</span>
+          <button type="button" data-wf="img2img">img2img</button>
+          <button type="button" data-wf="outpaint">Outpaint</button>
+          <button type="button" data-wf="adetailer">ADetailer</button>
+          <button type="button" data-wf="upscale">Upscale</button>
+        </div>
       </nav>
       <div class="presets">
         <div class="prrow">
@@ -248,79 +276,64 @@
     </div>
 
     <div class="deck-scroll">
-      <!-- I2I / Inpaint 入力画像カード -->
+      <!-- I2I / Outpaint / Upscale モード固有パラメータカード -->
       <div class="i2i-card" id="i2iCard" hidden>
-        <div class="i2i-head">
-          <span id="i2iTitle" data-i18n="studio.inputImage">入力画像</span>
-          <div class="i2i-head-btns">
-            <button type="button" id="i2iPick" data-i18n="studio.chooseImage">画像を選ぶ</button>
-            <button type="button" id="i2iUseCur" data-i18n="studio.currentImage">表示中の画像</button>
-            <button type="button" id="i2iClear" hidden data-i18n="studio.clear2">クリア</button>
+        <div class="i2i-fields" id="i2iFields">
+          <div class="i2i-slider-row">
+            <div class="sl-h"><span>Denoising</span><input id="i2iDenoiseNum" class="sl-num" type="number" min="0.01" max="1" step="0.01" value="0.55"></div>
+            <input id="i2iDenoise" type="range" min="0.05" max="1" step="0.05" value="0.55">
           </div>
+          <div class="i2i-inline">
+            <label for="i2iSizeMode" data-i18n="studio.size2">サイズ</label>
+            <select id="i2iSizeMode">
+              <option value="match" data-i18n="studio.inputImage">入力画像</option>
+              <option value="scale" data-i18n="studio.scale">倍率</option>
+              <option value="custom" data-i18n="studio.widthHeight">幅・高さ</option>
+            </select>
+            <input id="i2iScale" type="number" min="0.25" max="3" step="0.1" value="1.5" style="max-width:66px" hidden title="倍率" data-i18n-title="studio.scale">
+          </div>
+          <div class="i2i-size-preview" id="i2iSizePreview" hidden></div>
         </div>
-        <input id="i2iFile" type="file" accept="image/png,image/jpeg,image/webp" hidden>
-        <div class="i2i-body">
-          <div class="i2i-thumb" id="i2iDrop">
-            <span id="i2iEmptyTxt"><span data-i18n="studio.drop">ドロップ</span><br><span data-i18n="studio.orChoose">または選択</span></span>
-            <img id="i2iThumbImg" alt="" hidden>
-            <span class="i2i-dim" id="i2iDim" hidden></span>
+        <!-- 単体 Upscale モード専用フィールド -->
+        <div class="up-fields" id="upFields" hidden>
+          <div class="i2i-inline">
+            <label for="upUpscaler" data-i18n="studio.hires.upscaler">アップスケーラー</label>
+            <select id="upUpscaler"></select>
           </div>
-          <div class="i2i-fields" id="i2iFields">
+          <div class="i2i-inline">
+            <label for="upSizeMode" data-i18n="studio.size2">サイズ</label>
+            <select id="upSizeMode">
+              <option value="scale" data-i18n="studio.scale">倍率</option>
+              <option value="custom" data-i18n="studio.widthHeight">幅・高さ</option>
+            </select>
+            <span class="up-preview" id="upPreview" hidden></span>
+          </div>
+          <div class="hr-scale-row" id="upScaleRow">
+            <div class="hr-presets" id="upScalePresets">
+              <button type="button" data-s="1.5">1.5x</button>
+              <button type="button" data-s="2">2x</button>
+              <button type="button" data-s="3">3x</button>
+              <button type="button" data-s="4">4x</button>
+            </div>
+            <input id="upScale" type="number" min="0.25" max="8" step="0.1" value="2.0" class="hr-num">
+          </div>
+          <div class="hr-custom-row" id="upCustomRow" hidden>
+            <input id="upW" type="number" min="64" max="8192" step="8" value="2048">
+            <span class="dim-x">×</span>
+            <input id="upH" type="number" min="64" max="8192" step="8" value="2048">
+          </div>
+          <div class="up-refine-head">
+            <label><input id="upRefine" type="checkbox"> <span data-i18n="studio.hires.enableRefine">再描画する（2nd pass img2img）</span></label>
+          </div>
+          <div class="up-refine-opts" id="upRefineOpts" hidden>
             <div class="i2i-slider-row">
-              <div class="sl-h"><span>Denoising</span><input id="i2iDenoiseNum" class="sl-num" type="number" min="0.01" max="1" step="0.01" value="0.55"></div>
-              <input id="i2iDenoise" type="range" min="0.05" max="1" step="0.05" value="0.55">
+              <div class="sl-h"><span>Denoising</span><input id="upDenoiseNum" class="sl-num" type="number" min="0.01" max="1" step="0.01" value="0.35"></div>
+              <input id="upDenoise" type="range" min="0.05" max="1" step="0.05" value="0.35">
             </div>
             <div class="i2i-inline">
-              <label for="i2iSizeMode" data-i18n="studio.size2">サイズ</label>
-              <select id="i2iSizeMode">
-                <option value="match" data-i18n="studio.inputImage">入力画像</option>
-                <option value="scale" data-i18n="studio.scale">倍率</option>
-                <option value="custom" data-i18n="studio.widthHeight">幅・高さ</option>
-              </select>
-              <input id="i2iScale" type="number" min="0.25" max="3" step="0.1" value="1.5" style="max-width:66px" hidden title="倍率" data-i18n-title="studio.scale">
-            </div>
-          </div>
-          <!-- 単体 Upscale モード専用フィールド -->
-          <div class="up-fields" id="upFields" hidden>
-            <div class="i2i-inline">
-              <label for="upUpscaler" data-i18n="studio.hires.upscaler">アップスケーラー</label>
-              <select id="upUpscaler"></select>
-            </div>
-            <div class="i2i-inline">
-              <label for="upSizeMode" data-i18n="studio.size2">サイズ</label>
-              <select id="upSizeMode">
-                <option value="scale" data-i18n="studio.scale">倍率</option>
-                <option value="custom" data-i18n="studio.widthHeight">幅・高さ</option>
-              </select>
-              <span class="up-preview" id="upPreview" hidden></span>
-            </div>
-            <div class="hr-scale-row" id="upScaleRow">
-              <div class="hr-presets" id="upScalePresets">
-                <button type="button" data-s="1.5">1.5x</button>
-                <button type="button" data-s="2">2x</button>
-                <button type="button" data-s="3">3x</button>
-                <button type="button" data-s="4">4x</button>
-              </div>
-              <input id="upScale" type="number" min="0.25" max="8" step="0.1" value="2.0" class="hr-num">
-            </div>
-            <div class="hr-custom-row" id="upCustomRow" hidden>
-              <input id="upW" type="number" min="64" max="8192" step="8" value="2048">
-              <span class="dim-x">×</span>
-              <input id="upH" type="number" min="64" max="8192" step="8" value="2048">
-            </div>
-            <div class="up-refine-head">
-              <label><input id="upRefine" type="checkbox"> <span data-i18n="studio.hires.enableRefine">再描画する（2nd pass img2img）</span></label>
-            </div>
-            <div class="up-refine-opts" id="upRefineOpts" hidden>
-              <div class="i2i-slider-row">
-                <div class="sl-h"><span>Denoising</span><input id="upDenoiseNum" class="sl-num" type="number" min="0.01" max="1" step="0.01" value="0.35"></div>
-                <input id="upDenoise" type="range" min="0.05" max="1" step="0.05" value="0.35">
-              </div>
-              <div class="i2i-inline">
-                <label for="upSteps" data-i18n="studio.hires.steps">Hires ステップ</label>
-                <input id="upSteps" type="number" min="0" max="150" step="1" value="0" style="max-width:76px" title="0 = 元のステップ数" data-i18n-title="studio.hires.zeroSameSteps">
-                <span class="hr-hint" data-i18n="studio.hires.zeroSameShort">0 = 元と同じ</span>
-              </div>
+              <label for="upSteps" data-i18n="studio.hires.steps">Hires ステップ</label>
+              <input id="upSteps" type="number" min="0" max="150" step="1" value="0" style="max-width:76px" title="0 = 元のステップ数" data-i18n-title="studio.hires.zeroSameSteps">
+              <span class="hr-hint" data-i18n="studio.hires.zeroSameShort">0 = 元と同じ</span>
             </div>
           </div>
         </div>
@@ -818,6 +831,12 @@
     </div>
 
     <div class="deck-foot">
+      <button type="button" class="i2i-target-chip" id="i2iTargetChip" hidden>
+        <img class="itc-thumb" id="i2iTargetThumb" alt="" hidden>
+        <span class="itc-k" data-i18n="studio.i2i.target">入力</span>
+        <span class="itc-lbl" id="i2iTargetLbl"></span>
+        <span class="itc-dim num" id="i2iTargetDim" hidden></span>
+      </button>
       <div class="save-row">
         <span class="save-row-lbl" id="saveModeLbl"><span class="dot-mode"></span><span data-i18n="studio.saveOutputFolder">通常フォルダへ保存</span></span>
         <span class="pipe-tag" id="pipeTag" hidden></span>
@@ -1516,6 +1535,41 @@
     <button type="button" class="xclose" id="gcClose" title="閉じる（Esc）" data-i18n-title="studio.closeEsc" aria-label="閉じる" data-i18n-aria-label="common.close">×</button>
   </div>
   <div class="gcpanes" id="gcPanes"></div>
+</dialog>
+
+<!-- スタジオ内ギャラリーピッカー -->
+<dialog id="gpDlg">
+  <div class="gp-wrap">
+    <header class="gp-head">
+      <h2 data-i18n="studio.galleryPicker.title">ギャラリーから選ぶ</h2>
+      <span class="gp-cnt num" id="gpCount"></span>
+      <button type="button" class="ghost xclose" id="gpClose" title="閉じる（Esc）" data-i18n-title="studio.closeEsc" aria-label="閉じる" data-i18n-aria-label="common.close">×</button>
+    </header>
+    <div class="gp-bar">
+      <div class="gp-scope" id="gpScopeSw" role="group" aria-label="表示切替" data-i18n-aria-label="gallery.switchView">
+        <button type="button" data-scope="all" aria-pressed="true"><span data-i18n="common.all">すべて</span><small id="gpCntAll">0</small></button>
+        <button type="button" data-scope="saved" aria-pressed="false"><span data-i18n="gallery.saved">保存済み</span><small id="gpCntSaved">0</small></button>
+        <button type="button" data-scope="temp" aria-pressed="false"><span data-i18n="gallery.temp3">一時保存</span><small id="gpCntTemp">0</small></button>
+      </div>
+      <input type="search" id="gpQ" class="gp-q" autocomplete="off" placeholder="プロンプト・シードで検索" data-i18n-placeholder="gallery.searchPromptSeed">
+      <select id="gpDay" class="gp-sel" aria-label="日付" data-i18n-aria-label="gallery.date"></select>
+      <select id="gpModel" class="gp-sel" aria-label="モデル" data-i18n-aria-label="gallery.model"></select>
+    </div>
+    <div class="gp-body">
+      <div class="gp-grid" id="gpGrid"></div>
+      <div class="gp-empty" id="gpEmpty" hidden data-i18n="gallery.noImagesMatch">条件に合う画像がありません</div>
+      <div class="gp-more" id="gpMoreWrap" hidden>
+        <button type="button" id="gpMore" data-i18n="gallery.loadMore">もっと見る</button>
+      </div>
+    </div>
+    <footer class="gp-foot">
+      <span class="gp-sel-info" id="gpSelInfo"></span>
+      <div class="gp-foot-acts">
+        <button type="button" id="gpCancel" data-i18n="common.cancel">キャンセル</button>
+        <button type="button" class="go" id="gpApply" disabled data-i18n="studio.galleryPicker.useImage">この画像を使う</button>
+      </div>
+    </footer>
+  </div>
 </dialog>
 
 <!-- 確認ダイアログ -->

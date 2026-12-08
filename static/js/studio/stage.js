@@ -1,41 +1,137 @@
 import { t } from '../core/i18n.js';
-import { $, el, isTempUrl, toast } from '../core/dom.js';
+import { $, el, isTempUrl, relFromUrl, store, toast } from '../core/dom.js';
 import { openStageCtx } from '../core/menus.js';
 import { A1111_SAMPLER, A1111_SCHED, appState } from '../core/state.js';
 import { restoreAdParams } from './adetailer.js';
 import { restoreHiresParams } from './hires.js';
 import { restoreSpectrumParams } from './spectrum.js';
 import { applyForm, save } from './form.js';
-import { isInpaintActive, setI2iDenoise, setInpaintStageView, syncBeforeAfterUI, syncInpaintStageUI } from './i2i-canvas.js';
+import { currentInputKey, editItem, getItemDraftFlags, isI2iFamilyMode, isInpaintActive, itemTargetKey, recoverExpiredImport, setI2iDenoise, syncBeforeAfterUI, syncInpaintStageUI, syncInputViewUI, syncTargetDims, syncTargetFromStage } from './i2i-canvas.js';
 import { browsers, markCkpt, rememberCkpt, switchProfile } from './models.js';
-import { onOutpaintResultShown } from './outpaint.js';
-import { getXyLbContext, syncXyActiveUrl } from './xyplot.js';
+import { isOutpaintActive, onOutpaintResultShown, resetOutpaintView } from './outpaint.js';
+import { getXyLbContext, hideXyStage, syncXyActiveUrl } from './xyplot.js';
 
 // ---------- ステージ表示 & HUD ----------
 export function syncStageTempUI(){
   const btn = $('saveTempBtn');
   if(!btn) return;
   const src = appState.shown?.src;
-  const isTemp = !!(src && isTempUrl(src) && !$('view').src.startsWith('blob:'));
+  // 途中経過を見ている間は出さない。編集画面で中央の画像が隠れているときは、裏に残った途中経過は見ない
+  const isTemp = !!(src && isTempUrl(src) && ($('view').hidden || !$('view').src.startsWith('blob:')));
   btn.hidden = !isTemp;
   btn.disabled = !isTemp;
 }
-export function showImage(src, params){
-  if(typeof setInpaintStageView === 'function' && isInpaintActive() && appState.inpView === 'edit'){
-    appState.inpView = 'result';
-    syncInpaintStageUI();
+function clearStageHud(){
+  $('hudSummary').innerHTML = '';
+  $('infoText').textContent = '';
+  $('infoSheet').hidden = true;
+  $('toggleInfo').classList.remove('on');
+  $('toggleInfo').disabled = true;
+}
+// opts.view: 見るだけ（候補・バッチの別画像など）。入力は変えない
+// opts.fromGeneration: 生成結果・途中経過。見せるだけで入力は変えない（I2I 系では候補、txt2img では結果）
+export function showImage(src, params, opts = {}){
+  const isBlob = typeof src === 'string' && src.startsWith('blob:');
+  // 入力を選ぶのは「編集」やファイルを開いたときだけ。生成結果（txt2img を含む）や候補を見るだけでは入力は変わらない
+  const select = !isBlob && !opts.view && !opts.fromGeneration;
+  if(!select){
+    // 結果・候補を見るときは、Inpaint / Outpaint の編集表示から結果の表示へ
+    if(isInpaintActive() && appState.inpView === 'edit'){
+      appState.inpView = 'result';
+      if(isBlob) syncInpaintStageUI();
+    }
+    onOutpaintResultShown();
+  } else {
+    // ユーザーが履歴・外部画像・ギャラリーから選んだときは編集ビューで開く
+    if(isInpaintActive()) appState.inpView = 'edit';
+    if(isOutpaintActive()) resetOutpaintView();
   }
-  onOutpaintResultShown();
   $('stageEmpty').hidden = true; $('view').hidden = false; $('view').src = src;
-  if($('xyStage')) $('xyStage').hidden = true;
-  if(params){ appState.shown = {src, params}; renderInfo(params); }
+  // XYZ 表を開いていたら閉じる（「← XYZ表」で戻れるように、表の状態も合わせて閉じる）
+  if($('xyStage') && !$('xyStage').hidden) hideXyStage(true);
+  if(!isBlob){
+    const histItem = appState.history.find(h => h.url === src);
+    const isImported = !!(opts.imported || histItem?.imported);
+    if(isImported){
+      appState.shown = {
+        src,
+        params: null,
+        rel: null,
+        temp: false,
+        imported: true,
+        inputId: opts.inputId ?? histItem?.inputId ?? null,
+        importHash: opts.importHash ?? histItem?.importHash ?? null,
+        importNo: opts.importNo ?? histItem?.importNo ?? null,
+        width: opts.width || histItem?.width || 0,
+        height: opts.height || histItem?.height || 0,
+        name: opts.name ?? histItem?.name ?? '',
+        pngMeta: opts.pngMeta ?? histItem?.pngMeta ?? null,
+      };
+      clearStageHud();
+    } else {
+      const p = params ?? histItem?.params ?? null;
+      const rel = opts.rel ?? histItem?.rel ?? relFromUrl(src);
+      const temp = opts.temp !== undefined ? !!opts.temp : (histItem ? !!histItem.temp : isTempUrl(src));
+      appState.shown = {
+        src,
+        params: p,
+        rel,
+        temp,
+        imported: false,
+        inputId: null,
+        importHash: null,
+        importNo: null,
+        width: opts.width || p?.width || 0,
+        height: opts.height || p?.height || 0,
+        name: '',
+        pngMeta: null,
+      };
+      if(p) renderInfo(p);
+      else clearStageHud();
+    }
+  }
+  if(select && appState.shown) appState.input = {...appState.shown};
   bGridOn = false; $('bGrid').hidden = true; updBatchBar();
   syncStageTempUI();
-  if(typeof syncBeforeAfterUI === 'function') syncBeforeAfterUI();
+  if(!isBlob) syncTargetFromStage();
+  else {
+    if(typeof syncBeforeAfterUI === 'function') syncBeforeAfterUI();
+    syncInputViewUI();
+  }
   if(typeof syncXyActiveUrl === 'function') syncXyActiveUrl(src);
+}
+// 入力から生成した結果（候補）。生成した順
+export function candidatesOfInput(){
+  const key = currentInputKey();
+  if(!key) return [];
+  return appState.history.filter(h => !h.isBefore && h.origin?.targetKey === key).reverse();
+}
+// Inpaint / Outpaint の編集表示に入ったとき（タブ切替・マスク ON・枠の操作など、経路を問わず）、
+// 下の情報欄・保存ボタン・引き出しの選択を入力のものにそろえる。中央の表示は編集画面なので触らない
+export function adoptInputAsShown(){
+  const inp = appState.input;
+  if(!inp?.src || appState.shown?.src === inp.src) return;
+  appState.shown = {...inp};
+  if(!inp.imported && inp.params) renderInfo(inp.params);
+  else clearStageHud();
+  syncStageTempUI();
+}
+// 入力そのものを見る（Inpaint / Outpaint は編集表示へ。入力は同じものを選び直すだけで変わらない）
+// 表示・下の情報欄・保存ボタンも入力に合わせる。履歴から押し出された外部画像でも壊れないよう、入力の情報ごと渡す
+export function showInputView(){
+  const inp = appState.input;
+  if(!inp?.src) return;
+  showImage(inp.src, inp.params, inp);
+  renderHistory();
 }
 // ---------- バッチ（バッチサイズ2以上）をまとめて見る ----------
 export let bGridOn = false;
+// 並べ表示をやめる（表示の切り替えは呼び出し側で行う）。印だけ残って画面が空になるのを防ぐため、ほかのモジュールからはこれを使う
+export function closeBatchGrid(){
+  if(!bGridOn && $('bGrid').hidden) return false;
+  bGridOn = false; $('bGrid').hidden = true;
+  return true;
+}
 // 同じ1回の生成から出た画像。生成中に届いたものは job の id、読み込んだ履歴は「同じ設定・続けて保存」で判定
 const bKey = p => p ? [p.positive, p.negative, p.checkpoint || p.model, p.width, p.height, p.steps, p.cfg, p.sampler_name, p.batch_size, p.template].join('\u0001') : '';
 export function batchOf(src){
@@ -50,38 +146,121 @@ export function batchOf(src){
   }
   return grp.slice().reverse();   // 履歴は新しい順なので、生成した順に並べ直す
 }
+// 四角に上矢印（この画像を編集）
+const USE_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"></path><path d="M12 14V3"></path><path d="M8 7l4-4 4 4"></path></svg>';
+export function useIconButton(onUse){
+  const b = el('button', 'use-btn'); b.type = 'button';
+  b.innerHTML = USE_ICON;
+  b.title = t('studio.i2i.editImageTip');
+  b.setAttribute('aria-label', t('studio.i2i.editImage'));
+  b.onclick = e => { e.stopPropagation(); onUse(); };
+  return b;
+}
+// I2I 系: 入力のサムネと候補を下の引き出しに並べる。候補がないときは出さない
+// 開いているかどうかは表示の好みなので localStorage だけに覚える
+let candOpen = store.get('candDrawerOpen', false);
+let candSeen = {key: null, n: 0};   // 候補が増えたことをつまみで知らせるための前回の数
+function setCandOpen(v){
+  candOpen = !!v; store.set('candDrawerOpen', candOpen);
+  updCandidateBar();
+}
+function updCandidateBar(){
+  const i2i = isI2iFamilyMode(), inp = appState.input, cands = i2i && inp ? candidatesOfInput() : [];
+  const xyOpen = !!$('xyStage') && !$('xyStage').hidden;   // XYZ の表を出している間は表の邪魔をしない
+  const D = $('candDrawer'), show = cands.length > 0 && !xyOpen;
+  D.hidden = !show;
+  $('stage').classList.toggle('has-cand', show);
+  $('stage').classList.toggle('cand-open', show && candOpen);
+  if(!show){
+    // txt2img や XYZ の表から戻っただけで「増えた」と光らないよう、I2I 系で表を出していないときだけ数え直す
+    if(i2i && !xyOpen) candSeen = {key: currentInputKey(), n: cands.length};
+    return;
+  }
+  D.classList.toggle('open', candOpen);
+  const H = $('candHandle');
+  H.textContent = `${t('studio.i2i.candidatesHandle', {n: cands.length})} ${candOpen ? '▾' : '▴'}`;
+  H.title = candOpen ? t('studio.i2i.candidatesClose') : t('studio.i2i.candidatesOpen');
+  H.setAttribute('aria-expanded', String(candOpen));
+  const key = currentInputKey();
+  if(candSeen.key === key && cands.length > candSeen.n && !candOpen){
+    H.classList.remove('pulse'); void H.offsetWidth; H.classList.add('pulse');
+  }
+  candSeen = {key, n: cands.length};
+  $('candGridBtn').classList.toggle('on', bGridOn);
+  $('candGridBtn').disabled = cands.length < 2;
+  if(!candOpen) return;
+  const T = $('candList'); T.innerHTML = '';
+  const editing = (isInpaintActive() && appState.inpView === 'edit') || (isOutpaintActive() && !$('opStage').hidden);
+  const src = appState.shown?.src, viewSrc = $('view').getAttribute('src') || '';
+  const inputOn = !bGridOn && (editing || (!viewSrc.startsWith('blob:') && src === inp.src));
+  const wi = el('div', 'cd-in');
+  const iim = el('img'); iim.src = inp.src; iim.title = t('studio.i2i.showInputTip'); if(inputOn) iim.className = 'sel';
+  iim.onclick = () => showInputView();
+  wi.append(iim);
+  T.append(el('span', 'cd-lbl', t('studio.i2i.inputLabel')), wi, el('span', 'cd-sep'), el('span', 'cd-lbl', t('studio.i2i.candidatesLabel')));
+  cands.forEach((h, i) => {
+    const w = el('div', 'cd-cand');
+    const im = el('img'); im.src = h.url; im.title = `${i + 1} / ${cands.length}`;
+    if(!bGridOn && !editing && h.url === src && !viewSrc.startsWith('blob:')) im.className = 'sel';
+    im.onclick = () => { showImage(h.url, h.params, {view: true}); renderHistory(); };
+    im.oncontextmenu = e => { e.preventDefault(); openStageCtx(e.clientX, e.clientY, h); };
+    w.append(im, el('span', 'cd-no', String(i + 1)), useIconButton(() => editItem(h)));
+    T.append(w);
+  });
+  // 見ている候補が見えるところまで横に送る
+  T.querySelector('img.sel')?.scrollIntoView({block: 'nearest', inline: 'nearest'});
+}
 export function updBatchBar(){
+  updCandidateBar();
+  if(isI2iFamilyMode()){ $('bBar').hidden = true; return; }
   const src = appState.shown?.src, grp = src && (bGridOn || !$('view').src.startsWith('blob:')) ? batchOf(src) : [];
   $('bBar').hidden = grp.length < 2; if(grp.length < 2) return;
   const T = $('bThumbs'); T.innerHTML = '';
   grp.forEach((h, i) => { const im = el('img'); im.src = h.url; im.title = `${i + 1} / ${grp.length}`; if(!bGridOn && h.url === src) im.className = 'sel';
-    im.onclick = () => { showImage(h.url, h.params); renderHistory(); };
+    im.onclick = () => { showImage(h.url, h.params, {view: true}); renderHistory(); };
     im.oncontextmenu = e => { e.preventDefault(); openStageCtx(e.clientX, e.clientY, h); };
     T.append(im); });
   $('bGridBtn').classList.toggle('on', bGridOn);
 }
 export function showBatchGrid(src){
-  const grp = batchOf(src || appState.shown?.src); if(grp.length < 2) return;
+  const cand = isI2iFamilyMode();
+  const grp = cand ? candidatesOfInput() : batchOf(src || appState.shown?.src); if(grp.length < 2) return;
+  if(isInpaintActive() && appState.inpView === 'edit'){ appState.inpView = 'result'; syncInpaintStageUI(); }
   onOutpaintResultShown();   // 枠の編集中なら結果の表示に切り替える（このあと並べて表示する）
-  const total = Math.max(grp.length, grp[0].params?.batch_size || grp.length);
+  const total = cand ? grp.length : Math.max(grp.length, grp[0].params?.batch_size || grp.length);
   const cols = Math.ceil(Math.sqrt(total)), rows = Math.ceil(total / cols);
   const G = $('bGrid'); G.innerHTML = ''; G.dataset.job = '';
   G.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`; G.style.gridTemplateRows = `repeat(${rows}, minmax(0, 1fr))`;
   const ar = grp[0].params?.width && grp[0].params?.height ? grp[0].params.width / grp[0].params.height : 1;
   for(let i = 0; i < total; i++){
     const cell = el('div', 'bt'), h = grp[i];
-    if(h){ const im = el('img'); im.src = h.url; im.title = t('studio.stage.clickViewOne'); im.onclick = () => { showImage(h.url, h.params); renderHistory(); };
+    if(h){ const im = el('img'); im.src = h.url; im.title = t('studio.stage.clickViewOne'); im.onclick = () => { showImage(h.url, h.params, {view: true}); renderHistory(); };
       im.oncontextmenu = e => { e.preventDefault(); openStageCtx(e.clientX, e.clientY, h); };
       cell.append(im, el('span', 'bn', `${i + 1}`));
+      if(cand) cell.append(useIconButton(() => editItem(h)));
       if(h.temp) cell.append(el('span', 'bt-temp', 'TEMP')); }
     else { const ph = el('div', 'bp', t('studio.stage.generating')); ph.style.setProperty('--ar', ar); cell.append(ph); }
     G.append(cell);
   }
-  $('view').hidden = true; $('viewMaskOv').hidden = true; $('cmpView').hidden = true; if($('xyStage')) $('xyStage').hidden = true; G.hidden = false; bGridOn = true;
-  if(grp[0].params){ appState.shown = {src: grp[grp.length - 1].url, params: grp[grp.length - 1].params}; renderInfo(appState.shown.params); }
+  $('view').hidden = true; $('viewMaskOv').hidden = true; $('cmpView').hidden = true; if($('xyStage') && !$('xyStage').hidden) hideXyStage(true); G.hidden = false; bGridOn = true;
+  if(grp[0].params){
+    const last = grp[grp.length - 1];
+    appState.shown = {
+      src: last.url,
+      params: last.params,
+      rel: last.rel || relFromUrl(last.url),
+      temp: !!last.temp || isTempUrl(last.url),
+      imported: false,
+      inputId: null,
+      width: last.params?.width || 0,
+      height: last.params?.height || 0,
+      name: '',
+    };
+    renderInfo(appState.shown.params);
+  }
   updBatchBar();
   syncStageTempUI();
-  if(typeof syncBeforeAfterUI === 'function') syncBeforeAfterUI();
+  syncTargetFromStage();
   if(typeof syncXyActiveUrl === 'function') syncXyActiveUrl(null);
 }
 // 生成パラメータを A1111 のキー名でまとまりごとに返す（infoText とギャラリーの詳細表示で共用）
@@ -202,25 +381,130 @@ export function setProgress(frac, text, err){
   const c = $('counter'); c.textContent = text || ''; c.classList.toggle('on', !!text); c.classList.toggle('err', !!err);
   if(err && text){ progErrTimer = setTimeout(clearProgressErr, 6000); }
 }
+function applyDraftBadges(wrap, h){
+  let box = wrap.querySelector('.hi-drafts');
+  const flags = getItemDraftFlags(h);
+  if(!flags.mask && !flags.outpaint){
+    if(box) box.remove();
+    return;
+  }
+  if(!box){
+    box = el('div', 'hi-drafts');
+    wrap.append(box);
+  }
+  box.innerHTML = '';
+  if(flags.mask){
+    const b = el('span', 'hi-draft mask', t('studio.i2i.draftMaskShort'));
+    b.title = t('studio.i2i.draftMaskTip');
+    box.append(b);
+  }
+  if(flags.outpaint){
+    const b = el('span', 'hi-draft op', t('studio.i2i.draftOutpaintShort'));
+    b.title = t('studio.i2i.draftOutpaintTip');
+    box.append(b);
+  }
+}
+export function syncHistoryDraftBadges(){
+  const box = $('hist');
+  if(!box) return;
+  const byKey = new Map();
+  for(const h of appState.history){
+    const k = itemTargetKey(h);
+    if(k) byKey.set(k, h);
+  }
+  for(const wrap of box.querySelectorAll('.hi[data-tkey]')){
+    const h = byKey.get(wrap.dataset.tkey);
+    if(h) applyDraftBadges(wrap, h);
+  }
+}
 export function renderHistory(){
   const box = $('hist'); box.innerHTML = '';
+  hideHistPeek();   // 描き直すとサムネが入れ替わり mouseleave が来ないため
   $('histCnt').textContent = appState.history.length;
   if(!appState.history.length){ box.replaceChildren(el('span', 'none', t('common.noHistory'))); return; }
   for(const h of appState.history){
-    const wrap = el('div', 'hi' + (h.temp ? ' temp' : ''));
-    const im = document.createElement('img'); im.src = h.url; im.loading='lazy'; im.title = (h.temp ? t('studio.stage.temp2') : '') + (h.params?.gen_time != null ? `⏱ ${fmtSec(h.params.gen_time)}
-` : '') + (h.params?.positive || '').slice(0,200);
-    if(appState.shown && appState.shown.src===h.url) im.className='sel';
-    im.onclick = () => { showImage(h.url, h.params); renderHistory(); };
+    const isInput = isI2iFamilyMode() && appState.input?.src === h.url;
+    const cls = 'hi' + (h.temp ? ' temp' : '') + (h.imported ? ' imported' : '') + (h.expired ? ' expired' : '') + (isInput ? ' is-input' : '');
+    const wrap = el('div', cls);
+    const tkey = itemTargetKey(h);
+    if(tkey) wrap.dataset.tkey = tkey;
+    const im = document.createElement('img'); im.src = h.url; im.loading='lazy';
+    // 履歴は対象を選ぶための補助。クリックでは何もせず、マウスを乗せたときに横へ大きめに出す（入力にするのは右クリックの「編集」）
+    wrap.onmouseenter = () => showHistPeek(wrap, h);
+    wrap.onmouseleave = hideHistPeek;
+    wrap.addEventListener('contextmenu', hideHistPeek);   // メニューと重ならないように
     im.oncontextmenu = e => { e.preventDefault(); openStageCtx(e.clientX, e.clientY, h); };
-    im.onerror = () => wrap.remove();
+    im.onerror = () => {
+      if(!h.imported){ wrap.remove(); return; }
+      if(h._recoverTried) return;
+      h._recoverTried = true;
+      recoverExpiredImport(h, {silent: true}).then(ok => {
+        if(ok) h._recoverTried = false;
+      });
+    };
     wrap.append(im);
-    if(h.isBefore) wrap.append(el('span', 'hi-badge before', t('studio.stage.orig')));
+    if(h.imported){
+      const ib = el('span', 'hi-badge import', h.expired ? '!' : '📥');
+      ib.title = h.expired ? t('studio.queue.externalInputExpired') : t('studio.i2i.importBadgeTitle');
+      wrap.append(ib);
+    } else if(h.isBefore) wrap.append(el('span', 'hi-badge before', t('studio.stage.orig')));
     else if(h.adApplied || h.params?.adetailer?.length) wrap.append(el('span', 'hi-badge', 'AD'));
     else if(h.hiresApplied || h.params?.hires?.upscaler) wrap.append(el('span', 'hi-badge', 'HR'));
+    applyDraftBadges(wrap, h);
     box.append(wrap);
   }
 }
+
+// ---------- 履歴のホバー表示（「この画像なんだっけ」を確かめる） ----------
+function histPeekText(h){
+  if(h.imported){
+    if(h.expired) return t('studio.queue.externalInputExpired');
+    const tag = h.importNo ? t('studio.i2i.importLabel', {n: h.importNo}) : t('studio.i2i.externalImage');
+    return `[${tag}] ${h.name || t('studio.i2i.externalImage')}`;
+  }
+  const p = h.params || {};
+  return (p.template || p.positive || '').replace(/\s+/g, ' ').trim().slice(0, 160);
+}
+function histPeekMeta(h){
+  const p = h.params || {};
+  const w = p.width || h.width, ht = p.height || h.height;
+  return [
+    h.temp ? t('studio.stage.temp2').trim() : '',
+    (w > 0 && ht > 0) ? `${w}×${ht}` : '',
+    p.seed != null ? `Seed ${p.seed}` : '',
+    p.gen_time != null ? `⏱ ${fmtSec(p.gen_time)}` : '',
+  ].filter(Boolean).join(' · ');
+}
+let peekWrap = null;
+function placeHistPeek(){
+  const pk = $('histPeek');
+  if(!pk || pk.hidden || !peekWrap?.isConnected) return;
+  const r = peekWrap.getBoundingClientRect(), side = $('hist').getBoundingClientRect();
+  pk.style.left = `${Math.round(side.right + 10)}px`;
+  // 縦はサムネに合わせ、画面からはみ出さないように寄せる
+  const ph = pk.offsetHeight || 360;
+  pk.style.top = `${Math.round(Math.max(8, Math.min(r.top + r.height / 2 - ph / 2, innerHeight - ph - 8)))}px`;
+}
+function showHistPeek(wrap, h){
+  let pk = $('histPeek');
+  if(!pk){
+    pk = el('div', 'hist-peek'); pk.id = 'histPeek';
+    pk.append(el('img'), el('div', 'hp-meta'), el('div', 'hp-txt'));
+    pk.querySelector('img').addEventListener('load', placeHistPeek);   // 読み込みで高さが変わったら置き直す
+    document.body.append(pk);
+  }
+  peekWrap = wrap;
+  const pim = pk.querySelector('img');
+  pim.hidden = !!(h.imported && h.expired);   // キャッシュ切れの読込画像は壊れた画像になるので出さない
+  if(!pim.hidden) pim.src = h.url;
+  pk.querySelector('.hp-meta').textContent = histPeekMeta(h);
+  const txt = histPeekText(h);
+  pk.querySelector('.hp-txt').textContent = txt;
+  pk.querySelector('.hp-txt').hidden = !txt;
+  pk.hidden = false;
+  placeHistPeek();
+}
+function hideHistPeek(){ peekWrap = null; const pk = $('histPeek'); if(pk) pk.hidden = true; }
 
 export async function useParamsOf(p, promptOnly){
   const f = {pos:p.template || p.positive, neg:p.negative_template || p.negative};
@@ -256,11 +540,27 @@ export function lbShow(src){
   lbIdx = list.findIndex(h => h.url === src);
   $('lbImg').src = src; $('lb').classList.remove('full');
   const h = list[lbIdx];
-  $('lbInfo').textContent = lbIdx >= 0 ? `${lbIdx + 1} / ${list.length}　` + (h?.params ? `${h.params.width}x${h.params.height} · Seed ${h.params.seed}` : '') + (h?.temp ? t('studio.stage.temp3') : '') : '';
+  const lbMeta = h?.imported
+    ? `${h.name || t('studio.i2i.externalImage')}` + (h.width && h.height ? ` · ${h.width}x${h.height}` : '')
+    : (h?.params ? `${h.params.width}x${h.params.height} · Seed ${h.params.seed}` : '') + (h?.temp ? t('studio.stage.temp3') : '');
+  $('lbInfo').textContent = lbIdx >= 0 ? `${lbIdx + 1} / ${list.length}　` + lbMeta : '';
   $('lbPrev').hidden = !(lbIdx > 0); $('lbNext').hidden = !(lbIdx >= 0 && lbIdx < list.length - 1);
 }
 export function openLb(src, ctx){ lbCtx = ctx; lbShow(src); lbCtx?.onOpen?.(); if(!$('lb').open) $('lb').showModal(); }
-const histCtx = {list: () => appState.history, move: h => { showImage(h.url, h.params); renderHistory(); }};
+// 中央の拡大表示の ←/→ は見るだけで入力は変えない。I2I 系では入力と候補の間、txt2img では履歴を移る
+const histCtx = {
+  list: () => {
+    if(!isI2iFamilyMode() || !appState.input) return appState.history;
+    const inp = appState.history.find(h => h.url === appState.input.src) || {url: appState.input.src, params: appState.input.params};
+    const list = [inp, ...candidatesOfInput()];
+    // 入力でも候補でもない画像（txt2img の結果など）を見ているときは履歴を移る
+    return list.some(h => h.url === appState.shown?.src) ? list : appState.history;
+  },
+  move: h => {
+    if(isI2iFamilyMode() && h.url === appState.input?.src){ showInputView(); return; }
+    showImage(h.url, h.params, {view: true}); renderHistory();
+  },
+};
 export function openLightbox(){
   if(!appState.shown && $('view').hidden) return;
   const xyCtx = typeof getXyLbContext === 'function' ? getXyLbContext() : null;
@@ -272,9 +572,38 @@ function lbMove(d){
 }
 
 export function initStage() {
-  $('bGridBtn').onclick = () => bGridOn ? showImage(appState.shown.src, appState.shown.params) : showBatchGrid(appState.shown?.src);
+  $('bGridBtn').onclick = () => bGridOn ? showImage(appState.shown.src, appState.shown.params, {view: true}) : showBatchGrid(appState.shown?.src);
+  $('candGridBtn').onclick = () => bGridOn ? showImage(appState.shown.src, appState.shown.params, {view: true}) : showBatchGrid();
+  $('candHandle').onclick = () => setCandOpen(!candOpen);
+  // 履歴をスクロールしたとき・画面を切り替えたときはホバー表示を消す（mouseleave が来ないことがある）
+  document.addEventListener('scroll', hideHistPeek, {capture: true, passive: true});
+  window.addEventListener('modechange', hideHistPeek);
+  window.addEventListener('blur', hideHistPeek);
+  document.addEventListener('visibilitychange', hideHistPeek);
+  $('stageUseBtn').onclick = () => { const h = appState.history.find(x => x.url === appState.shown?.src); if(h) editItem(h); };
   $('counter').addEventListener('click', clearProgressErr);
+  window.addEventListener('i2idraftchange', syncHistoryDraftBadges);
   renderHistory();
+  $('view').addEventListener('load', () => {
+    const curSrc = $('view').getAttribute('src') || '';
+    if(curSrc.startsWith('blob:') || !appState.shown || appState.shown.src !== curSrc) return;
+    const nw = $('view').naturalWidth, nh = $('view').naturalHeight;
+    if(nw > 0 && nh > 0){
+      appState.shown.width = nw;
+      appState.shown.height = nh;
+      if(appState.input?.src === curSrc) syncTargetDims(nw, nh);
+    }
+  });
+  $('view').addEventListener('error', () => {
+    const curSrc = $('view').getAttribute('src') || '';
+    if(!curSrc || curSrc.startsWith('blob:') || !appState.shown?.imported || appState.shown.src !== curSrc) return;
+    const h = appState.history.find(x => x.url === curSrc) || appState.shown;
+    if(h._stageRecoverTried) return;
+    h._stageRecoverTried = true;
+    recoverExpiredImport(h).then(ok => {
+      if(ok) h._stageRecoverTried = false;
+    });
+  });
   $('view').addEventListener('click', openLightbox);
   $('view').addEventListener('contextmenu', e => {
     if($('view').hidden) return;

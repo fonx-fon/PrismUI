@@ -20,6 +20,7 @@ export const A1111_SCHED_REV = Object.fromEntries(Object.entries(A1111_SCHED).ma
 export const appState = {
   history: [],
   shown: null,
+  input: null,   // I2I 系の入力（ユーザーが選んだ画像。shown と同じ形）。生成結果の表示では変わらない
   curBackend: 'comfy',
   curProfile: 'sdxl',
   profList: [],

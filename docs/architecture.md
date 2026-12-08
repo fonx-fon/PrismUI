@@ -115,6 +115,7 @@ hub/
         │   ├── stage.js        # 中央ステージ表示・履歴フィルムストリップ・拡大ライトボックス・比較
         │   ├── queue.js        # WebSocket 接続・生成キュー操作・進捗/プレビュー反映・ステータスバー
         │   ├── i2i-canvas.js   # I2I / Inpaint 入力管理・マスク描画キャンバス・マスクスタイル
+        │   ├── gallery-picker.js # スタジオ内ギャラリーピッカー（保存済み／一時保存から検索して対象選択）
         │   ├── outpaint.js     # Outpaint の枠（辺のドラッグ・数値入力・クイックボタンで広げる幅を決める）
         │   ├── hires.js        # Hires.fix（折りたたみパネル）＆ 単体アップスケール（Upscale モード）管理
         │   ├── adetailer.js    # After Detailer ユニット設定・検出マスクプレビュー

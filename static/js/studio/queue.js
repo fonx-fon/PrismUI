@@ -2,10 +2,9 @@ import { t } from '../core/i18n.js';
 import { $, askConfirm, el, isTempUrl, relFromUrl, store, toast } from '../core/dom.js';
 import { appState, applyLlmEnabled } from '../core/state.js';
 import { collect } from './form.js';
-import { ensureUploadedMask, isInpaintActive } from './i2i-canvas.js';
-import { isOutpaintActive } from './outpaint.js';
+import { currentInputKey, ensureActiveInputId, ensureUploadedMask, getActiveTarget, getActiveTargetStatus, hasImportedBytes, hasUnsentStageEdit, invalidateInputCache, isI2iFamilyMode, markStageEditSent, snapshotCurrentMaskBlob, syncUploadedMaskId, uploadMaskBlob } from './i2i-canvas.js';
 import { LORA_RE, known, renderBackendProfileUI } from './models.js';
-import { bGridOn, fmtSec, renderHistory, renderInfo, setProgress, showBatchGrid, showImage } from './stage.js';
+import { bGridOn, fmtSec, renderHistory, renderInfo, setProgress, showBatchGrid, showImage, updBatchBar } from './stage.js';
 import { isXyActive, onXyCell, onXyGrid, onXyStart, xyTotalCount } from './xyplot.js';
 import { setSpectrumProgress } from './spectrum.js';
 import { dl, dlRender, dlUpdate } from '../views/downloads.js';
@@ -13,6 +12,39 @@ import { HIST_MAX, glSoon } from '../views/gallery.js';
 
 let jobs = [], runningId = null, runningHasSpectrum = false, previewUrl = null;
 const NON_BASE_STAGE = /Hires|ADetailer|拡大中|Upscal/i;
+// I2I 系ジョブ ID → 入力スナップショット（結果画像への派生元紐づけ。候補の並びに使う）
+const JOB_ORIGIN_MAX = 200;
+const jobOriginMap = new Map();
+function recordJobOrigins(jobList, origin){
+  if(!origin || !Array.isArray(jobList)) return;
+  for(const jb of jobList){
+    if(!jb?.id) continue;
+    jobOriginMap.delete(jb.id);
+    jobOriginMap.set(jb.id, origin);
+  }
+  if(jobOriginMap.size > JOB_ORIGIN_MAX){
+    const activeIds = new Set(jobs.map(x => x.id));
+    for(const k of jobOriginMap.keys()){
+      if(jobOriginMap.size <= JOB_ORIGIN_MAX) break;
+      if(!activeIds.has(k)) jobOriginMap.delete(k);
+    }
+  }
+}
+export function migrateJobOriginKey(oldKey, newKey, info){
+  if(!oldKey || !newKey || oldKey === newKey) return;
+  const newUrl = info?.url || null;
+  const newRel = info?.rel || null;
+  const newName = newRel ? (newRel.split('/').pop() || '') : '';
+  for(const orig of jobOriginMap.values()){
+    if(orig && orig.targetKey === oldKey){
+      orig.targetKey = newKey;
+      if(newRel) orig.rel = newRel;
+      orig.temp = false;
+      if(newUrl) orig.url = newUrl;
+      if(newName) orig.name = newName;
+    }
+  }
+}
 // ---------- 生成中の経過時間 ----------
 // runStart は実行を始めた時刻（performance.now 基準。開き直したときはサーバーの経過秒から逆算）
 let runStart = 0, runBase = null, runPainted = '', runTimer = null, doneTimer = null;
@@ -58,9 +90,17 @@ export function connect(){
 function onBinary(buf){
   if(!runningId) return;
   if(!$('xyStage')?.hidden) return;  // XYZ ライブ表を表示中はプレビューで上書きしない
+  if(hasUnsentStageEdit()) return;  // 次のジョブ用にマスクや枠を編集中なら上書きしない
+  if(isI2iFamilyMode() && !isCurrentInputJob(runningId)) return;  // 別の入力から出ているジョブの途中経過は出さない
+  if(isI2iFamilyMode() && bGridOn) return;  // 候補を並べて見ている間は並べ表示のまま（届いた結果を並びに足す）
   if(previewUrl) URL.revokeObjectURL(previewUrl);
   previewUrl = URL.createObjectURL(new Blob([buf]));
-  showImage(previewUrl, null);   // 生成中は途中経過を1枚で大きく（バッチは終わったら並べて表示）
+  showImage(previewUrl, null, {fromGeneration: true});   // 生成中は途中経過を1枚で大きく（バッチは終わったら並べて表示）
+}
+// I2I 系: このジョブが今の入力から出ているか（候補として見せてよいか）
+function isCurrentInputJob(id){
+  const key = currentInputKey();
+  return !!key && jobOriginMap.get(id)?.targetKey === key;
 }
 function restTag(){ const n = jobs.length - 1; return n > 0 ? t('studio.queue.more', {n}) : ''; }
 function onMsg(m){
@@ -89,7 +129,9 @@ function onQueue(list){
   const wait = jobs.find(j => j.status === 'waiting');
   if(run && run.id !== runningId){
     runStart = performance.now() - (run.elapsed || 0) * 1000;
-    renderInfo(run.params); runProgress(0.02, restTag() + (run.stage_msg || t('studio.queue.starting')));
+    // I2I 系で別の入力から出たジョブなら、今見ている入力の情報欄は書き換えない
+    if(!isI2iFamilyMode() || isCurrentInputJob(run.id)) renderInfo(run.params);
+    runProgress(0.02, restTag() + (run.stage_msg || t('studio.queue.starting')));
   }
   else if(run && run.stage_msg && $('counter').classList.contains('on') === false){ runProgress(0.02, restTag() + run.stage_msg); }
   if(!run){ runStart = 0; runBase = null; }
@@ -109,9 +151,14 @@ function onQueue(list){
 }
 function onSaved(d){
   if(appState.history.some(h => h.url === d.url)) return;
-  const followed = !appState.shown || appState.shown.src === appState.history[0]?.url || $('view').src.startsWith('blob:') || ((isInpaintActive() || isOutpaintActive()) && !d.is_before);
+  // I2I 系では、今の入力から出た結果（候補）だけ表示を切り替える。入力は変わらない
+  const followed = isI2iFamilyMode()
+    ? (!d.is_before && !d.xy_grid && !d.xy_cell && isCurrentInputJob(d.id))
+    : (!appState.shown || appState.shown.src === appState.history[0]?.url || $('view').src.startsWith('blob:'));
   const temp = !!d.temp || isTempUrl(d.url);
   const rel = d.rel || relFromUrl(d.url);
+  // XYZ の画像（表全体・各セル）は候補にしない。XYZ は表で見比べ、気に入った 1 枚を「編集」して次の入力にする
+  const origin = (!d.is_before && !d.xy_grid && !d.xy_cell) ? (jobOriginMap.get(d.id) || null) : null;
   appState.history.unshift({
     url:d.url, rel, temp, params:d.params, t:Date.now(),
     g: d.params?.batch_size > 1 ? 'job:' + d.id : undefined,
@@ -121,15 +168,17 @@ function onSaved(d){
     isBefore: !!d.is_before,
     adApplied: !!d.adetailer_applied,
     hiresApplied: !!d.hires_applied,
+    origin,
   });
   appState.history = appState.history.slice(0, HIST_MAX);
   if(!$('gallery').hidden) glSoon();
   // バッチは届いた順に並べて表示（全部そろうまで残りは「生成中…」）
-  // XYZ ライブ表を表示中はセル／グリッド保存で勝手に1枚表示へ切り替えない
+  // XYZ ライブ表を表示中、または次のジョブ向けにマスク・枠を編集中は画面を切り替えない
   const xyOpen = !$('xyStage')?.hidden;
-  if((followed || bGridOn) && !(xyOpen && (d.xy_cell || d.xy_grid))){
-    (d.params?.batch_size > 1 && !d.is_before ? showBatchGrid(d.url) : showImage(d.url, d.params));
-  }
+  if((followed || (bGridOn && !isI2iFamilyMode())) && !(xyOpen && (d.xy_cell || d.xy_grid)) && !hasUnsentStageEdit()){
+    if(isI2iFamilyMode() && bGridOn) showBatchGrid();   // 候補を並べて見ているなら並べ表示のまま足す
+    else (d.params?.batch_size > 1 && !d.is_before && !isI2iFamilyMode() ? showBatchGrid(d.url) : showImage(d.url, d.params, {fromGeneration: true, rel, temp}));
+  } else if(isI2iFamilyMode()) updBatchBar();   // 表示は変えなくても候補の並びには足す
   renderHistory();
 }
 function onDone(d){
@@ -181,6 +230,15 @@ function renderQueue(){
       body.append(w);
     }
     body.append(meta);
+    if(j.input_thumb){
+      const im = document.createElement('img');
+      im.className = 'q-thumb';
+      im.src = j.input_thumb;
+      im.loading = 'lazy';
+      im.alt = '';
+      im.onerror = () => im.remove();
+      li.append(im);
+    }
     li.append(body, x); ol.append(li);
   }
 }
@@ -189,14 +247,29 @@ function renderQueue(){
 let sending = false;
 export async function generate(overridePayload){
   if(sending) return;
-  const count = overridePayload?.count ?? Math.max(1, +$('bcount').value || 1);
-  const prePayload = overridePayload ? {...collect(), ...overridePayload, count} : {...collect(), count};
+  const cleanOverride = overridePayload || null;
+  const count = cleanOverride?.count ?? Math.max(1, +$('bcount').value || 1);
+  const collected = collect(cleanOverride?.mode || null);
+  const prePayload = cleanOverride
+    ? {
+        ...collected,
+        ...cleanOverride,
+        ...(cleanOverride.i2i ? {i2i: {...(collected.i2i || {}), ...cleanOverride.i2i}} : {}),
+        count,
+      }
+    : {...collected, count};
+  // collect() と同じ瞬間に表示中の対象も確定させる（後段の await poll() や確認ダイアログ中に別画像へ切り替わってもズレない）
+  const isI2iReq = prePayload.mode === 'img2img' || prePayload.mode === 'inpaint' || prePayload.mode === 'outpaint' || prePayload.mode === 'adetailer' || prePayload.mode === 'upscale';
+  const hasExplicitInput = !!cleanOverride?.i2i?.image_id;
+  const targetStatus = (isI2iReq && !hasExplicitInput) ? getActiveTargetStatus() : null;
+  const targetSnap = targetStatus?.target ? {...targetStatus.target} : null;
   const activeAdUnits = (prePayload.adetailer?.units || []).filter(u => u.enabled && u.model);
   const needsDiffusion = !(prePayload.mode === 'upscale' && !prePayload.hires?.refine && !(prePayload.adetailer?.enabled && activeAdUnits.length));
   if(needsDiffusion && !$('ckpt').value){ toast(t('studio.queue.chooseCheckpoint')); return; }
   // 左下が赤（未接続）なら送らない。表示が古いこともあるので、送る前に一度だけ確かめ直す
   const bid = prePayload.backend || appState.curBackend;
-  if(needsDiffusion && !isXyActive() && svcOk[bid] === false){
+  const xyRun = isXyActive();
+  if(needsDiffusion && !xyRun && svcOk[bid] === false){
     await poll();
     if(svcOk[bid] === false){
       const label = bid === 'forge' ? 'Forge Neo' : 'ComfyUI';
@@ -204,7 +277,7 @@ export async function generate(overridePayload){
       return;
     }
   }
-  if(isXyActive()){
+  if(xyRun){
     const total = xyTotalCount();
     if(total <= 0){ toast(t('studio.queue.setValuesXYZPlotAxes')); return; }
     if(total > 25){
@@ -220,8 +293,8 @@ export async function generate(overridePayload){
   if(!jobs.length) setProgress(0.01, t('studio.queue.sending'));
   try{
     const payload = prePayload;
-    if(payload.mode === 'img2img' || payload.mode === 'inpaint' || payload.mode === 'outpaint' || payload.mode === 'adetailer' || payload.mode === 'upscale'){
-      if(!payload.i2i?.image_id) throw new Error(payload.mode === 'adetailer' ? t('studio.queue.chooseTargetImageADetailer') : (payload.mode === 'upscale' ? t('studio.queue.chooseTargetImageUpscale') : t('studio.queue.chooseInputImage')));
+    if(isI2iReq && !hasExplicitInput && !targetSnap){
+      throw new Error(payload.mode === 'adetailer' ? t('studio.queue.chooseTargetImageADetailer') : (payload.mode === 'upscale' ? t('studio.queue.chooseTargetImageUpscale') : t('studio.queue.chooseInputImage')));
     }
     if(payload.mode === 'adetailer'){
       const activeAd = (payload.adetailer?.units || []).filter(u => u.enabled && u.model);
@@ -231,14 +304,91 @@ export async function generate(overridePayload){
       const pads = payload.i2i?.outpaint || {};
       if(!['left', 'top', 'right', 'bottom'].some(k => (+pads[k] || 0) > 0)) throw new Error(t('server.pipeline.outpaintNoArea'));
     }
+    let maskSnap = null;
     if(payload.mode === 'inpaint'){
-      const maskId = await ensureUploadedMask();
-      if(!maskId) throw new Error(t('studio.queue.noMaskPaintedPaintArea'));
-      payload.i2i.mask_id = maskId;
+      if(!cleanOverride?.i2i?.mask_id){
+        // 接続確認や確認ダイアログの待ち中に別画像へ切り替わっていたら、別画像のマスクと混ざるのを防ぐ
+        if(targetSnap && getActiveTarget()?.key !== targetSnap.key){
+          throw new Error(t('studio.queue.targetChangedAborted'));
+        }
+        maskSnap = await snapshotCurrentMaskBlob();
+        if(!maskSnap) throw new Error(t('studio.queue.noMaskPaintedPaintArea'));
+        if(targetSnap && maskSnap.targetKey !== targetSnap.key){
+          throw new Error(t('studio.queue.targetChangedAborted'));
+        }
+        const maskId = await ensureUploadedMask(false, maskSnap, targetSnap?.key || maskSnap.targetKey);
+        if(!maskId) throw new Error(t('studio.queue.noMaskPaintedPaintArea'));
+        payload.i2i.mask_id = maskId;
+      }
     }
-    const r = await fetch('/api/generate', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)});
+    const postGenerate = async forceRefresh => {
+      if(targetSnap){
+        let info;
+        if(forceRefresh && targetSnap.imported && !hasImportedBytes(targetSnap.importHash) && targetSnap.inputId){
+          // 外部画像の元バイト列はメモリにないがマスクだけ切れたケースでは既存 ID のまま再試行
+          info = {id: targetSnap.inputId, url: targetSnap.url, width: targetSnap.width, height: targetSnap.height, cached: false};
+        } else {
+          info = await ensureActiveInputId(targetSnap, {forceRefresh});
+        }
+        if(!info?.id){
+          throw new Error(targetSnap.imported ? t('studio.queue.externalInputExpired') : t('studio.queue.chooseInputImage'));
+        }
+        targetSnap.inputId = info.id;
+        if(info.url && targetSnap.imported) targetSnap.url = info.url;
+        payload.i2i = {...(payload.i2i || {}), image_id: info.id, source_url: targetSnap.url};
+        const r = await fetch('/api/generate', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)});
+        if(r.status === 404 && !forceRefresh){
+          // キャッシュ掃除による欠損時は入力画像・マスクを退避済みスナップショットから再登録して1回だけリトライ
+          let retried = false;
+          if(!targetSnap.imported && targetSnap.rel){
+            invalidateInputCache(targetSnap.key);
+            retried = true;
+          } else if(targetSnap.imported && hasImportedBytes(targetSnap.importHash)){
+            retried = true;
+          }
+          if(payload.mode === 'inpaint' && maskSnap){
+            const retryMaskId = await uploadMaskBlob(maskSnap);
+            if(retryMaskId){
+              payload.i2i.mask_id = retryMaskId;
+              syncUploadedMaskId(targetSnap.key, retryMaskId, maskSnap.maskRev);
+              retried = true;
+            }
+          }
+          if(retried) return postGenerate(true);
+          if(targetSnap.imported) throw new Error(t('studio.queue.externalInputExpired'));
+        }
+        if(r.status === 404 && forceRefresh && targetSnap.imported){
+          throw new Error(t('studio.queue.externalInputExpired'));
+        }
+        return r;
+      }
+      return fetch('/api/generate', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)});
+    };
+    const r = await postGenerate(false);
     const j = await r.json().catch(()=>({}));
     if(!r.ok) throw new Error(j.detail || r.statusText);
+    // 送信が確定したので、この対象での未送信フラグを落とす（そのまま待っていれば結果表示へ切り替わる）
+    if(targetSnap) markStageEditSent(targetSnap.key);
+    if(isI2iReq && targetSnap && Array.isArray(j.jobs)){
+      const runRecord = {
+        mode: payload.mode,
+        targetKey: targetSnap.key,
+        url: targetSnap.url,
+        rel: targetSnap.rel || null,
+        temp: !!targetSnap.temp,
+        imported: !!targetSnap.imported,
+        inputId: payload.i2i?.image_id || targetSnap.inputId || null,
+        importHash: targetSnap.importHash || null,
+        importNo: targetSnap.importNo || null,
+        name: targetSnap.name || '',
+        width: targetSnap.width || 0,
+        height: targetSnap.height || 0,
+        pngMeta: targetSnap.pngMeta || null,
+        maskId: payload.mode === 'inpaint' ? (payload.i2i?.mask_id || null) : null,
+        outpaint: payload.mode === 'outpaint' ? {...(payload.i2i?.outpaint || {})} : null,
+      };
+      recordJobOrigins(j.jobs, runRecord);
+    }
     if(j.seed != null) store.set('lastSeed', j.seed);
     const notes = [...(j.warnings || [])];
     if(j.missing?.length) notes.push(t('studio.queue.skippedMissingLoRAs') + j.missing.join(', '));
