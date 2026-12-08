@@ -4,10 +4,10 @@
 > 設計原則と開発ルールは `AGENTS.md` を参照。
 
 ```text
-hub/
+app/
 ├── AGENTS.md               # AI エージェント向けのプロジェクト全体像・開発方針（Claude Code / Antigravity 共通）
 ├── CLAUDE.md               # Claude Code に AGENTS.md を確実に読ませるための1行（@AGENTS.md）
-├── docs/                   # AGENTS.md から参照する詳細ドキュメント（構成・i18n・ロードマップ等）
+├── docs/                   # AGENTS.md から参照する詳細ドキュメント（構成・i18n・ロードマップ・ブランチ・レビューの決まり等）
 ├── README.md               # ユーザー向け機能説明（英語版は README.en.md）
 ├── LICENSE
 ├── .gitattributes          # 改行コード（LF / .bat は CRLF）・配布 zip に入れないもの（export-ignore）
@@ -123,7 +123,7 @@ hub/
         │   ├── detail.js       # モデル詳細モーダル（.cm-info.json / safetensors タグ / Civitai サンプル）
         │   ├── png-info.js     # D&D / 貼付による PNG Info 解析（A1111 / ComfyUI / NovelAI 対応）
         │   ├── param-presets.js # パラメータプリセット（プロファイルごと。保存した項目だけを適用時に切り替える）
-        │   ├── spectrum.js     # Spectrum 高速化の設定 UI（プロファイルごと。範囲は hub/spectrum.py と揃える）
+        │   ├── spectrum.js     # Spectrum 高速化の設定 UI（プロファイルごと。範囲は spectrum.py と揃える）
         │   └── compare-zoom.js # 元画像と生成後の比較で同じ場所をズーム（img2img / ADetailer / Upscale）
         └── views/
             ├── sozai.js        # プロンプト管理ビュー（辞書・ワイルドカード編集・参照ジャンプ・循環チェック）

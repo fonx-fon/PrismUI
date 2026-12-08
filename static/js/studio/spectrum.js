@@ -5,7 +5,7 @@ import { appState } from '../core/state.js';
 // ======================================================================
 // Spectrum（モデルの出力を予測して一部のステップの計算を省く高速化）
 // 設定はプロファイルごとに持つ（SDXL と Anima などで向く warmup が違うため）
-// サーバー側の形と範囲は hub/spectrum.py と揃えている
+// サーバー側の形と範囲は spectrum.py と揃えている
 // ======================================================================
 const DEFAULTS = {w: 0.3, m: 3, lam: 0.1, window_size: 2, flex_window: 0.25, warmup_steps: 6, stop: 0.9};
 // DiT 系（Anima など）は最初のステップが大事なので warmup を多めにする
@@ -105,7 +105,7 @@ function simulateSteps(s, steps){
   const comfy = isComfyBackend();
   const minSteps = comfy ? Math.max(10, s.warmup_steps + 3) : s.warmup_steps + 3;
   if(steps < minSteps) return {skipped: true, list: Array(steps).fill('real'), real: steps};
-  // 区切り：Forge は切り捨て、ComfyUI は四捨五入（上限 100。hub/spectrum.py と揃える）
+  // 区切り：Forge は切り捨て、ComfyUI は四捨五入（上限 100。spectrum.py と揃える）
   const stopStep = comfy ? Math.max(1, Math.min(100, Math.round(steps * s.stop))) : Math.trunc(steps * s.stop);
   const list = [];
   let lastReal = -1;
