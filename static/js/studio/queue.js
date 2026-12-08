@@ -2,10 +2,9 @@ import { t } from '../core/i18n.js';
 import { $, askConfirm, el, isTempUrl, relFromUrl, store, toast } from '../core/dom.js';
 import { appState, applyLlmEnabled } from '../core/state.js';
 import { collect } from './form.js';
-import { ensureActiveInputId, ensureUploadedMask, getActiveTarget, getActiveTargetStatus, hasImportedBytes, hasUnsentStageEdit, invalidateInputCache, isInpaintActive, markStageEditSent, recordLastUsedMask, snapshotCurrentMaskBlob, syncUploadedMaskId, uploadMaskBlob } from './i2i-canvas.js';
-import { isOutpaintActive } from './outpaint.js';
+import { currentInputKey, ensureActiveInputId, ensureUploadedMask, getActiveTarget, getActiveTargetStatus, hasImportedBytes, hasUnsentStageEdit, invalidateInputCache, isI2iFamilyMode, markStageEditSent, snapshotCurrentMaskBlob, syncUploadedMaskId, uploadMaskBlob } from './i2i-canvas.js';
 import { LORA_RE, known, renderBackendProfileUI } from './models.js';
-import { bGridOn, fmtSec, renderHistory, renderInfo, setProgress, showBatchGrid, showImage } from './stage.js';
+import { bGridOn, fmtSec, renderHistory, renderInfo, setProgress, showBatchGrid, showImage, updBatchBar } from './stage.js';
 import { isXyActive, onXyCell, onXyGrid, onXyStart, xyTotalCount } from './xyplot.js';
 import { setSpectrumProgress } from './spectrum.js';
 import { dl, dlRender, dlUpdate } from '../views/downloads.js';
@@ -13,7 +12,7 @@ import { HIST_MAX, glSoon } from '../views/gallery.js';
 
 let jobs = [], runningId = null, runningHasSpectrum = false, previewUrl = null;
 const NON_BASE_STAGE = /Hires|ADetailer|拡大中|Upscal/i;
-// I2I 系ジョブ ID → 入力スナップショット（結果画像への派生元紐づけ・やり直し用）
+// I2I 系ジョブ ID → 入力スナップショット（結果画像への派生元紐づけ。候補の並びに使う）
 const JOB_ORIGIN_MAX = 200;
 const jobOriginMap = new Map();
 function recordJobOrigins(jobList, origin){
@@ -92,9 +91,16 @@ function onBinary(buf){
   if(!runningId) return;
   if(!$('xyStage')?.hidden) return;  // XYZ ライブ表を表示中はプレビューで上書きしない
   if(hasUnsentStageEdit()) return;  // 次のジョブ用にマスクや枠を編集中なら上書きしない
+  if(isI2iFamilyMode() && !isCurrentInputJob(runningId)) return;  // 別の入力から出ているジョブの途中経過は出さない
+  if(isI2iFamilyMode() && bGridOn) return;  // 候補を並べて見ている間は並べ表示のまま（届いた結果を並びに足す）
   if(previewUrl) URL.revokeObjectURL(previewUrl);
   previewUrl = URL.createObjectURL(new Blob([buf]));
   showImage(previewUrl, null, {fromGeneration: true});   // 生成中は途中経過を1枚で大きく（バッチは終わったら並べて表示）
+}
+// I2I 系: このジョブが今の入力から出ているか（候補として見せてよいか）
+function isCurrentInputJob(id){
+  const key = currentInputKey();
+  return !!key && jobOriginMap.get(id)?.targetKey === key;
 }
 function restTag(){ const n = jobs.length - 1; return n > 0 ? t('studio.queue.more', {n}) : ''; }
 function onMsg(m){
@@ -123,7 +129,9 @@ function onQueue(list){
   const wait = jobs.find(j => j.status === 'waiting');
   if(run && run.id !== runningId){
     runStart = performance.now() - (run.elapsed || 0) * 1000;
-    renderInfo(run.params); runProgress(0.02, restTag() + (run.stage_msg || t('studio.queue.starting')));
+    // I2I 系で別の入力から出たジョブなら、今見ている入力の情報欄は書き換えない
+    if(!isI2iFamilyMode() || isCurrentInputJob(run.id)) renderInfo(run.params);
+    runProgress(0.02, restTag() + (run.stage_msg || t('studio.queue.starting')));
   }
   else if(run && run.stage_msg && $('counter').classList.contains('on') === false){ runProgress(0.02, restTag() + run.stage_msg); }
   if(!run){ runStart = 0; runBase = null; }
@@ -143,10 +151,14 @@ function onQueue(list){
 }
 function onSaved(d){
   if(appState.history.some(h => h.url === d.url)) return;
-  const followed = !appState.shown || appState.shown.src === appState.history[0]?.url || $('view').src.startsWith('blob:') || ((isInpaintActive() || isOutpaintActive()) && !d.is_before);
+  // I2I 系では、今の入力から出た結果（候補）だけ表示を切り替える。入力は変わらない
+  const followed = isI2iFamilyMode()
+    ? (!d.is_before && !d.xy_grid && !d.xy_cell && isCurrentInputJob(d.id))
+    : (!appState.shown || appState.shown.src === appState.history[0]?.url || $('view').src.startsWith('blob:'));
   const temp = !!d.temp || isTempUrl(d.url);
   const rel = d.rel || relFromUrl(d.url);
-  const origin = !d.is_before ? (jobOriginMap.get(d.id) || null) : null;
+  // XYZ の画像（表全体・各セル）は候補にしない。XYZ は表で見比べ、気に入った 1 枚を「編集」して次の入力にする
+  const origin = (!d.is_before && !d.xy_grid && !d.xy_cell) ? (jobOriginMap.get(d.id) || null) : null;
   appState.history.unshift({
     url:d.url, rel, temp, params:d.params, t:Date.now(),
     g: d.params?.batch_size > 1 ? 'job:' + d.id : undefined,
@@ -163,9 +175,10 @@ function onSaved(d){
   // バッチは届いた順に並べて表示（全部そろうまで残りは「生成中…」）
   // XYZ ライブ表を表示中、または次のジョブ向けにマスク・枠を編集中は画面を切り替えない
   const xyOpen = !$('xyStage')?.hidden;
-  if((followed || bGridOn) && !(xyOpen && (d.xy_cell || d.xy_grid)) && !hasUnsentStageEdit()){
-    (d.params?.batch_size > 1 && !d.is_before ? showBatchGrid(d.url) : showImage(d.url, d.params, {fromGeneration: true, rel, temp}));
-  }
+  if((followed || (bGridOn && !isI2iFamilyMode())) && !(xyOpen && (d.xy_cell || d.xy_grid)) && !hasUnsentStageEdit()){
+    if(isI2iFamilyMode() && bGridOn) showBatchGrid();   // 候補を並べて見ているなら並べ表示のまま足す
+    else (d.params?.batch_size > 1 && !d.is_before && !isI2iFamilyMode() ? showBatchGrid(d.url) : showImage(d.url, d.params, {fromGeneration: true, rel, temp}));
+  } else if(isI2iFamilyMode()) updBatchBar();   // 表示は変えなくても候補の並びには足す
   renderHistory();
 }
 function onDone(d){
@@ -234,12 +247,9 @@ function renderQueue(){
 let sending = false;
 export async function generate(overridePayload){
   if(sending) return;
-  const retryOrigin = overridePayload?._retryOrigin || null;
-  const cleanOverride = overridePayload ? Object.fromEntries(Object.entries(overridePayload).filter(([k]) => k !== '_retryOrigin')) : null;
+  const cleanOverride = overridePayload || null;
   const count = cleanOverride?.count ?? Math.max(1, +$('bcount').value || 1);
-  // 別タブから「同じ入力でやり直す」を押したとき、他タブの hires / adetailer / xyplot 等が混ざらないよう対象モードで collect する
-  const modeForCollect = retryOrigin?.mode || cleanOverride?.mode || null;
-  const collected = collect(modeForCollect, {includeXy: !retryOrigin});
+  const collected = collect(cleanOverride?.mode || null);
   const prePayload = cleanOverride
     ? {
         ...collected,
@@ -250,28 +260,15 @@ export async function generate(overridePayload){
     : {...collected, count};
   // collect() と同じ瞬間に表示中の対象も確定させる（後段の await poll() や確認ダイアログ中に別画像へ切り替わってもズレない）
   const isI2iReq = prePayload.mode === 'img2img' || prePayload.mode === 'inpaint' || prePayload.mode === 'outpaint' || prePayload.mode === 'adetailer' || prePayload.mode === 'upscale';
-  const hasExplicitInput = !retryOrigin && !!cleanOverride?.i2i?.image_id;
-  const targetStatus = (isI2iReq && !retryOrigin && !hasExplicitInput) ? getActiveTargetStatus() : null;
-  const targetSnap = retryOrigin ? {
-    key: retryOrigin.targetKey,
-    url: retryOrigin.url,
-    rel: retryOrigin.rel || null,
-    temp: !!retryOrigin.temp,
-    inputId: retryOrigin.inputId || null,
-    importHash: retryOrigin.importHash || null,
-    importNo: retryOrigin.importNo || null,
-    width: retryOrigin.width || 0,
-    height: retryOrigin.height || 0,
-    imported: !!retryOrigin.imported,
-    name: retryOrigin.name || '',
-    pngMeta: retryOrigin.pngMeta || null,
-  } : (targetStatus?.target ? {...targetStatus.target} : null);
+  const hasExplicitInput = !!cleanOverride?.i2i?.image_id;
+  const targetStatus = (isI2iReq && !hasExplicitInput) ? getActiveTargetStatus() : null;
+  const targetSnap = targetStatus?.target ? {...targetStatus.target} : null;
   const activeAdUnits = (prePayload.adetailer?.units || []).filter(u => u.enabled && u.model);
   const needsDiffusion = !(prePayload.mode === 'upscale' && !prePayload.hires?.refine && !(prePayload.adetailer?.enabled && activeAdUnits.length));
   if(needsDiffusion && !$('ckpt').value){ toast(t('studio.queue.chooseCheckpoint')); return; }
   // 左下が赤（未接続）なら送らない。表示が古いこともあるので、送る前に一度だけ確かめ直す
   const bid = prePayload.backend || appState.curBackend;
-  const xyRun = !retryOrigin && isXyActive();
+  const xyRun = isXyActive();
   if(needsDiffusion && !xyRun && svcOk[bid] === false){
     await poll();
     if(svcOk[bid] === false){
@@ -297,9 +294,6 @@ export async function generate(overridePayload){
   try{
     const payload = prePayload;
     if(isI2iReq && !hasExplicitInput && !targetSnap){
-      const reason = targetStatus?.reason;
-      if(reason === 'grid') throw new Error(t('studio.queue.selectOneFromGrid'));
-      if(reason === 'xy') throw new Error(t('studio.queue.selectOneFromXy'));
       throw new Error(payload.mode === 'adetailer' ? t('studio.queue.chooseTargetImageADetailer') : (payload.mode === 'upscale' ? t('studio.queue.chooseTargetImageUpscale') : t('studio.queue.chooseInputImage')));
     }
     if(payload.mode === 'adetailer'){
@@ -310,16 +304,9 @@ export async function generate(overridePayload){
       const pads = payload.i2i?.outpaint || {};
       if(!['left', 'top', 'right', 'bottom'].some(k => (+pads[k] || 0) > 0)) throw new Error(t('server.pipeline.outpaintNoArea'));
     }
-    let maskSnap = retryOrigin?.maskBlob || null;
+    let maskSnap = null;
     if(payload.mode === 'inpaint'){
-      if(retryOrigin){
-        if(!payload.i2i?.mask_id){
-          if(!maskSnap) throw new Error(t('studio.queue.noMaskPaintedPaintArea'));
-          const mid = await uploadMaskBlob(maskSnap);
-          if(!mid) throw new Error(t('studio.queue.noMaskPaintedPaintArea'));
-          payload.i2i = {...(payload.i2i || {}), mask_id: mid};
-        }
-      } else if(!cleanOverride?.i2i?.mask_id){
+      if(!cleanOverride?.i2i?.mask_id){
         // 接続確認や確認ダイアログの待ち中に別画像へ切り替わっていたら、別画像のマスクと混ざるのを防ぐ
         if(targetSnap && getActiveTarget()?.key !== targetSnap.key){
           throw new Error(t('studio.queue.targetChangedAborted'));
@@ -337,9 +324,7 @@ export async function generate(overridePayload){
     const postGenerate = async forceRefresh => {
       if(targetSnap){
         let info;
-        if(retryOrigin && !forceRefresh && targetSnap.inputId){
-          info = {id: targetSnap.inputId, url: targetSnap.url, width: targetSnap.width, height: targetSnap.height, cached: !targetSnap.imported};
-        } else if(forceRefresh && targetSnap.imported && !hasImportedBytes(targetSnap.importHash) && targetSnap.inputId){
+        if(forceRefresh && targetSnap.imported && !hasImportedBytes(targetSnap.importHash) && targetSnap.inputId){
           // 外部画像の元バイト列はメモリにないがマスクだけ切れたケースでは既存 ID のまま再試行
           info = {id: targetSnap.inputId, url: targetSnap.url, width: targetSnap.width, height: targetSnap.height, cached: false};
         } else {
@@ -365,7 +350,7 @@ export async function generate(overridePayload){
             const retryMaskId = await uploadMaskBlob(maskSnap);
             if(retryMaskId){
               payload.i2i.mask_id = retryMaskId;
-              if(!retryOrigin) syncUploadedMaskId(targetSnap.key, retryMaskId, maskSnap.maskRev);
+              syncUploadedMaskId(targetSnap.key, retryMaskId, maskSnap.maskRev);
               retried = true;
             }
           }
@@ -383,10 +368,7 @@ export async function generate(overridePayload){
     const j = await r.json().catch(()=>({}));
     if(!r.ok) throw new Error(j.detail || r.statusText);
     // 送信が確定したので、この対象での未送信フラグを落とす（そのまま待っていれば結果表示へ切り替わる）
-    if(!retryOrigin && targetSnap) markStageEditSent(targetSnap.key);
-    if(payload.mode === 'inpaint' && maskSnap){
-      recordLastUsedMask(maskSnap, targetSnap?.key);
-    }
+    if(targetSnap) markStageEditSent(targetSnap.key);
     if(isI2iReq && targetSnap && Array.isArray(j.jobs)){
       const runRecord = {
         mode: payload.mode,
@@ -403,14 +385,8 @@ export async function generate(overridePayload){
         height: targetSnap.height || 0,
         pngMeta: targetSnap.pngMeta || null,
         maskId: payload.mode === 'inpaint' ? (payload.i2i?.mask_id || null) : null,
-        maskBlob: payload.mode === 'inpaint' ? maskSnap : null,
         outpaint: payload.mode === 'outpaint' ? {...(payload.i2i?.outpaint || {})} : null,
       };
-      if(retryOrigin){
-        retryOrigin.inputId = runRecord.inputId;
-        retryOrigin.url = runRecord.url;
-        if(runRecord.maskId) retryOrigin.maskId = runRecord.maskId;
-      }
       recordJobOrigins(j.jobs, runRecord);
     }
     if(j.seed != null) store.set('lastSeed', j.seed);

@@ -7,9 +7,9 @@ import { llmCtxItems } from '../prompt/llm-assist.js';
 import { openPrSave } from '../prompt/presets.js';
 import { insertAt, loraByStem, sz, thumbUrl } from '../prompt/sozai-core.js';
 import { applyMeta, openDetail } from '../studio/detail.js';
-import { migrateTargetKey, runAdOnlyOnItem, sendItemToI2I, sendItemToOutpaint, sendItemToUpscale, syncTargetFromStage } from '../studio/i2i-canvas.js';
+import { editItem, isI2iFamilyMode, migrateTargetKey, syncTargetFromStage } from '../studio/i2i-canvas.js';
 import { LORA_RE, browsers, stemOf } from '../studio/models.js';
-import { bGridOn, batchOf, infoText, openLightbox, renderHistory, renderInfo, showBatchGrid, showImage, syncStageTempUI, updBatchBar, useParamsOf } from '../studio/stage.js';
+import { bGridOn, batchOf, candidatesOfInput, closeBatchGrid, infoText, openLightbox, renderHistory, renderInfo, showBatchGrid, showImage, showInputView, syncStageTempUI, updBatchBar, useParamsOf } from '../studio/stage.js';
 import { glDeleteTemp, glHasPicks, glOpen, glPickMenu, glPromote, glSoon, glTrash, glUse } from '../views/gallery.js';
 import { setMode, trySelect } from '../views/sozai.js';
 
@@ -338,26 +338,46 @@ export function attachPromptCtx(ta, opts = {}){
 }
 
 // ---------- ギャラリー・スタジオ画像の操作・右クリックメニュー ----------
+// 表示中の画像を空にする
+function clearStageView(){
+  closeBatchGrid();
+  appState.shown = null;
+  $('view').hidden = true; $('view').removeAttribute('src'); $('bBar').hidden = true; $('stageEmpty').hidden = false;
+  $('hudSummary').innerHTML = ''; $('infoText').textContent = ''; $('infoSheet').hidden = true;
+  $('toggleInfo').classList.remove('on'); $('toggleInfo').disabled = true;
+  syncStageTempUI();
+  syncTargetFromStage();
+}
 export function removeFromStageHistory(url){
-  const wasShown = appState.shown?.src === url;
-  appState.history = appState.history.filter(x => x.url !== url);
+  removeStageUrls(u => u === url);
+}
+// 履歴から画像を外したあと（ボツ箱・一時画像の削除・読込アイテムを外す・一時画像をまとめて削除）、表示・入力・候補・並べ表示を合わせる
+export function removeStageUrls(isGone){
+  const wasShown = !!appState.shown && isGone(appState.shown.src);
+  // 入力の画像を消したら「入力なし」（利用者の操作の結果）。履歴に無い入力（ギャラリーから「編集」した古い画像など）も見る
+  const wasInput = !!appState.input && isGone(appState.input.src);
+  if(wasInput) appState.input = null;
+  appState.history = appState.history.filter(x => !isGone(x.url));
   renderHistory();
+  const i2i = isI2iFamilyMode();
   if(wasShown){
-    if(appState.history.length){
-      showImage(appState.history[0].url, appState.history[0].params);
+    if(i2i){
+      // I2I 系では別の画像を勝手に入力にしない。候補を消したときは入力の表示に戻す
+      if(appState.input) showInputView();
+      else clearStageView();
+    } else if(appState.history.length){
+      showImage(appState.history[0].url, appState.history[0].params, {view: true});   // 見るだけ（入力は変えない）
       renderHistory();
-    } else {
-      appState.shown = null;
-      $('view').hidden = true; $('view').removeAttribute('src'); $('bGrid').hidden = true; $('bBar').hidden = true; $('stageEmpty').hidden = false;
-      $('hudSummary').innerHTML = ''; $('infoText').textContent = ''; $('infoSheet').hidden = true;
-      $('toggleInfo').classList.remove('on'); $('toggleInfo').disabled = true;
-      syncStageTempUI();
-      syncTargetFromStage();
-    }
+    } else clearStageView();
   } else if(bGridOn){
-    const grp = batchOf(appState.shown?.src);
+    // 並べ表示の中身（I2I 系は候補、txt2img はバッチ）を数え直す
+    const grp = i2i ? (appState.input ? candidatesOfInput() : []) : batchOf(appState.shown?.src);
     if(grp.length >= 2) showBatchGrid(appState.shown?.src);
-    else if(appState.shown) showImage(appState.shown.src, appState.shown.params);
+    else if(appState.shown) showImage(appState.shown.src, appState.shown.params, {view: true});
+    else clearStageView();
+  } else {
+    if(wasInput) syncTargetFromStage();
+    updBatchBar();
   }
 }
 export function applyPromotedToHistory(oldUrl, newItem){
@@ -372,16 +392,25 @@ export function applyPromotedToHistory(oldUrl, newItem){
     hh.rel = newItem.rel;
     hh.temp = false;
   }
-  if(appState.shown && appState.shown.src === oldUrl){
+  const inputHit = !!appState.input && appState.input.src === oldUrl;
+  if(inputHit){
+    appState.input.src = newItem.url;
+    appState.input.rel = newItem.rel;
+    appState.input.temp = false;
+  }
+  const shownHit = !!appState.shown && appState.shown.src === oldUrl;
+  if(shownHit){
     appState.shown.src = newItem.url;
     appState.shown.rel = newItem.rel;
     appState.shown.temp = false;
     if(!bGridOn && !$('view').hidden) $('view').src = newItem.url;
-    renderInfo(appState.shown.params);
-    if(bGridOn) showBatchGrid(newItem.url);
-    else updBatchBar();
-    syncTargetFromStage();
+    if(appState.shown.params) renderInfo(appState.shown.params);
+    syncStageTempUI();
   }
+  // 表示していない入力・候補を保存したときも、上のバー・候補の並び・並べ表示を新しい URL にそろえる
+  if(bGridOn) showBatchGrid(appState.shown?.src);
+  else updBatchBar();
+  if(shownHit || inputHit) syncTargetFromStage();
   renderHistory();
 }
 async function promoteStageItem(h, rel){
@@ -428,10 +457,7 @@ export function openGalleryCtx(x, y, it){
   openCtxMenu(x, y, [
     has && {label: t('core.menus.useTheseSettings'), key: 'Enter', action: () => glUse(false)},
     has && {label: t('core.menus.usePromptOnly'), action: () => glUse(true)},
-    {label: t('core.menus.openInImg2img'), action: () => sendItemToI2I(it, true)},
-    {label: t('core.menus.openInOutpaint'), action: () => sendItemToOutpaint(it, true)},
-    {label: t('core.menus.openInADetailer'), action: () => runAdOnlyOnItem(it, true)},
-    {label: t('core.menus.openInUpscale'), action: () => sendItemToUpscale(it, true)},
+    {label: t('core.menus.edit'), action: () => editItem(it, true)},
     {label: t('core.menus.viewLarger'), key: 'Space', action: () => glOpen()},
     {sep: true},
     ...glPickMenu(it),
@@ -451,26 +477,26 @@ export function openGalleryCtx(x, y, it){
     {label: t('core.menus.openNewTab'), action: () => window.open(it.url, '_blank')},
   ]);
 }
-// openIn: 「○○ で開く」を出すか。キャンバスや履歴の画像はクリックすればキャンバスに出て、
-// あとはタブを切り替えるだけなので出さない。XY のマスはクリックしてもキャンバスに出ないので出す
-export function openStageCtx(x, y, h, {openIn = false} = {}){
+// 履歴・中央・XY の画像の右クリック。「編集」でその画像を I2I 系の入力にする（何をかけるかは右のタブで選ぶ）
+export function openStageCtx(x, y, h){
   if(!h || !h.url) return;
   const p = h.params || {}, has = !!(p.positive || p.steps);
   const impMeta = h.imported ? h.pngMeta?.meta : null;
   const temp = !!h.temp || isTempUrl(h.url);
   const rel = h.imported ? null : (h.rel || relFromUrl(h.url));
-  const canSend = openIn && !!(rel || h.imported);
-  const sendItem = h.imported ? h : {rel, temp, url: h.url, params: p};
+  // 今の入力そのものを I2I 系のタブで「編集」しても何も変わらないので出さない
+  const canEdit = !!(rel || h.imported) && !h.isBefore && !(isI2iFamilyMode() && appState.input?.src === h.url);
+  const editTarget = h.imported ? h : {rel, temp, url: h.url, params: p};
+  // 拡大表示は中央に出ている画像だけ（履歴は確かめる補助なので、見るのは中央とギャラリーで）
+  const onStage = !$('view').hidden && ($('view').getAttribute('src') || '') === h.url;
   openCtxMenu(x, y, [
+    canEdit && {label: t('core.menus.edit'), action: () => editItem(editTarget)},
+    canEdit && {sep: true},
     has && {label: t('core.menus.useTheseSettings'), action: () => useParamsOf(p, false)},
     has && {label: t('core.menus.usePromptOnly'), action: () => useParamsOf(p, true)},
     (!has && impMeta) && {label: t('core.menus.useTheseSettings'), action: () => applyMeta(impMeta, true)},
     (!has && impMeta) && {label: t('core.menus.usePromptOnly'), action: () => applyMeta(impMeta.Template ? {...impMeta, prompt: impMeta.Template, negativePrompt: impMeta['Negative Template'] ?? impMeta.negativePrompt} : impMeta, false)},
-    canSend && {label: t('core.menus.openInImg2img'), action: () => sendItemToI2I(sendItem, false)},
-    canSend && {label: t('core.menus.openInOutpaint'), action: () => sendItemToOutpaint(sendItem, false)},
-    canSend && {label: t('core.menus.openInADetailer'), action: () => runAdOnlyOnItem(sendItem, false)},
-    canSend && {label: t('core.menus.openInUpscale'), action: () => sendItemToUpscale(sendItem, false)},
-    {label: t('core.menus.viewLarger'), action: () => { if(h.params || h.imported){ showImage(h.url, h.params); renderHistory(); } openLightbox(); }},
+    onStage && {label: t('core.menus.viewLarger'), action: openLightbox},
     (rel || h.imported) && {sep: true},
     h.imported && {label: t('core.menus.removeFromHistory'), cls: 'danger', action: () => removeFromStageHistory(h.url)},
     (rel && temp) && {label: t('core.menus.saveOutputFolder'), cls: 'save', action: () => promoteStageItem(h, rel)},

@@ -79,15 +79,14 @@
   <section class="stage-col">
     <div class="i2i-stage-bar" id="i2iStageBar" hidden>
       <div class="isb-info">
-        <span class="isb-k" data-i18n="studio.i2i.target">対象</span>
+        <span class="isb-k" data-i18n="studio.i2i.target">入力</span>
         <span class="isb-name" id="i2iStageName"></span>
         <span class="isb-dim num" id="i2iStageDim" hidden></span>
       </div>
       <!-- 狭いときはこのグループごと 2 段目へ折り返す（ボタン同士が重なって押し間違えないように） -->
       <div class="isb-acts">
-        <button type="button" class="isb-chip isb-origin" id="i2iOriginBtn" hidden></button>
+        <button type="button" class="ib-btn" id="i2iBackInputBtn" hidden></button>
         <button type="button" class="isb-chip isb-prompt" id="i2iLoadPromptBtn" hidden data-i18n="studio.i2i.loadPrompt" data-i18n-title="studio.i2i.loadPromptTip" title="この画像のプロンプトを入力欄へ反映する">プロンプト読込</button>
-        <button type="button" class="ib-btn retry" id="i2iRetryBtn" hidden data-i18n="studio.i2i.retrySameInput" data-i18n-title="studio.i2i.retrySameInputTip" title="元画像（と当時のマスク／枠）を使って現在の設定で再実行する">↻ 同じ入力でやり直す</button>
         <button type="button" class="ib-btn" id="i2iOpenGallery" data-i18n="studio.galleryPicker.openBtn">ギャラリーから</button>
         <button type="button" class="ib-btn" id="i2iOpenFile" data-i18n="studio.i2i.openFile">ファイルを開く</button>
         <button type="button" class="ib-btn" id="i2iCloseImport" hidden data-i18n="studio.i2i.closeExternal" data-i18n-title="studio.i2i.closeExternalTip" title="この外部画像を履歴から外す">閉じる</button>
@@ -95,11 +94,6 @@
       <input id="i2iFile" type="file" accept="image/png,image/jpeg,image/webp" hidden>
     </div>
     <div class="inp-bar" id="inpBar" hidden>
-      <div class="inp-seg">
-        <button type="button" id="inpViewEdit" class="on" data-i18n="studio.editMask">マスク編集</button>
-        <button type="button" id="inpViewRes" data-i18n="studio.result">生成結果</button>
-      </div>
-      <span class="ib-sep" id="inpDrawSep"></span>
       <div class="inp-seg" id="inpToolSeg">
         <button type="button" id="inpToolBrush" class="on" title="ブラシ (B)" data-i18n-title="studio.brushB" data-i18n="studio.brush">ブラシ</button>
         <button type="button" id="inpToolErase" title="消しゴム (E)" data-i18n-title="studio.eraserE" data-i18n="studio.eraser">消しゴム</button>
@@ -122,7 +116,6 @@
       </button>
       <button type="button" class="ib-btn" id="inpUndo" disabled title="1手戻す (Ctrl+Z)" data-i18n-title="studio.undoCtrlZ" data-i18n="studio.undo">戻す</button>
       <button type="button" class="ib-btn" id="inpClear" title="マスクを全消去" data-i18n-title="studio.clearEntireMask" data-i18n="studio.clear">消去</button>
-      <button type="button" class="ib-btn" id="inpReuseMask" hidden title="直前に使用したマスクを現在の画像へ復元する" data-i18n-title="studio.i2i.reusePrevMaskTip" data-i18n="studio.i2i.reusePrevMask">前のマスクを再利用</button>
       <button type="button" class="ib-btn" id="inpAutoMask" data-popbtn="1" data-i18n="studio.autoMask">自動マスク ▾</button>
       <span class="ib-sep" id="inpZoomSep"></span>
       <div class="inp-zoom-grp" id="inpZoomGrp" title="ホイール: ズーム / 0: リセット" data-i18n-title="studio.wheelZoom0Reset">
@@ -132,11 +125,6 @@
       </div>
     </div>
     <div class="inp-bar" id="opBar" hidden>
-      <div class="inp-seg">
-        <button type="button" id="opViewEdit" class="on" data-i18n="studio.outpaint.editFrame">枠を編集</button>
-        <button type="button" id="opViewRes" data-i18n="studio.result">生成結果</button>
-      </div>
-      <span class="ib-sep" id="opHintSep"></span>
       <span class="op-hint" id="opHint" data-i18n="studio.outpaint.dragHint">辺のつまみをドラッグして広げる（64px 単位・Shift で 8px 単位）</span>
     </div>
     <div class="ba-bar" id="baBar" hidden>
@@ -147,12 +135,11 @@
       </div>
       <button type="button" class="ba-mask-btn" id="baMaskToggle" hidden data-i18n="studio.maskOverlay">マスク重ね</button>
       <div class="ba-legend" id="baLegend" hidden></div>
-      <span class="ba-sep" id="baActSep" hidden></span>
-      <button type="button" class="ba-act-btn" id="baBackOrig" hidden data-i18n="studio.i2i.backToOriginal" data-i18n-title="studio.i2i.backToOriginalTip" title="元画像をステージに戻して再編集する">元画像に戻す</button>
-      <button type="button" class="ba-act-btn retry" id="baRetryOrig" hidden data-i18n="studio.i2i.retrySameInput" data-i18n-title="studio.i2i.retrySameInputTip" title="元画像（と当時のマスク／枠）を使って現在の設定で再実行する">↻ 同じ入力でやり直す</button>
     </div>
     <div class="stage" id="stage">
       <div class="bar" id="bar"></div>
+      <!-- 候補・生成結果を 1 枚見ているときの「編集」（四角に上矢印） -->
+      <button type="button" class="use-btn stage-use" id="stageUseBtn" hidden data-i18n-title="studio.i2i.editImageTip" data-i18n-aria-label="studio.i2i.editImage" title="この画像を編集 ― 次の生成の入力にする" aria-label="この画像を編集"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"></path><path d="M12 14V3"></path><path d="M8 7l4-4 4 4"></path></svg></button>
       <div class="empty" id="stageEmpty">
         <div class="empty-frame" aria-hidden="true">
           <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><path d="M21 15l-5-5L5 21"></path></svg>
@@ -236,6 +223,14 @@
     </div>
 
     <div class="stage-hud">
+      <!-- I2I 系: 入力から作った候補の引き出し（下に引っ込み、つまみを押すと上に伸びる） -->
+      <div class="cand-drawer" id="candDrawer" hidden>
+        <div class="cd-panel" id="candPanel">
+          <button type="button" class="cd-grid" id="candGridBtn" title="候補を並べて見る" data-i18n-title="studio.i2i.candidatesGridTip" data-i18n="studio.grid">▦ 並べる</button>
+          <div class="cd-list" id="candList"></div>
+        </div>
+        <button type="button" class="cd-handle" id="candHandle" aria-expanded="false"></button>
+      </div>
       <div class="info-sheet" id="infoSheet" hidden>
         <div class="info-sheet-h">
           <span data-i18n="studio.generationParametersFull">生成パラメータ（全文）</span>
@@ -830,7 +825,7 @@
     <div class="deck-foot">
       <button type="button" class="i2i-target-chip" id="i2iTargetChip" hidden>
         <img class="itc-thumb" id="i2iTargetThumb" alt="" hidden>
-        <span class="itc-k" data-i18n="studio.i2i.target">対象</span>
+        <span class="itc-k" data-i18n="studio.i2i.target">入力</span>
         <span class="itc-lbl" id="i2iTargetLbl"></span>
         <span class="itc-dim num" id="i2iTargetDim" hidden></span>
       </button>

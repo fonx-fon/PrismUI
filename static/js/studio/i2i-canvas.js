@@ -11,13 +11,13 @@ import { setSubPane } from './models.js';
 import { clearOutpaintEditDirty, getOutpaintDraft, hasOutpaintPads, hasUnsentOutpaintEdit, isOutpaintEditing, resetOutpaintView, restoreOutpaintDraft, syncOutpaintUI } from './outpaint.js';
 import { parseImageMeta } from './png-info.js';
 import { generate, migrateJobOriginKey } from './queue.js';
-import { bGridOn, clearProgressErr, openLb, openLightbox, renderHistory, showImage, useParamsOf } from './stage.js';
+import { adoptInputAsShown, bGridOn, clearProgressErr, closeBatchGrid, openLb, openLightbox, renderHistory, showImage, showInputView, updBatchBar, useParamsOf } from './stage.js';
 import { HIST_MAX } from '../views/gallery.js';
 import { setMode } from '../views/sozai.js';
 
 // ======================================================================
-// I2I（img2img / Inpaint / Outpaint / ADetailer / Upscale）& 対象画像同期
-// 「中央ステージに表示中の画像 ＝ 処理対象」を単一の基準にする
+// I2I（img2img / Inpaint / Outpaint / ADetailer / Upscale）& 入力画像の同期
+// 入力は appState.input（「編集」やファイルを開いたときだけ変わる）。生成結果は候補として並び、入力は変えない
 // ======================================================================
 export let genMode = 'txt2img';
 const i2iState = {
@@ -73,9 +73,6 @@ const DRAFT_MAX_BYTES = 128 * 1024 * 1024; // 合計 128MB 上限
 const MASK_DRAFT_UNDO_MAX = 2;
 const stageDrafts = new Map();
 let stageDraftsBytes = 0;
-
-// 直前に Inpaint で使用したマスク（PNG Blob で保持。「前のマスクを再利用」用）
-let lastUsedMask = null;
 
 function notifyDraftChange(){
   window.dispatchEvent(new Event('i2idraftchange'));
@@ -179,6 +176,7 @@ export function migrateTargetKey(oldKey, newKey, info = null){
       i2iState.imageUrl = newUrl;
       i2iState.sourceUrl = newUrl;
       if($('inpImg') && $('inpImg').getAttribute('src') !== newUrl) $('inpImg').src = newUrl;
+      if($('opImg') && $('opImg').getAttribute('src') !== newUrl) $('opImg').src = newUrl;
     }
     if(newName) i2iState.name = newName;
   }
@@ -217,11 +215,9 @@ export function i2iImageInfo(){
   };
 }
 
-// 中央ステージの表示状態から「現在の処理対象」を判定する
+// 入力（ユーザーが選んだ画像）から「現在の処理対象」を決める。候補・並べ表示・XYZ 表を見ていても入力は変わらない
 export function getActiveTargetStatus(){
-  if(bGridOn) return {target: null, reason: 'grid'};
-  if($('xyStage') && !$('xyStage').hidden) return {target: null, reason: 'xy'};
-  const s = appState.shown;
+  const s = appState.input;
   if(!s || !s.src || s.src.startsWith('blob:')) return {target: null, reason: 'empty'};
   if(s.imported && s.inputId){
     return {
@@ -300,6 +296,12 @@ export async function reuploadImportedByHash(hash){
         h.origin.url = j.url;
       }
     }
+    if(appState.input?.imported && appState.input.importHash === hash){
+      appState.input.inputId = j.id;
+      appState.input.src = j.url;
+      appState.input.width = j.width;
+      appState.input.height = j.height;
+    }
     if(appState.shown?.imported && appState.shown.importHash === hash){
       if(appState.shown.src) oldUrls.add(appState.shown.src);
       appState.shown.inputId = j.id;
@@ -319,6 +321,9 @@ export async function reuploadImportedByHash(hash){
       const opSrc = $('opImg')?.getAttribute('src') || '';
       if($('opImg') && oldUrls.has(opSrc)) $('opImg').src = j.url;
     }
+    // 上のバーの入力サムネと、引き出しの入力・候補のサムネも新しい URL で描き直す
+    { const {target, reason} = getActiveTargetStatus(); syncTargetUI(target, reason); }
+    updBatchBar();
     renderHistory();
     return j;
   })();
@@ -544,6 +549,7 @@ function setMaskEnabled(enabled){
   updatePipelineUI();
 }
 
+let lastI2iMode = 'img2img';   // txt2img から「編集」したときに開く I2I 系のタブ（最後に使ったもの）
 function setGenMode(mode){
   clearProgressErr();
   const prevMode = genMode;
@@ -559,6 +565,10 @@ function setGenMode(mode){
   } else {
     genMode = mode === 'img2img' ? 'img2img' : 'txt2img';
   }
+  if(genMode !== 'txt2img') lastI2iMode = genMode;
+  // 並べ表示はモードごとの中身（txt2img はバッチ、I2I 系は候補）なので、タブを変えたら閉じる
+  if(genMode !== prevMode && closeBatchGrid() && appState.shown?.src && $('view').getAttribute('src')) $('view').hidden = false;
+  if(genMode !== prevMode) renderHistory();   // 履歴の「今の入力」の点線枠は I2I 系のタブだけ
   for(const b of $('wfTabs').querySelectorAll('button')){
     b.classList.toggle('on', b.dataset.wf === genMode);
   }
@@ -599,22 +609,19 @@ export function setInpaintStageView(v){
 
 export function syncInpaintStageUI(){
   const isInp = isInpaintActive();
-  $('inpBar').hidden = !isInp;
   const editing = isInp && appState.inpView === 'edit';
-  $('inpViewEdit').classList.toggle('on', editing);
-  $('inpViewRes').classList.toggle('on', !editing);
-  for(const id of ['inpDrawSep', 'inpToolSeg', 'inpSizeWrap', 'inpStyleSep', 'maskSwatches', 'inpOpWrap', 'inpMaskVis', 'inpUndo', 'inpClear', 'inpAutoMask', 'inpZoomSep', 'inpZoomGrp']){
-    $(id).hidden = !editing;
-  }
+  // 道具のバーはマスク編集中だけ（候補を見ているときは上のバーの「マスク編集に戻る」で戻る）
+  $('inpBar').hidden = !editing;
   $('inpStage').hidden = !editing;
   if(!editing) $('brushCursor').hidden = true;
   if(editing){
     $('view').hidden = true;
     $('viewMaskOv').hidden = true;
     $('cmpView').hidden = true;
-    $('bGrid').hidden = true;
+    closeBatchGrid();   // 並べ表示の印だけ残ると、編集を抜けたときに中央が空になる
     $('stageEmpty').hidden = true;
     $('baBar').hidden = true;
+    adoptInputAsShown();   // どの経路で編集に入っても、下の情報欄・保存ボタンを入力のものにする
     const hasImg = hasActiveTarget();
     $('inpEmptyNote').hidden = hasImg;
     $('inpCanvasWrap').hidden = !hasImg;
@@ -628,6 +635,7 @@ export function syncInpaintStageUI(){
   }
   syncMaskButtons();
   syncOutpaintUI();
+  syncInputViewUI();
   // マスク編集画面の出入りを知らせる（操作ヒントの出し分けに使う）
   window.dispatchEvent(new Event('inpviewchange'));
 }
@@ -639,12 +647,6 @@ export function syncMaskButtons(){
   $('inpUndo').disabled = maskUndoStack.length === 0;
   $('inpClear').disabled = !i2iState.hasMask;
   $('inpAutoMask').disabled = !hasActiveTarget();
-  const reuseBtn = $('inpReuseMask');
-  if(reuseBtn){
-    const editing = isInpaintActive() && appState.inpView === 'edit';
-    reuseBtn.hidden = !(editing && !!lastUsedMask);
-    reuseBtn.disabled = !hasActiveTarget();
-  }
   if(typeof syncPanCursor === 'function') syncPanCursor();
 }
 
@@ -824,65 +826,6 @@ export async function snapshotCurrentMaskBlob(){
   return {...res, targetKey, maskRev};
 }
 
-// Inpaint 送信成功時に直前マスク（PNG Blob）を記録（自動持ち越しはせず、ボタンで明示復元する）
-export function recordLastUsedMask(maskBlobObj, targetKey){
-  if(!maskBlobObj?.blob || !maskBlobObj.width || !maskBlobObj.height) return;
-  lastUsedMask = {blob: maskBlobObj.blob, width: maskBlobObj.width, height: maskBlobObj.height, targetKey: targetKey || null};
-  syncMaskButtons();
-}
-
-async function reuseLastMask(){
-  if(!lastUsedMask?.blob || !hasActiveTarget()) return;
-  const snapKey = i2iState.targetKey;
-  const srcMask = lastUsedMask;
-  const url = URL.createObjectURL(srcMask.blob);
-  try{
-    const im = await loadImg(url);
-    // 画像の読み込み待ちの間に別画像へ切り替わっていたら描画しない
-    if(i2iState.targetKey !== snapKey) return;
-    const c = $('maskCanvas');
-    const targetW = i2iState.width || $('inpImg').naturalWidth || srcMask.width;
-    const targetH = i2iState.height || $('inpImg').naturalHeight || srcMask.height;
-    if(!c.width || !c.height || (targetW > 0 && targetH > 0 && !i2iState.hasMask && (c.width !== targetW || c.height !== targetH))){
-      c.width = Math.max(1, targetW);
-      c.height = Math.max(1, targetH);
-    }
-    pushMaskUndo();
-    const tmp = document.createElement('canvas');
-    tmp.width = c.width; tmp.height = c.height;
-    const tctx = tmp.getContext('2d');
-    tctx.drawImage(im, 0, 0, c.width, c.height);
-    const sd = tctx.getImageData(0, 0, c.width, c.height).data;
-    const ctx = c.getContext('2d');
-    const dst = ctx.createImageData(c.width, c.height);
-    const dd = dst.data;
-    const [mr, mg, mb] = hexToRgb(maskColor);
-    for(let i = 0; i < sd.length; i += 4){
-      if(sd[i] > 127){
-        dd[i] = mr; dd[i + 1] = mg; dd[i + 2] = mb; dd[i + 3] = 255;
-      } else {
-        dd[i + 3] = 0;
-      }
-    }
-    ctx.putImageData(dst, 0, 0);
-    i2iState.maskId = null;
-    i2iState.maskDirty = true;
-    i2iState.hasMask = checkMaskHasPixels();
-    i2iState.editDirty = i2iState.hasMask;
-    bumpMaskRev();
-    if(maskHidden){
-      maskHidden = false;
-      syncMaskStyleUI();
-    }
-    syncMaskButtons();
-    notifyDraftChange();
-    const resized = srcMask.width !== c.width || srcMask.height !== c.height;
-    toast(resized ? t('studio.i2i.prevMaskRestoredResized') : t('studio.i2i.prevMaskRestored'), 1800);
-  }finally{
-    URL.revokeObjectURL(url);
-  }
-}
-
 function fitInpCanvasWrap(){
   const st = $('inpStage'), wrap = $('inpCanvasWrap');
   if(!st || st.hidden || !wrap || wrap.hidden) return;
@@ -905,23 +848,15 @@ function targetDisplayName(tgt){
   return tgt.name || t('studio.i2i.historyImage');
 }
 
-function originDisplayName(origin){
-  if(!origin) return '';
-  if(origin.imported){
-    return origin.importNo ? t('studio.i2i.importLabel', {n: origin.importNo}) : (origin.name || t('studio.i2i.externalImage'));
-  }
-  return origin.name || origin.rel?.split('/').pop() || t('studio.i2i.historyImage');
-}
-
 function targetHasLoadablePrompt(target){
   if(!target) return false;
   if(target.imported) return !!target.pngMeta?.meta;
-  const p = appState.shown?.params;
+  const p = appState.input?.params;
   return !!(p && (p.template || p.positive || p.negative_template || p.negative));
 }
 
 function loadPromptFromActiveTarget(){
-  const s = appState.shown;
+  const s = appState.input;
   if(!s) return;
   if(s.imported && s.pngMeta?.meta){
     const m = s.pngMeta.meta;
@@ -933,92 +868,36 @@ function loadPromptFromActiveTarget(){
   }
 }
 
-async function goBackToOriginal(histItem){
-  const h = histItem || currentHistoryItem();
-  if(!h) return;
-  const orig = h.origin || null;
-  if(orig){
-    const hit = appState.history.find(x => (orig.targetKey && itemTargetKey(x) === orig.targetKey) || (orig.url && x.url === orig.url));
-    if(hit){
-      showImage(hit.url, hit.params);
-      renderHistory();
-      return;
-    }
-    if(orig.imported){
-      // 履歴から流れた外部画像でもキャッシュが生きていれば（または再登録できれば）復元する
-      let url = orig.url, inputId = orig.inputId, w = orig.width || 0, hi = orig.height || 0;
-      let alive = false;
-      if(inputId){
-        try{ alive = (await fetch('/api/inputs/' + encodeURIComponent(inputId), {method: 'HEAD'})).ok; }catch{}
-      }
-      if(!alive && orig.importHash){
-        try{
-          const re = await reuploadImportedByHash(orig.importHash);
-          if(re){ url = re.url; inputId = re.id; w = re.width; hi = re.height; alive = true; }
-        }catch{}
-      }
-      if(!alive){
-        toast(t('studio.queue.externalInputExpired'), 4500);
-        return;
-      }
-      const restored = {
-        url, rel: null, temp: false, imported: true, inputId,
-        importHash: orig.importHash || null, importNo: orig.importNo || (++importSeq),
-        name: orig.name || '', width: w, height: hi, pngMeta: orig.pngMeta || null,
-        params: null, t: Date.now(),
-      };
-      appState.history.unshift(restored);
-      appState.history = appState.history.slice(0, HIST_MAX);
-      showImage(url, null, restored);
-      renderHistory();
-      return;
-    }
-    if(orig.rel){
-      showImage(orig.url, null, {rel: orig.rel, temp: !!orig.temp});
-      renderHistory();
-      return;
-    }
-  }
-  if(h.beforeUrl){
-    const hit = appState.history.find(x => x.url === h.beforeUrl);
-    if(hit){
-      showImage(hit.url, hit.params);
-      renderHistory();
-      return;
-    }
-    const rel = relFromUrl(h.beforeUrl);
-    if(rel){
-      showImage(h.beforeUrl, null, {rel, temp: isTempUrl(h.beforeUrl)});
-      renderHistory();
-      return;
-    }
-  }
-  toast(t('studio.i2i.originNotFound'), 2500);
-}
-
-function retryFromOrigin(origin){
-  if(!origin || !origin.mode) return;
-  const m = origin.mode;
-  // モード固有のフォーム項目は queue.js 側で collect(origin.mode, {includeXy: false}) により組み立てる
-  const i2iOverride = {
-    image_id: origin.inputId || null,
-    source_url: origin.url || null,
-    mask_id: m === 'inpaint' ? (origin.maskId || null) : null,
-  };
-  if(m === 'outpaint'){
-    i2iOverride.outpaint = {...(origin.outpaint || {})};
-  }
-  generate({
-    mode: m,
-    i2i: i2iOverride,
-    _retryOrigin: origin,
-  });
-}
-
-function emptyReasonText(reason){
-  if(reason === 'grid') return t('studio.i2i.gridSelectOne');
-  if(reason === 'xy') return t('studio.i2i.xySelectOne');
+function emptyReasonText(){
   return t('studio.i2i.noTargetSelected');
+}
+
+export function currentInputKey(){
+  return i2iState.targetKey;
+}
+
+// 表示が入力でないとき（候補を見ているとき）の、上のバーの「入力に戻る」とステージ角の「編集」
+export function syncInputViewUI(){
+  const i2i = isI2iFamilyMode();
+  const inp = appState.input;
+  const viewSrc = $('view').getAttribute('src') || '';
+  const viewing = !$('view').hidden && !bGridOn && !!appState.shown?.src && !viewSrc.startsWith('blob:');
+  let back = false;
+  if(i2i && inp){
+    if(isInpaintActive()) back = appState.inpView === 'result';
+    else if(genMode === 'outpaint') back = !isOutpaintEditing();
+    else back = !(viewing && appState.shown.src === inp.src);
+  }
+  const bb = $('i2iBackInputBtn');
+  if(bb){
+    bb.hidden = !back;
+    bb.textContent = isInpaintActive() ? t('studio.i2i.backToMaskEdit') : (genMode === 'outpaint' ? t('studio.i2i.backToFrameEdit') : t('studio.i2i.showInput'));
+  }
+  // 履歴の画像を 1 枚見ているときに「編集」アイコン（I2I 系では入力以外 = 候補のとき、txt2img では生成結果）
+  const h = viewing ? appState.history.find(x => x.url === appState.shown.src) : null;
+  const ub = $('stageUseBtn');
+  if(ub) ub.hidden = !(h && !h.isBefore && (!i2i || !inp || h.url !== inp.src));
+  updBatchBar();   // 入力と候補の並び（どれを見ているか）を合わせる
 }
 
 function syncTargetUI(target, reason){
@@ -1033,21 +912,8 @@ function syncTargetUI(target, reason){
   if(chip) chip.hidden = !showI2i;
   if(!showI2i) return;
 
-  const curHist = target ? currentHistoryItem() : null;
-  const origin = curHist?.origin || null;
   if($('i2iCloseImport')) $('i2iCloseImport').hidden = !(target && target.imported);
-  if($('i2iOriginBtn')){
-    if(origin){
-      const oname = originDisplayName(origin);
-      $('i2iOriginBtn').textContent = t('studio.i2i.originFrom', {name: oname});
-      $('i2iOriginBtn').title = t('studio.i2i.originJumpTip', {name: oname});
-      $('i2iOriginBtn').hidden = false;
-    } else {
-      $('i2iOriginBtn').hidden = true;
-    }
-  }
   if($('i2iLoadPromptBtn')) $('i2iLoadPromptBtn').hidden = !targetHasLoadablePrompt(target);
-  if($('i2iRetryBtn')) $('i2iRetryBtn').hidden = !origin;
 
   if(target){
     const lbl = targetDisplayName(target);
@@ -1139,6 +1005,10 @@ export function syncTargetDims(w, h){
   const changed = i2iState.width !== w || i2iState.height !== h;
   i2iState.width = w;
   i2iState.height = h;
+  if(appState.input && appState.input.src === i2iState.imageUrl){
+    appState.input.width = w;
+    appState.input.height = h;
+  }
   if(appState.shown && appState.shown.src === i2iState.imageUrl){
     appState.shown.width = w;
     appState.shown.height = h;
@@ -1202,8 +1072,8 @@ export function syncTargetFromStage(){
 }
 
 function closeImportedImage(){
-  if(!appState.shown?.imported) return;
-  removeFromStageHistory(appState.shown.src);
+  if(!appState.input?.imported) return;
+  removeFromStageHistory(appState.input.src);
 }
 
 export async function uploadInputFile(file){
@@ -1316,40 +1186,26 @@ async function registerGalleryAsInput(rel, temp){
   return j;
 }
 
-function openItemInMode(item, targetMode, switchToStudio, toastKey){
+// 「編集」: その画像を I2I 系の入力にする（履歴・ギャラリー・XY の右クリック、中央の編集アイコン）。
+// 何をかけるかは右のタブで選ぶので、I2I 系のタブにいるときはタブを変えず、txt2img からは最後に使った I2I 系のタブへ
+export function editItem(item, switchToStudio = false){
   if(!item) return;
-  if(item.imported){
+  const open = () => {
     if(switchToStudio) setMode('gen');
-    showImage(item.url, null, item);
-    setGenMode(targetMode);
+    if(!isI2iFamilyMode()) setGenMode(lastI2iMode);
+    if(item.imported) showImage(item.url, null, item);
+    else showImage(item.url, item.params || null, {rel, temp});
     renderHistory();
-    toast(t(toastKey), 1800);
+    if(switchToStudio) toast(t('studio.i2i.setAsInput'), 1800);
+  };
+  const rel = item.imported ? null : (item.rel || relFromUrl(item.url));
+  const temp = !item.imported && (!!item.temp || isTempUrl(item.url));
+  if(!item.imported && !rel){ toast(t('studio.i2i.imageCanTSent'), 2500); return; }
+  if(item.imported && item.expired){
+    recoverExpiredImport(item).then(ok => { if(ok) open(); });
     return;
   }
-  const rel = item.rel || relFromUrl(item.url);
-  if(!rel){ toast(t('studio.i2i.imageCanTSent'), 2500); return; }
-  const temp = !!item.temp || isTempUrl(item.url);
-  if(switchToStudio) setMode('gen');
-  showImage(item.url, item.params || null, {rel, temp});
-  setGenMode(targetMode);
-  renderHistory();
-  toast(t(toastKey), 1800);
-}
-
-export function sendItemToI2I(item, switchToStudio){
-  openItemInMode(item, 'img2img', switchToStudio, 'studio.i2i.setAsImg2imgInput');
-}
-
-export function runAdOnlyOnItem(item, switchToStudio){
-  openItemInMode(item, 'adetailer', switchToStudio, 'studio.i2i.setAsADetailerTarget');
-}
-
-export function sendItemToOutpaint(item, switchToStudio){
-  openItemInMode(item, 'outpaint', switchToStudio, 'studio.outpaint.setAsInput');
-}
-
-export function sendItemToUpscale(item, switchToStudio){
-  openItemInMode(item, 'upscale', switchToStudio, 'studio.i2i.setAsUpscaleTarget');
+  open();
 }
 
 // 圧縮済みマスク PNG Blob を InputStore へ送信し mask_id を返す
@@ -1641,25 +1497,19 @@ async function applyMaskOverlay(h){
 export function syncBeforeAfterUI(){
   const h = currentHistoryItem();
   const isBlob = $('view').src && $('view').src.startsWith('blob:');
-  const blocked = isBlob || (isInpaintActive() && appState.inpView === 'edit') || isOutpaintEditing() || bGridOn;
+  const xyOpen = !!$('xyStage') && !$('xyStage').hidden;   // XYZ の表を出している間は、裏の表示や比較バーを出さない
+  const blocked = isBlob || (isInpaintActive() && appState.inpView === 'edit') || isOutpaintEditing() || bGridOn || xyOpen;
   const hasBefore = !!(h && h.beforeUrl && !blocked);
   const effLayers = (!blocked && h) ? buildEffectiveLayers(h) : [];
   const hasDrawableLayer = effLayers.some(l => !!l.url);
   const hasMissLayer = effLayers.some(l => !l.url && l.detected === 0);
   const hasMask = !!(h && (h.maskUrl || hasDrawableLayer) && !blocked);
-  const hasBackSource = !!(h && !blocked && (h.origin || (h.beforeUrl && (appState.history.some(x => x.url === h.beforeUrl) || relFromUrl(h.beforeUrl)))));
-  // I2I モード中で origin がある場合は #i2iStageBar の派生元チップで戻れるため、比較バーとの二重表示を避ける
-  const canBackOrig = !!(hasBackSource && (!isI2iFamilyMode() || !h?.origin));
-  const canRetryInBa = !!(h && h.origin && !blocked && !isI2iFamilyMode());
 
-  $('baBar').hidden = !(hasBefore || hasMask || hasMissLayer || canBackOrig || canRetryInBa);
+  $('baBar').hidden = !(hasBefore || hasMask || hasMissLayer);
   $('baSeg').hidden = !hasBefore;
   $('baMaskToggle').hidden = !hasMask;
   $('baMaskToggle').classList.toggle('on', baShowMask && hasMask);
   renderBaLegend(effLayers, baShowMask && hasMask);
-  if($('baActSep')) $('baActSep').hidden = !((hasBefore || hasMask || hasMissLayer) && (canBackOrig || canRetryInBa));
-  if($('baBackOrig')) $('baBackOrig').hidden = !canBackOrig;
-  if($('baRetryOrig')) $('baRetryOrig').hidden = !canRetryInBa;
 
   if(!hasBefore){
     if(baMode !== 'after') baMode = 'after';
@@ -1841,15 +1691,12 @@ export function initI2iCanvas() {
     c.addEventListener('pointercancel', endDraw);
   }
 
-  $('inpViewEdit').onclick = () => setInpaintStageView('edit');
-  $('inpViewRes').onclick = () => setInpaintStageView('result');
   $('inpToolBrush').onclick = () => { inpTool = 'brush'; syncMaskButtons(); };
   $('inpToolErase').onclick = () => { inpTool = 'erase'; syncMaskButtons(); };
   $('inpToolPan').onclick = () => { inpTool = 'pan'; syncMaskButtons(); };
   $('inpBrushSize').oninput = e => { inpBrushSize = +e.target.value || 44; $('inpBrushVal').textContent = inpBrushSize; updateBrushCursor(null); };
   $('inpUndo').onclick = undoMask;
   $('inpClear').onclick = clearMaskCanvas;
-  $('inpReuseMask').onclick = reuseLastMask;
   for(const b of $('maskSwatches').querySelectorAll('button')){
     b.onclick = () => {
       maskColor = b.dataset.col;
@@ -2180,11 +2027,8 @@ export function initI2iCanvas() {
   $('i2iOpenGallery').onclick = openGalleryPicker;
   $('i2iOpenFile').onclick = openFilePicker;
   $('i2iCloseImport').onclick = closeImportedImage;
-  $('i2iOriginBtn').onclick = () => goBackToOriginal();
   $('i2iLoadPromptBtn').onclick = loadPromptFromActiveTarget;
-  $('i2iRetryBtn').onclick = () => { const h = currentHistoryItem(); if(h?.origin) retryFromOrigin(h.origin); };
-  $('baBackOrig').onclick = () => goBackToOriginal();
-  $('baRetryOrig').onclick = () => { const h = currentHistoryItem(); if(h?.origin) retryFromOrigin(h.origin); };
+  $('i2iBackInputBtn').onclick = showInputView;
   $('inpEmptyNote').onclick = openFilePicker;
   $('opEmptyNote').onclick = openFilePicker;
   $('stageEmptyGalBtn').onclick = e => { e.stopPropagation(); openGalleryPicker(); };
@@ -2228,14 +2072,18 @@ export function initI2iCanvas() {
     if(nw > 0 && nh > 0) syncTargetDims(nw, nh);
     fitInpCanvasWrap();
   });
-  $('inpImg').addEventListener('error', () => {
-    const curSrc = $('inpImg').getAttribute('src') || '';
-    if(!curSrc || !appState.shown?.imported || appState.shown.src !== curSrc) return;
-    const h = appState.history.find(x => x.url === curSrc) || appState.shown;
+  // マスク編集・Outpaint 枠の画面が描くのは入力（表示中の候補ではない）。外部画像の入力がキャッシュ切れなら読み直す
+  const recoverInputImage = imgId => {
+    const curSrc = $(imgId).getAttribute('src') || '';
+    const inp = appState.input;
+    if(!curSrc || !inp?.imported || inp.src !== curSrc) return;
+    const h = appState.history.find(x => x.url === curSrc) || inp;
     if(h._inpRecoverTried) return;
     h._inpRecoverTried = true;
     recoverExpiredImport(h).then(ok => { if(ok) h._inpRecoverTried = false; });
-  });
+  };
+  $('inpImg').addEventListener('error', () => recoverInputImage('inpImg'));
+  $('opImg')?.addEventListener('error', () => recoverInputImage('opImg'));
   if(typeof ResizeObserver !== 'undefined'){
     const ro = new ResizeObserver(() => { syncViewMaskRect(); fitInpCanvasWrap(); });
     ro.observe($('view'));

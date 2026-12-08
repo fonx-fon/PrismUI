@@ -4,6 +4,7 @@ import { appState } from '../core/state.js';
 import { cvOpen } from '../views/downloads.js';
 import { setMode } from '../views/sozai.js';
 import { genMode, i2iImageInfo, syncInpaintStageUI, syncTargetDims } from './i2i-canvas.js';
+import { adoptInputAsShown, closeBatchGrid } from './stage.js';
 import { hideXyStage } from './xyplot.js';
 
 // ======================================================================
@@ -219,16 +220,16 @@ export function resetOutpaintView(){
 
 export function syncOutpaintUI(){
   const active = isOutpaintActive();
-  $('opBar').hidden = !active;
   $('opFields').hidden = !active;
   const editing = active && op.view === 'edit';
   if(!editing) endDrag();
-  $('opViewEdit').classList.toggle('on', editing);
-  $('opViewRes').classList.toggle('on', active && !editing);
-  for(const id of ['opHintSep', 'opHint']) $(id).hidden = !editing;
+  // 案内のバーは枠の編集中だけ（候補を見ているときは上のバーの「枠の編集に戻る」で戻る）
+  $('opBar').hidden = !editing;
   $('opStage').hidden = !editing;
   if(editing){
-    for(const id of ['view', 'viewMaskOv', 'cmpView', 'bGrid', 'stageEmpty', 'baBar']) $(id).hidden = true;
+    for(const id of ['view', 'viewMaskOv', 'cmpView', 'stageEmpty', 'baBar']) $(id).hidden = true;
+    closeBatchGrid();   // 並べ表示の印だけ残ると、次の結果で勝手に並べ表示へ戻る
+    adoptInputAsShown();   // 下の情報欄・保存ボタンを入力のものにする
     if(!$('xyStage').hidden) hideXyStage(true);   // XYZ の表は「戻る」で開き直せるようにしておく
   }
   if(active) renderOutpaint();
@@ -347,8 +348,6 @@ export function initOutpaint(){
     }
     refreshOutpaintMethod({refresh: true});
   });
-  $('opViewEdit').onclick = () => setOutpaintView('edit');
-  $('opViewRes').onclick = () => setOutpaintView('result');
   for(const h of $('opFrame').querySelectorAll('.op-h')){
     h.addEventListener('pointerdown', e => startDrag(e, h));
     h.addEventListener('pointermove', moveDrag);

@@ -2,10 +2,10 @@ import { t } from '../core/i18n.js';
 import { $, askConfirm, el, saveMode, store, toast } from '../core/dom.js';
 import { openStageCtx } from '../core/menus.js';
 import { A1111_SAMPLER, A1111_SCHED, appState } from '../core/state.js';
-import { syncTargetFromStage } from './i2i-canvas.js';
+import { isInpaintActive, syncInpaintStageUI, syncTargetFromStage } from './i2i-canvas.js';
 import { LORA_RE, browsers, getVaeList, loras } from './models.js';
 import { onOutpaintResultShown } from './outpaint.js';
-import { showImage } from './stage.js';
+import { closeBatchGrid, showImage } from './stage.js';
 
 const MAX_CELLS = 100;
 
@@ -520,7 +520,7 @@ export function openXyCellView(x, y, z) {
   s.curZ = z;
   s.activeCell = { x, y, z };
   hideXyStage(true);
-  showImage(c.url, c.params);
+  showImage(c.url, c.params, {view: true});
   updateXyNav();
   return c;
 }
@@ -614,12 +614,14 @@ export function openXyStage() {
   if (!liveSession) return;
   onOutpaintResultShown();  // Outpaint の枠の編集中なら、結果の表示に切り替えてから表を出す
   $('opStage').hidden = true;
+  // Inpaint のマスク編集中なら結果の表示へ（表の上にマスクの道具が残らないように。「マスク編集に戻る」で戻れる）
+  if (isInpaintActive() && appState.inpView === 'edit') { appState.inpView = 'result'; syncInpaintStageUI(); }
+  closeBatchGrid();
   liveSession.open = true;
   $('stageEmpty').hidden = true;
   $('view').hidden = true;
   $('viewMaskOv').hidden = true;
   $('cmpView').hidden = true;
-  $('bGrid').hidden = true;
   $('xyStage').hidden = false;
   if ($('xyNav')) $('xyNav').hidden = true;
   renderXyStage();
@@ -704,7 +706,7 @@ function renderXyStage() {
     im.title = t('studio.xyplot.clickViewOne');
     im.onclick = () => {
       hideXyStage(true);
-      showImage(g.url, g.params);
+      showImage(g.url, g.params, {view: true});
     };
     wrap.append(im);
     scroll.append(wrap);
@@ -760,7 +762,7 @@ function renderXyStage() {
             url: c.url,
             temp: !!c.temp,
             params: c.params,
-          }, {openIn: true});
+          });
         };
         box.append(im);
         if (c.params?.backend && (axX.type === 'backend' || axY.type === 'backend' || axZ.type === 'backend')) {
@@ -832,9 +834,9 @@ export function initXyPlot() {
     liveSession = null;
     hideXyStage(false);
     if (fallbackGrid) {
-      showImage(fallbackGrid.url, fallbackGrid.params);
+      showImage(fallbackGrid.url, fallbackGrid.params, {view: true});
     } else if (appState.history.length) {
-      showImage(appState.history[0].url, appState.history[0].params);
+      showImage(appState.history[0].url, appState.history[0].params, {view: true});
     } else {
       $('stageEmpty').hidden = false;
       syncTargetFromStage();
