@@ -20,7 +20,10 @@ Claude Code と Antigravity（Gemini）は、片方が実装し、もう片方�
 - **進行中の件の見つけ方**: 今のブランチ名が付いていて、`SUMMARY.md` がまだないフォルダ。迷ったときは人がフォルダ名を指定する（「今の件」を示すファイルは置かない）。
 - 1 つのファイルに書くのは 1 つの AI だけ。例外は行を足すだけの `LOG.md`。
 - 終わったフォルダは移動しない。
-- ファイルの中のパスは相対パスで書く（`app/` 内のファイルは `app/routes/x.py` のように）。
+- ファイルの中のパスは、ワークスペース直下からの相対パスで書く（`app/routes/x.py`、`.review/<件>/01-review.md` のように。`.review/<件>/` から見た `../../` は使わない）。
+- **役割と自分の番の決め方**（会話の記憶に頼らず、ファイルから決める）:
+  - `LOG.md` で `00-request` を書いた側（`Claude` / `Gemini`）が実装側、もう片方がレビュー側。
+  - 最新のファイルが `00-request.md` か `NN-reply.md` ならレビュー側の番、`NN-review.md` なら実装側の番。
 
 ### LOG.md
 
@@ -28,7 +31,7 @@ Claude Code と Antigravity（Gemini）は、片方が実装し、もう片方�
 | 日時 | 誰 | やったこと | 結果 |
 |---|---|---|---|
 | 2026-12-09 14:05 | Claude | 00-request を書いた | base..head = 1a2b3c4..5d6e7f8 |
-| 2026-12-09 14:30 | Gemini | 01-review を書いた | Major 1 / Minor 2 |
+| 2026-12-09 14:30 | Gemini | 01-review を書いた | CHANGES REQUESTED (Major 1 / Minor 2) |
 ```
 
 末尾に足すだけで、既存の行は書き換えない。
@@ -39,9 +42,10 @@ Claude Code と Antigravity（Gemini）は、片方が実装し、もう片方�
 2. **合図（人）**: もう片方の AI に一言で合図する（例:「レビューして」）。
 3. **レビュー（レビュー側）**: `NN-review.md` を書き、`LOG.md` に 1 行足す。
    - コードは `git -C app diff <base>..<head>` と `git -C app show` で読む。ブランチは切り替えない。
+   - 作業ツリーのファイルは直接開かない（別のブランチや未コミットの変更を読んでしまうため）。周りのコードを見るときも `git -C app show <head>:<パス>` で読む。
    - 2 周目からは、前回の head から新しい head までの差分を中心に見る。
 4. **返答（実装側）**: 全部の指摘を試し、`NN-reply.md` を書き、`LOG.md` に 1 行足す。
-5. **完了**: Blocker と Major が 0 件なら APPROVED。実装側が `SUMMARY.md` を書き、`--no-ff` で `dev` にマージする（`docs/branching.md`）。
+5. **完了**: Blocker と Major が 0 件なら APPROVED。実装側が `--no-ff` でマージ先にマージし（`docs/branching.md`）、そのあと `SUMMARY.md` を書いて `LOG.md` に 1 行足す。マージが止まったら `SUMMARY.md` は書かず、人に聞く。
 
 レビュー中にそのブランチへコミットするのは、実装した側だけ。
 
@@ -50,7 +54,7 @@ Claude Code と Antigravity（Gemini）は、片方が実装し、もう片方�
 ### 00-request.md（実装側）
 
 - 背景（何のための変更か）
-- 変更範囲: `base..head`（base は `git -C app merge-base dev HEAD`、head は今のコミット）
+- 変更範囲: `base..head`（base は `git -C app merge-base <切る元> HEAD`。切る元は `feature/`・`fix/` なら `dev`、`hotfix/` なら `main`。head は今のコミット）
 - 見てほしい点
 - テスト・確認の結果（何を、どう確かめたか）
 
