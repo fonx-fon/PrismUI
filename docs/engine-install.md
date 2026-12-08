@@ -1,0 +1,220 @@
+# エンジン導入（ComfyUI / Forge Neo を PrismUI から入れる）設計
+
+> いつ読むか: エンジン導入・起動管理（設計は `feature/engine-install` で作成）を実装・レビューするとき。
+> 2026-12-09 に人と Claude Code で方針を決め、Antigravity のレビュー（`.review/2026-12-09_feature-engine-install/`）を反映した。完了・`dev` マージ後は要点を `docs/architecture.md` と `AGENTS.md` に移し、このファイルはアーカイブまたは削除する。
+
+---
+
+## 1. 目的と範囲
+
+- **目的**: 何も入っていない PC で、PrismUI だけで「入れる → 起動する → つながる」まで終わること。初心者が StabilityMatrix などを別に覚えなくてよい状態にする。
+- **対象**: Windows ＋ NVIDIA GPU（compute capability 7.5 以上・ドライバ 580 以上。6 章）。AMD / Intel と古い GPU は当面「未対応。手動で入れる方法を案内する」。
+- **既存の使い方は変えない**: StabilityMatrix から読み込む（今のかんたん設定）・URL を指定する、はそのまま残す。かんたん設定の入口を 3 つにする。
+  1. StabilityMatrix から読み込む（既存）
+  2. すでに動いている URL を指定する
+  3. **PrismUI で入れる（本機能）**
+
+## 2. 決まったこと
+
+| 項目 | 決定 |
+|---|---|
+| 取得方法 | git で取得する。git は MinGit を `.tools/git` に入れて使う（PC 全体は変えない） |
+| 版 | 動作を確認した版で固定する（`engines.json`）。PrismUI のリリースで上げる |
+| 入れるもの | ComfyUI / Forge Neo を**選べる**（片方だけでもよい。既定は両方にチェック） |
+| 起動管理 | P1 から PrismUI が起動・停止を持つ |
+| 置き場所 | **PrismUI フォルダを消したら跡が残らない**。エンジン・モデル・道具・キャッシュをすべて PrismUI フォルダの中に置く |
+| 生成画像 | 既定の保存先は今のまま PrismUI フォルダの外（隣の `outputs`）。画像は利用者の作品なので「跡を残さない」の対象にしない。かんたん設定で変えられる（10 章） |
+| uv | PC の uv は使わず、常に `.tools/uv` を使う（エンジンも PrismUI 本体も。4 章） |
+| モデル置き場 | PrismUI 管理の `models/`。フォルダ分けは StabilityMatrix と同じ |
+| PrismUI 終了時 | エンジンも必ず止める（ゾンビを残さない。利用者には「PrismUI という 1 つのアプリ」に見せる） |
+| 使わないバックエンド | URL とは別の「使う／使わない」の設定で持つ。URL は消さない（8 章） |
+| 全角・空白のパス | 導入を止め、`C:\PrismUI` のような場所へ移す手順を案内する（6 章） |
+
+## 3. フォルダ構成
+
+```
+PrismUI/                        ← 配布 zip を展開したフォルダ（= app/）
+├── .tools/                     ← 既存。Git 管理外・zip に入らない
+│   ├── uv/                     ← uv 本体
+│   ├── git/                    ← MinGit（新規）＋ PrismUI 専用の gitconfig
+│   ├── python/                 ← uv が入れる Python（PrismUI 用 3.12・エンジン用 3.13 が並ぶ）
+│   └── cache/                  ← uv のキャッシュ（エンジン 2 つで共有。torch を 1 回だけ落とす）
+├── engines/                    ← 新規。Git 管理外・zip に入らない
+│   ├── ComfyUI/                ← 本体 ＋ .venv
+│   ├── Forge-Neo/              ← 本体 ＋ venv
+│   └── cache/                  ← HF_HOME・TORCH_HOME・tmp など（9 章）
+└── models/                     ← 新規。Git 管理外・zip に入らない
+    ├── StableDiffusion/  Lora/  VAE/  DiffusionModels/  TextEncoders/  ESRGAN/  Ultralytics/  Sams/  ...
+```
+
+- README の更新手順は「zip を上書き展開」。zip に入っていないフォルダは消えないので、`engines/`・`models/` は更新で消えない。
+- `.gitignore` に `engines/`・`models/` を足す。
+- `models/` の分け方は StabilityMatrix と同じにする（正確な一覧は実装時に StabilityMatrix に合わせる）。`settings.py` のフォルダ推測・`organize.py` の振り分けをそのまま使える。
+- 導入時に `models/` の下のフォルダを全部先に作る。`setupwiz.suggest_folders()` は実在するフォルダを探すので、空の `models/` だけでは何も見つからない。
+- **PrismUI フォルダを動かしたとき**: venv は Python の場所を絶対パスで持つので、エンジンは動かなくなる。動かしたことを見つけたら（`engines/` に記録した場所と今の場所が違う）「修復」（venv の作り直し）を案内する。11 章で実際に壊れるかを確かめる。モデルのフォルダは 7 章のとおり場所に付いてくるようにする。
+
+## 4. uv を `.tools/uv` に統一する（P1 の最初の作業・別ブランチ）
+
+エンジン導入とは独立した小さな変更なので、別ブランチで先に出す。
+
+- `start.bat` は PC の uv（PATH・`%USERPROFILE%\.local\bin`）を探さず、常に `.tools\uv` を使う。無ければ `install-uv.ps1` で入れる。
+- `start.bat` でも 9 章の uv 用の環境変数（`UV_PYTHON_PREFERENCE=only-managed`・`UV_NO_CONFIG=1`・`UV_TOOL_BIN_DIR` など）を設定し、PC の Python や `%APPDATA%\uv\uv.toml` に左右されないようにする。
+- `install-uv.ps1` の文言は「見つかりませんでした」前提をやめ、「PrismUI 用の uv をフォルダ内に入れます」にする。今まで PC の uv で起動していた人は、更新後に初めてこの確認が出るので、なぜ出るのかを文言で説明する。
+- uv の版・URL・sha256 は `engines.json` に CPU の種類ごと（`x86_64`・`aarch64`・`i686`。今の `install-uv.ps1` と同じ 3 つ）に固定し、`install-uv.ps1` とサーバーの両方がそれを使う（`latest` と `.sha256` を別々に取ると、新しい版が出た瞬間に食い違うため）。`install-uv.ps1` にも sha256 の照合を足す。
+- **既存の `.venv` を自動で作り直さない**。PC の uv で作られた `.venv` も、指している Python が残っていればそのまま動く。開発中はコマンドラインで PC の uv を使う（`uv --directory app run ...`）ので、自動で作り直すと `start.bat` と交互に作り直しを繰り返してしまう。
+- 過去に PC 側へ置かれたもの（キャッシュ `%LOCALAPPDATA%\uv\cache`・Python `%APPDATA%\uv\python`）は PrismUI からは消さない（利用者自身の uv のもの）。README に片付け方を書く。片付けるなら `.venv` も消して `start.bat` で作り直す、と書く（PC 側の Python を消すと今の `.venv` は動かなくなる）。
+- `.github/scripts/smoke-test.ps1` に「PC に uv がある環境でも `.tools\uv` が使われる」確認を足す。
+
+## 5. 版の固定（`engines.json`）
+
+リポジトリに置き、PrismUI のリリースで「動作を確認した版」に上げる。形の例:
+
+```json
+{
+  "uv":  { "version": "0.x.y", "files": {
+    "x86_64":  { "url": "...uv-x86_64-pc-windows-msvc.zip",  "sha256": "..." },
+    "aarch64": { "url": "...uv-aarch64-pc-windows-msvc.zip", "sha256": "..." },
+    "i686":    { "url": "...uv-i686-pc-windows-msvc.zip",    "sha256": "..." } } },
+  "git": { "version": "2.x.y", "url": "...MinGit-2.x.y-64-bit.zip", "sha256": "..." },
+  "torch": {
+    "packages": ["torch==2.14.0+cu130", "torchvision==0.29.0+cu130"],
+    "index": "https://download.pytorch.org/whl/cu130"
+  },
+  "comfy": { "repo": "https://github.com/Comfy-Org/ComfyUI", "ref": "v0.x.y", "python": "3.13" },
+  "forge": { "repo": "https://github.com/Haoming02/sd-webui-forge-classic", "ref": "<neo ブランチのコミット>", "python": "3.13" }
+}
+```
+
+- torch は 2 つのエンジンで**同じ版**を使う。Forge Neo の `launch_utils.py` が固定している `torch==2.14.0+cu130`・`torchvision==0.29.0+cu130` に合わせる（2026-12-09 時点）。torchaudio はどちらも使わないので入れない。キャッシュを共有しているのでダウンロードは 1 回で済み、uv のハードリンクでディスクも二重に使わない。
+- ComfyUI の `requirements.txt` は版の固定がゆるい（`torch`・`torchvision` も版なし）。torch の版は制約ファイル（`-c`）で固定し、依存も壊れたら同じ制約ファイルで固定する（`uv pip compile` で作り、`engines.json` と一緒に置く）。
+- 入っている版が `engines.json` と違うときは「更新できます」と知らせ、利用者がボタンを押したら更新する（P2）。
+
+## 6. 入れる手順
+
+### 共通の前処理
+1. PrismUI の画面をこの PC から開いているか（`routes/system.py` の `_is_local` と同じ判定: `127.0.0.1` / `::1` / `localhost`）。管理者権限は要らない（すべて PrismUI フォルダの中で済むため）。
+2. GPU の判定: NVML で GPU 名・compute capability・ドライバの版を見る。`vram.py` に `gpu_info()` を足し、NVML の初期化は既存のモニタと共有する（別に `nvmlInit` / `nvmlShutdown` を呼ばない）。
+   - 製品名ではなく **compute capability 7.5 以上**（CUDA 13 の下限。GTX 16 シリーズも入る）と**ドライバ 580 以上**（CUDA 13 の要件）で判定する。
+   - ドライバが古ければ更新を案内する。NVIDIA でない・7.5 未満なら未対応として手動の案内を出す。
+3. 空き容量（1 つあたり 10〜15GB 程度）・パスの長さを確かめる。
+4. **パスに全角文字や空白があれば導入を止める**。`C:\Users\<日本語名>\Desktop\PrismUI` のような場所に展開する初心者が多いので、`C:\PrismUI` のような場所へフォルダごと移す手順を案内する。
+5. 確認ダイアログ（`askConfirm`）: 入れる場所・おおよその容量と時間・ダウンロード元を出す。
+6. `.tools/git`・`.tools/uv` が無ければ入れる（`engines.json` の sha256 で照合）。
+
+### ComfyUI
+1. `git clone -c core.longpaths=true` → `engines.json` の `ref` を checkout（設定はリポジトリ単位。PC の `.gitconfig` は書き換えない）。
+2. `uv venv --python 3.13` で `engines/ComfyUI/.venv` を作る。
+3. torch と `requirements.txt` を **1 回の `uv pip install`** で入れる（torch の取得元を `--extra-index-url` で足し、`--index-strategy unsafe-best-match`、torch の版は制約ファイルで固定）。PyPI の CPU 版に置き換わらないようにするため。
+4. `torch.cuda.is_available()` が真で、torch の版が `engines.json` と同じことを確かめる。
+5. `extra_model_paths.yaml` を書き出して `models/` を見させる（7 章）。
+6. 試しに起動し、`/system_stats` が返れば完了。
+
+### Forge Neo
+1. `git clone -c core.longpaths=true --branch neo` → `engines.json` の `ref` を checkout。
+2. 公式の推奨どおり `uv venv venv --python 3.13 --seed`。
+3. **依存は PrismUI が uv で先に入れる**。Forge Neo の `launch_utils.py` は依存を `python -m pip` で入れる（`--uv` は `webui.bat` の側の仕組み）ので、そのままだと uv のキャッシュを共有できない。torch（5 章）と Forge の依存一覧を uv で入れておき、起動時の環境準備では入れるものが無い状態にする。`--skip-prepare-environment` を付けるかは 11 章で確かめる。
+4. **`webui-user.bat` は使わない**。`venv\Scripts\python.exe launch.py <引数>` を引数の並び（シェルなし）で直接起動する（9 章）。
+   - 上流の `webui.bat` は終了時・失敗時に `pause` するので、子プロセスとして使うと止まったままになるか、終了コードが分からなくなる。
+   - `webui-user.bat` の書き換えもしないので、利用者の引数が cmd の記号（`&` `|` `^` `%` `"`）で壊れることも、設定が二重になることもない。
+5. 試しに起動し、API（`/sdapi/v1/options`）が返れば完了。
+
+### 共通の後処理
+- `userdata/config.json` に、管理しているエンジンの情報と接続先を書く（8 章）。
+- 入れたエンジンは**起動したまま**今の「接続の確認」（`/api/setup/check`）に進む（止めてから確認すると必ず失敗になるため）。
+- 入れなかった方は「使わない」にする（8 章）。
+
+## 7. モデルの共有
+
+- **ComfyUI**: `extra_model_paths.yaml` で `models/` の各フォルダを割り当てる。`checkpoints`（StableDiffusion）・`loras`・`vae`・`text_encoders`・`diffusion_models`・`upscale_models`（ESRGAN）など。
+- **Forge Neo**: 起動引数でフォルダごとに渡す。チェックポイントは `models/StableDiffusion`（SDXL）と `models/DiffusionModels`（Anima）の両方を `--ckpt-dirs` で渡す（`action="append"` なので繰り返して指定する）。`modules/cmd_args.py`（neo）に `--ckpt-dirs`・`--lora-dirs`・`--vae-dirs`・`--text-encoder-dirs`・`--esrgan-models-path` がある（2026-12-09 に確認。README にある `--model-ref` は `cmd_args.py` に見当たらない）。実際に読まれるかは 11 章で確かめる。
+- `extra_model_paths.yaml` と Forge の引数は、**起動のたびに今の場所から作り直す**。PrismUI フォルダを動かしてもモデルのフォルダが付いてくる。
+- 新規に入れた人のプロファイル（`sdxl` / `anima`）のフォルダは `models/` の下に自動で設定する。設定には、既定の `models/` の下なら PrismUI フォルダからの相対パスで書き、読むときに PrismUI フォルダ基準で解決する（`wildcards_cfg_value` と同じ考え方。`settings.py` のフォルダ解決に足す）。
+- PrismUI の ADetailer（`detector.py`）が使う `Ultralytics`・`Sams` も `models/` の下に作る。
+
+## 8. 設定（`config.json`）
+
+AGENTS.md の決まりどおり `config.example.json` と `settings.py` の `_normalize_cfg()` の両方に足す。形の例:
+
+```json
+"backends_enabled": { "comfy": true, "forge": true },
+"engines": {
+  "comfy": { "managed": false, "port": 8188, "ref": "", "args": [] },
+  "forge": { "managed": false, "port": 7860, "ref": "", "args": [] }
+}
+```
+
+- **`backends_enabled`**: バックエンドを使うかどうか。false のものはバックエンドの切り替え（`#backendSw`）・ステータスバー（`#sbComfy` / `#sbForge`）・`/api/status` の接続試行に出さない。URL（`CFG["comfy"]` / `CFG["forge"]`）はそのまま残す。既定は両方 true（今使っている人の見え方は変わらない）。今使っている人が片方を切って、あとで戻したときに URL が消えていない、を守るため URL とは別に持つ。
+  - 両方を false にはできない。`backend`（今選んでいるバックエンド）が false になったら、もう片方へ切り替える。
+- **`managed`**: PrismUI が入れて起動を管理しているか。false の間は今までどおり（外部で起動したものに URL でつなぐ）。
+- **ポートと URL**: `managed` の間は `engines.<id>.port` を正とし、`CFG[<id>]` を `http://127.0.0.1:<port>` に合わせる。設定画面では URL を直接書き換えさせず、ポートの欄を出す。ポートが変わったら `hub.reconnect("comfy")` を呼ぶ（ComfyUI の WebSocket が古いポートにつなぎ続けないように）。
+- ポートが使われていたら（例: ComfyUI Desktop が 8188 を使っている）空いている番号を選んで保存する。
+- 場所は `engines/<名前>` に固定し、設定には書かない（PrismUI フォルダの外に置かせない）。
+- **`args`**: 利用者が足したい起動引数（`--sage` など）。文字列の並びで持ち、シェルを通さずにそのまま渡す。PrismUI が必ず付ける引数（`--api`・`--port`・`--preview-method auto`・モデルのフォルダなど）は別に持ち、利用者が消したり上書きしたりできないようにする。
+
+## 9. 起動の管理
+
+### 起動のしかた
+- エンジンは PrismUI のサーバーの子プロセスとして、シェル（cmd）を通さずに起動する。
+  - ComfyUI: `.venv\Scripts\python.exe main.py --port <番号> --preview-method auto ...`
+  - Forge Neo: `venv\Scripts\python.exe launch.py --api --port <番号> ...`（6 章）
+- **エンジンごとに別のジョブオブジェクト**にひも付ける（`ctypes` で `CreateJobObject` ＋ `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`）。片方だけ止めるときに、もう片方を道連れにしない。
+  - ハンドルは継承させない（`CreateJobObject` のセキュリティ属性を NULL にする。Python の `subprocess` は Windows では既定で handle を継承させない）。もう片方のエンジンがハンドルを持ってしまうと、PrismUI が落ちてもジョブが閉じず、`KILL_ON_JOB_CLOSE` が働かない。
+  - **割り当て前に孫プロセスが生まれないようにする**: `CREATE_SUSPENDED` で起動 → `AssignProcessToJobObject` → 再開。`subprocess.Popen` はスレッドのハンドルを閉じてしまうので、再開は `NtResumeProcess` で行う（またはプロセスを `CreateProcess` で直接作り `PROC_THREAD_ATTRIBUTE_JOB_LIST` を使う）。
+- PrismUI が普通に終わったときも、`start.bat` の窓を × で閉じたときも、落ちたときも、エンジン（孫プロセスまで）が必ず止まる。止めた後はポートが空いたことを確かめる。
+- 状態（停止中／起動中／準備完了／異常終了）とログの末尾を `/ws` で画面に流す。ログは `.cache/engines/<名前>.log` にも残す（直近の分だけ）。
+- P1 は画面のボタンで起動・停止する（導入直後は起動したまま。6 章）。PrismUI と一緒に起動する、VRAM 自動管理で解放の代わりに止める、は P2。
+
+### 子プロセスに渡す環境変数（PrismUI フォルダの外に書かせない・PC の設定に左右されない）
+全部で足りるかは 11 章で実機で確かめる。
+
+| 対象 | 変数 |
+|---|---|
+| 道具の場所 | `PATH` の先頭に エンジンの `venv\Scripts`・`.tools/uv`・`.tools/git/cmd`。`GIT`・`GIT_PYTHON_GIT_EXECUTABLE` も `.tools/git` を指す。`VIRTUAL_ENV` |
+| uv | `UV_CACHE_DIR`・`UV_PYTHON_INSTALL_DIR`・`UV_PYTHON_BIN_DIR`・`UV_TOOL_DIR`・`UV_TOOL_BIN_DIR`・`UV_PYTHON_PREFERENCE=only-managed`・`UV_NO_CONFIG=1` |
+| pip | `PIP_CACHE_DIR`・`PIP_CONFIG_FILE`（PC の `pip.ini` を読ませない） |
+| git | `GIT_CONFIG_NOSYSTEM=1`・`GIT_CONFIG_GLOBAL`（`.tools/git` の専用ファイル）。PC の `.gitconfig`（proxy・`insteadOf`・`autocrlf` など）に左右されない |
+| モデル・学習系のキャッシュ | `HF_HOME`・`TORCH_HOME`・`TRITON_CACHE_DIR`・`TORCHINDUCTOR_CACHE_DIR`・`CUDA_CACHE_PATH`・`MPLCONFIGDIR`・`YOLO_CONFIG_DIR`・`XDG_CACHE_HOME` |
+| 一時ファイル | `TEMP`・`TMP`・`GRADIO_TEMP_DIR` を `engines/cache/tmp/<名前>`（エンジンごとに別）に。エンジンを起動する前に自分のフォルダの中身だけ消す（動いているもう片方の一時ファイルを消さない） |
+| PC 側の設定を消す | `HUGGINGFACE_HUB_CACHE`・`HF_HUB_CACHE`・`TRANSFORMERS_CACHE`（`HF_HOME` より優先されるため、PC に設定されていたら子プロセスには渡さない） |
+
+## 10. 画面・API・ファイル（仮）
+
+- **入口**: かんたん設定（`views/setup.js`）の最初の画面に「PrismUI で入れる」を足す。入れたあとは、画像の保存先を選んで（既定は今と同じ PrismUI フォルダの外。今のかんたん設定の保存先の欄を使う）、今の「接続の確認」に進む。接続の確認の画面にも、管理しているエンジンの起動ボタンを出す。
+- **管理画面**: 設定モーダルに「エンジン」の欄（状態・起動／停止・ログ・ポート・使う／使わない・更新・修復・アンインストール）。
+- **API**: `routes/engines.py` に `/api/engines/*`（状態・入れる・起動・停止・ログ・アンインストール）。
+  - 入れる・起動する・消す操作は、この PC からの接続（`_is_local`）だけ許す。
+  - 別のサイトのページから POST されてプロセスを起動されないよう、`Origin` / `Sec-Fetch-Site` を確かめる。
+- **処理本体**: `engines.py`（`engines.json` の読み込み・入れる作業・プロセス管理・ジョブオブジェクト）。入れる作業はバックグラウンドで進め、進み具合を `.cache/engines/state.json` に書く。ページを開き直しても続きが見える。PrismUI の起動時に「実行中」のまま残っていたら「中断（再開できる）」に戻す。
+- **消す操作**: エンジンのアンインストール（`engines/<名前>` を消す）と、途中まで入ったフォルダの削除は `askConfirm` を挟む。`models/` はエンジンのアンインストールでは消さない。「PrismUI フォルダを消すとモデルも消える」ことはアンインストールの確認と README に書く。
+- **文言**: すべて `static/i18n/<言語>.json`（`t()` / `tr()`）。
+- **ダウンロード元**: 公式だけ（GitHub・download.pytorch.org・PyPI）。
+
+## 11. 実機で確かめること（P1 の最初）
+
+上流のコードで確かめ済み（2026-12-09・neo ブランチ。版を上げるたびに見直す）:
+- [x] Forge Neo は起動時に git で別のリポジトリを取りに行かない（`launch_utils.py` の `git_clone` などは `NotImplementedError`。拡張の更新は `--update-all-extensions` のときだけ）
+- [x] Forge Neo にフォルダごとの起動引数がある（`--ckpt-dirs`・`--lora-dirs`・`--vae-dirs`・`--text-encoder-dirs`・`--esrgan-models-path`）
+
+実機で確かめること:
+- [ ] Forge Neo を `venv\Scripts\python.exe launch.py` で直接起動できるか（依存を uv で先に入れた状態での初回・2 回目以降。`--skip-prepare-environment` が要るか）
+- [ ] Forge Neo の起動引数で渡したフォルダから、SDXL・Anima（`DiffusionModels`・`TextEncoders`・`VAE`）が両方見えるか（`--ckpt-dirs` を 2 回指定して両方読まれるか）。ComfyUI の `extra_model_paths.yaml` も同じ
+- [ ] モデルが 0 個の状態で両方を起動したとき、既定のモデルを勝手にダウンロードしないか・起動エラーにならないか（neo の `cmd_args.py` には `--no-download-sd-model` が無い）
+- [ ] ComfyUI の依存を入れたあとも `torch.cuda.is_available()` が真のままで、torch が Forge Neo とキャッシュをハードリンクで共有できているか
+- [ ] 9 章の環境変数で、PrismUI フォルダの外への書き込みが本当にゼロになるか（`%LOCALAPPDATA%`・`%APPDATA%`・`%USERPROFILE%\.cache`・`%TEMP%` の残りを見る）
+- [ ] PC に `.gitconfig`・`%APPDATA%\uv\uv.toml`・Python 3.13 がある状態でも、それに左右されずに入れて起動できるか
+- [ ] `start.bat` の窓を × で閉じたとき（`lifespan` の終了を待たずに止められたとき）も、両方のエンジンが孫プロセスまで消えるか。片方だけ止めたときに、もう片方が止まらないか
+- [ ] `CREATE_SUSPENDED` → ジョブに割り当て → `NtResumeProcess` の流れが `subprocess.Popen` で動くか
+- [ ] PrismUI フォルダを別の場所へ動かしたとき、エンジンの venv が動かなくなるか（3 章の「修復」が要るか）
+
+## 12. 段階
+
+- **P1**
+  1. uv を `.tools/uv` に統一（4 章・別ブランチ）
+  2. 11 章の確認
+  3. GPU 判定・ComfyUI / Forge Neo を選んで入れる・モデル共有・起動と停止（ジョブオブジェクト）・使う／使わないの設定・かんたん設定への組み込み・アンインストール
+- **P2**: PrismUI と一緒に起動、VRAM 自動管理との連携、更新（`engines.json` の版へ上げる）、フォルダを動かしたときの修復
+- **P3**: AMD / Intel・古い GPU、ComfyUI-Manager などの追加機能
+
+## 13. 未決（次回以降）
+
+- **最初のモデル**: 新しく入れた人はモデルが 1 つもなく生成できない。やるかどうかも含めて次回以降に検討する。
