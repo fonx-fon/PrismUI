@@ -7,7 +7,8 @@ export function initLayoutUi() {
   // ---------- 右側ワークベンチのリサイズ（幅はブラウザに記憶） ----------
   {
     const app = $('app'), sp = $('split');
-    const clamp = w => Math.round(Math.max(380, Math.min(w, app.clientWidth - 420)));
+    // 下限 540px: タブ（生成・編集）と「プリセット」が 1 行に収まる幅
+    const clamp = w => Math.round(Math.max(540, Math.min(w, app.clientWidth - 420)));
     const apply = w => { if(w) app.style.setProperty('--rw', clamp(w) + 'px'); else app.style.removeProperty('--rw'); };
     apply(store.get('rightW', 0));
     sp.addEventListener('pointerdown', e => {

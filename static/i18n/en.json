@@ -1308,6 +1308,8 @@
     "generateDropPNGInfo": "Generate · drop for PNG Info",
     "generated": "Generated",
     "generationMode": "Generation mode",
+    "wfGroupGenerate": "Create",
+    "wfGroupEdit": "Edit",
     "generationParametersFull": "Generation parameters (full)",
     "green": "Green",
     "grid": "▦ Grid",

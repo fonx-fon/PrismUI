@@ -1308,6 +1308,8 @@
     "generateDropPNGInfo": "生成 · ドロップで PNG Info",
     "generated": "生成後",
     "generationMode": "生成モード",
+    "wfGroupGenerate": "生成",
+    "wfGroupEdit": "編集",
     "generationParametersFull": "生成パラメータ（全文）",
     "green": "緑",
     "grid": "▦ 並べる",

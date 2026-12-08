@@ -2,7 +2,7 @@
 body.mode-sozai .app, body.mode-gallery .app { display: none !important; }
 .app {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) 7px var(--rw, clamp(460px, 42%, 740px));
+  grid-template-columns: auto minmax(0, 1fr) 7px var(--rw, clamp(540px, 42%, 740px));
   min-height: 0;
 }
 
@@ -396,6 +396,12 @@ body.resizing .stage img { pointer-events: none; }
   border-radius: 9px;
   flex: none;
 }
+.wf-grp { display: flex; align-items: center; gap: 2px; }
+.wf-grp-lbl { padding: 0 4px 0 6px; font-size: 10.5px; color: var(--mute); letter-spacing: .06em; white-space: nowrap; user-select: none; }
+.wf-sep { flex: none; width: 1px; height: 18px; margin: 0 4px; background: var(--line); align-self: center; }
+/* 右パネルが狭いときは見出しを隠し、区切りの線だけでまとまりを見せる */
+.deck-head { container-type: inline-size; }
+@container (max-width: 590px) { .wf-grp-lbl { display: none; } }
 .wf-tabs button {
   min-height: 26px;
   padding: 0 11px;

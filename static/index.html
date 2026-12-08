@@ -254,11 +254,19 @@
   <section class="left" id="deck">
     <div class="deck-head">
       <nav class="wf-tabs" id="wfTabs" aria-label="生成モード" data-i18n-aria-label="studio.generationMode">
-        <button class="on" type="button" data-wf="txt2img">txt2img</button>
-        <button type="button" data-wf="img2img">img2img</button>
-        <button type="button" data-wf="outpaint">Outpaint</button>
-        <button type="button" data-wf="adetailer">ADetailer</button>
-        <button type="button" data-wf="upscale">Upscale</button>
+        <!-- 「生成」（何もないところから作る）と「編集」（入力の画像に何かをする）のまとまり -->
+        <div class="wf-grp" role="group" aria-labelledby="wfGrpGen">
+          <span class="wf-grp-lbl" id="wfGrpGen" data-i18n="studio.wfGroupGenerate">生成</span>
+          <button class="on" type="button" data-wf="txt2img">txt2img</button>
+        </div>
+        <span class="wf-sep" aria-hidden="true"></span>
+        <div class="wf-grp" role="group" aria-labelledby="wfGrpEdit">
+          <span class="wf-grp-lbl" id="wfGrpEdit" data-i18n="studio.wfGroupEdit">編集</span>
+          <button type="button" data-wf="img2img">img2img</button>
+          <button type="button" data-wf="outpaint">Outpaint</button>
+          <button type="button" data-wf="adetailer">ADetailer</button>
+          <button type="button" data-wf="upscale">Upscale</button>
+        </div>
       </nav>
       <div class="presets">
         <div class="prrow">
