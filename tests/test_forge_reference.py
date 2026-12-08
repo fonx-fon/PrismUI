@@ -46,7 +46,8 @@ def test_reference_switch_is_sent_every_time_for_anima():
     assert _override(b, anima, mode="img2img", reference=True)["anima_do_reference"] is True
     # 普通の生成ではオフを送って戻す（Forge は設定を生成のあとも残すため）
     assert _override(b, anima, mode="img2img")["anima_do_reference"] is False
-    assert b.http.calls == 1  # 設定の有無は覚えておく
+    # 設定の有無は覚えておく（2 回目は参考画像で送るときに、使い回しの設定を確かめた分）
+    assert b.http.calls == 2
 
 
 def test_no_reference_for_other_profiles_or_old_forge():
@@ -57,6 +58,18 @@ def test_no_reference_for_other_profiles_or_old_forge():
     old = _backend({})
     assert not asyncio.run(old.supports_reference({"forge_preset": "anima"}))
     assert "anima_do_reference" not in _override(old, {"forge_preset": "anima"}, mode="img2img")
+
+
+def test_default_modules_fill_empty_vae_and_text_encoder():
+    b = _backend({})
+    # 「標準」（空）のままでも Text Encoder を送る（送らないと Forge は TE なしで読み込み、真っ黒になる）
+    mods = _override(b, {"forge_preset": "anima", "vae": "", "text_encoder": ""})["forge_additional_modules"]
+    assert mods == ["qwen_image_vae.safetensors", "qwen_3_06b_base.safetensors"]
+    # 選んだものがあればそちらを使う
+    mods = _override(b, {"forge_preset": "anima", "vae": "a/v.safetensors", "text_encoder": "t.safetensors"})["forge_additional_modules"]
+    assert mods == ["a/v.safetensors", "t.safetensors"]
+    # SDXL などは何も足さない（空で送って前の分を外す）
+    assert _override(b, {"forge_preset": "xl"})["forge_additional_modules"] == []
 
 
 def test_reset_reference_after_use():

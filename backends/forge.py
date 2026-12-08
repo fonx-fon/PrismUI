@@ -33,6 +33,10 @@ PROGRESS_POLL_SEC = 0.5
 REFERENCE_OPTION = {"anima": "anima_do_reference"}
 # 同じプロンプトなら変換結果を使い回す設定（Forge の初期値はオン）
 COND_CACHE_OPTION = "persistent_cond_cache"
+# VAE / Text Encoder が「標準」（空）のときに補うもの。プリセットごと（settings.PROFILE_DEFS の既定と同じ名前）
+# ComfyUI ならワークフロー側の指定が使われるが、Forge は送った追加モジュールだけで読み込み直すため、
+# 空のまま送ると Text Encoder なしで読み込まれ、出力が NaN（真っ黒）になる
+DEFAULT_MODULES = {"anima": ("qwen_image_vae.safetensors", "qwen_3_06b_base.safetensors")}
 
 
 def _decode_b64_image(s: str) -> bytes | None:
@@ -431,9 +435,10 @@ class ForgeBackend(Backend):
             override["forge_preset"] = preset
         # Anima 等で共通プロファイルに設定された VAE / Text Encoder を自動で渡す（SDXL 等は空配列でクリア）
         raw_mods: list[str] = []
+        def_vae, def_te = DEFAULT_MODULES.get(preset, ("", ""))
         for item in (
-            params.get("vae") or (profile or {}).get("vae"),
-            params.get("text_encoder") or (profile or {}).get("text_encoder"),
+            params.get("vae") or (profile or {}).get("vae") or def_vae,
+            params.get("text_encoder") or (profile or {}).get("text_encoder") or def_te,
         ):
             s = str(item or "").strip()
             if s and s not in raw_mods:
