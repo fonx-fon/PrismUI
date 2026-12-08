@@ -136,6 +136,14 @@
       <button type="button" class="ba-mask-btn" id="baMaskToggle" hidden data-i18n="studio.maskOverlay">マスク重ね</button>
       <div class="ba-legend" id="baLegend" hidden></div>
     </div>
+    <!-- ADetailer の検出プレビュー（中央の画像に、検出枠・マスク・描き直す範囲を重ねている間だけ出す） -->
+    <div class="ba-bar adp-bar" id="adpBar" hidden>
+      <span class="adp-k" data-i18n="studio.ad.preview.title" data-i18n-title="studio.ad.preview.legendTip" title="実線: 検出枠 / 塗り: マスク（拡張後） / 点線: 描き直す範囲と推論サイズ">検出プレビュー</span>
+      <span class="adp-status" id="adpStatus" hidden data-i18n="studio.ad.preview.detecting">検出中…</span>
+      <div class="ba-legend" id="adpLegend"></div>
+      <button type="button" class="ba-mask-btn" id="adpRerun" data-i18n="studio.ad.preview.rerun" data-i18n-title="studio.ad.preview.rerunTip" title="今の設定で検出し直す">再検出</button>
+      <button type="button" class="ba-mask-btn adp-x" id="adpClose" data-i18n-title="studio.ad.preview.close" data-i18n-aria-label="studio.ad.preview.close" title="検出プレビューを閉じる" aria-label="検出プレビューを閉じる">×</button>
+    </div>
     <div class="stage" id="stage">
       <div class="bar" id="bar"></div>
       <!-- 候補・生成結果を 1 枚見ているときの「編集」（四角に上矢印） -->
@@ -176,6 +184,7 @@
       </div>
       <img id="view" alt="" hidden>
       <img id="viewMaskOv" class="mask-ov" alt="" hidden>
+      <svg id="adPrevOv" class="adp-ov" preserveAspectRatio="none" aria-hidden="true" hidden></svg>
       <div class="cmp-view" id="cmpView" hidden>
         <div class="cmp-pane">
           <span class="cmp-lbl" data-i18n="studio.original">元画像</span>
@@ -699,6 +708,7 @@
                 <option value="none" data-i18n="studio.originalDonTKeep">元画像: 残さない</option>
                 <option value="save" data-i18n="studio.originalAlsoSaveOutputFolder">元画像: 通常フォルダにも保存</option>
               </select>
+              <button type="button" class="ghost adp-btn" id="adPreviewBtn" data-i18n="studio.ad.preview.run" data-i18n-title="studio.ad.preview.runTip" title="中央に表示している画像で検出だけを行い、描き直す範囲を重ねて見る（CPU で実行・VRAM は使わない）">検出を試す</button>
               <button type="button" class="ghost" id="adRescan" title="検出モデルを再読み込み" style="padding:3px 7px" data-i18n-title="studio.reloadDetectionModels">↻</button>
             </div>
           </div>

@@ -1182,7 +1182,22 @@
       "noDetectionModelsFound": "(no detection models found)",
       "noDetectionModelsPtOnnx": "No detection models (.pt / .onnx) found. Check the After Detailer field in Settings → Models & folders.",
       "notFound": "{model} (not found)",
-      "select": "— Select —"
+      "select": "— Select —",
+      "preview": {
+        "title": "Detection preview",
+        "legendTip": "Solid: detection box / Fill: mask (after dilation) / Dashed: area to redraw and inference size",
+        "detecting": "Detecting…",
+        "rerun": "Re-detect",
+        "rerunTip": "Detect again with the current settings",
+        "close": "Close detection preview",
+        "run": "Test detection",
+        "runTip": "Run detection only on the image shown in the center and overlay the areas to be redrawn (runs on CPU, uses no VRAM)",
+        "needImage": "Show a single image in the center to use this",
+        "noUnits": "No enabled units (with a model selected)",
+        "error": "Detection preview failed: {msg}",
+        "unitError": "{lbl} error",
+        "nothingTip": "Nothing was detected in this image (lowering the detection confidence may help)"
+      }
     },
     "addCivitai": "＋ Add from Civitai",
     "alsoSaveOutputFolder": "Also save to output folder",

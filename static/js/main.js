@@ -9,6 +9,7 @@ import { initHighlight, syncPromptHl } from './prompt/highlight.js';
 import { initPresets, loadPresets } from './prompt/presets.js';
 import { loadSozai } from './prompt/sozai-core.js';
 import { initAdetailer, loadAdModels, renderAdUnit } from './studio/adetailer.js';
+import { initAdPreview } from './studio/ad-preview.js';
 import { initDetail } from './studio/detail.js';
 import { initForm, updCanvasUI } from './studio/form.js';
 import { initHires, loadUpscalers } from './studio/hires.js';
@@ -60,6 +61,7 @@ initI2iCanvas();
 initGalleryPicker();
 initOutpaint();
 initAdetailer();
+initAdPreview();
 initXyPlot();
 initParamPresets();
 

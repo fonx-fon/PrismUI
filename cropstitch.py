@@ -124,6 +124,56 @@ class CropPlan:
     only_masked: bool
 
 
+def crop_region(
+    bbox: tuple[int, int, int, int],
+    img_size: tuple[int, int],
+    *,
+    padding: int = 32,
+    mask_blur: int = 8,
+    resolution: int = 1024,
+) -> tuple[tuple[int, int, int, int], tuple[int, int]]:
+    """マスクの外接矩形から、描き直すクロップ範囲と推論サイズを求める（plan_crop と検出プレビューで共用）。"""
+    img_w, img_h = img_size
+    blur = max(0, int(mask_blur or 0))
+    pad = max(0, int(padding or 0))
+    bx1, by1, bx2, by2 = bbox
+    # ぼかし分もパディングに含め、クロップ端でマスクが途切れないようにする
+    eff_pad = max(pad, blur * 2 + 8)
+    x1 = max(0, bx1 - eff_pad)
+    y1 = max(0, by1 - eff_pad)
+    x2 = min(img_w, bx2 + eff_pad)
+    y2 = min(img_h, by2 + eff_pad)
+
+    # 極端に細長いクロップを緩和（短辺を長辺の 65% 程度まで広げて破綻を防ぐ）
+    cw, ch = x2 - x1, y2 - y1
+    if cw > 0 and ch > 0:
+        min_ratio = 0.65
+        if cw < ch * min_ratio:
+            target = min(img_w, int(ch * min_ratio))
+            cx = (x1 + x2) // 2
+            x1 = max(0, cx - target // 2)
+            x2 = min(img_w, x1 + target)
+            x1 = max(0, x2 - target)
+        elif ch < cw * min_ratio:
+            target = min(img_h, int(cw * min_ratio))
+            cy = (y1 + y2) // 2
+            y1 = max(0, cy - target // 2)
+            y2 = min(img_h, y1 + target)
+            y1 = max(0, y2 - target)
+
+    cw, ch = x2 - x1, y2 - y1
+    res = int(resolution or 0)
+    if res > 0:
+        long_side = max(cw, ch)
+        scale = res / float(long_side)
+        infer_w = round8(cw * scale, minimum=256)
+        infer_h = round8(ch * scale, minimum=256)
+    else:
+        infer_w = round8(cw, minimum=256)
+        infer_h = round8(ch, minimum=256)
+    return (x1, y1, x2, y2), (infer_w, infer_h)
+
+
 def plan_crop(
     base_img: Image.Image,
     mask_img: Image.Image,
@@ -164,43 +214,10 @@ def plan_crop(
             only_masked=False,
         )
 
-    bx1, by1, bx2, by2 = bbox
-    # ぼかし分もパディングに含め、クロップ端でマスクが途切れないようにする
-    eff_pad = max(pad, blur * 2 + 8)
-    x1 = max(0, bx1 - eff_pad)
-    y1 = max(0, by1 - eff_pad)
-    x2 = min(img_w, bx2 + eff_pad)
-    y2 = min(img_h, by2 + eff_pad)
-
-    # 極端に細長いクロップを緩和（短辺を長辺の 65% 程度まで広げて破綻を防ぐ）
+    box, (infer_w, infer_h) = crop_region(bbox, (img_w, img_h), padding=pad, mask_blur=blur, resolution=resolution)
+    x1, y1, x2, y2 = box
     cw, ch = x2 - x1, y2 - y1
-    if cw > 0 and ch > 0:
-        min_ratio = 0.65
-        if cw < ch * min_ratio:
-            target = min(img_w, int(ch * min_ratio))
-            cx = (x1 + x2) // 2
-            x1 = max(0, cx - target // 2)
-            x2 = min(img_w, x1 + target)
-            x1 = max(0, x2 - target)
-        elif ch < cw * min_ratio:
-            target = min(img_h, int(cw * min_ratio))
-            cy = (y1 + y2) // 2
-            y1 = max(0, cy - target // 2)
-            y2 = min(img_h, y1 + target)
-            y1 = max(0, y2 - target)
 
-    cw, ch = x2 - x1, y2 - y1
-    res = int(resolution or 0)
-    if res > 0:
-        long_side = max(cw, ch)
-        scale = res / float(long_side)
-        infer_w = round8(cw * scale, minimum=256)
-        infer_h = round8(ch * scale, minimum=256)
-    else:
-        infer_w = round8(cw, minimum=256)
-        infer_h = round8(ch, minimum=256)
-
-    box = (x1, y1, x2, y2)
     crop_raw = base.crop(box)
     raw_mask = mask.crop(box)
     crop_image = crop_raw.resize((infer_w, infer_h), Image.Resampling.LANCZOS)

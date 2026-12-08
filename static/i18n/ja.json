@@ -1182,7 +1182,22 @@
       "noDetectionModelsFound": "（検出モデルが見つかりません）",
       "noDetectionModelsPtOnnx": "検出モデル（.pt / .onnx）が見つかりません。設定 → モデル・フォルダ の After Detailer 欄を確認してください。",
       "notFound": "{model}（未検出）",
-      "select": "— 選択してください —"
+      "select": "— 選択してください —",
+      "preview": {
+        "title": "検出プレビュー",
+        "legendTip": "実線: 検出枠 / 塗り: マスク（拡張後） / 点線: 描き直す範囲と推論サイズ",
+        "detecting": "検出中…",
+        "rerun": "再検出",
+        "rerunTip": "今の設定で検出し直す",
+        "close": "検出プレビューを閉じる",
+        "run": "検出を試す",
+        "runTip": "中央に表示している画像で検出だけを行い、描き直す範囲を重ねて見る（CPU で実行・VRAM は使わない）",
+        "needImage": "中央に画像を 1 枚表示しているときに使えます",
+        "noUnits": "有効なユニット（モデルを選んだもの）がありません",
+        "error": "検出プレビューに失敗しました: {msg}",
+        "unitError": "{lbl} エラー",
+        "nothingTip": "この画像では何も検出されませんでした（検出信頼度を下げると拾えることがあります）"
+      }
     },
     "addCivitai": "＋ Civitaiから追加",
     "alsoSaveOutputFolder": "通常フォルダにも保存",

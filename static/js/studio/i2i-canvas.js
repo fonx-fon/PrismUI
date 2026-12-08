@@ -217,7 +217,10 @@ export function i2iImageInfo(){
 
 // 入力（ユーザーが選んだ画像）から「現在の処理対象」を決める。候補・並べ表示・XYZ 表を見ていても入力は変わらない
 export function getActiveTargetStatus(){
-  const s = appState.input;
+  return targetStatusOf(appState.input);
+}
+// 表示中の画像など、入力以外の画像を登録したいとき（ADetailer の検出プレビュー）にも使う
+export function targetStatusOf(s){
   if(!s || !s.src || s.src.startsWith('blob:')) return {target: null, reason: 'empty'};
   if(s.imported && s.inputId){
     return {
@@ -1326,7 +1329,7 @@ const baHiddenUnits = new Set();
 const maskOverlayCache = new Map();
 let ovReqId = 0;
 
-const UNIT_MASK_COLORS = {
+export const UNIT_MASK_COLORS = {
   1: '#5b8cff', // Unit 1: 青
   2: '#34d399', // Unit 2: 緑
   3: '#fbbf24', // Unit 3: 黄

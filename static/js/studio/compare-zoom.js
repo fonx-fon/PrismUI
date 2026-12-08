@@ -6,7 +6,7 @@
 import { $ } from '../core/dom.js';
 import { t } from '../core/i18n.js';
 
-const IDS = ['view', 'viewMaskOv', 'cmpBeforeImg', 'cmpBeforeMask', 'cmpAfterImg', 'cmpAfterMask'];
+const IDS = ['view', 'viewMaskOv', 'adPrevOv', 'cmpBeforeImg', 'cmpBeforeMask', 'cmpAfterImg', 'cmpAfterMask'];
 const PICS = new Set(['view', 'cmpBeforeImg', 'cmpAfterImg']);   // 掴める画像（マスクは重ねているだけ）
 const MAX = 16;
 const STEP = 1.2;
