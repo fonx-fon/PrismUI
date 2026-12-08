@@ -290,7 +290,7 @@ export function infoGroups(p){
   }
   if(p.spectrum && typeof p.spectrum === 'object'){
     const sp = group('spectrum');
-    // Forge の Spectrum Integrated と同じキー名（hub/spectrum.py の INFOTEXT_KEYS）
+    // Forge の Spectrum Integrated と同じキー名（spectrum.py の INFOTEXT_KEYS）
     for(const [k, name] of [['w','spec_w'],['m','spec_m'],['lam','spec_lam'],['window_size','spec_window_size'],['flex_window','spec_flex_window'],['warmup_steps','spec_warmup_steps'],['stop','spec_stop_caching_step']]){
       if(p.spectrum[k] != null) sp.push([name, p.spectrum[k]]);
     }
