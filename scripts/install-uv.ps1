@@ -68,6 +68,7 @@ if ($ans -notmatch '^\s*[yY]') {
 
 $zip = "$Dest.zip"
 $work = "$Dest.part"
+$shaFailed = $false
 
 try {
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
@@ -78,7 +79,7 @@ try {
     Invoke-WebRequest -Uri $url -OutFile $zip -UseBasicParsing
 
     $got = (Get-FileHash -Algorithm SHA256 -Path $zip).Hash.ToLowerInvariant()
-    if ($got -ne $sha) { throw "sha256 mismatch (expected $sha, got $got)" }
+    if ($got -ne $sha) { $shaFailed = $true; throw "sha256 mismatch (expected $sha, got $got)" }
 
     if (Test-Path $work) { Remove-Item -Recurse -Force $work }
     # Expand-Archive は使わない：PowerShell 7 から start.bat を開くと、7 の Archive モジュールが読み込まれて
@@ -101,7 +102,13 @@ try {
 catch {
     Write-Host ''
     Say "uv を入れられませんでした: $($_.Exception.Message)" "Couldn't install uv: $($_.Exception.Message)"
-    Say 'ネットにつながっているか確かめてください。' 'Check your internet connection.'
+    if ($shaFailed) {
+        Say 'ダウンロードしたファイルが、PrismUI が確かめたものと違いました。安全のため入れていません。もう一度試してください。' `
+            'The downloaded file did not match the one PrismUI was tested with, so it was not installed. Please try again.'
+    }
+    else {
+        Say 'ネットにつながっているか確かめてください。' 'Check your internet connection.'
+    }
     Say $manualJa $manualEn
     exit 1
 }

@@ -78,7 +78,8 @@ try {
     if ($got -ne $want) { throw "uv の版が engines.json と違います: $got（engines.json は $want）" }
     $venvCfg = Join-Path $app '.venv\pyvenv.cfg'
     $pyver = (Select-String -Path $venvCfg -Pattern '^version_info = (.+)$').Matches[0].Groups[1].Value
-    if ($pyver -notlike '3.12.*') { throw "Python が 3.12 ではありません: $pyver" }
+    # uv の版によって 3.12 だけのことも 3.12.x のこともある
+    if ($pyver -notmatch '^3\.12(\.|$)') { throw "Python が 3.12 ではありません: $pyver" }
     $pyhome = (Select-String -Path $venvCfg -Pattern '^home = (.+)$').Matches[0].Groups[1].Value
     if (-not $pyhome.StartsWith((Join-Path $app '.tools\python'), [StringComparison]::OrdinalIgnoreCase)) { throw "Python が .tools の外にあります: $pyhome" }
 
