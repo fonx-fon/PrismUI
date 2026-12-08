@@ -28,7 +28,7 @@ The UI is available in English and Japanese. It follows your browser's language,
 
 - **Windows 10 / 11**
 - [uv](https://docs.astral.sh/uv/) (uv takes care of Python and the rest)
-  - If it is not installed, `start.bat` asks first and then installs it inside the PrismUI folder (`.tools`). Nothing system-wide is changed
+  - `start.bat` asks first and then installs it inside the PrismUI folder (`.tools`). A uv already on your PC is not used. Nothing system-wide is changed
 - Generation engine: [ComfyUI](https://github.com/comfyanonymous/ComfyUI) or [Stable Diffusion WebUI Forge Neo](https://github.com/Haoming02/sd-webui-forge-classic/tree/neo) (either one is enough)
 - Optional: [Ollama](https://ollama.com/) (for the LLM features)
 
@@ -62,7 +62,7 @@ cd PrismUI
 
 The first launch downloads what it needs, so it takes a little while.
 
-If uv is not on your PC, `start.bat` asks whether to install it. Answer Y and it puts the official uv release inside the PrismUI folder (`.tools`), together with Python and the caches. Nothing system-wide is changed, so deleting the PrismUI folder removes it all. If uv is already installed, that one is used.
+On the first start, `start.bat` asks whether to install uv. Answer Y and it puts the official uv release (the version PrismUI was tested with) inside the PrismUI folder (`.tools`), together with Python and the caches. A uv or Python already on your PC is not used. Nothing system-wide is changed, so deleting the PrismUI folder removes it all.
 
 ## First-time setup
 
@@ -205,6 +205,8 @@ Up to v1.1.2, the default wildcards folder was `wildcards` next to the PrismUI f
 Your settings and history (`userdata/`) and the installed uv (`.tools/`) are not in the zip, so overwriting does not remove them. To be safe, back up `userdata/` before updating.
 
 PrismUI checks for new releases once a day and shows a notice in the status bar at the bottom when one is out.
+
+When you update from v1.4.0 or earlier, the first start asks whether to install uv and sets up Python and packages again in `.tools` (this takes a while, once). If you used to start PrismUI with a uv installed on your PC, the Python and caches it left there (`%APPDATA%\uv\python`, `%LOCALAPPDATA%\uv\cache`) are no longer used by PrismUI. If nothing else uses uv, you can delete them.
 
 - **Installed from the zip**: extract the new zip where your current `PrismUI` folder is, and choose "Replace the files"
   - Example: if you use `D:\AI\PrismUI`, extract to `D:\AI`. Windows "Extract All" suggests a folder named after the zip (`PrismUI-x.y.z`), so remove that part and use `D:\AI`

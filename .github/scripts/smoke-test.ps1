@@ -1,6 +1,7 @@
 ﻿# 配布用 zip から起動できるかの確認（GitHub Actions の windows-latest で動かす）
 # 1. リリースと同じ git archive で zip を作って展開する
-# 2. uv がない状態で start.bat を動かし、uv を入れるか聞かれたら Y と答える
+# 2. PC に uv がある状態（PATH に偽の uv）で start.bat を動かし、.tools\uv を入れるか聞かれたら Y と答える
+#    start.bat は PC の uv を使わず、engines.json に固定した版を .tools\uv に入れて使うはず
 # 3. サーバーが立ち上がり、画面のファイルと API が返ることを確かめる
 # 生成（GPU・ComfyUI / Forge）は確かめない。そこは開発中に実際の環境で確かめている
 param(
@@ -19,19 +20,21 @@ git archive --format=zip --prefix=PrismUI/ -o $zip HEAD
 if ($LASTEXITCODE -ne 0) { throw 'git archive failed' }
 Expand-Archive -Path $zip -DestinationPath $Work
 $app = Join-Path $Work 'PrismUI'
-foreach ($f in 'start.bat', 'scripts\install-uv.ps1', 'server.py', 'pyproject.toml', 'uv.lock', '.python-version', 'static\index.html') {
+foreach ($f in 'start.bat', 'scripts\install-uv.ps1', 'scripts\uv-isolated.toml', 'engines.json', 'server.py', 'pyproject.toml', 'uv.lock', '.python-version', 'static\index.html') {
     if (-not (Test-Path (Join-Path $app $f))) { throw "zip に $f がありません" }
 }
 $bat = [IO.File]::ReadAllBytes((Join-Path $app 'start.bat'))
 if (($bat | Where-Object { $_ -gt 127 }).Count) { throw 'start.bat に ASCII 以外の文字があります' }
 Write-Host "zip OK: $app"
 
-# ---------- 2. uv がない状態で start.bat ----------
-# PATH から uv のあるフォルダを外し、公式の入れ方の既定の場所にもないことを確かめる
-$env:Path = ($env:Path -split ';' | Where-Object { $_ -and -not (Test-Path (Join-Path $_ 'uv.exe')) }) -join ';'
-$localUv = Join-Path $env:USERPROFILE '.local\bin\uv.exe'
-if (Test-Path $localUv) { Rename-Item $localUv 'uv.exe.smoke-hidden' }
-if (Get-Command uv -ErrorAction SilentlyContinue) { throw 'uv を PATH から外せませんでした' }
+# ---------- 2. PC に uv がある状態で start.bat ----------
+# PATH の先頭に偽の uv を置く。呼ばれたら目印のファイルを作るので、使われていないことを確かめられる
+$fakeDir = Join-Path $Work 'fake-uv'
+$fakeMark = Join-Path $Work 'fake-uv-called.txt'
+New-Item -ItemType Directory -Force $fakeDir | Out-Null
+Set-Content -Path (Join-Path $fakeDir 'uv.bat') -Value "@echo called> `"$fakeMark`"`r`n@exit /b 1" -Encoding ascii
+$env:Path = "$fakeDir;$env:Path"
+if (-not (Get-Command uv -ErrorAction SilentlyContinue)) { throw '偽の uv を PATH に置けませんでした' }
 
 $answer = Join-Path $Work 'answer.txt'
 Set-Content -Path $answer -Value 'y' -Encoding ascii
@@ -66,15 +69,22 @@ try {
     $cfg = Invoke-RestMethod "$base/api/config"
     if (-not $cfg.profiles) { throw '/api/config が想定と違います' }
 
-    # uv がフォルダ内に入り、Python 3.12 の環境ができていること
-    if (-not (Test-Path (Join-Path $app '.tools\uv\uv.exe'))) { throw '.tools\uv\uv.exe がありません' }
-    $pyver = (Select-String -Path (Join-Path $app '.venv\pyvenv.cfg') -Pattern '^version_info = (.+)$').Matches[0].Groups[1].Value
+    # PC の uv は使われず、engines.json の版の uv がフォルダ内に入り、.tools の Python 3.12 で環境ができていること
+    if (Test-Path $fakeMark) { throw 'PC の uv（PATH の uv）が使われました' }
+    $uvExe = Join-Path $app '.tools\uv\uv.exe'
+    if (-not (Test-Path $uvExe)) { throw '.tools\uv\uv.exe がありません' }
+    $want = (Get-Content -Raw -Encoding UTF8 (Join-Path $app 'engines.json') | ConvertFrom-Json).uv.version
+    $got = ((& $uvExe --version) -split ' ')[1]
+    if ($got -ne $want) { throw "uv の版が engines.json と違います: $got（engines.json は $want）" }
+    $venvCfg = Join-Path $app '.venv\pyvenv.cfg'
+    $pyver = (Select-String -Path $venvCfg -Pattern '^version_info = (.+)$').Matches[0].Groups[1].Value
     if ($pyver -notlike '3.12.*') { throw "Python が 3.12 ではありません: $pyver" }
+    $pyhome = (Select-String -Path $venvCfg -Pattern '^home = (.+)$').Matches[0].Groups[1].Value
+    if (-not $pyhome.StartsWith((Join-Path $app '.tools\python'), [StringComparison]::OrdinalIgnoreCase)) { throw "Python が .tools の外にあります: $pyhome" }
 
     Show-Logs
     Write-Host "OK: start.bat から起動できました（Python $pyver）"
 }
 finally {
     if (-not $proc.HasExited) { & taskkill /T /F /PID $proc.Id | Out-Null }
-    if (Test-Path "$localUv.smoke-hidden") { Rename-Item "$localUv.smoke-hidden" 'uv.exe' }
 }

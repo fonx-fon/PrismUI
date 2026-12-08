@@ -26,7 +26,7 @@ ComfyUI / Stable Diffusion WebUI Forge Neo を生成エンジンに、Ollama を
 
 - **Windows 10 / 11**
 - [uv](https://docs.astral.sh/uv/)（Python などは uv が用意します）
-  - 入っていなければ、`start.bat` が確認してから PrismUI のフォルダ内（`.tools`）に入れます。PC 全体の設定は変えません
+  - `start.bat` が確認してから PrismUI のフォルダ内（`.tools`）に入れます。PC に別の uv が入っていても、そちらは使いません。PC 全体の設定は変えません
 - 生成エンジン：[ComfyUI](https://github.com/comfyanonymous/ComfyUI) または [Stable Diffusion WebUI Forge Neo](https://github.com/Haoming02/sd-webui-forge-classic/tree/neo)（どちらか一方でも可）
 - 任意：[Ollama](https://ollama.com/)（LLM 機能を使うとき）
 
@@ -60,7 +60,7 @@ cd PrismUI
 
 初回は必要なものをダウンロードするので、少し時間がかかります。
 
-uv が PC に入っていないときは、`start.bat` が入れてよいか聞いてきます。Y と答えると、uv の公式リリースを PrismUI のフォルダ内（`.tools`）に入れ、Python やキャッシュもそこに置きます。PC 全体の設定は変えないので、PrismUI のフォルダを消せば一緒に消えます。すでに uv が入っていれば、そちらを使います。
+初めて起動するときは、`start.bat` が uv を入れてよいか聞いてきます。Y と答えると、uv の公式リリース（PrismUI が動作を確かめた版）を PrismUI のフォルダ内（`.tools`）に入れ、Python やキャッシュもそこに置きます。PC に別の uv や Python が入っていても、そちらは使いません。PC 全体の設定は変えないので、PrismUI のフォルダを消せば一緒に消えます。
 
 ## 最初の設定
 
@@ -203,6 +203,8 @@ v1.1.2 までは、ワイルドカードの既定が PrismUI のフォルダの�
 設定や履歴（`userdata/`）、入れた uv（`.tools/`）は zip に入っていないので、上書きしても消えません。念のため、更新の前に `userdata/` をバックアップしておくと安心です。
 
 新しい版が出ると、1日1回の確認で見つけて、画面下のステータスバーにお知らせを出します。
+
+v1.4.0 までの版から更新すると、最初の起動で uv を入れてよいか聞かれ、Python と部品を `.tools` に入れ直します（初回だけ少し時間がかかります）。これまで PC の uv で起動していた場合、PC 側に置かれた Python とキャッシュ（`%APPDATA%\uv\python`、`%LOCALAPPDATA%\uv\cache`）は PrismUI では使わなくなります。ほかで uv を使っていなければ、消してかまいません。
 
 - **zip で入れた場合**：新しい zip を、今の `PrismUI` フォルダがある場所に展開し、「ファイルを置き換える」を選びます
   - 例：`D:\AI\PrismUI` で使っているなら、展開先は `D:\AI` です。Windows の「すべて展開」は zip の名前のフォルダ（`PrismUI-x.y.z`）を展開先に出すので、そこを消して `D:\AI` にしてください

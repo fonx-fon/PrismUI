@@ -14,7 +14,8 @@ app/
 ├── .python-version         # uv が使う Python のバージョン
 ├── pyproject.toml          # uv 依存管理（torch/torchvision は pytorch-cpu 指定）
 ├── uv.lock                 # 依存ロックファイル
-├── start.bat               # Windows 起動スクリプト（uv run server.py）
+├── start.bat               # Windows 起動スクリプト（.tools\uv の uv で uv run server.py。PC の uv・Python・uv の設定は使わない）
+├── engines.json            # 入れる道具・エンジンの版の固定（今は uv の版・CPU の種類ごとの URL・sha256。設計は docs/engine-install.md）
 ├── config.example.json     # 設定テンプレート（Git 管理対象）
 │
 ├── server.py               # FastAPI エントリポイント（lifespan・ルーター登録・LLM ルーター・静的ファイル配信のみ）
@@ -74,7 +75,8 @@ app/
 │
 ├── data/                   # 同梱データ（tags_ac.json.gz: タグ補完の同梱版。出典は NOTICE.md）
 ├── scripts/
-│   └── install-uv.ps1      # uv が見つからないとき start.bat から呼び、確認してから PrismUI フォルダ内に入れる
+│   ├── install-uv.ps1      # .tools\uv が無いとき start.bat から呼び、確認してから engines.json の版を入れる（sha256 を照合）
+│   └── uv-isolated.toml    # start.bat が UV_CONFIG_FILE に渡す空の設定（PC 側の uv の設定を読ませない）
 ├── tests/                  # pytest（mapping・workflow・promptexpand・outpaint・savename・spectrum 等）
 ├── .github/                # リリース用 Actions（release.yml・配布 zip の起動確認 smoke-test.ps1）と README 用画像
 │
