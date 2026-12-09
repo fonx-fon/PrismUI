@@ -47,8 +47,8 @@
 - `docs/i2i-stage-input.md` — I2I 系入力画像 UX 刷新（`feature/i2i-stage-input` / `feature/i2i-candidates`）の設計方針・フェーズ計画・引き継ぎメモ。ステップ 1c・3 を進める際に読む。
 - `docs/engine-install.md` — ComfyUI / Forge Neo を PrismUI から入れて起動を管理する機能（`feature/engine-install`）の設計・決定事項・段階の計画。この機能を実装・レビューするときに読む。
 - `docs/branching.md` — ブランチの種類・切る元とマージ先・レビューの要否。ブランチを切る・マージする・リリースするときに読む。
-- `docs/review-protocol.md` — Claude Code と Antigravity の相互レビューの進め方（`.review/` のファイルで受け渡す。Claude Code が実装したときは Antigravity CLI を画面なしで起動してレビューを頼む）。
-- `docs/dev-environment.md` — PC ごとの開発環境の準備（Antigravity CLI の許可の設定など）。新しい PC で開発を始めるとき、開発に使う道具が思ったとおりに動かないときに読む。レビューに出す・レビューする・指摘に答えるときに読む。
+- `docs/review-protocol.md` — Claude Code と Antigravity の相互レビューの進め方（`.review/` のファイルで受け渡す。Claude Code が実装したときは Antigravity CLI を画面なしで起動してレビューを頼む）。レビューに出す・レビューする・指摘に答えるときに読む。
+- `docs/dev-environment.md` — PC ごとの開発環境の準備（Antigravity CLI の許可の設定など）。新しい PC で開発を始めるとき、開発に使う道具が思ったとおりに動かないときに読む。
 ---
 
 ## 4. アーキテクチャと設計上の重要原則
