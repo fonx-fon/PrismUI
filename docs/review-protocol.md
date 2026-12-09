@@ -113,16 +113,15 @@ Claude Code と Antigravity（Gemini）は、片方が実装し、もう片方�
 
 逆向き（Antigravity が実装し、Claude Code を画面なしで起動する）はまだ試していない。それまでは人が合図する。
 
+前もって `agy` の許可を設定しておく（`docs/dev-environment.md`）。
+
 ### 起動
 
-`app/` を作業フォルダにして、バックグラウンドで実行する（レビューは数分から 10 分ほどかかる）。
+`app/` を作業フォルダにして、バックグラウンドで実行する（レビューは数分から 10 分ほどかかる）。ワークスペース直下では起動せず、`--add-dir` も付けない（理由は `docs/dev-environment.md`）。
 
 ```powershell
 agy -p "<依頼文>" --mode accept-edits --print-timeout 30m --output-format json
 ```
-
-- ワークスペース直下では起動しない。`agy` はコマンドの実行場所を変えられないので `git -C app` が要るが、`-C` 付きのコマンドは許可しても断られる。
-- `--add-dir` も使わない。付けると git の実行場所が `app/` から外れて失敗する。
 
 ### 依頼文
 
@@ -138,25 +137,6 @@ agy -p "<依頼文>" --mode accept-edits --print-timeout 30m --output-format jso
 - 件のフォルダに NN-review.md を書き、LOG.md の末尾に 1 行足す。ほかのファイルは作らず、書き換えない。
 - 書き終えたら、判定と指摘の件数だけを短く答える。
 ```
-
-### 許可（PC ごとに一度だけ設定する）
-
-画面なしの `agy` は許可を聞けないので、許可していない操作は自動で断られて止まる。`~/.gemini/antigravity-cli/settings.json` に次を入れる（BOM なしで保存する。BOM が付くと読み込みに失敗する）。
-
-```json
-{
-  "permissions": {
-    "allow": [
-      "command(regex:git (diff|show|log)( .*)?)",
-      "write_file(<ワークスペースの絶対パス>/.review)"
-    ]
-  }
-}
-```
-
-- Windows ではコマンドの許可が行全体の完全一致になる。`command(git)` では引数の付いた `git log ...` が通らないので、`regex:` で書く。
-- 作業フォルダ（`app/`）の中は、読み書きとも許可なしでできる。`.review/` は外なので絶対パスで許す（`../.review` は効かない）。書く許可を出した場所は読むこともできる。
-- `git diff` / `git show` / `git log` 以外の git（`checkout`・`commit` など）は通らないので、レビュー側が作業ツリーやブランチを変えることはない。
 
 ### 終わったら（実装側）
 
