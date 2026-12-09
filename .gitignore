@@ -6,6 +6,11 @@ __pycache__/
 
 # Cache & runtime
 .cache/
+/logs/
+
+# PrismUI で入れたエンジンとモデル（docs/engine-install.md）
+/engines/
+/models/
 
 # Local user data & secrets (auto-created on first run)
 userdata/

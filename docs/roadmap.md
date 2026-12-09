@@ -3,7 +3,7 @@
 > いつ読むか: 次に何を作るか考えるとき、機能を作り終えて項目の状態を更新するとき。
 
 ## 予定している機能・検討事項
-- [ ] **エンジン導入（ComfyUI / Forge Neo を PrismUI から入れる・起動管理）**: 設計は `docs/engine-install.md`。P1 のうち uv の `.tools/uv` への統一と実機での確認（11 章）は済み。次は導入・起動管理の実装
+- [ ] **エンジン導入（ComfyUI / Forge Neo を PrismUI から入れる・起動管理）**: 設計は `docs/engine-install.md`。P1 のうち uv の `.tools/uv` への統一と実機での確認（11 章）は済み。導入・起動管理の実装（P1-3）は `feature/engine-install` で作業中
 - [ ] **LLM タブ（Ollama 連携）**: タグ→自然文変換して「生成に送る」（Anima 向け）
 - [x] **アップスケール / Hires.fix（Phase 1・2）**: ハブ主導の Pixel Upscale（Lanczos / バックエンド超解像モデル）＋ 独立 2nd pass img2img、単体 Upscale モード実装済み（Phase 3: Tiled アップスケールは今後拡張予定）
 - [ ] **プロンプト管理（素材）の強化**: 分類ごとの排他入れ替え（「1つだけ」分類）、総当たり組み合わせ生成、LLM によるワイルドカード生成

@@ -7,15 +7,23 @@ import asyncio
 import mimetypes
 from contextlib import asynccontextmanager
 
+import applog
+
+if __name__ == "__main__":
+    # 窓（start.bat）に出るものをファイル（logs/）にも残す。エラーを後から追えるように
+    applog.tee_std("prismui")
+
 import uvicorn
 from fastapi import FastAPI, Request
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
+import engines
 import llm
 from routes import (
     config,
     downloads,
+    engines as engines_routes,
     generate,
     images,
     inputs_ad,
@@ -63,6 +71,7 @@ async def lifespan(_app):
     yield
     purge_task.cancel()
     await downloader.stop()
+    engines.manager.shutdown()   # PrismUI で起動したエンジンも止める（落ちたときもジョブが閉じて止まる）
     await hub.stop()
 
 
@@ -96,7 +105,8 @@ app.add_middleware(RedirectLoopbackIp)
 
 
 # API ルート（パスの重なりはないので順不同。静的ファイルの mount より前に登録すること）
-for r in (system, models, downloads, models_manage, inputs_ad, generate, sozai, param_presets, images, tags, config, ui_state, setup):
+for r in (system, models, downloads, models_manage, inputs_ad, generate, sozai, param_presets, images, tags, config, ui_state, setup,
+          engines_routes):
     app.include_router(r.router)
 
 

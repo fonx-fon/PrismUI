@@ -1147,6 +1147,7 @@
         <div class="ng" data-i18n="settings.backends">バックエンド</div>
         <button type="button" data-ctab="comfy">ComfyUI <span class="dot" id="cfgDotC"></span></button>
         <button type="button" data-ctab="forge">Forge Neo <span class="dot" id="cfgDotF"></span></button>
+        <button type="button" data-ctab="engines" data-i18n="engines.tab">エンジンの管理</button>
       </nav>
 
       <div class="cfg-main">
@@ -1402,6 +1403,16 @@
           </div>
         </section>
 
+        <!-- バックエンド：PrismUI で入れたエンジンの管理・使う／使わない -->
+        <section class="cfg-pane" id="cpane-engines">
+          <div class="cfg-pane-h">
+            <div>
+              <h3 data-i18n="engines.tab">エンジンの管理</h3>
+            </div>
+          </div>
+          <div id="engPane"></div>
+        </section>
+
         <!-- バックエンド：Forge Neo -->
         <section class="cfg-pane" id="cpane-forge">
           <div class="cfg-pane-h">
@@ -1456,6 +1467,11 @@
       </div>
       <div class="su-cands" id="suCands"></div>
       <p class="su-msg" id="suFindMsg"></p>
+      <div class="su-alt">
+        <h3 data-i18n="setup.installTitle">ComfyUI / Forge Neo をまだ入れていない</h3>
+        <p class="su-lead" data-i18n="setup.installLead">PrismUI のフォルダの中に入れて、PrismUI から起動・停止できます。PC 全体の設定は変えず、PrismUI のフォルダを消せば一緒に消えます。</p>
+        <button type="button" class="go" id="suInstallOpen" data-i18n="setup.installOpen">PrismUI で入れる</button>
+      </div>
     </div>
     <div class="su-foot">
       <button type="button" class="ghost" id="suManual" data-i18n="setup.manual">StabilityMatrix を使っていない（手で設定する）</button>
@@ -1468,6 +1484,18 @@
     <div class="su-foot">
       <button type="button" class="ghost" id="suBack" data-i18n="setup.back">← 戻る</button>
       <button type="button" class="go" id="suApply" data-i18n="setup.apply">この内容で保存して接続を確認</button>
+    </div>
+  </section>
+
+  <section class="su-step" data-step="i" hidden>
+    <div class="su-main">
+      <h3 data-i18n="engines.installTitle">ComfyUI / Forge Neo を入れる</h3>
+      <div id="suInstall"></div>
+    </div>
+    <div class="su-foot">
+      <button type="button" class="ghost" id="suInstBack" data-i18n="setup.back">← 戻る</button>
+      <button type="button" class="go" id="suInstGo" data-i18n="engines.installBtn">入れる</button>
+      <button type="button" class="go" id="suInstNext" data-i18n="engines.toCheck" hidden>接続の確認へ</button>
     </div>
   </section>
 

@@ -11,6 +11,7 @@ from fastapi import HTTPException
 from fastapi.concurrency import run_in_threadpool
 
 import civdl
+import engines
 import llm
 import modelmgr
 import promptexpand as pexp
@@ -305,6 +306,11 @@ def invalidate_ckpt_map():
     """モデルの追加・削除・フォルダ変更のあとに呼ぶ（次の参照で対応表を作り直す）"""
     _ckpt_map["t"] = 0.0
 
+
+# PrismUI で入れたエンジンの起動管理（engines.py）。状態は /ws で画面に流す
+engines.manager.broadcast = hub.broadcast
+engines.manager.reconnect = hub.reconnect
+engines.manager.on_cfg_changed = invalidate_ckpt_map
 
 downloader = civdl.Downloader(hub.broadcast, lambda: civitai_api_key() or None,
                               BASE / ".cache" / "downloads.json", on_done=_on_download_done)

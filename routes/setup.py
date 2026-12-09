@@ -14,6 +14,7 @@ from settings import (
     DEFAULT_WILDCARDS_DIR,
     OLD_OUTPUT_DIR,
     PROFILE_DEFS,
+    backend_enabled,
     llm_enabled,
     ollama,
     output_root,
@@ -97,12 +98,18 @@ async def setup_apply(req: ApplyReq):
                 continue
             if k in dirs:
                 prof[k] = str(dirs[k] or "").strip()
+    # PrismUI が起動を管理しているエンジンの URL はポートから決まるので変えない
+    managed = {eid for eid, ec in (CFG.get("engines") or {}).items() if ec.get("managed")}
+    if "comfy" in managed:
+        req.comfy = None
+    if "forge" in managed:
+        req.forge = None
     comfy_changed = req.comfy is not None and req.comfy.strip() != CFG.get("comfy", "")
     if req.comfy is not None and req.comfy.strip():
         CFG["comfy"] = req.comfy.strip()
     if req.forge is not None and req.forge.strip():
         CFG["forge"] = req.forge.strip()
-    if req.backend in hub.backends:
+    if req.backend in hub.backends and backend_enabled(req.backend):
         CFG["backend"] = req.backend
     if req.llm_enabled is not None:
         CFG["llm_enabled"] = bool(req.llm_enabled)
@@ -182,7 +189,7 @@ async def setup_check():
         local[pid] = (items, err)
         folders[pid] = {"set": True, "error": err, "count": len(items)}
     backends, ost = await asyncio.gather(
-        asyncio.gather(*(_check_backend(b, local) for b in hub.backends.values())),
+        asyncio.gather(*(_check_backend(b, local) for b in hub.backends.values() if backend_enabled(b.id))),
         _ollama_status(),
     )
     return {

@@ -27,6 +27,7 @@ from settings import (
     CFG,
     PROFILE_DEFS,
     active_profile_id,
+    backend_enabled,
     comfy_url,
     forge_url,
     llm_enabled,
@@ -69,7 +70,9 @@ def _meta_payload():
         "llm_enabled": llm_enabled(),
         "auto_vram_ollama": bool(CFG.get("auto_vram_ollama", True)),
         "auto_vram_margin_gb": float(CFG.get("auto_vram_margin_gb", 2.0)),
-        "backends": [{"id": b.id, "label": b.label, "capabilities": b.capabilities()} for b in hub.backends.values()],
+        "backends": [{"id": b.id, "label": b.label, "capabilities": b.capabilities()}
+                     for b in hub.backends.values() if backend_enabled(b.id)],
+        "backends_enabled": dict(CFG.get("backends_enabled") or {}),
         "profiles": [
             {
                 "id": k,
@@ -91,9 +94,15 @@ async def status():
     has_local = any(vram.is_local_url(u) for u in (comfy_url(), forge_url(), ollama()))
     async def _gpu_mem():
         return await asyncio.to_thread(vram.gpu_memory) if has_local else None
+
+    async def _backend_status(b):
+        # 「使わない」にしたバックエンドには問い合わせない（URL は残してある）
+        if not backend_enabled(b.id):
+            return {"ok": False, "disabled": True}
+        return await b.status()
     st_comfy, st_forge, st_ollama, gpu = await asyncio.gather(
-        comfy_backend.status(),
-        forge_backend.status(),
+        _backend_status(comfy_backend),
+        _backend_status(forge_backend),
         _ollama_status(),
         _gpu_mem(),
     )
@@ -108,7 +117,7 @@ class BackendSwitchReq(BaseModel):
 
 @router.put("/api/backend")
 async def switch_backend(req: BackendSwitchReq):
-    if req.backend not in hub.backends:
+    if req.backend not in hub.backends or not backend_enabled(req.backend):
         raise HTTPException(400, tr("server.common.unknownBackend", name=req.backend))
     CFG["backend"] = req.backend
     save_cfg()

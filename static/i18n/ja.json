@@ -955,6 +955,28 @@
       "notLocal": "フォルダの選択は PrismUI を動かしている PC でしか使えません",
       "alreadyOpen": "フォルダの選択画面がもう開いています",
       "failed": "フォルダの選択画面を開けませんでした: {msg}"
+    },
+    "engines": {
+      "cantRemove": "フォルダを消せませんでした: {path}",
+      "unsupported": "この PC では PrismUI からエンジンを動かせません（Windows のみ）",
+      "notInstalled": "{label} は PrismUI で入れていないか、導入が途中です",
+      "cantStart": "{label} を起動できませんでした: {msg}",
+      "alreadyInstalling": "いま入れている途中です",
+      "firstStartFailed": "{label} の初めての起動がうまくいきませんでした。ログ（logs\\{log}）を見てください",
+      "stepFailed": "{step} に失敗しました（終了コード {code}）。導入のログを見てください",
+      "shaMismatch": "{name} のダウンロードが壊れているか、別のファイルでした（sha256 が合いません）",
+      "badZip": "ダウンロードした zip の中身がおかしいので展開しませんでした",
+      "torchBroken": "PyTorch が読み込めませんでした。導入のログを見てください",
+      "noCuda": "PyTorch（{version}）が GPU を使えません。NVIDIA ドライバを更新してから入れ直してください",
+      "torchVersion": "PyTorch の版が違います（{version}。{want} のはず）",
+      "busyInstalling": "このエンジンは入れている途中です",
+      "notLocal": "この操作は、PrismUI を動かしている PC で開いた画面からだけできます",
+      "badOrigin": "ほかのサイトからの操作は受け付けません",
+      "noneSelected": "入れるものを選んでください",
+      "preflightFailed": "この PC では入れられません。確認の項目を見てください",
+      "needOneBackend": "バックエンドは少なくとも 1 つ使う必要があります",
+      "badPort": "ポートは 1024〜65535 の番号にしてください",
+      "portTaken": "ポート {port} はもう片方のエンジンが使っています"
     }
   },
   "settings": {
@@ -1882,7 +1904,10 @@
     "wcCurrent": "今の場所（{n} 個）",
     "wcFound": "{where}（{n} 個）",
     "wcNote": "A1111 / Forge の拡張や ComfyUI の Impact Pack で使っている wildcards フォルダがあれば、そのフォルダをそのまま指定できます。",
-    "wcFoundNote": "すでに使っている wildcards フォルダが見つかりました。押すとそのフォルダを使います（ファイルは動かしません。PrismUI で編集すると、そのフォルダのファイルが書き換わります）。"
+    "wcFoundNote": "すでに使っている wildcards フォルダが見つかりました。押すとそのフォルダを使います（ファイルは動かしません。PrismUI で編集すると、そのフォルダのファイルが書き換わります）。",
+    "installTitle": "ComfyUI / Forge Neo をまだ入れていない",
+    "installLead": "PrismUI のフォルダの中に入れて、PrismUI から起動・停止できます。PC 全体の設定は変えず、PrismUI のフォルダを消せば一緒に消えます。",
+    "installOpen": "PrismUI で入れる"
   },
   "update": {
     "badge": "新しい版 {v}",
@@ -1987,5 +2012,115 @@
     "pickTitle": "フォルダを選ぶ",
     "pickHint": "フォルダの選択画面を開きます（PrismUI を動かしている PC に出ます）",
     "pickFailed": "フォルダを選べませんでした: {msg}"
+  },
+  "engines": {
+    "tab": "エンジンの管理",
+    "paneLead": "PrismUI で入れた ComfyUI / Forge Neo の起動・停止と、バックエンドを使うかどうかを設定します。エンジンは窓を出さずに動き、出力は logs フォルダに残ります。",
+    "loading": "読み込んでいます…",
+    "unsupported": "この PC（Windows 以外）では、PrismUI からエンジンを入れられません。",
+    "installingNow": "エンジンを入れています。進み具合は「かんたん設定」で見られます。",
+    "partial": "導入が途中です",
+    "notInstalled": "PrismUI では入れていません",
+    "start": "起動",
+    "stop": "停止",
+    "version": "版: {ref}",
+    "reinstall": "入れ直す",
+    "install": "PrismUI で入れる",
+    "partialNote": "前回の導入が途中で止まっています。入れ直すと、途中のものを消して作り直します（ダウンロード済みの部品は使い回すので、初めてより早く終わります）。",
+    "useBackend": "{label} を使う（使わないと、切り替えと状態の表示から外れます。URL は消えません）",
+    "port": "ポート",
+    "extraArgs": "足す起動引数（空白区切り）",
+    "saved": "保存しました",
+    "savedRestart": "保存しました。次に起動したときから効きます",
+    "argsNote": "PrismUI が付ける引数（ポート・モデルのフォルダなど）は、ここに書かなくても付きます。",
+    "log": "ログ",
+    "refreshLog": "↻ 読み直す",
+    "openLogs": "ログのフォルダを開く",
+    "noLog": "（ログはまだありません）",
+    "uninstall": "アンインストール",
+    "uninstallTitle": "{label} をアンインストール",
+    "uninstallMsg": "PrismUI のフォルダの engines の中の {label}（本体と Python の環境）を消します。元に戻せません。\nモデル（models フォルダ）と作った画像は消しません。\nなお、PrismUI のフォルダごと消すと、models フォルダのモデルも一緒に消えます。",
+    "uninstalled": "{label} をアンインストールしました",
+    "state": {
+      "stopped": "停止中",
+      "starting": "起動中…",
+      "ready": "動いています",
+      "stopping": "停止しています…",
+      "exited": "止まりました（終了コード {code}）。ログを見てください"
+    },
+    "installTitle": "ComfyUI / Forge Neo を入れる",
+    "installBtn": "入れる",
+    "toCheck": "接続の確認へ",
+    "interrupted": "前回の導入は途中で止まりました。もう一度入れると、途中のものを作り直します。",
+    "lastError": "前回の導入は失敗しました: {msg}",
+    "chooseTitle": "入れるもの",
+    "alreadyInstalled": "{label}（入っています）",
+    "choose": {
+      "comfy": "ComfyUI（ワークフローで動くエンジン。新しいモデルへの対応が早い）",
+      "forge": "Forge Neo（A1111 系のエンジン）"
+    },
+    "chooseNote": "片方だけでも使えます。あとから「設定 → エンジンの管理」で足せます。",
+    "checkTitle": "この PC で入れられるか",
+    "checking": "確かめています…",
+    "cantCheck": "確かめられませんでした。PrismUI のサーバーが動いているか確かめてください。",
+    "check": {
+      "platform": {
+        "ok": "Windows",
+        "ng": "Windows 以外では入れられません",
+        "hint": "StabilityMatrix などで入れて、URL でつないでください。"
+      },
+      "gpu_none": {
+        "ok": "NVIDIA の GPU",
+        "ng": "NVIDIA の GPU が見つかりません",
+        "hint": "AMD・Intel の GPU には、まだ PrismUI からは入れられません。StabilityMatrix などで入れて、URL でつないでください。"
+      },
+      "gpu": {
+        "ok": "{name}（compute capability {cc}）",
+        "ng": "{name}（compute capability {cc}）には対応していません",
+        "hint": "compute capability {min} 以上（GTX 16 シリーズ・RTX 20 シリーズ以降）が必要です。StabilityMatrix などで入れて、URL でつないでください。"
+      },
+      "driver": {
+        "ok": "NVIDIA ドライバ {version}",
+        "ng": "NVIDIA ドライバ {version} は古すぎます",
+        "hint": "{min} 以上が必要です。NVIDIA のサイトか NVIDIA App でドライバを更新してから、もう一度開いてください。"
+      },
+      "path_chars": {
+        "ok": "フォルダの場所: {path}",
+        "ng": "フォルダの場所に全角文字か空白が入っています: {path}",
+        "hint": "エンジンの部品が読めなくなることがあります。PrismUI を終了し、PrismUI のフォルダごと C:\\PrismUI のような英数字だけの場所へ移してから、start.bat を開き直してください。"
+      },
+      "path_len": {
+        "ok": "フォルダの場所の長さ: {len} 文字",
+        "ng": "フォルダの場所が長すぎます（{len} 文字）",
+        "hint": "{max} 文字以下にしてください。PrismUI を終了し、PrismUI のフォルダごと C:\\PrismUI のような短い場所へ移してから、start.bat を開き直してください。"
+      },
+      "disk": {
+        "ok": "空き容量 {free} GB（約 {need} GB 使います）",
+        "ng": "空き容量が足りません（空き {free} GB / 約 {need} GB 必要）",
+        "hint": "このドライブの空きを増やすか、PrismUI のフォルダごと空きの多いドライブへ移してください。"
+      }
+    },
+    "outTitle": "作った画像の保存先",
+    "outNote": "既定は PrismUI のフォルダの外（隣の outputs）です。PrismUI のフォルダを消しても画像は残ります。",
+    "whereNote": "入れる場所: {path} の中（engines・models・.tools）。ダウンロード元は GitHub・PyTorch・PyPI の公式だけです。",
+    "dontStop": "セットアップ中です。初めてのときは 10〜30 分ほどかかります。途中で PrismUI を止めると、次は最初からやり直しになります。",
+    "installing": "入れています",
+    "failed": "入れられませんでした",
+    "finished": "入れ終わりました",
+    "step": {
+      "tools": "道具（git・uv）を用意しています",
+      "clone": "本体をダウンロードしています",
+      "venv": "Python の環境を作っています",
+      "deps": "部品（PyTorch など）を入れています。数 GB をダウンロードします",
+      "verify": "GPU で動くか確かめています",
+      "first_start": "初めての起動をしています（Forge Neo はここで追加の部品を入れます）",
+      "finished": "入れ終わりました"
+    },
+    "installLog": "導入のログ",
+    "confirmTitle": "エンジンを入れる",
+    "confirmMsg": "{names} を入れます。\n場所: {path} の中（engines・models・.tools）\n使う容量: 約 {gb} GB\nかかる時間: 初めては 10〜30 分ほど（回線の速さによります）\nダウンロード元: GitHub・download.pytorch.org・PyPI\nPC 全体の設定は変えません。",
+    "urlManaged": "PrismUI が起動しているエンジンです。ポートは「エンジンの管理」で変えられます",
+    "startingWait": "{label} を起動しています…",
+    "stoppedHint": "{label} は止まっています。起動すると接続を確かめ直します"
   }
 }

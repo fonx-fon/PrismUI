@@ -1,4 +1,5 @@
 """設定（userdata/config.json）・パス・プロファイルの読み書き。ハブ全体の土台で、サービスやルートには依存しない"""
+import copy
 import json
 import os
 from pathlib import Path
@@ -25,6 +26,10 @@ KIND_DIR = {"ckpt": "checkpoint_dir", "lora": "lora_dir", "vae": "vae_dir", "te"
 THUMB_DIR = BASE / ".cache" / "thumbs"
 TEMP_THUMB_DIR = BASE / ".cache" / "thumbs_temp"
 DEFAULT_FORGE = "http://127.0.0.1:7860"
+MODELS_DIR = BASE / "models"   # PrismUI で入れたエンジンと共有するモデル置き場（docs/engine-install.md 7 章）
+ENGINE_IDS = ("comfy", "forge")
+DEFAULT_ENGINE_PORT = {"comfy": 8188, "forge": 7860}
+DIR_KEYS = ("checkpoint_dir", "lora_dir", "vae_dir", "text_encoder_dir")
 KIND_LABEL = {
     "ckpt": "server.models.kindCkpt",
     "lora": "server.models.kindLora",
@@ -111,6 +116,7 @@ def _normalize_cfg(cfg: dict) -> dict:
     except (TypeError, ValueError):
         margin = 2.0
     cfg["auto_vram_margin_gb"] = round(max(0.0, min(margin, 32.0)), 2)
+    _normalize_engines(cfg)
     # Danbooru タグ補完（全体の設定）
     cfg.pop("tag_db", None)  # 旧設定（DB のパス）。今は使わない
     cfg["tag_min_count"] = clamp_int(cfg.get("tag_min_count"), tagdb.DEFAULT_MIN_COUNT, 1, 100000)
@@ -151,6 +157,66 @@ def _normalize_cfg(cfg: dict) -> dict:
     return cfg
 
 
+def _normalize_engines(cfg: dict):
+    """バックエンドを使うか（URL とは別に持つ）と、PrismUI が入れて起動を管理するエンジンの設定（docs/engine-install.md 8 章）"""
+    be = cfg.get("backends_enabled") if isinstance(cfg.get("backends_enabled"), dict) else {}
+    enabled = {k: bool(be.get(k, True)) for k in ENGINE_IDS}
+    if not any(enabled.values()):   # 両方は切れない
+        enabled["comfy"] = True
+    cfg["backends_enabled"] = enabled
+    if not enabled.get(cfg["backend"]):
+        cfg["backend"] = next(k for k in ENGINE_IDS if enabled[k])
+    raw = cfg.get("engines") if isinstance(cfg.get("engines"), dict) else {}
+    engines = {}
+    for eid in ENGINE_IDS:
+        src = raw.get(eid) if isinstance(raw.get(eid), dict) else {}
+        args = src.get("args") if isinstance(src.get("args"), list) else []
+        engines[eid] = {
+            "managed": bool(src.get("managed", False)),
+            "port": clamp_int(src.get("port"), DEFAULT_ENGINE_PORT[eid], 1024, 65535),
+            "args": [str(a) for a in args if str(a).strip()],
+        }
+        # 管理しているエンジンは、ポートから URL を決める（URL を直接書き換えさせない）
+        if engines[eid]["managed"]:
+            cfg[eid] = f"http://127.0.0.1:{engines[eid]['port']}"
+    cfg["engines"] = engines
+
+
+def backend_enabled(bid: str) -> bool:
+    return bool((CFG.get("backends_enabled") or {}).get(bid, True))
+
+
+# ---------- models/ の下のフォルダは PrismUI フォルダからの相対パスで保存する ----------
+# PrismUI フォルダを動かしてもモデルのフォルダが付いてくるように。読むときは絶対パスに戻す
+def _abs_path(v):
+    s = str(v or "").strip()
+    if not s or Path(s).is_absolute():
+        return v
+    return str((BASE / s).resolve())
+
+
+def _rel_path(v):
+    s = str(v or "").strip()
+    if not s:
+        return v
+    try:
+        rel = Path(s).resolve().relative_to(MODELS_DIR.resolve())
+    except (OSError, ValueError):
+        return v
+    return str(Path("models") / rel)
+
+
+def _map_dirs(cfg: dict, fn):
+    for prof in (cfg.get("profiles") or {}).values():
+        if isinstance(prof, dict):
+            for k in DIR_KEYS:
+                if k in prof:
+                    prof[k] = fn(prof[k])
+    if "adetailer_dir" in cfg:
+        cfg["adetailer_dir"] = fn(cfg["adetailer_dir"])
+    return cfg
+
+
 OLD_OUTPUT_DIR = BASE.parent / "outputs"
 OLD_WILDCARDS_DIR = BASE.parent / "wildcards"
 DEFAULT_WILDCARDS_DIR = USERDATA_DIR / "wildcards"
@@ -183,9 +249,9 @@ def _load_cfg() -> dict:
     """userdata/config.json を読み込む。無ければ config.example.json（または既定値）から自動作成する"""
     USERDATA_DIR.mkdir(parents=True, exist_ok=True)
     if CFG_PATH.is_file():
-        cfg = _normalize_cfg(json.loads(CFG_PATH.read_text(encoding="utf-8")))
+        cfg = _normalize_cfg(_map_dirs(json.loads(CFG_PATH.read_text(encoding="utf-8")), _abs_path))
         if _pin_old_folders(cfg):
-            atomic_write_json(CFG_PATH, cfg)
+            atomic_write_json(CFG_PATH, _map_dirs(copy.deepcopy(cfg), _rel_path))
         return cfg
     base = json.loads(CFG_EXAMPLE_PATH.read_text(encoding="utf-8")) if CFG_EXAMPLE_PATH.is_file() else {}
     cfg = _normalize_cfg(base)
@@ -199,7 +265,7 @@ CFG = _load_cfg()
 def save_cfg():
     cur = CFG["profiles"][CFG["profile"]]
     CFG["models"] = {"checkpoint_dir": cur.get("checkpoint_dir", ""), "lora_dir": cur.get("lora_dir", "")}
-    atomic_write_json(CFG_PATH, CFG)
+    atomic_write_json(CFG_PATH, _map_dirs(copy.deepcopy(CFG), _rel_path))
 
 
 # 設定は画面から書き換えられるので、毎回 CFG から読む
