@@ -145,6 +145,7 @@ PrismUI/                        ← 配布 zip を展開したフォルダ（= a
 - **ComfyUI**: `extra_model_paths.yaml` で `models/` の各フォルダを割り当てる。`checkpoints`（StableDiffusion）・`loras`・`vae`・`text_encoders`・`diffusion_models`・`upscale_models`（ESRGAN）など。
 - **Forge Neo**: 起動引数でフォルダごとに渡す。チェックポイントは `models/StableDiffusion`（SDXL）と `models/DiffusionModels`（Anima）の両方を `--ckpt-dirs` で渡す（`action="append"` なので繰り返して指定する）。`modules/cmd_args.py`（neo）に `--ckpt-dirs`・`--lora-dirs`・`--vae-dirs`・`--text-encoder-dirs`・`--esrgan-models-path` がある（2026-12-09 に確認。11 章で実際に読まれることも確かめた）。README にある `--model-ref`（`modules/paths_internal.py`）はモデルの親フォルダを変えるだけで、その下のフォルダ名（`Stable-diffusion` など）は StabilityMatrix の形（`StableDiffusion` など）と合わないので使わない。
 - `extra_model_paths.yaml` と Forge の引数は、**起動のたびに今の場所から作り直す**。PrismUI フォルダを動かしてもモデルのフォルダが付いてくる。
+- 見せるフォルダは、`models/` の下と、**プロファイルに設定したフォルダの両方**（P1-3 で決定）。StabilityMatrix のモデルを使っている人が PrismUI でエンジンを入れても、同じモデルが見える。SDXL のチェックポイントは ComfyUI の `checkpoints`、Anima は `diffusion_models` に割り当てる（Forge Neo は両方 `--ckpt-dirs`）。
 - 新規に入れた人のプロファイル（`sdxl` / `anima`）のフォルダは `models/` の下に自動で設定する。設定には、既定の `models/` の下なら PrismUI フォルダからの相対パスで書き、読むときに PrismUI フォルダ基準で解決する（`wildcards_cfg_value` と同じ考え方。`settings.py` のフォルダ解決に足す）。
 - PrismUI の ADetailer（`detector.py`）が使う `Ultralytics`・`Sams` も `models/` の下に作る。
 
@@ -183,7 +184,7 @@ AGENTS.md の決まりどおり `config.example.json` と `settings.py` の `_no
   - ハンドルは継承させない（`CreateJobObject` のセキュリティ属性を NULL にする。Python の `subprocess` は Windows では既定で handle を継承させない）。もう片方のエンジンがハンドルを持ってしまうと、PrismUI が落ちてもジョブが閉じず、`KILL_ON_JOB_CLOSE` が働かない。
   - **割り当て前に孫プロセスが生まれないようにする**: `CREATE_SUSPENDED` で起動 → `AssignProcessToJobObject` → 再開。`subprocess.Popen` はスレッドのハンドルを閉じてしまうので、再開は `NtResumeProcess` で行う（またはプロセスを `CreateProcess` で直接作り `PROC_THREAD_ATTRIBUTE_JOB_LIST` を使う）。
 - PrismUI が普通に終わったときも、`start.bat` の窓を × で閉じたときも、落ちたときも、エンジン（孫プロセスまで）が必ず止まる。止めた後はポートが空いたことを確かめる。
-- 状態（停止中／起動中／準備完了／異常終了）とログの末尾を `/ws` で画面に流す。ログは `.cache/engines/<名前>.log` にも残す（直近の分だけ）。
+- 状態（停止中／起動中／準備完了／異常終了）を `/ws` で画面に流す。ログは `logs/` に残し（13 章）、画面は `/api/engines/<名前>/log` で末尾を読む。
 - P1 は画面のボタンで起動・停止する（導入直後は起動したまま。6 章）。PrismUI と一緒に起動する、VRAM 自動管理で解放の代わりに止める、は P2。
 
 ### 子プロセスに渡す環境変数（PrismUI フォルダの外に書かせない・PC の設定に左右されない）
@@ -193,20 +194,24 @@ AGENTS.md の決まりどおり `config.example.json` と `settings.py` の `_no
 |---|---|
 | 道具の場所 | `PATH` の先頭に エンジンの `venv\Scripts`・`.tools/uv`・`.tools/git/cmd`。`GIT`・`GIT_PYTHON_GIT_EXECUTABLE` も `.tools/git` を指す。`VIRTUAL_ENV`（エンジンの venv。Forge Neo の `--uv` が呼ぶ `uv pip` は、venv の名前が `.venv` でないので、これが無いと入れる先を見つけられない） |
 | uv | `UV_CACHE_DIR`・`UV_PYTHON_INSTALL_DIR`・`UV_PYTHON_BIN_DIR`・`UV_TOOL_DIR`・`UV_TOOL_BIN_DIR`・`UV_PYTHON_PREFERENCE=only-managed`・`UV_CONFIG_FILE`（4 章の空の設定ファイル。`UV_NO_CONFIG` は使わない）・`UV_CREDENTIALS_DIR`（`.tools/credentials`。無いと、`--extra-index-url` などの取得元を使ったときに `%APPDATA%\uv\credentials\credentials.toml.lock` を作る。11 章で確認）。PC の `UV_*` は 4 章と同じく、ネットの設定を除いて消す |
-| pip | `PIP_CACHE_DIR`・`PIP_CONFIG_FILE`（PC の `pip.ini` を読ませない）。PC の `PIP_*`（`PIP_USER`・`PIP_TARGET`・`PIP_PREFIX`・`PIP_INDEX_URL`・`PIP_EXTRA_INDEX_URL`・`PIP_NO_INDEX` など）はネットの設定（`PIP_PROXY`・`PIP_CERT`・`PIP_TIMEOUT` など）を除いて消す。内蔵拡張の `install.py` は `python -m pip` を使い、`PIP_CONFIG_FILE` では環境変数の `PIP_*` を防げない（`PIP_USER=1` だと `%APPDATA%\Python` に書く） |
-| git | `GIT_CONFIG_NOSYSTEM=1`・`GIT_CONFIG_GLOBAL`（`.tools/git` の専用ファイル）。PC の `.gitconfig`（proxy・`insteadOf`・`autocrlf` など）に左右されない |
+| Python | `PYTHONNOUSERSITE=1`（`%APPDATA%\Python` の部品を読まない）・`PYTHONUNBUFFERED=1`（ログをすぐファイルに出す）・`PYTHONIOENCODING=utf-8`（出力をファイルに向けたとき、表せない文字で落ちない） |
+| pip | `PIP_CACHE_DIR`・`PIP_CONFIG_FILE`（`os.devnull`。PC の `pip.ini` を読ませない）。PC の `PIP_*`（`PIP_USER`・`PIP_TARGET`・`PIP_PREFIX`・`PIP_INDEX_URL`・`PIP_EXTRA_INDEX_URL`・`PIP_NO_INDEX` など）はネットの設定（`PIP_PROXY`・`PIP_CERT`・`PIP_TIMEOUT` など）を除いて消す。内蔵拡張の `install.py` は `python -m pip` を使い、`PIP_CONFIG_FILE` では環境変数の `PIP_*` を防げない（`PIP_USER=1` だと `%APPDATA%\Python` に書く） |
+| git | `GIT_CONFIG_NOSYSTEM=1`・`GIT_CONFIG_GLOBAL`（`.tools/git` の専用ファイル）・`GIT_TERMINAL_PROMPT=0`（裏で認証を待って止まらない）。PC の `.gitconfig`（proxy・`insteadOf`・`autocrlf` など）に左右されない |
 | モデル・学習系のキャッシュ | `HF_HOME`・`TORCH_HOME`・`TRITON_CACHE_DIR`・`TORCHINDUCTOR_CACHE_DIR`・`CUDA_CACHE_PATH`・`MPLCONFIGDIR`・`YOLO_CONFIG_DIR`・`XDG_CACHE_HOME` |
 | 一時ファイル | `TEMP`・`TMP`・`GRADIO_TEMP_DIR` を `engines/cache/tmp/<名前>`（エンジンごとに別）に。エンジンを起動する前に自分のフォルダの中身だけ消す（動いているもう片方の一時ファイルを消さない） |
 | PC 側の設定を消す | `HUGGINGFACE_HUB_CACHE`・`HF_HUB_CACHE`・`TRANSFORMERS_CACHE`・`HF_DATASETS_CACHE`・`HUGGINGFACE_ASSETS_CACHE`（`HF_HOME` より優先されるため。Forge Neo は `modules_forge/initialization.py` で、設定されていないものだけを自分のフォルダに向ける）。`COMMANDLINE_ARGS`（Forge Neo の `modules/paths_internal.py` が無条件で引数に足す）。`TORCH_COMMAND`・`TORCH_INDEX_URL`・`INDEX_URL`・`REQS_FILE`・`PACKAGING_PACKAGE`・`GRADIO_PACKAGE`・`XFORMERS_PACKAGE`（Forge Neo の `launch_utils.py` が入れるものを変える） |
 
 ## 10. 画面・API・ファイル（仮）
 
-- **入口**: かんたん設定（`views/setup.js`）の最初の画面に「PrismUI で入れる」を足す。入れたあとは、画像の保存先を選んで（既定は今と同じ PrismUI フォルダの外。今のかんたん設定の保存先の欄を使う）、今の「接続の確認」に進む。接続の確認の画面にも、管理しているエンジンの起動ボタンを出す。
-- **管理画面**: 設定モーダルに「エンジン」の欄（状態・起動／停止・ログ・ポート・使う／使わない・更新・修復・アンインストール）。
+- **入口**: かんたん設定（`views/setup.js`）の最初の画面に「PrismUI で入れる」を足す。入れる画面で画像の保存先も選び（既定は今と同じ PrismUI フォルダの外）、入れ終わったら今の「接続の確認」に進む。接続の確認の画面にも、管理しているエンジンの起動ボタンを出す。
+- **管理画面**: 設定モーダルに「エンジンの管理」の欄（状態・起動／停止・ログ・ポート・足す起動引数・使う／使わない・アンインストール）。更新・修復は P2。
+- **入れなかった方**: 設定の URL で何かが待ち受けていれば（StabilityMatrix などで使っている）「使う」のまま、いなければ「使わない」にする。
 - **API**: `routes/engines.py` に `/api/engines/*`（状態・入れる・起動・停止・ログ・アンインストール）。
   - 入れる・起動する・消す操作は、この PC からの接続（`_is_local`）だけ許す。
   - 別のサイトのページから POST されてプロセスを起動されないよう、`Origin` / `Sec-Fetch-Site` を確かめる。
-- **処理本体**: `engines.py`（`engines.json` の読み込み・入れる作業・プロセス管理・ジョブオブジェクト）。入れる作業はバックグラウンドで進め、進み具合を `.cache/engines/state.json` に書く。ページを開き直しても続きが見える。PrismUI の起動時に「実行中」のまま残っていたら「中断（再開できる）」に戻す。
+- **処理本体**: `engines.py`（`engines.json` の読み込み・入れる作業・プロセス管理・ジョブオブジェクト）。入れる作業はバックグラウンドで進め、進み具合を `.cache/engines/install.json` に書く。ページを開き直しても続きが見える。PrismUI の起動時に「実行中」のまま残っていたら「中断」に戻す（次に入れるときは 13 章のとおり作り直す）。
+  - 導入中に動かす git・uv も、導入用のジョブオブジェクトに入れる。PrismUI が落ちたら一緒に止まる。
+  - 取得は `git clone --filter=blob:none --no-checkout`（ファイルの中身は取り出すときだけ落とす。履歴は残るので P2 の更新は `fetch` で済む）→ `checkout --detach <ref>`。
 - **消す操作**: エンジンのアンインストール（`engines/<名前>` を消す）と、途中まで入ったフォルダの削除は `askConfirm` を挟む。`models/` はエンジンのアンインストールでは消さない。「PrismUI フォルダを消すとモデルも消える」ことはアンインストールの確認と README に書く。
 - **文言**: すべて `static/i18n/<言語>.json`（`t()` / `tr()`）。
 - **ダウンロード元**: 公式だけ（GitHub・download.pytorch.org・PyPI）。
@@ -252,8 +257,11 @@ AGENTS.md の決まりどおり `config.example.json` と `settings.py` の `_no
 - この PC では StabilityMatrix の ComfyUI（8188）と Forge Neo（7860）が動いていて、既定のポートはどちらも使われていた。8 章の「空いている番号を選ぶ」が実際に要る。
 
 P1-3（実装）のあとに確かめること:
-- [ ] PrismUI から画像を 1 枚ずつ生成する（ComfyUI・Forge Neo の両方。Forge Neo は `--nowebui --api` で `txt2img` と LoRA が使えること）。そのあいだも PrismUI フォルダの外に書かないこと
-- [ ] 本物の `start.bat`（`cmd.exe` → `uv.exe` → PrismUI の `python.exe`）の窓を × で閉じて、両方のエンジンが孫まで消えること
+- [x] PrismUI から画像を 1 枚ずつ生成する（ComfyUI・Forge Neo の両方。Forge Neo は `--nowebui --api` で `txt2img` と LoRA が使えること）。そのあいだも PrismUI フォルダの外に書かないこと
+  - 2026-12-09、作業ツリーを `D:\prism-p13test` に写し、かんたん設定の「PrismUI で入れる」で両方を入れて確かめた（torch は 11 章のキャッシュを使い回し、ComfyUI 約 45 秒・Forge Neo 約 2 分）。SDXL のチェックポイントで両方とも 768×768 を生成でき、PNG に `parameters` が入った。Forge Neo の `/sdapi/v1/loras` も 200 を返した（LoRA を使った生成まではしていない）。
+  - 生成のあいだに `%LOCALAPPDATA%`・`%APPDATA%`・`%USERPROFILE%\.cache`・`.config`・`.triton`・`%TEMP%` で更新されたファイルを調べ、エンジン由来のものは無かった（別のアプリのものだけ）。
+  - あわせて確かめたこと: 片方だけの停止（孫まで消え、もう片方は動いたまま）、ポートが使われているときに次の番号で起動して設定も書き換わる、PrismUI の強制終了と普通の終了でどちらのエンジンも孫まで消える、導入中（依存を入れている途中）に PrismUI を強制終了 → 起動し直すと「導入が途中」と出て、入れ直すと venv を作り直して完了する、「使わない」にしたバックエンドが切り替えとステータスバーから消える、エンジンのログ・導入のログ・PrismUI のログが `logs/` に残る。
+- [ ] 本物の `start.bat`（`cmd.exe` → `uv.exe` → PrismUI の `python.exe`）の窓を × で閉じて、両方のエンジンが孫まで消えること（強制終了では確かめた。窓を閉じる操作そのものは人が確かめる）
 
 ## 12. 段階
 
@@ -264,9 +272,19 @@ P1-3（実装）のあとに確かめること:
 - **P2**: PrismUI と一緒に起動、VRAM 自動管理との連携、更新（`engines.json` の版へ上げる）、フォルダを動かしたときの修復
 - **P3**: AMD / Intel・古い GPU、ComfyUI-Manager などの追加機能
 
-## 13. 未決（次回以降）
+## 13. P1-3 の始めに決めたこと（2026-12-09）
 
-- **普通に止めるときのやり方**（P1-3 で決める）: 試作は「停止」ボタンでもジョブを閉じて（`KILL_ON_JOB_CLOSE`）すぐに止めた。ComfyUI は SQLite のデータベースを使うので、先に穏やかに終わらせる（例: `CTRL_BREAK_EVENT` を送って待ち、時間内に終わらなければジョブを閉じる）かを決める。ジョブを閉じるのは、PrismUI が落ちたときの最後の手段としては必ず残す。
-- **コンソールの扱い**（P1-3 で決める）: 試作ではエンジンが PrismUI のコンソールを共有していた（`conhost.exe` が子に付く）。共有していると `start.bat` の窓での Ctrl+C がエンジンにも届く。`CREATE_NO_WINDOW`・`CREATE_NEW_PROCESS_GROUP` を付けるかを、上の止め方と合わせて決める。
+- **止め方**: 「停止」ボタンでも、いつもジョブを閉じて（`KILL_ON_JOB_CLOSE`）すぐに止める。`CTRL_BREAK_EVENT` で穏やかに止める作りは入れない。
+  - 生成中に止めても、失うのは作りかけの画像だけ（画像は PrismUI が保存する）。ComfyUI の SQLite は途中で落ちてもジャーナルで戻る。
+  - 穏やかに止めるには、送る側と同じコンソールにエンジンを置く必要があり、下の「窓を出さない」と両立しにくい。GPU で計算中は反応しないこともあり、結局ジョブを閉じることになる。
+- **窓（コンソール）**: エンジンは `CREATE_NO_WINDOW` で窓を出さない。タスクバーに出るのは `start.bat` の窓 1 つだけにする（どの窓が何か迷わせない）。`start.bat` の窓での Ctrl+C もエンジンには届かない（窓を閉じれば PrismUI ごと落ち、ジョブが閉じて止まる）。
+- **ログ**: 窓に出ない分、エラーを後から追えるようにファイルに残す。PrismUI 自身のログも同じ場所に残す（今は窓に出るだけで、閉じると消える）。
+  - 置き場所は `logs/`（Git 管理外・zip に入らない）。`prismui-<日時>.log`・`comfy-<日時>.log`・`forge-<日時>.log` のように起動ごとに新しいファイルにし、種類ごとに直近の数回分だけ残す（エラーの出た回のログが次の起動で消えないように）。導入の作業のログも `install-<日時>.log` に残す。
+  - エンジン管理の画面で、ログの末尾を出し、ログのフォルダを開けるようにする。
+- **導入中に止められたとき**: 導入中・初回起動中は画面に「途中で止めると次回は最初からやり直しになります」と出すだけにし、止めるのを防ぐ作り（ボタンを押せなくする・確認ダイアログ）は入れない。
+  - 初回起動で API が返ったら、最後に「導入完了」の印を `engines/<名前>/` に書く。印のないエンジンは導入が途中で止まったものとみなし、次に入れるときに venv を消して作り直す（壊れた venv の上から入れ直すと、途中まで書かれた部品を「入っている」と見て飛ばすことがあるため）。部品はキャッシュにあるので、作り直しは数十秒〜数分で済む。git の取得も途中で止まっていたら消して取り直す。取得済みのフォルダを使うときは、強制終了で残った `.git` のロック（`index.lock` など）を消し、決めた版を取り出したあと `git clean -ffdx`（venv は除く）で書きかけのもの（Forge Neo の `repositories/` など）も消す。そのため、入り終わっている（印のある）エンジンは入れ直しの対象にしない（あとから足したノードなどを消さないため）。初回起動まで行かずに失敗したら、管理する前の設定（URL・ポート）に戻す。両方を選んで片方だけ入り終わったときは、入り終わった方だけ使えるようにする。
+- **最初のモデル**: 用意しない。モデルは利用者が入れる（モデル管理・Civitai のダウンロードがある）。
 
-- **最初のモデル**: 新しく入れた人はモデルが 1 つもなく生成できない。やるかどうかも含めて次回以降に検討する。
+## 14. 未決（次回以降）
+
+- なし（P2 以降の項目は 12 章）。

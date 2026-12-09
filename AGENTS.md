@@ -31,6 +31,7 @@
 ### 連携する外部サービス
 - **ComfyUI** (既定 `http://127.0.0.1:8188`): REST + WebSocket
 - **Forge Neo** (既定 `http://127.0.0.1:7860`): `/sdapi/v1/*`
+- ComfyUI / Forge Neo は、PrismUI のフォルダの中に入れて起動・停止を任せることもできる（`engines.py`。設計は `docs/engine-install.md`）。その場合 URL はポートから決まる
 - **Ollama** (既定 `http://127.0.0.1:11434`): ステータス確認・VRAM 解放（LLM タブ統合予定）
 - **Civitai API**: モデル詳細・サンプル画像取得・並列ダウンロード
 

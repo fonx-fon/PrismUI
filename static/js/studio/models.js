@@ -101,7 +101,13 @@ export function initGenByProfile(){
 
 export function renderBackendProfileUI(){
   if(isOutpaintActive()) refreshOutpaintMethod();
-  for(const b of $('backendSw').querySelectorAll('button')) b.classList.toggle('on', b.dataset.backend === appState.curBackend);
+  const en = appState.backendsEnabled || {};
+  for(const b of $('backendSw').querySelectorAll('button')){
+    b.classList.toggle('on', b.dataset.backend === appState.curBackend);
+    b.hidden = en[b.dataset.backend] === false;
+  }
+  // 使うバックエンドが 1 つだけなら切り替えは出さない
+  $('backendSw').hidden = Object.values(en).filter(v => v !== false).length < 2 && Object.keys(en).length > 0;
   const sw = $('profileSw'); sw.innerHTML = '';
   for(const p of appState.profList){
     const b = el('button', p.id === appState.curProfile ? 'on' : '', p.label || p.id);
@@ -348,6 +354,14 @@ export function toggleLora(name){
 export function initModels() {
   GEN_KEYS.forEach(k => { $(k).addEventListener('change', rememberGen); $(k).addEventListener('input', rememberGen); });
   for(const b of $('backendSw').querySelectorAll('button')) b.onclick = () => switchBackend(b.dataset.backend);
+  // 設定で今のバックエンドを「使わない」にすると、サーバーがもう片方へ切り替える。そのときは一覧も読み直す
+  window.addEventListener('hub:backends-changed', async e => {
+    const bid = e.detail?.backend;
+    if(!bid || bid === appState.curBackend){ poll(); return; }
+    appState.curBackend = bid;
+    renderBackendProfileUI();
+    await Promise.all([loadCheckpoints(), loadOptions(), loadUpscalers(), poll()]);
+  });
   Object.assign(browsers, {
     ckpt: makeBrowser('ckpt', {empty:t('studio.models.noCheckpointsFoundCheckFolders'),
       bad: it => ckptInfo.backend_ok && !it.backend_name,

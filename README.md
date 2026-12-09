@@ -28,6 +28,7 @@ ComfyUI / Stable Diffusion WebUI Forge Neo を生成エンジンに、Ollama を
 - [uv](https://docs.astral.sh/uv/)（Python などは uv が用意します）
   - `start.bat` が確認してから PrismUI のフォルダ内（`.tools`）に入れます。PC に別の uv が入っていても、そちらは使いません。PC 全体の設定は変えません
 - 生成エンジン：[ComfyUI](https://github.com/comfyanonymous/ComfyUI) または [Stable Diffusion WebUI Forge Neo](https://github.com/Haoming02/sd-webui-forge-classic/tree/neo)（どちらか一方でも可）
+  - まだ入れていなければ、かんたん設定の「PrismUI で入れる」で PrismUI のフォルダの中に入れられます（NVIDIA の GPU〔GTX 16 / RTX 20 シリーズ以降〕とドライバ 580 以上が必要）
 - 任意：[Ollama](https://ollama.com/)（LLM 機能を使うとき）
 
 PrismUI 自身は GPU を使わないので、生成に使う VRAM を減らしません。
@@ -65,6 +66,12 @@ cd PrismUI
 ## 最初の設定
 
 初めて開いたときは「かんたん設定」が開きます。StabilityMatrix のフォルダを指定すると、モデルのフォルダと ComfyUI / Forge Neo の接続先を自動で埋め、起動引数の不足（`--api` など）やつながるかどうかも確かめます。画像の保存先とワイルドカードのフォルダもここで選べます（StabilityMatrix の拡張で使っている wildcards フォルダがあれば候補に出ます）。あとから「設定」→「かんたん設定」「接続の確認」で開き直せます。
+
+ComfyUI / Forge Neo をまだ入れていない場合は、かんたん設定の「PrismUI で入れる」を選ぶと、PrismUI のフォルダの中（`engines`）に入れて、PrismUI から起動・停止できるようになります（初めては 10〜30 分ほど）。PC 全体の設定は変えません。
+
+- モデルは PrismUI のフォルダの中の `models`（フォルダ分けは StabilityMatrix と同じ）に置きます。モデル管理のダウンロードもここに入ります
+- エンジンは窓を出さずに動きます。起動・停止・ログは「設定」→「エンジンの管理」にあります。PrismUI を終了すると、エンジンも一緒に止まります
+- **PrismUI のフォルダを消すと、`models` のモデルも一緒に消えます**。作った画像（既定は PrismUI のフォルダの外の `outputs`）は残ります
 
 StabilityMatrix を使っていない場合は、次のように手で設定します。
 
@@ -195,6 +202,9 @@ ComfyUI と Forge Neo を両方使うときの機能です（「設定」→「�
 | `.cache/` | サムネイルなど | 消しても大丈夫です |
 | `userdata/wildcards/` | ワイルドカード（設定で変更可） | |
 | `../outputs/` | 生成した画像（設定で変更可） | |
+| `logs/` | PrismUI と、PrismUI で入れたエンジンのログ（直近 5 回分） | 消しても大丈夫です |
+| `engines/`・`.tools/` | PrismUI で入れたエンジンと道具（uv・git・Python） | 消すと入れ直しになります |
+| `models/` | PrismUI で入れたエンジンと使うモデル | PrismUI のフォルダを消すと一緒に消えます |
 
 v1.1.2 までは、ワイルドカードの既定が PrismUI のフォルダの隣の `wildcards` でした。そこにファイルがある場合は、更新後もそのフォルダを使い続けます。
 

@@ -10,6 +10,7 @@ import { applyNsfw, nsfwOk } from '../studio/detail.js';
 import { ensureOpt } from '../studio/form.js';
 import { loadCheckpoints, loadComponents, loadLoras, loadOptions } from '../studio/models.js';
 import { poll, setSysPop } from '../studio/queue.js';
+import { renderEnginesPane } from './engines.js';
 import { glLoad, loadHistory } from './gallery.js';
 import { checkUpdate, describeUpdate } from './update.js';
 
@@ -19,7 +20,14 @@ function setCfgTab(tab){
   cfgTab = tab;
   for(const b of $('cfgNav').querySelectorAll('button[data-ctab]')) b.classList.toggle('on', b.dataset.ctab === tab);
   for(const p of document.querySelectorAll('#cfgDlg .cfg-pane')) p.classList.toggle('on', p.id === 'cpane-' + tab);
+  stopEngPane?.(); stopEngPane = null;
+  if(tab === 'engines'){
+    stopEngPane = renderEnginesPane($('engPane'), {
+      onInstall: eid => window.dispatchEvent(new CustomEvent('hub:open-setup', {detail: {step: 'i', engine: eid}})),
+    });
+  }
 }
+let stopEngPane = null;
 
 
 function syncAutoVramUI(){
@@ -209,6 +217,12 @@ export function initSettings() {
         fetch('/api/workflows').then(r => r.json()).catch(() => ({workflows: ['txt2img', 'anima']})),
       ]);
       $('c_comfy').value = c.comfy || ''; $('c_forge').value = c.forge || ''; $('c_ollama').value = c.ollama || '';
+      // PrismUI が起動を管理しているエンジンの URL はポートから決まる（「エンジンの管理」で変える）
+      for(const [id, eid] of [['c_comfy', 'comfy'], ['c_forge', 'forge']]){
+        const managed = !!c.engines?.[eid]?.managed;
+        $(id).disabled = managed;
+        $(id).title = managed ? t('engines.urlManaged') : '';
+      }
       $('c_out').value = c.output_dir || ''; $('c_wc').value = c.wildcards_dir || '';
       $('c_temp').value = c.temp_dir || '';
       $('c_saveDir').value = c.save_dir_pattern ?? '[date]'; $('c_saveName').value = c.save_name_pattern || '[number]-[seed]';
@@ -266,6 +280,8 @@ export function initSettings() {
     }catch{ toast(t('settings.canTLoadSettings')); }
   };
   $('cfgCancel').onclick = $('cfgCloseTop').onclick = () => $('cfgDlg').close();
+  // 閉じたらエンジン欄の見張り（状態の受け取り・ログの読み直し）もやめる
+  $('cfgDlg').addEventListener('close', () => { stopEngPane?.(); stopEngPane = null; });
   $('cfgForm').addEventListener('submit', async e => {
     e.preventDefault();
     if(!$('c_comfy').value.trim()){ setCfgTab('comfy'); $('c_comfy').focus(); toast(t('settings.enterComfyUIURL'), 3000); return; }

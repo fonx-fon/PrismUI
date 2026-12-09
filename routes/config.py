@@ -16,6 +16,7 @@ from settings import (
     PROFILE_DEFS,
     active_profile_id,
     adetailer_dirs,
+    backend_enabled,
     civitai_api_key,
     clamp_int,
     output_root,
@@ -96,11 +97,15 @@ async def put_config(req: ConfigReq):
                 tr("server.config.temporaryFolderCanTImage"),
             )
 
-    comfy_changed = CFG.get("comfy", "") != req.comfy.strip()
-    CFG["comfy"] = req.comfy.strip()
-    CFG["forge"] = req.forge.strip()
+    # PrismUI が起動を管理しているエンジンの URL はポートから決まるので、ここでは変えない（エンジンの欄で変える）
+    managed = {eid for eid, ec in (CFG.get("engines") or {}).items() if ec.get("managed")}
+    comfy_changed = "comfy" not in managed and CFG.get("comfy", "") != req.comfy.strip()
+    if "comfy" not in managed:
+        CFG["comfy"] = req.comfy.strip()
+    if "forge" not in managed:
+        CFG["forge"] = req.forge.strip()
     CFG["ollama"] = req.ollama.strip()
-    if req.backend in hub.backends:
+    if req.backend in hub.backends and backend_enabled(req.backend):
         CFG["backend"] = req.backend
     if req.llm_enabled is not None:
         CFG["llm_enabled"] = bool(req.llm_enabled)

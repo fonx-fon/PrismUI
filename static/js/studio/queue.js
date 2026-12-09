@@ -109,6 +109,7 @@ function onMsg(m){
   else if(m.type==='hub_saved') onSaved(d);
   else if(m.type==='hub_done') onDone(d);
   else if(m.type==='hub_notice' && d.message){ toast(d.message, 4500); pollSoon(700); }
+  else if(m.type==='engines'){ window.dispatchEvent(new CustomEvent('hub:engines', {detail: d})); pollSoon(700); }
   else if(m.type==='xy_start') onXyStart(d);
   else if(m.type==='xy_cell') onXyCell(d);
   else if(m.type==='xy_grid') onXyGrid(d);
@@ -456,8 +457,13 @@ export async function poll(){
     if(s.profile) appState.curProfile = s.profile;
     if(s.profiles) appState.profList = s.profiles;
     if(s.tag_categories) appState.tagCategories = s.tag_categories;
+    if(s.backends_enabled) appState.backendsEnabled = s.backends_enabled;
     renderBackendProfileUI();
 
+    // 「使わない」にしたバックエンドは状態の表示も出さない
+    const en = appState.backendsEnabled || {};
+    $('sbComfy').hidden = $('sysComfy').hidden = en.comfy === false;
+    $('sbForge').hidden = $('sysForge').hidden = en.forge === false;
     $('sbComfy').classList.toggle('active', appState.curBackend === 'comfy');
     $('sbForge').classList.toggle('active', appState.curBackend === 'forge');
     $('sysComfy').classList.toggle('active', appState.curBackend === 'comfy');

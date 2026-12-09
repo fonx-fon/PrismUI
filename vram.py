@@ -143,6 +143,30 @@ class _NvmlMonitor:
         with self._lock:
             return self._ensure_init()
 
+    def info(self) -> dict | None:
+        """GPU 名・compute capability・ドライバの版（エンジン導入の判定用）。取れなければ None"""
+        with self._lock:
+            if not self._ensure_init():
+                return None
+            lib, h = self._lib, self._handle
+            try:
+                name = ctypes.create_string_buffer(96)
+                if lib.nvmlDeviceGetName(h, name, ctypes.c_uint(96)) != 0:
+                    return None
+                major, minor = ctypes.c_int(0), ctypes.c_int(0)
+                if lib.nvmlDeviceGetCudaComputeCapability(h, ctypes.byref(major), ctypes.byref(minor)) != 0:
+                    return None
+                drv = ctypes.create_string_buffer(80)
+                if lib.nvmlSystemGetDriverVersion(drv, ctypes.c_uint(80)) != 0:
+                    return None
+                return {
+                    "name": name.value.decode("utf-8", "replace"),
+                    "cc": [major.value, minor.value],
+                    "driver": drv.value.decode("ascii", "replace"),
+                }
+            except Exception:
+                return None
+
     def shutdown(self):
         with self._lock:
             if self._initialized and self._lib is not None:
@@ -500,6 +524,9 @@ class _VramMonitor:
             pids = _expand_pids(roots, self._cache_tree)
             return sum(self._cache_pid_vram.get(p, 0) for p in pids)
 
+    def gpu_info(self) -> dict | None:
+        return self._nvml.info()
+
     def shutdown(self):
         self._nvml.shutdown()
 
@@ -511,6 +538,12 @@ atexit.register(_MONITOR.shutdown)
 def gpu_memory(*, force: bool = False) -> dict | None:
     """ローカル GPU 全体の VRAM 情報 {"total", "used", "free", "source"} を返す（取得不可時は None）。"""
     return _MONITOR.gpu_memory(force=force)
+
+
+def gpu_info() -> dict | None:
+    """NVIDIA GPU の {"name", "cc": [major, minor], "driver": "616.64"}。NVIDIA でない・取れないときは None。
+    NVML の初期化は VRAM の計測と共有する"""
+    return _MONITOR.gpu_info()
 
 
 def process_vram(url: str | None, *, force: bool = False) -> int | None:
