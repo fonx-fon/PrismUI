@@ -66,7 +66,7 @@ agy -p "git log -1 --oneline を実行し、その出力をファイル編集の
 Claude Code の外の PowerShell で、`app/` から次を実行する。結果の JSON が `is_error` が `false`・`permission_denials` が空で、`.review/` に `_check.txt` ができていれば、ログインと許可の書き方が合っている（ログインが切れていると `is_error` が `true` で `Failed to authenticate` が出る）。確かめたら `_check.txt` は消す。
 
 ```powershell
-claude -p "git log -1 --oneline を実行し、その出力を <ワークスペースの絶対パス>\.review\_check.txt に書いてください。" --setting-sources= --add-dir "<ワークスペースの絶対パス>\.review" --allowedTools "Bash(git log:*)" "Write(<.review のパス>/**)" --disallowedTools "PowerShell" --strict-mcp-config --output-format json
+claude -p "git log -1 --oneline を実行し、その出力をファイルを書く機能（Write）で <ワークスペースの絶対パス>\.review\_check.txt に書いてください。" --setting-sources= --add-dir "<ワークスペースの絶対パス>\.review" --allowedTools "Bash(git log:*)" "Write(<.review のパス>/**)" --disallowedTools "PowerShell" --strict-mcp-config --output-format json
 ```
 
 ### Claude Code の中からは起動できない
