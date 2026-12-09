@@ -26,7 +26,7 @@ import httpx
 import applog
 import vram
 from i18n import tr
-from settings import BASE, CFG, DEFAULT_ENGINE_PORT, DIR_KEYS, ENGINE_IDS, MODELS_DIR, PROFILE_DEFS, save_cfg
+from settings import BASE, CFG, DEFAULT_ENGINE_PORT, DIR_KEYS, ENGINE_IDS, MODELS_DIR, PROFILE_DEFS, backend_enabled, save_cfg
 from util import atomic_write_json
 
 SUPPORTED = sys.platform == "win32"
@@ -424,6 +424,27 @@ def engine_argv(eid: str, port: int) -> list[str]:
         + forge_model_args() + extra
 
 
+# ---------- この PC からの操作か（10 章） ----------
+LOOPBACK = ("127.0.0.1", "::1", "localhost")
+
+
+def local_problem(request) -> str | None:
+    """入れる・起動する・消す操作は、この PC で開いた PrismUI の画面からだけ許す。許すなら None、断るなら文言のキー。
+    別のサイトのページから POST されてプロセスを起動されないよう、Origin / Sec-Fetch-Site も確かめる"""
+    if not (request.client and request.client.host in LOOPBACK):
+        return "server.engines.notLocal"
+    # Host もこの PC の名前であること（DNS リバインディングで別の名前から 127.0.0.1 に来たものを断る）
+    if (request.url.hostname or "").lower() not in LOOPBACK:
+        return "server.engines.badOrigin"
+    site = request.headers.get("sec-fetch-site")
+    if site and site not in ("same-origin", "none"):
+        return "server.engines.badOrigin"
+    origin = request.headers.get("origin")
+    if origin and origin.rstrip("/").lower() != f"{request.url.scheme}://{request.headers.get('host', '')}".lower():
+        return "server.engines.badOrigin"
+    return None
+
+
 # ---------- 起動・停止 ----------
 class _Proc:
     def __init__(self):
@@ -472,7 +493,8 @@ class EngineManager:
                 "exit_code": p.exit_code,
                 "log": log.name if log else "",
             }
-        return {"supported": SUPPORTED, "engines": engines, "install": self.install_state}
+        return {"supported": SUPPORTED, "engines": engines, "install": self.install_state,
+                "autostart": bool(CFG.get("engines_autostart", True))}
 
     async def notify(self):
         if self.broadcast:
@@ -501,6 +523,34 @@ class EngineManager:
     def installing(self, eid: str | None = None) -> bool:
         st = self.install_state
         return bool(st.get("running")) and (eid is None or eid in (st.get("engines") or []))
+
+    # ----- 必要になった時点で起動する（14 章） -----
+    def startable(self, eid: str) -> bool:
+        """PrismUI が起動を任されていて、使う設定で、入り終わっていて、導入中でないエンジン"""
+        return (SUPPORTED and eid in self.procs and bool(CFG["engines"][eid]["managed"])
+                and backend_enabled(eid) and is_installed(eid) and not self.installing(eid))
+
+    async def ensure_started(self, eid: str) -> bool:
+        """止まっていれば（停止中・異常終了）起動を始める。起動中・準備完了・起動を始めたら True"""
+        if not self.startable(eid):
+            return False
+        if self.procs[eid].state in ("starting", "ready"):
+            return True
+        if self.procs[eid].state == "stopping":   # 利用者が止めている途中
+            return False
+        try:
+            await self.start(eid)
+        except RuntimeError:
+            return False
+        return self.procs[eid].state in ("starting", "ready")
+
+    async def autostart(self, eid: str):
+        """PrismUI の起動時・バックエンドを切り替えたとき。設定でオフなら何もしない"""
+        if CFG.get("engines_autostart", True):
+            await self.ensure_started(eid)
+
+    def state_of(self, eid: str) -> str:
+        return self.procs[eid].state if eid in self.procs else "ready"
 
     # ----- 起動 -----
     async def start(self, eid: str, *, first: bool = False) -> dict:
@@ -571,13 +621,18 @@ class EngineManager:
                     try:
                         r = await client.get(url)
                         if r.status_code == 200 and p.popen is popen and p.state == "starting":
-                            p.state = "ready"
-                            await self.notify()
+                            # ComfyUI は WebSocket をつなぎ直してから「準備完了」にする
+                            # （待っていた生成を先に流すと、進み具合や完了の知らせを取りこぼすため）
+                            # （つながらないまま長く待たせないよう、待つのは 10 秒まで。そのあとは 2 秒ごとのつなぎ直しに任せる）
                             if self.reconnect and eid == "comfy":
                                 try:
-                                    await self.reconnect(eid)
+                                    await self.reconnect(eid, wait=10)
                                 except Exception:
                                     pass
+                            if p.popen is not popen or p.state != "starting":
+                                return
+                            p.state = "ready"
+                            await self.notify()
                     except httpx.HTTPError:
                         pass
 

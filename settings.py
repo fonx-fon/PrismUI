@@ -180,6 +180,8 @@ def _normalize_engines(cfg: dict):
         if engines[eid]["managed"]:
             cfg[eid] = f"http://127.0.0.1:{engines[eid]['port']}"
     cfg["engines"] = engines
+    # PrismUI の起動時・バックエンドの切り替え時に、今のバックエンドのエンジンを起動する（docs/engine-install.md 14・15 章）
+    cfg["engines_autostart"] = bool(cfg.get("engines_autostart", True))
 
 
 def backend_enabled(bid: str) -> bool:

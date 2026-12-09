@@ -1,14 +1,14 @@
 """かんたん設定（ウィザード）と接続の確認"""
 import asyncio
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
 import setupwiz
 from modelscan import scan_items
 from routes.system import _ollama_status
-from services import gallery, http, hub, invalidate_ckpt_map
+from services import autostart_backend, gallery, http, hub, invalidate_ckpt_map
 from settings import (
     CFG,
     DEFAULT_WILDCARDS_DIR,
@@ -87,8 +87,9 @@ class ApplyReq(BaseModel):
 
 
 @router.post("/api/setup/apply")
-async def setup_apply(req: ApplyReq):
+async def setup_apply(req: ApplyReq, request: Request):
     """ウィザードで決めた項目だけを今の設定に上書きする（ほかの設定はそのまま）"""
+    prev_backend = CFG.get("backend")
     for pid, dirs in req.profiles.items():
         if pid not in PROFILE_DEFS or pid not in CFG["profiles"]:
             continue
@@ -128,6 +129,8 @@ async def setup_apply(req: ApplyReq):
     save_cfg()
     if comfy_changed:
         await hub.reconnect("comfy")
+    if CFG.get("backend") != prev_backend:
+        await autostart_backend(request)
     return {"ok": True}
 
 

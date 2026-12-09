@@ -756,6 +756,8 @@
       "inputImageNotFound": "入力画像が見つかりません: {input_id}"
     },
     "jobs": {
+      "engineNotStarted": "{label} を起動できませんでした。設定の「エンジンの管理」でログを確かめてください",
+      "engineStarting": "{label} を起動しています…（使えるようになったら生成します）",
       "freedSMemoryMakeRoom": "VRAM確保のため {label} のメモリを解放しました",
       "freeingMakeRoomVram": "VRAM確保のため {label} を解放中…",
       "pipelineError": "パイプラインエラー: {e}",
@@ -1575,6 +1577,7 @@
       "noLLMLoaded": "読み込まれているLLMはありません",
       "noMaskPaintedPaintArea": "マスクが描かれていません。修正したい箇所を塗るか「マスクを使う」を OFF にしてください",
       "notConnected": "未接続（{hint}）",
+      "engineStarting": "起動中…",
       "notConnected2": "未接続",
       "backendOffline": "{label}が起動していないようです。起動してから生成してください",
       "nothingLoaded": "読み込みなし",
@@ -2019,6 +2022,8 @@
     "tab": "エンジンの管理",
     "paneLead": "PrismUI で入れた ComfyUI / Forge Neo の起動・停止と、バックエンドを使うかどうかを設定します。エンジンは窓を出さずに動き、出力は logs フォルダに残ります。",
     "loading": "読み込んでいます…",
+    "autostart": "PrismUI と一緒に起動する",
+    "autostartNote": "PrismUI の起動時に、今選んでいるバックエンドのエンジンだけを起動します。バックエンドを切り替えたら、切り替えた先も起動します（前の方は止めません）。オフでも、止まっているエンジンで生成したときは起動してから生成します。",
     "unsupported": "この PC（Windows 以外）では、PrismUI からエンジンを入れられません。",
     "installingNow": "エンジンを入れています。進み具合は「かんたん設定」で見られます。",
     "partial": "導入が途中です",

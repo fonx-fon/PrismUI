@@ -8,11 +8,13 @@ from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisco
 from fastapi.responses import Response
 from pydantic import BaseModel
 
+import engines
 import tagdb
 import updatecheck
 import vram
 from services import (
     active_backend_id,
+    autostart_backend,
     comfy_backend,
     forge_backend,
     get_backend,
@@ -90,7 +92,7 @@ def _meta_payload():
 
 
 @router.get("/api/status")
-async def status():
+async def status(request: Request):
     has_local = any(vram.is_local_url(u) for u in (comfy_url(), forge_url(), ollama()))
     async def _gpu_mem():
         return await asyncio.to_thread(vram.gpu_memory) if has_local else None
@@ -108,7 +110,12 @@ async def status():
     )
     meta = _meta_payload()
     st_active = st_forge if meta["backend"] == "forge" else st_comfy
-    return {**meta, "gpu": gpu, "active": st_active, "comfy": st_comfy, "forge": st_forge, "ollama": st_ollama}
+    # PrismUI で管理しているエンジンの状態。startable: 止まっていても生成を押せば起動して待つ（この PC からのときだけ。14 章）
+    local = engines.local_problem(request) is None
+    eng = {eid: {"state": engines.manager.state_of(eid), "startable": local and engines.manager.startable(eid)}
+           for eid in engines.manager.procs}
+    return {**meta, "gpu": gpu, "active": st_active, "comfy": st_comfy, "forge": st_forge, "ollama": st_ollama,
+            "engines": eng}
 
 
 class BackendSwitchReq(BaseModel):
@@ -116,11 +123,14 @@ class BackendSwitchReq(BaseModel):
 
 
 @router.put("/api/backend")
-async def switch_backend(req: BackendSwitchReq):
+async def switch_backend(req: BackendSwitchReq, request: Request):
     if req.backend not in hub.backends or not backend_enabled(req.backend):
         raise HTTPException(400, tr("server.common.unknownBackend", name=req.backend))
+    changed = CFG.get("backend") != req.backend
     CFG["backend"] = req.backend
     save_cfg()
+    if changed:   # 切り替えた先が PrismUI で管理しているエンジンなら、その場で起動を始める（14 章）
+        await autostart_backend(request)
     return {"ok": True, **_meta_payload()}
 
 

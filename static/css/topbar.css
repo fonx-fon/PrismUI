@@ -195,6 +195,7 @@ body.mode-sozai .seg-group, body.mode-gallery .seg-group { display: none; }
 .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--line-strong); flex: none; }
 .dot.ok { background: var(--ok); box-shadow: 0 0 8px rgb(76 201 148 / .55); }
 .dot.ng { background: var(--err); box-shadow: 0 0 8px rgb(242 109 125 / .55); }
+.dot.wait { background: var(--warn); box-shadow: 0 0 8px rgb(240 179 90 / .55); }   /* PrismUI がエンジンを起動中 */
 
 .sys-wrap { position: relative; display: flex; align-items: center; }
 

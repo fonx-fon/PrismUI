@@ -10,6 +10,7 @@
     "comfy": { "managed": false, "port": 8188, "args": [] },
     "forge": { "managed": false, "port": 7860, "args": [] }
   },
+  "engines_autostart": true,
   "profile": "sdxl",
   "output_dir": "",
   "temp_dir": "",

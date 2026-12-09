@@ -756,6 +756,8 @@
       "inputImageNotFound": "Input image not found: {input_id}"
     },
     "jobs": {
+      "engineNotStarted": "Could not start {label}. Check its log in Settings → Engines",
+      "engineStarting": "Starting {label}… (generation will run once it is ready)",
       "freedSMemoryMakeRoom": "Freed {label}'s memory to make room in VRAM",
       "freeingMakeRoomVram": "Freeing {label} to make room in VRAM…",
       "pipelineError": "Pipeline error: {e}",
@@ -1575,6 +1577,7 @@
       "noLLMLoaded": "No LLM is loaded",
       "noMaskPaintedPaintArea": "No mask is painted. Paint the area to fix, or turn off \"Use mask\"",
       "notConnected": "Not connected ({hint})",
+      "engineStarting": "Starting…",
       "notConnected2": "Not connected",
       "backendOffline": "{label} doesn't seem to be running. Start it, then generate",
       "nothingLoaded": "Nothing loaded",
@@ -2019,6 +2022,8 @@
     "tab": "Engines",
     "paneLead": "Start and stop the ComfyUI / Forge Neo installed by PrismUI, and choose which backends to use. Engines run without a window; their output is kept in the logs folder.",
     "loading": "Loading…",
+    "autostart": "Start with PrismUI",
+    "autostartNote": "When PrismUI starts, only the engine for the selected backend is started. Switching backends starts the one you switch to (the previous one keeps running). Even when this is off, generating on a stopped engine starts it first.",
     "unsupported": "PrismUI can only install engines on Windows.",
     "installingNow": "Installing engines. You can watch the progress in Quick setup.",
     "partial": "Install not finished",

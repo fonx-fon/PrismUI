@@ -89,10 +89,23 @@ export function renderEnginesPane(box, {onInstall} = {}){
     if(!snap) { box.append(el('p', 'eng-note', t('engines.loading'))); return; }
     if(!snap.supported){ box.append(el('p', 'eng-note', t('engines.unsupported'))); }
     box.append(el('p', 'eng-note', t('engines.paneLead')));
+    if(IDS.some(eid => snap.engines[eid]?.installed)) box.append(autostartRow());
     for(const eid of IDS) box.append(engineCard(snap.engines[eid]));
     const inst = snap.install || {};
     if(inst.running) box.append(el('p', 'eng-msg warn', t('engines.installingNow')));
     for(const lb of Object.values(logs)) if(lb.isOpen) lb.restore();
+  };
+  // PrismUI と一緒に起動する（今のバックエンドだけ。切り替えたら切り替えた先も。docs/engine-install.md 14・15 章）
+  const autostartRow = () => {
+    const chk = el('input'); chk.type = 'checkbox'; chk.checked = snap.autostart !== false;
+    const lab = el('label', 'cfchk'); lab.append(chk, el('span', '', t('engines.autostart')));
+    chk.onchange = async () => {
+      try{ await call('/api/engines', {autostart: chk.checked}, 'PUT'); }
+      catch(err){ chk.checked = !chk.checked; toast(err.message, 5000); }
+    };
+    const wrap = el('div', 'cf eng-autostart');
+    wrap.append(lab, el('small', 'eng-sub', t('engines.autostartNote')));
+    return wrap;
   };
   const engineCard = e => {
     const c = el('div', 'cfg-card eng-card');
