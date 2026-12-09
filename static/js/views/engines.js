@@ -28,6 +28,9 @@ async function call(url, body, method = 'POST'){
   return j;
 }
 
+export const startEngine = eid => call(`/api/engines/${eid}/start`);
+export const stopEngine = eid => call(`/api/engines/${eid}/stop`);
+
 const label = eid => snap?.engines?.[eid]?.label || eid;
 const stateText = e => e.state === 'exited' ? t('engines.state.exited', {code: e.exit_code ?? '?'}) : t('engines.state.' + e.state);
 const stateCls = s => s === 'ready' ? 'ok' : s === 'exited' ? 'ng' : s === 'stopped' ? '' : 'busy';
@@ -67,136 +70,241 @@ function logBox(id){
   return wrap;
 }
 
-// ---------- 設定の「エンジン」欄 ----------
-export function renderEnginesPane(box, {onInstall} = {}){
+// ---------- 設定画面内のエンジン管理（ComfyUI / Forge Neo / VRAM・自動起動へ統合） ----------
+export function mountEngineSettings({cards, autostartBox, onInstall, onStateChange, onDirty} = {}){
   let timer = null;
   const logs = {};
+  const drafts = {};  // { [eid]: { port: string, args: string } }（フッター「保存」待ちの編集値）
   let pending = false;
-  // ポート・引数を打っている途中で状態が届いても、書き換えずに欄を離れてから描き直す。
-  // 欄から「保存」などのボタンへ移ったときは、押し終わる（click が届く）まで待つ（先に描き直すとボタンが消えて押せない）
-  const redraw = () => { if(pending && !typing()){ pending = false; draw(); } };
+
+  const isEditing = () => {
+    const a = document.activeElement;
+    if(!a || a.tagName !== 'INPUT' || a.type === 'checkbox') return false;
+    return Object.values(cards || {}).some(c => c.bodyBox?.contains(a));
+  };
+  const redraw = () => { if(pending && !isEditing()){ pending = false; draw(); } };
   const onFocusOut = e => {
     const to = e.relatedTarget;
-    if(to && box.contains(to) && to.tagName === 'BUTTON') window.addEventListener('pointerup', () => setTimeout(redraw, 0), {once: true});
+    const insideBtn = to && to.tagName === 'BUTTON' && Object.values(cards || {}).some(c => c.card?.contains(to));
+    if(insideBtn) window.addEventListener('pointerup', () => setTimeout(redraw, 0), {once: true});
     else setTimeout(redraw, 0);
   };
-  box.addEventListener('focusout', onFocusOut);
-  const typing = () => box.contains(document.activeElement) && document.activeElement.tagName === 'INPUT' && document.activeElement.type !== 'checkbox';
-  const draw = () => {
-    if(!box.isConnected){ stop(); return; }
-    if(typing()){ pending = true; return; }
-    box.replaceChildren();
-    if(!snap) { box.append(el('p', 'eng-note', t('engines.loading'))); return; }
-    if(!snap.supported){ box.append(el('p', 'eng-note', t('engines.unsupported'))); }
-    box.append(el('p', 'eng-note', t('engines.paneLead')));
-    if(IDS.some(eid => snap.engines[eid]?.installed)) box.append(autostartRow());
-    for(const eid of IDS) box.append(engineCard(snap.engines[eid]));
-    const inst = snap.install || {};
-    if(inst.running) box.append(el('p', 'eng-msg warn', t('engines.installingNow')));
-    for(const lb of Object.values(logs)) if(lb.isOpen) lb.restore();
-  };
-  // PrismUI と一緒に起動する（今のバックエンドだけ。切り替えたら切り替えた先も。docs/engine-install.md 14・15 章）
-  const autostartRow = () => {
-    const chk = el('input'); chk.type = 'checkbox'; chk.checked = snap.autostart !== false;
-    const lab = el('label', 'cfchk'); lab.append(chk, el('span', '', t('engines.autostart')));
+  for(const c of Object.values(cards || {})) c.bodyBox?.addEventListener('focusout', onFocusOut);
+
+  const autostartControl = (compact = false) => {
+    const chk = el('input', 'eng-live-ctl'); chk.type = 'checkbox'; chk.checked = snap.autostart !== false;
+    const lab = el('label', 'cfchk');
+    lab.append(chk, el('span', '', t(compact ? 'engines.autostartShared' : 'engines.autostart')));
     chk.onchange = async () => {
       try{ await call('/api/engines', {autostart: chk.checked}, 'PUT'); }
       catch(err){ chk.checked = !chk.checked; toast(err.message, 5000); }
     };
     const wrap = el('div', 'cf eng-autostart');
-    wrap.append(lab, el('small', 'eng-sub', t('engines.autostartNote')));
+    wrap.append(lab, el('small', '', t(compact ? 'engines.autostartShortNote' : 'engines.autostartNote')));
     return wrap;
   };
-  const engineCard = e => {
-    const c = el('div', 'cfg-card eng-card');
-    const h = el('div', 'cfg-card-h');
-    const st = el('span', 'eng-state ' + (e.installed ? stateCls(e.state) : ''), e.installed ? stateText(e) : (e.partial ? t('engines.partial') : t('engines.notInstalled')));
-    h.append(el('b', '', e.label), st);
-    const right = el('span', 'right');
-    h.append(right);
-    c.append(h);
-    const busy = snap.install?.running && (snap.install.engines || []).includes(e.id);
 
-    if(e.installed){
+  const drawAutostart = () => {
+    if(!autostartBox) return;
+    autostartBox.replaceChildren();
+    if(!snap){ autostartBox.append(el('p', 'eng-note', t('engines.loading'))); return; }
+    const anyManaged = IDS.some(eid => snap.engines[eid]?.managed && snap.engines[eid]?.installed);
+    if(anyManaged){
+      autostartBox.append(autostartControl(false));
+    }else{
+      autostartBox.append(el('p', 'eng-note', t('engines.autostartUnused')));
+    }
+  };
+
+  const drawOne = (eid, slot) => {
+    const {headBox, urlWrap, bodyBox} = slot;
+    if(!headBox || !bodyBox) return;
+    if(!snap){
+      headBox.replaceChildren();
+      bodyBox.replaceChildren(el('p', 'eng-note', t('engines.loading')));
+      return;
+    }
+    const e = snap.engines[eid];
+    if(!e) return;
+    const managed = !!(e.managed && e.installed);
+    const busy = snap.install?.running && (snap.install.engines || []).includes(eid);
+
+    // --- ヘッダー（方式・状態・起動/停止 or 導入・使う/使わない） ---
+    headBox.replaceChildren();
+    const h = el('div', 'cfg-card-h');
+    h.append(el('b', '', e.label));
+    h.append(el('span', 'eng-mode ' + (managed ? 'managed' : 'external'), t(managed ? 'engines.modeManaged' : 'engines.modeExternal')));
+    if(managed){
+      h.append(el('span', 'eng-state ' + stateCls(e.state), stateText(e)));
+    }else if(e.partial){
+      h.append(el('span', 'eng-state busy', t('engines.partial')));
+    }else if(!e.enabled){
+      h.append(el('span', 'eng-state', t('engines.stateDisabled')));
+    }
+    const right = el('span', 'right');
+    if(managed){
       const running = e.state === 'starting' || e.state === 'ready';
-      const sb = el('button', running ? 'ghost' : 'go', running ? t('engines.stop') : t('engines.start')); sb.type = 'button';
+      const sb = el('button', running ? 'ghost' : 'go', running ? t('engines.stop') : t('engines.start'));
+      sb.type = 'button';
       sb.disabled = busy || e.state === 'stopping';
       sb.onclick = async () => {
         sb.disabled = true;
-        try{ await call(`/api/engines/${e.id}/${running ? 'stop' : 'start'}`); }
+        try{ await (running ? stopEngine(eid) : startEngine(eid)); }
         catch(err){ toast(err.message, 6000); sb.disabled = false; }
       };
       right.append(sb);
-      if(e.ref) c.append(el('div', 'eng-sub', t('engines.version', {ref: e.ref.length > 12 ? e.ref.slice(0, 7) : e.ref})));
     }else{
-      const ib = el('button', 'go', e.partial ? t('engines.reinstall') : t('engines.install')); ib.type = 'button';
+      const ib = el('button', e.partial ? 'go' : 'ghost', e.partial ? t('engines.reinstall') : t('engines.install'));
+      ib.type = 'button';
       ib.disabled = busy || !snap.supported;
-      ib.onclick = () => onInstall?.(e.id);
+      ib.onclick = () => onInstall?.(eid);
       right.append(ib);
-      if(e.partial) c.append(el('p', 'eng-note', t('engines.partialNote')));
     }
+    h.append(right);
+    headBox.append(h);
 
-    // 使う／使わない（URL で外のものにつないでいる場合も同じ）
-    const chk = el('input'); chk.type = 'checkbox'; chk.checked = e.enabled;
+    // 使う／使わない（即時反映）
+    const chk = el('input', 'eng-live-ctl'); chk.type = 'checkbox'; chk.checked = e.enabled;
     const lab = el('label', 'cfchk'); lab.append(chk, el('span', '', t('engines.useBackend', {label: e.label})));
     chk.onchange = async () => {
       try{
-        const j = await call(`/api/engines/${e.id}`, {enabled: chk.checked}, 'PUT');
+        const j = await call(`/api/engines/${eid}`, {enabled: chk.checked}, 'PUT');
         window.dispatchEvent(new CustomEvent('hub:backends-changed', {detail: {backend: j.backend}}));
       }
       catch(err){ toast(err.message, 5000); chk.checked = !chk.checked; }
     };
     const f0 = el('div', 'cf'); f0.append(lab);
-    c.append(f0);
+    headBox.append(f0);
 
-    if(e.managed && e.installed){
+    // --- URL 欄（外部連携のときだけ表示。管理中はポートから自動決定） ---
+    if(urlWrap){
+      urlWrap.hidden = managed;
+      urlWrap.classList.toggle('off', !e.enabled);
+    }
+
+    // --- ボディ（管理設定 / 導入案内 / ログ / アンインストール） ---
+    bodyBox.replaceChildren();
+    if(snap.install?.running){
+      bodyBox.append(el('p', 'eng-msg warn', t('engines.installingNow')));
+    }
+    if(e.partial){
+      bodyBox.append(el('p', 'eng-note', t('engines.partialNote')));
+    }
+
+    if(managed){
+      const cfgWrap = el('div', e.enabled ? '' : 'cf off');
+      const meta = el('div', 'eng-meta-row');
+      const urlSpan = el('span', '');
+      urlSpan.append(t('engines.managedUrl') + ' ', el('code', '', `http://127.0.0.1:${e.port}`));
+      meta.append(urlSpan);
+      if(e.ref) meta.append(el('span', '', t('engines.version', {ref: e.ref.length > 12 ? e.ref.slice(0, 7) : e.ref})));
+      cfgWrap.append(meta);
+
+      const d = drafts[eid];
+      const curPort = d?.port ?? String(e.port);
+      const curArgs = d?.args ?? (e.args || []).join(' ');
+
       const row = el('div', 'eng-cfg');
-      const pf = el('div', 'cf eng-port'); const port = el('input'); port.type = 'number'; port.min = 1024; port.max = 65535; port.value = e.port;
+      const pf = el('div', 'cf eng-port');
+      const port = el('input'); port.type = 'number'; port.min = 1024; port.max = 65535; port.value = curPort;
       pf.append(el('label', '', t('engines.port')), port);
-      const af = el('div', 'cf eng-args'); const args = el('input'); args.spellcheck = false; args.value = (e.args || []).join(' ');
-      args.placeholder = e.id === 'comfy' ? '--fast' : '--sage';
+      const af = el('div', 'cf eng-args');
+      const args = el('input'); args.spellcheck = false; args.value = curArgs;
+      args.placeholder = eid === 'comfy' ? '--fast' : '--sage';
       af.append(el('label', '', t('engines.extraArgs')), args);
-      const save = el('button', 'ghost', t('common.save')); save.type = 'button';
-      save.onclick = async () => {
-        try{
-          await call(`/api/engines/${e.id}`, {port: +port.value, args: args.value.split(/\s+/).filter(Boolean)}, 'PUT');
-          toast(t(e.state === 'stopped' || e.state === 'exited' ? 'engines.saved' : 'engines.savedRestart'), 4000);
-        }catch(err){ toast(err.message, 5000); }
+      const syncDraft = () => {
+        const srvArgs = (e.args || []).join(' ');
+        if(port.value === String(e.port) && args.value.trim() === srvArgs.trim()) delete drafts[eid];
+        else drafts[eid] = {port: port.value, args: args.value};
+        onDirty?.();
       };
-      row.append(pf, af, save);
-      c.append(row, el('small', 'eng-sub', t('engines.argsNote')));
+      port.addEventListener('input', syncDraft);
+      args.addEventListener('input', syncDraft);
+      row.append(pf, af);
+      cfgWrap.append(row, el('small', 'eng-sub', t('engines.argsNoteSave')));
+      bodyBox.append(cfgWrap);
+
+      const autoWrap = el('div', 'eng-auto-inline');
+      autoWrap.append(autostartControl(true));
+      bodyBox.append(autoWrap);
+    }else if(!e.partial){
+      const hint = el('div', 'eng-install-hint');
+      hint.append(el('p', '', t(snap.supported ? 'engines.externalInstallHint' : 'engines.unsupported')));
+      bodyBox.append(hint);
     }
 
     if(e.installed || e.partial){
-      const lb = logs[e.id] ||= logBox(e.id);
+      const lb = logs[eid] ||= logBox(eid);
       const det = el('details', 'eng-det');
       det.open = !!lb.isOpen;
       det.ontoggle = () => { lb.isOpen = det.open; if(det.open) lb.load(); };
       det.append(el('summary', '', t('engines.log')), lb);
-      c.append(det);
+      bodyBox.append(det);
       if(det.open) lb.load();
       if(!busy){
+        const dangerRow = el('div', 'eng-danger-row');
         const ub = el('button', 'ghost danger eng-uninst', t('engines.uninstall')); ub.type = 'button';
         ub.onclick = async () => {
           const ok = await askConfirm({title: t('engines.uninstallTitle', {label: e.label}), message: t('engines.uninstallMsg', {label: e.label}), okLabel: t('engines.uninstall')});
           if(!ok) return;
           ub.disabled = true;
-          try{ await call(`/api/engines/${e.id}/uninstall`); toast(t('engines.uninstalled', {label: e.label}), 4000); }
+          try{ delete drafts[eid]; await call(`/api/engines/${eid}/uninstall`); toast(t('engines.uninstalled', {label: e.label}), 4000); }
           catch(err){ toast(err.message, 6000); ub.disabled = false; }
         };
-        c.append(ub);
+        dangerRow.append(ub);
+        bodyBox.append(dangerRow);
       }
     }
-    return c;
   };
-  // 動いている間はログを読み直す
-  const tick = () => { for(const [id, lb] of Object.entries(logs)) if(lb.isOpen && ['starting', 'ready'].includes(snap?.engines?.[id]?.state)) lb.load(); };
+
+  const draw = () => {
+    if(isEditing()){ pending = true; return; }
+    for(const [eid, slot] of Object.entries(cards || {})) drawOne(eid, slot);
+    drawAutostart();
+    for(const lb of Object.values(logs)) if(lb.isOpen) lb.restore();
+    if(snap) onStateChange?.(snap);
+  };
+
+  // フッターの「保存」から、変更がある管理エンジンのポート・引数をまとめて保存する
+  const saveEdits = async () => {
+    let needsRestart = false;
+    for(const eid of IDS){
+      const d = drafts[eid];
+      const e = snap?.engines?.[eid];
+      if(!d || !e?.managed || !e.installed) continue;
+      const portNum = Number.isInteger(parseInt(d.port, 10)) ? parseInt(d.port, 10) : 0;
+      const argsList = d.args.split(/\s+/).filter(Boolean);
+      const srvArgs = (e.args || []).join(' ');
+      if(portNum === e.port && argsList.join(' ') === srvArgs){ delete drafts[eid]; continue; }
+      try{
+        await call(`/api/engines/${eid}`, {port: portNum, args: argsList}, 'PUT');
+        delete drafts[eid];
+        if(e.state !== 'stopped' && e.state !== 'exited') needsRestart = true;
+      }catch(err){
+        const ex = new Error(err.message);
+        ex.engineId = eid;
+        throw ex;
+      }
+    }
+    return {needsRestart};
+  };
+
+  const tick = () => {
+    for(const [id, lb] of Object.entries(logs)){
+      if(lb.isOpen && ['starting', 'ready'].includes(snap?.engines?.[id]?.state)) lb.load();
+    }
+  };
   const off = onEngines(draw);
-  const stop = () => { off(); clearInterval(timer); box.removeEventListener('focusout', onFocusOut); };
-  timer = setInterval(() => { if(!box.isConnected) stop(); else tick(); }, 4000);
+  const stop = () => {
+    off();
+    clearInterval(timer);
+    for(const c of Object.values(cards || {})) c.bodyBox?.removeEventListener('focusout', onFocusOut);
+    for(const k of Object.keys(drafts)) delete drafts[k];
+  };
+  timer = setInterval(tick, 4000);
   draw();
   loadEngines();
-  return stop;
+  return {stop, saveEdits, hasDrafts: () => Object.keys(drafts).length > 0};
 }
 
 // ---------- 導入（かんたん設定の「PrismUI で入れる」） ----------

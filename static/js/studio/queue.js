@@ -8,6 +8,7 @@ import { bGridOn, fmtSec, renderHistory, renderInfo, setProgress, showBatchGrid,
 import { isXyActive, onXyCell, onXyGrid, onXyStart, syncXyBackends, xyTotalCount } from './xyplot.js';
 import { setSpectrumProgress } from './spectrum.js';
 import { dl, dlRender, dlUpdate } from '../views/downloads.js';
+import { startEngine, stopEngine } from '../views/engines.js';
 import { HIST_MAX, glSoon } from '../views/gallery.js';
 
 let jobs = [], runningId = null, runningHasSpectrum = false, previewUrl = null;
@@ -418,16 +419,41 @@ function noteEngineStates(snap){
     const prev = engStates[eid];
     engStates[eid] = e.state;
     if(engInfo[eid]) engInfo[eid].state = e.state;  // 次の状態確認を待たずに engWillStart へ反映する
+    if(e.state === 'stopped' || e.state === 'exited' || e.state === 'stopping') svcOk[eid] = false;
     if(prev && prev !== 'ready' && e.state === 'ready') window.dispatchEvent(new CustomEvent('hub:engine-ready', {detail: {backend: eid}}));
   }
+  syncSysEngineBtns();
 }
 // 止まっていても、生成を押せば起動して待つエンジンか（/api/status の engines。この PC からのときだけ）
 let engInfo = {};
 const engWillStart = bid => !!engInfo[bid]?.startable && engInfo[bid].state !== 'stopping';
 
+// ステータスバーのシステムポップアップ：管理エンジンの「起動／停止」ボタンと「モデルを解放」の表示を合わせる
+function syncSysEngineBtns(){
+  for(const [eid, btnId, freeId] of [['comfy', 'engToggleC', 'freeC'], ['forge', 'engToggleF', 'freeF']]){
+    const btn = $(btnId), freeBtn = $(freeId);
+    if(!btn || !freeBtn) continue;
+    const eng = engInfo[eid];
+    if(!eng?.startable){
+      btn.hidden = true;
+      freeBtn.hidden = false;
+      continue;
+    }
+    const st = eng.state;
+    const running = st === 'starting' || st === 'ready';
+    const stopping = st === 'stopping';
+    btn.hidden = false;
+    btn.disabled = stopping;
+    btn.className = 'sys-eng-btn ' + (running ? 'stop' : 'start');
+    btn.textContent = stopping ? t('engines.state.stopping') : running ? t('engines.stop') : t('engines.start');
+    freeBtn.hidden = !svcOk[eid];
+  }
+}
+
 function applySvcInfo(st, dot1, dot2, infoEl, eng){
   const starting = !st?.ok && eng?.state === 'starting';
-  const cls = 'dot ' + (st?.ok ? 'ok' : starting ? 'wait' : 'ng');
+  const stopping = !st?.ok && eng?.state === 'stopping';
+  const cls = 'dot ' + (st?.ok ? 'ok' : (starting || stopping) ? 'wait' : 'ng');
   dot1.className = dot2.className = cls;
   infoEl.title = st?.ok ? '' : (st?.error || '');
   // ステータスバー側（常に見えている所）にも原因の手がかりを出す
@@ -446,7 +472,17 @@ function applySvcInfo(st, dot1, dot2, infoEl, eng){
     if(sb && label) label.textContent = t('studio.queue.text', {label: sb.dataset.label, hint: t('studio.queue.engineStarting')});
     return;
   }
+  if(stopping){
+    infoEl.title = '';
+    if(sb) sb.title = sb.dataset.name;
+    infoEl.textContent = t('engines.state.stopping');
+    return;
+  }
   if(!st?.ok){
+    if(eng?.startable){
+      infoEl.textContent = eng.state === 'exited' ? t('studio.queue.engineExited') : t('studio.queue.engineStopped');
+      return;
+    }
     infoEl.textContent = st?.hint ? t('studio.queue.notConnected', {hint: st.hint}) : t('studio.queue.notConnected2');
     return;
   }
@@ -562,12 +598,14 @@ export async function poll(){
       const el2 = $(id);
       if(el2){ el2.textContent = on ? 'ON' : 'OFF'; el2.classList.toggle('on', on); }
     }
+    window.dispatchEvent(new CustomEvent('hub:status-updated'));
   }catch{
     for(const id of ['cDot', 'fDot', 'oDot', 'cDot2', 'fDot2', 'oDot2']) $(id).className = 'dot ng';
     $('vramTotalTxt').textContent = t('studio.queue.offline');
     $('vramFreeTxt').textContent = '';
     $('vramSumTxt').textContent = t('studio.queue.serverNotConnected');
     $('cInfo2').textContent = $('fInfo2').textContent = $('oInfo2').textContent = t('studio.queue.serverNotConnected');
+    engInfo = {}; syncSysEngineBtns();
   }finally{
     pollBusy = false;
     schedulePoll();
@@ -603,6 +641,21 @@ export function initQueue() {
   });
   $('freeC').onclick = async () => { await fetch('/api/free/comfy', {method:'POST'}).catch(()=>{}); toast(t('studio.queue.unloadedComfyUIModels')); pollSoon(800); };
   $('freeF').onclick = async () => { await fetch('/api/free/forge', {method:'POST'}).catch(()=>{}); toast(t('studio.queue.unloadedForgeNeoModels')); pollSoon(800); };
+  for(const [eid, btnId] of [['comfy', 'engToggleC'], ['forge', 'engToggleF']]){
+    const btn = $(btnId);
+    if(!btn) continue;
+    btn.onclick = async () => {
+      const running = ['starting', 'ready'].includes(engInfo[eid]?.state);
+      btn.disabled = true;
+      try{
+        await (running ? stopEngine(eid) : startEngine(eid));
+        pollSoon(500);
+      }catch(err){
+        toast(err.message, 6000);
+        syncSysEngineBtns();
+      }
+    };
+  }
   $('freeO').onclick = async () => {
     try{ const j = await (await fetch('/api/free/ollama', {method:'POST'})).json(); toast(j.remaining?.length ? t('studio.queue.stillUnloading', {models: j.remaining.join(', ')}) : j.unloaded?.length ? t('studio.queue.unloaded')+j.unloaded.join(', ') : t('studio.queue.noLLMLoaded'), j.remaining?.length ? 6000 : undefined); }catch{ toast(t('studio.queue.canTConnectOllama')); }
     pollSoon(800);
