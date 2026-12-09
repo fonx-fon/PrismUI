@@ -4,7 +4,7 @@
 
 ## Antigravity CLI（画面なしのレビュー）
 
-`docs/review-protocol.md` の 6 章で、Claude Code は Antigravity CLI（`agy`）を画面なしで起動してレビューを頼む。画面なしの `agy` は許可を聞けないので、許可していない操作は自動で断られる。1 回でも断られると、ほかの読み方に切り替えずにその場で終わる（レビューは書かれない）。PC ごとに一度、次の許可を入れておく。
+`docs/review-protocol.md` の 6 章で、Claude Code が実装したときは Antigravity CLI（`agy`）を画面なしで起動してレビューを頼む。画面なしの `agy` は許可を聞けないので、許可していない操作は自動で断られる。1 回でも断られると、ほかの読み方に切り替えずにその場で終わる（レビューは書かれない）。PC ごとに一度、次の許可を入れておく。
 
 ### 許可の設定
 
@@ -39,3 +39,27 @@
 ```powershell
 agy -p "git log -1 --oneline を実行し、その出力をファイル編集の機能で <ワークスペースの絶対パス>\.review\_check.txt に書いてください。" --mode accept-edits --output-format json
 ```
+
+## Claude Code CLI（画面なしのレビュー）
+
+`docs/review-protocol.md` の 6 章で、Antigravity が実装したときは Claude Code CLI（`claude`）を画面なしで起動してレビューを頼む。
+
+### ログイン
+
+- PowerShell から起動する `claude` は、デスクトップアプリとは別にログインを持つ。切れていると `Failed to authenticate`（401）で何もせずに終わるので、`claude` を起動して `/login` でログインし直す。
+- Claude のプラン（Pro・Max）でログインすれば、使った分はプランの利用枠から引かれ、別料金にはならない（結果の JSON の `total_cost_usd` は定価で計算した目安）。ログイン方法は `claude` の `/status` で分かる。
+
+### 許可
+
+許可は設定ファイルに書かず、起動のたびにコマンドで渡す（`docs/review-protocol.md` 6 章のコマンド）。ふだんの設定（`~/.claude/settings.json`）はデスクトップアプリの Claude も読むので、レビューのときだけの制限を入れると、ふだんの作業まで止まる。
+
+- `.review` への書き込みは `Edit(<.review のパス>/**)` と `Write(<.review のパス>/**)` で許す。Windows のパスは `/` 区切りでドライブ名を小文字にした形に直して照らし合わされるので、`//d/hobby/PrismUI/.review/**` のように書く（先頭の `//` は絶対パスの印）。`../.review/**` の形は効かない（試して確かめた）。
+- `app/` の中には書く許可を出さないので、`app/` は書き換えられない。`--permission-mode acceptEdits` と `--disallowedTools "Edit(./**)"` で `app/` を禁じる形は、`.review` への書き込みまで断られた（試して確かめた）。
+- `--disallowedTools "PowerShell"` は、Bash で断られた git を PowerShell の機能で実行し直すのを止めるため。
+- `git status` や `echo` のように読むだけのコマンドは、許可しなくても通る。
+- `--strict-mcp-config` は、ふだんの MCP サーバーを読み込まずに起動するため。
+- 断られても、`agy` と違ってその場では終わらない。
+
+### Claude Code の中からは起動できない
+
+Claude Code の中（デスクトップアプリの端末や、Claude が実行するコマンド）から `claude` を起動すると、「Claude Code cannot be launched inside another Claude Code session」と出て断られる。入れ子で起動すると、動いている会話がまとめて落ちるおそれがあるため。試すときは、Claude Code の外の PowerShell から起動する。

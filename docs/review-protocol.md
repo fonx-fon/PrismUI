@@ -39,7 +39,7 @@ Claude Code と Antigravity（Gemini）は、片方が実装し、もう片方�
 ## 2. 流れ
 
 1. **依頼（実装側）**: コミットしてから（作りかけの WIP でもよい。未コミットのままレビューに出さない）`00-request.md` を書き、`LOG.md` に 1 行足す。
-2. **合図**: Claude Code が実装したときは、実装側が Antigravity を画面なしで起動してレビューを頼む（6 章）。Antigravity が実装したとき、また画面なしの起動がうまくいかなかったときは、人がもう片方の AI に一言で合図する（例:「レビューして」）。
+2. **合図**: 実装側が、もう片方の AI を画面なしで起動してレビューを頼む（6 章）。画面なしの起動がうまくいかなかったときは、人がもう片方の AI に一言で合図する（例:「レビューして」）。
 3. **レビュー（レビュー側）**: `NN-review.md` を書き、`LOG.md` に 1 行足す。
    - コードは `git -C app diff <base>..<head>` と `git -C app show` で読む。ブランチは切り替えない。
    - 画面なしで起動されたとき（6 章）は作業フォルダが `app/` なので、`-C app` を付けずに `git diff` / `git show` を使う。
@@ -107,35 +107,43 @@ Claude Code と Antigravity（Gemini）は、片方が実装し、もう片方�
 - チャットでは 1 手ごとに短く: やったこと、指摘の 1 行リスト、判断してほしい点。技術的な詳細はファイルに書く。
 - 流れは `LOG.md`、最終的なまとめは `SUMMARY.md` で見られるようにする。
 
-## 6. 画面なしでレビューを頼む（Claude Code が実装したとき）
+## 6. 画面なしでレビューを頼む
 
-実装側の Claude Code は、人の合図を待たずに Antigravity CLI（`agy`）を画面なしで起動してレビューを頼む。レビュー側は毎回新しい会話で動き、前のやり取りは `.review/<件>/` のファイルから読む。コマンドが終わったことが、レビューが終わった合図になる。
+実装側は、人の合図を待たずに、もう片方の AI の CLI を画面なしで起動してレビューを頼む。Claude Code が実装したときは Antigravity CLI（`agy`）を、Antigravity が実装したときは Claude Code CLI（`claude`）を起動する。レビュー側は毎回新しい会話で動き、前のやり取りは `.review/<件>/` のファイルから読む。コマンドが終わったことが、レビューが終わった合図になる。
 
 起動するのは、`00-request.md` を書いたときと、`CHANGES REQUESTED` への `NN-reply.md` を書いたとき。APPROVED のあとの Minor・Nit への `NN-reply.md` は再レビューに出さないので起動しない（2 章の 5）。
 
-逆向き（Antigravity が実装し、Claude Code を画面なしで起動する）はまだ試していない。それまでは人が合図する。
-
-前もって `agy` の許可を設定しておく（`docs/dev-environment.md`）。
+前もって、それぞれの CLI の準備をしておく（`docs/dev-environment.md`）。
 
 ### 起動
 
-`app/` を作業フォルダにして、バックグラウンドで実行する（レビューは数分から 10 分ほどかかる）。ワークスペース直下では起動せず、`--add-dir` も付けない（理由は `docs/dev-environment.md`）。
+どちらも `app/` を作業フォルダにして、バックグラウンドで実行する（レビューは数分から 10 分ほどかかる）。
+
+**Claude Code が実装したとき（`agy` を起動する）**: ワークスペース直下では起動せず、`--add-dir` も付けない（理由は `docs/dev-environment.md`）。
 
 ```powershell
 agy -p "<依頼文>" --mode accept-edits --print-timeout 30m --output-format json
 ```
 
+**Antigravity が実装したとき（`claude` を起動する）**: 許可は起動のたびにコマンドで渡す。`<.review のパス>` の書き方は `docs/dev-environment.md`。
+
+```powershell
+claude -p "<依頼文>" --add-dir <ワークスペースの絶対パス>\.review --allowedTools "Bash(git diff:*)" "Bash(git show:*)" "Bash(git log:*)" "Edit(<.review のパス>/**)" "Write(<.review のパス>/**)" --disallowedTools "PowerShell" --strict-mcp-config --output-format json
+```
+
+Antigravity から起動して、終わるまで待てるかはまだ試していない（人が別の PowerShell から起動したときは通った）。うまくいかなければ人の合図に戻す。
+
 ### 依頼文
 
-`<ワークスペースの絶対パス>` と `<件>` を差し替えて使う。決まりはここに書き写さず、レビュー側に `review-protocol.md` を読ませる。
+`<レビュー側>`（`agy` なら Gemini、`claude` なら Claude）、`<ワークスペースの絶対パス>`、`<件>` を差し替えて使う。決まりはここに書き写さず、レビュー側に `review-protocol.md` を読ませる。
 
 ```text
-あなたは Gemini（レビュー側）です。PrismUI の相互レビューで、次の件のレビューを書いてください。
+あなたは <レビュー側>（レビュー側）です。PrismUI の相互レビューで、次の件のレビューを書いてください。
 件のフォルダ: <ワークスペースの絶対パス>\.review\<件>\
 - 最初に docs/review-protocol.md を読み、その決まりに従う（今の作業フォルダは app/）。
 - 件のフォルダの LOG.md と、これまでのファイル全部（00-request.md、過去の NN-review.md と NN-reply.md）を読み、何周目のレビューか、前回の head、これまでの指摘と [ユーザー判断] をつかむ。
 - 使ってよいコマンドは git diff / git show / git log だけ。git のすぐ後ろにはオプションを付けない（-C app、--no-pager、-c など）。
-- コマンドには、引数の中も含めて、パイプ・つなぎ・リダイレクト・括弧・シェルの展開に使う記号（縦棒、セミコロン、アンド、大なり、小なり、丸括弧、ドル記号、バッククォート）を入れない。git log の --format や検索の文字列の中も同じ。長い出力は自動でファイルに保存されるので、必要な行はそのファイルから読む。
+- コマンドには、引数の中も含めて、パイプ・つなぎ・リダイレクト・括弧・シェルの展開に使う記号（縦棒、セミコロン、アンド、大なり、小なり、丸括弧、ドル記号、バッククォート）を入れない。git log の --format や検索の文字列の中も同じ。長い出力が自動でファイルに保存されたときは、必要な行はそのファイルから読む。
 - 差分以外のファイルも、影響範囲を見るのに必要なだけ git show <head>:<パス> で読んでよい。
 - 書いてよいのは、件のフォルダの NN-review.md と、LOG.md の末尾への 1 行だけ。app/ の中を含め、ほかのファイルは作らず、書き換えない。
 - 書き終えたら、判定と指摘の件数だけを短く答える。
@@ -143,7 +151,7 @@ agy -p "<依頼文>" --mode accept-edits --print-timeout 30m --output-format jso
 
 ### 終わったら（実装側）
 
-- 結果の JSON で `denied_actions` がないこと、件のフォルダに新しい `NN-review.md` と `LOG.md` の行が増えていることを確かめる。
-- `git -C app status --short` で、作業ツリーが変わっていないことを確かめる。許可の設定が止めるのは git の操作だけで、`app/` の中のファイルの書き換えは止めない（止めているのは依頼文の指示）。
+- 結果の JSON で断られた操作がないこと（`agy` は `denied_actions`、`claude` は `permission_denials` と `is_error`）、件のフォルダに新しい `NN-review.md` と `LOG.md` の行が増えていることを確かめる。
+- `git -C app status --short` で、作業ツリーが変わっていないことを確かめる。`agy` の許可は git の操作しか止めず、`app/` の中のファイルの書き換えは依頼文の指示で止めている。
 - 断られた操作があったとき、書かれていないとき、作業ツリーが変わっていたときは、起動し直さずに人に伝え、人の合図（2 章の 2）に戻す。
 - 確かめたら、判定に応じて 2 章の 4（返答）か 2 章の 5（完了）に進む。4 章に当たるときは先に人に聞く。
