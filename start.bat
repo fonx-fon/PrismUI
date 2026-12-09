@@ -2,36 +2,41 @@
 setlocal
 cd /d "%~dp0"
 
-rem Order to find uv:
-rem   1. uv installed inside the PrismUI folder (.tools\uv)
-rem   2. uv already on this PC (PATH, or the official installer's default place)
-rem   3. none: scripts\install-uv.ps1 asks first, then installs it into .tools\uv
-rem When the folder-local uv is used, Python and caches also stay in .tools (no system-wide changes).
+rem PrismUI always uses the uv inside its own folder (.tools\uv), never a uv installed on this PC.
+rem Python, caches and tools also stay in .tools, so deleting the PrismUI folder leaves nothing behind.
+rem If .tools\uv is missing, scripts\install-uv.ps1 asks first, then installs the version pinned in engines.json.
 rem Keep this file ASCII only: cmd misreads UTF-8 batch files. Messages for people live in the .ps1.
 
 set "TOOLS=%~dp0.tools"
-set "UV="
+set "UV=%TOOLS%\uv\uv.exe"
 
-if exist "%TOOLS%\uv\uv.exe" goto use_local
+if exist "%UV%" goto run
 
-for /f "delims=" %%i in ('where uv 2^>nul') do if not defined UV set "UV=%%i"
-if not defined UV if exist "%USERPROFILE%\.local\bin\uv.exe" set "UV=%USERPROFILE%\.local\bin\uv.exe"
-if defined UV goto run
-
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\install-uv.ps1" -Dest "%TOOLS%\uv"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\install-uv.ps1" -Dest "%TOOLS%\uv" -Manifest "%~dp0engines.json"
 if errorlevel 1 (
   pause
   exit /b 1
 )
 
-:use_local
-set "UV=%TOOLS%\uv\uv.exe"
+:run
+rem Drop uv settings that come from this PC's environment (UV_NO_CONFIG, UV_PROJECT_ENVIRONMENT,
+rem UV_PYTHON, UV_INDEX_URL, UV_OFFLINE ...): they would break the isolation or the first setup.
+rem Only network settings people may need behind a proxy are kept.
+rem The 2>nul goes first: "set UV_ 2>nul" would look for names starting with "UV_ " (with the space).
+for /f "delims==" %%i in ('2^>nul set UV_^| findstr /b /i /v "UV_NATIVE_TLS= UV_HTTP_TIMEOUT= UV_HTTP_RETRIES= UV_REQUEST_TIMEOUT= UV_CONCURRENT_DOWNLOADS= UV_CONCURRENT_BUILDS= UV_CONCURRENT_INSTALLS="') do set "%%i="
+set "VIRTUAL_ENV="
+set "PYTHONHOME="
+set "PYTHONPATH="
 set "UV_CACHE_DIR=%TOOLS%\cache"
 set "UV_PYTHON_INSTALL_DIR=%TOOLS%\python"
 set "UV_PYTHON_BIN_DIR=%TOOLS%\python\bin"
 set "UV_TOOL_DIR=%TOOLS%\tool"
 set "UV_TOOL_BIN_DIR=%TOOLS%\tool\bin"
+rem Use only Pythons that uv installed into .tools (not a Python installed on this PC)
+set "UV_PYTHON_PREFERENCE=only-managed"
+rem An empty config file: the PC's uv settings (%APPDATA%\uv\uv.toml etc.) are not read.
+rem UV_NO_CONFIG is not used because it also ignores .python-version.
+set "UV_CONFIG_FILE=%~dp0scripts\uv-isolated.toml"
 
-:run
 "%UV%" run server.py
 pause

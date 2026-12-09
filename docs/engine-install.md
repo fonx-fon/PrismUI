@@ -58,11 +58,15 @@ PrismUI/                        ← 配布 zip を展開したフォルダ（= a
 エンジン導入とは独立した小さな変更なので、別ブランチで先に出す。
 
 - `start.bat` は PC の uv（PATH・`%USERPROFILE%\.local\bin`）を探さず、常に `.tools\uv` を使う。無ければ `install-uv.ps1` で入れる。
-- `start.bat` でも 9 章の uv 用の環境変数（`UV_PYTHON_PREFERENCE=only-managed`・`UV_NO_CONFIG=1`・`UV_TOOL_BIN_DIR` など）を設定し、PC の Python や `%APPDATA%\uv\uv.toml` に左右されないようにする。
+- `start.bat` でも 9 章の uv 用の環境変数（`UV_PYTHON_PREFERENCE=only-managed`・`UV_CONFIG_FILE`・`UV_TOOL_BIN_DIR` など）を設定し、PC の Python や `%APPDATA%\uv\uv.toml` に左右されないようにする。
+  - PC 側の uv の設定は、空の設定ファイル（`scripts/uv-isolated.toml`）を `UV_CONFIG_FILE` に渡して読ませない。`UV_NO_CONFIG=1` は `.python-version` まで無視する（3.12 の指定が効かず、最新の Python で環境が作られる）ので使わない（2026-12-09 に uv 0.13.13 で確認）。
+  - `UV_CONFIG_FILE` を渡すと、`pyproject.toml` の `[tool.uv]` の一般設定（`index-url`・`required-version` など）も読まれなくなる。`[tool.uv.sources]`・`[[tool.uv.index]]`・`.python-version` は読まれる。一般設定が要るときは `scripts/uv-isolated.toml` に書く。
+  - PC の環境変数の `UV_*`（`UV_NO_CONFIG`・`UV_PROJECT_ENVIRONMENT`・`UV_PYTHON`・`UV_INDEX_URL`・`UV_OFFLINE` など）は隔離や初回の準備を壊すので、`start.bat` で消してから設定する。プロキシの下で要りそうなネットの設定（`UV_NATIVE_TLS`・`UV_HTTP_TIMEOUT`・`UV_HTTP_RETRIES`・`UV_CONCURRENT_*` など）だけ残す。`VIRTUAL_ENV`・`PYTHONHOME`・`PYTHONPATH` も消す。
 - `install-uv.ps1` の文言は「見つかりませんでした」前提をやめ、「PrismUI 用の uv をフォルダ内に入れます」にする。今まで PC の uv で起動していた人は、更新後に初めてこの確認が出るので、なぜ出るのかを文言で説明する。
 - uv の版・URL・sha256 は `engines.json` に CPU の種類ごと（`x86_64`・`aarch64`・`i686`。今の `install-uv.ps1` と同じ 3 つ）に固定し、`install-uv.ps1` とサーバーの両方がそれを使う（`latest` と `.sha256` を別々に取ると、新しい版が出た瞬間に食い違うため）。`install-uv.ps1` にも sha256 の照合を足す。
-- **既存の `.venv` を自動で作り直さない**。PC の uv で作られた `.venv` も、指している Python が残っていればそのまま動く。開発中はコマンドラインで PC の uv を使う（`uv --directory app run ...`）ので、自動で作り直すと `start.bat` と交互に作り直しを繰り返してしまう。
-- 過去に PC 側へ置かれたもの（キャッシュ `%LOCALAPPDATA%\uv\cache`・Python `%APPDATA%\uv\python`）は PrismUI からは消さない（利用者自身の uv のもの）。README に片付け方を書く。片付けるなら `.venv` も消して `start.bat` で作り直す、と書く（PC 側の Python を消すと今の `.venv` は動かなくなる）。
+- **今の利用者の `.venv` は、初回に uv が 1 回だけ作り直す**。PC の uv で作られた `.venv` は PC 側の Python（`%APPDATA%\uv\python`）を指していて、`UV_PYTHON_PREFERENCE=only-managed` の下では使えないため、uv が `.tools` の Python で作り直す。PrismUI からは作り直しの処理を書かない（uv に任せる）。
+  - 開発中にコマンドラインで PC の uv を使っても（`uv --directory app run ...`）、PC の uv は `.tools` の Python の `.venv` をそのまま使うので、`start.bat` と交互に作り直しを繰り返すことはない（2026-12-09 に確認）。
+- 過去に PC 側へ置かれたもの（キャッシュ `%LOCALAPPDATA%\uv\cache`・Python `%APPDATA%\uv\python`）は PrismUI からは消さない（利用者自身の uv のもの）。README に、PrismUI では使わなくなること・ほかで uv を使っていなければ消してよいことを書く（`.venv` は初回に作り直されるので、消しても動かなくならない）。
 - `.github/scripts/smoke-test.ps1` に「PC に uv がある環境でも `.tools\uv` が使われる」確認を足す。
 
 ## 5. 版の固定（`engines.json`）
@@ -170,7 +174,7 @@ AGENTS.md の決まりどおり `config.example.json` と `settings.py` の `_no
 | 対象 | 変数 |
 |---|---|
 | 道具の場所 | `PATH` の先頭に エンジンの `venv\Scripts`・`.tools/uv`・`.tools/git/cmd`。`GIT`・`GIT_PYTHON_GIT_EXECUTABLE` も `.tools/git` を指す。`VIRTUAL_ENV` |
-| uv | `UV_CACHE_DIR`・`UV_PYTHON_INSTALL_DIR`・`UV_PYTHON_BIN_DIR`・`UV_TOOL_DIR`・`UV_TOOL_BIN_DIR`・`UV_PYTHON_PREFERENCE=only-managed`・`UV_NO_CONFIG=1` |
+| uv | `UV_CACHE_DIR`・`UV_PYTHON_INSTALL_DIR`・`UV_PYTHON_BIN_DIR`・`UV_TOOL_DIR`・`UV_TOOL_BIN_DIR`・`UV_PYTHON_PREFERENCE=only-managed`・`UV_CONFIG_FILE`（4 章の空の設定ファイル。`UV_NO_CONFIG` は使わない）。PC の `UV_*` は 4 章と同じく、ネットの設定を除いて消す |
 | pip | `PIP_CACHE_DIR`・`PIP_CONFIG_FILE`（PC の `pip.ini` を読ませない） |
 | git | `GIT_CONFIG_NOSYSTEM=1`・`GIT_CONFIG_GLOBAL`（`.tools/git` の専用ファイル）。PC の `.gitconfig`（proxy・`insteadOf`・`autocrlf` など）に左右されない |
 | モデル・学習系のキャッシュ | `HF_HOME`・`TORCH_HOME`・`TRITON_CACHE_DIR`・`TORCHINDUCTOR_CACHE_DIR`・`CUDA_CACHE_PATH`・`MPLCONFIGDIR`・`YOLO_CONFIG_DIR`・`XDG_CACHE_HOME` |

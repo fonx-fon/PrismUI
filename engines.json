@@ -1,0 +1,19 @@
+{
+  "uv": {
+    "version": "0.13.13",
+    "files": {
+      "x86_64": {
+        "url": "https://github.com/astral-sh/uv/releases/download/0.13.13/uv-x86_64-pc-windows-msvc.zip",
+        "sha256": "b656d0fee47bfac6d2656743c74131b248aaadcfa7359fa0b0c05b07d8ed576a"
+      },
+      "aarch64": {
+        "url": "https://github.com/astral-sh/uv/releases/download/0.13.13/uv-aarch64-pc-windows-msvc.zip",
+        "sha256": "c01879cbb34ff21add63abe9a3ff44ce164eebf630b559b9a0fc3776604a86b9"
+      },
+      "i686": {
+        "url": "https://github.com/astral-sh/uv/releases/download/0.13.13/uv-i686-pc-windows-msvc.zip",
+        "sha256": "f8be9a4d1ed5bd928eada85dbffe75a8b4acbc080716a8f0e1f492d9e0607c39"
+      }
+    }
+  }
+}
