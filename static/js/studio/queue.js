@@ -5,7 +5,7 @@ import { collect } from './form.js';
 import { currentInputKey, ensureActiveInputId, ensureUploadedMask, getActiveTarget, getActiveTargetStatus, hasImportedBytes, hasUnsentStageEdit, invalidateInputCache, isI2iFamilyMode, markStageEditSent, snapshotCurrentMaskBlob, syncUploadedMaskId, uploadMaskBlob } from './i2i-canvas.js';
 import { LORA_RE, known, renderBackendProfileUI } from './models.js';
 import { bGridOn, fmtSec, renderHistory, renderInfo, setProgress, showBatchGrid, showImage, updBatchBar } from './stage.js';
-import { isXyActive, onXyCell, onXyGrid, onXyStart, xyTotalCount } from './xyplot.js';
+import { isXyActive, onXyCell, onXyGrid, onXyStart, syncXyBackends, xyTotalCount } from './xyplot.js';
 import { setSpectrumProgress } from './spectrum.js';
 import { dl, dlRender, dlUpdate } from '../views/downloads.js';
 import { HIST_MAX, glSoon } from '../views/gallery.js';
@@ -459,6 +459,7 @@ export async function poll(){
     if(s.tag_categories) appState.tagCategories = s.tag_categories;
     if(s.backends_enabled) appState.backendsEnabled = s.backends_enabled;
     renderBackendProfileUI();
+    syncXyBackends();
 
     // 「使わない」にしたバックエンドは状態の表示も出さない
     const en = appState.backendsEnabled || {};
