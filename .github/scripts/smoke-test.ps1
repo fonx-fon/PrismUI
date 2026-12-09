@@ -34,7 +34,7 @@ $fakeMark = Join-Path $Work 'fake-uv-called.txt'
 New-Item -ItemType Directory -Force $fakeDir | Out-Null
 Set-Content -Path (Join-Path $fakeDir 'uv.bat') -Value "@echo called> `"$fakeMark`"`r`n@exit /b 1" -Encoding ascii
 $env:Path = "$fakeDir;$env:Path"
-if (-not (Get-Command uv -ErrorAction SilentlyContinue)) { throw '偽の uv を PATH に置けませんでした' }
+if ((Get-Command uv -ErrorAction SilentlyContinue).Source -ne (Join-Path $fakeDir 'uv.bat')) { throw '偽の uv を PATH に置けませんでした' }
 
 $answer = Join-Path $Work 'answer.txt'
 Set-Content -Path $answer -Value 'y' -Encoding ascii
@@ -81,7 +81,7 @@ try {
     # uv の版によって 3.12 だけのことも 3.12.x のこともある
     if ($pyver -notmatch '^3\.12(\.|$)') { throw "Python が 3.12 ではありません: $pyver" }
     $pyhome = (Select-String -Path $venvCfg -Pattern '^home = (.+)$').Matches[0].Groups[1].Value
-    if (-not $pyhome.StartsWith((Join-Path $app '.tools\python'), [StringComparison]::OrdinalIgnoreCase)) { throw "Python が .tools の外にあります: $pyhome" }
+    if (-not $pyhome.StartsWith((Join-Path $app '.tools\python') + '\', [StringComparison]::OrdinalIgnoreCase)) { throw "Python が .tools の外にあります: $pyhome" }
 
     Show-Logs
     Write-Host "OK: start.bat から起動できました（Python $pyver）"

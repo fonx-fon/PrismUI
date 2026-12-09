@@ -206,7 +206,7 @@ Your settings and history (`userdata/`) and the installed uv (`.tools/`) are not
 
 PrismUI checks for new releases once a day and shows a notice in the status bar at the bottom when one is out.
 
-When you update from v1.4.0 or earlier, the first start asks whether to install uv and sets up Python and packages again in `.tools` (this takes a while, once). If you used to start PrismUI with a uv installed on your PC, the Python and caches it left there (`%APPDATA%\uv\python`, `%LOCALAPPDATA%\uv\cache`) are no longer used by PrismUI. If nothing else uses uv, you can delete them.
+If you started v1.4.0 or earlier with a uv installed on your PC, the first start after updating asks whether to install uv and sets up Python and packages again in `.tools` (this takes a while, once). The Python and caches that uv left on your PC (`%APPDATA%\uv\python`, `%LOCALAPPDATA%\uv\cache`) are no longer used by PrismUI. If nothing else uses uv, you can delete them.
 
 - **Installed from the zip**: extract the new zip where your current `PrismUI` folder is, and choose "Replace the files"
   - Example: if you use `D:\AI\PrismUI`, extract to `D:\AI`. Windows "Extract All" suggests a folder named after the zip (`PrismUI-x.y.z`), so remove that part and use `D:\AI`

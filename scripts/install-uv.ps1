@@ -10,6 +10,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+$Dest = $Dest.TrimEnd('\', '/')
 # 表示言語が英語でも、地域が日本なら日本語で出す
 $ja = ((Get-UICulture).Name -like 'ja*') -or ((Get-Culture).Name -like 'ja*')
 function Say([string]$jaText, [string]$enText) { if ($ja) { Write-Host $jaText } else { Write-Host $enText } }
@@ -24,9 +25,12 @@ $key = switch ($arch) {
 }
 
 try {
-    $uvInfo = (Get-Content -Raw -Encoding UTF8 $Manifest | ConvertFrom-Json).uv
+    # パスは -LiteralPath で渡す（フォルダ名に [ ] があるとワイルドカードと解釈されるため。以下も同じ）
+    $uvInfo = (Get-Content -LiteralPath $Manifest -Raw -Encoding UTF8 | ConvertFrom-Json).uv
     $file = $uvInfo.files.$key
-    if (-not $file -or -not $file.url -or -not $file.sha256) { throw "engines.json に uv ($key) の項目がありません" }
+    if (-not $file -or -not $file.url -or -not $file.sha256) {
+        throw $(if ($ja) { "uv ($key) の項目がありません" } else { "no entry for uv ($key)" })
+    }
 }
 catch {
     Write-Host ''
@@ -72,29 +76,28 @@ $shaFailed = $false
 
 try {
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-    $ProgressPreference = 'SilentlyContinue'   # Windows PowerShell 5.1 は進み具合の表示でダウンロードがとても遅くなる
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $Dest) | Out-Null
     Write-Host ''
     Say "uv をダウンロードしています: $url" "Downloading uv: $url"
-    Invoke-WebRequest -Uri $url -OutFile $zip -UseBasicParsing
+    # Invoke-WebRequest -OutFile は Windows PowerShell 5.1 で [ ] を含むパスに保存できないので WebClient を使う
+    (New-Object Net.WebClient).DownloadFile($url, $zip)
 
-    $got = (Get-FileHash -Algorithm SHA256 -Path $zip).Hash.ToLowerInvariant()
+    $got = (Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash.ToLowerInvariant()
     if ($got -ne $sha) { $shaFailed = $true; throw "sha256 mismatch (expected $sha, got $got)" }
 
-    if (Test-Path $work) { Remove-Item -Recurse -Force $work }
+    if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force }
     # Expand-Archive は使わない：PowerShell 7 から start.bat を開くと、7 の Archive モジュールが読み込まれて
     # Windows PowerShell 5.1 では動かない（ExtractToDirectory の引数が合わない）。.NET の展開なら両方で動く
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     [IO.Compression.ZipFile]::ExtractToDirectory($zip, $work)
-    # zip の中がフォルダに入っていても直下に集める
-    $exe = Get-ChildItem -Path $work -Recurse -Filter 'uv.exe' | Select-Object -First 1
+    $exe = Get-ChildItem -LiteralPath $work -Recurse -Filter 'uv.exe' | Select-Object -First 1
     if (-not $exe) { throw 'uv.exe not found in the archive' }
-    if (Test-Path $Dest) { Remove-Item -Recurse -Force $Dest }
-    New-Item -ItemType Directory -Force -Path $Dest | Out-Null
-    Get-ChildItem -Path $exe.DirectoryName -File | Move-Item -Destination $Dest -Force
-
-    & (Join-Path $Dest 'uv.exe') --version
+    # 動くことを .part の中で確かめてから、uv.exe のあるフォルダごと 1 回で .tools\uv に移す。
+    # start.bat は uv.exe があるかだけを見るので、途中で止まったり動かなかったりした uv.exe を .tools\uv に残さない
+    & $exe.FullName --version
     if ($LASTEXITCODE -ne 0) { throw 'uv.exe did not run' }
+    if (Test-Path -LiteralPath $Dest) { Remove-Item -LiteralPath $Dest -Recurse -Force }
+    Move-Item -LiteralPath $exe.DirectoryName -Destination $Dest
     Say "uv を入れました: $Dest" "uv installed: $Dest"
     Write-Host ''
     exit 0
@@ -105,14 +108,15 @@ catch {
     if ($shaFailed) {
         Say 'ダウンロードしたファイルが、PrismUI が確かめたものと違いました。安全のため入れていません。もう一度試してください。' `
             'The downloaded file did not match the one PrismUI was tested with, so it was not installed. Please try again.'
+        # 照合に失敗したときは、自分で落として置く案内を出さない（同じものを照合せずに置くことになるため）
     }
     else {
         Say 'ネットにつながっているか確かめてください。' 'Check your internet connection.'
+        Say $manualJa $manualEn
     }
-    Say $manualJa $manualEn
     exit 1
 }
 finally {
-    Remove-Item -Force -ErrorAction SilentlyContinue $zip
-    Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $work
+    Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
 }

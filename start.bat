@@ -19,6 +19,14 @@ if errorlevel 1 (
 )
 
 :run
+rem Drop uv settings that come from this PC's environment (UV_NO_CONFIG, UV_PROJECT_ENVIRONMENT,
+rem UV_PYTHON, UV_INDEX_URL, UV_OFFLINE ...): they would break the isolation or the first setup.
+rem Only network settings people may need behind a proxy are kept.
+rem The 2>nul goes first: "set UV_ 2>nul" would look for names starting with "UV_ " (with the space).
+for /f "delims==" %%i in ('2^>nul set UV_^| findstr /b /i /v "UV_NATIVE_TLS= UV_HTTP_TIMEOUT= UV_HTTP_RETRIES= UV_REQUEST_TIMEOUT= UV_CONCURRENT_DOWNLOADS= UV_CONCURRENT_BUILDS= UV_CONCURRENT_INSTALLS="') do set "%%i="
+set "VIRTUAL_ENV="
+set "PYTHONHOME="
+set "PYTHONPATH="
 set "UV_CACHE_DIR=%TOOLS%\cache"
 set "UV_PYTHON_INSTALL_DIR=%TOOLS%\python"
 set "UV_PYTHON_BIN_DIR=%TOOLS%\python\bin"
