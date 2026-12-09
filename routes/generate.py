@@ -100,16 +100,8 @@ async def generate(req: GenReq, request: Request):
     use_pipeline = (gen_mode != "txt2img") or hires_active or ad_active or xy_active
     needs_diffusion = not (gen_mode == "upscale" and not hires_refine and not ad_active)
 
-    # バックエンドが起動していないときは、モデルや超解像が「見つからない」と誤って出る前に接続できないと伝える
-    # （X/Y/Z は軸ごとに使うバックエンドが変わるので、その中で個別に確かめる）
     hr_up_name = str(hires_req.get("upscaler") or "Lanczos").strip()
     needs_backend = needs_diffusion or (hires_active and not pipe_mod.is_builtin_upscaler(hr_up_name))
-    # PrismUI で管理しているエンジンがまだ使えないときは起動を始め、生成はキューで待たせる（docs/engine-install.md 14 章）。
-    # そのあいだはバックエンドに問い合わせられないので、モデルなどの確かめはキューで流すときに回す
-    pending = needs_backend and not xy_active and await engine_pending(b, request)
-    if needs_backend and not xy_active and not pending and not (await b.status()).get("ok"):
-        raise HTTPException(502, tr("server.generate.cannotConnectCheckRunningURL", label=b.label))
-
     pre_warnings: list[str] = []
     # 入力画像・マスク・ADetailer モデルの事前チェック（キューに積む前に即時エラー返却）
     if gen_mode in ("img2img", "inpaint", "outpaint", "adetailer", "upscale"):
@@ -132,19 +124,8 @@ async def generate(req: GenReq, request: Request):
             return outpaint_mod.normalize_pads(i2i_req.get("outpaint"), w, h).any
         if not await run_in_threadpool(_pads_any):
             raise HTTPException(400, tr("server.pipeline.outpaintNoArea"))
-        if not pending and await b.supports_reference(prof) and await b.find_lora(outpaint_mod.is_extend_lora) is None:
-            pre_warnings.append(tr("server.generate.outpaintExtendLoraMissing"))
     if gen_mode == "adetailer" and not ad_active:
         raise HTTPException(400, tr("server.common.afterDetailerHasNoEnabled"))
-    if hires_active:
-        hr_up = str(hires_req.get("upscaler") or "Lanczos").strip()
-        if not pipe_mod.is_builtin_upscaler(hr_up) and not pending:
-            avail_ups = await b.list_upscalers()
-            if not avail_ups:
-                raise HTTPException(502, tr("server.hires.upscalerNotFound", label=b.label, model=hr_up))
-            from backends.mapping import match_backend_model
-            if not match_backend_model(hr_up, avail_ups):
-                raise HTTPException(400, tr("server.hires.upscalerNotFound", label=b.label, model=hr_up))
     if ad_active:
         rt = detector.runtime_status()
         if not rt["available"]:
@@ -163,6 +144,29 @@ async def generate(req: GenReq, request: Request):
                         detector.resolve_sam_target(str(u.get("sam_model") or "sam2.1_t.pt"), sdirs)
                     except ValueError as e:
                         raise HTTPException(400, str(e))
+
+    # バックエンドに問い合わせない確かめが済んでから、PrismUI で管理しているエンジンがまだ使えないときは起動を始め、生成はキューで待たせる（docs/engine-install.md 14 章）。
+    # そのあいだはバックエンドに問い合わせられないので、モデルなどの確かめはキューで流すときに回す。
+    # 起動していないときは、モデルや超解像が「見つからない」と誤って出る前に接続できないと伝える
+    # （X/Y/Z は軸ごとに使うバックエンドが変わるので、その中で個別に確かめる）
+    pending = needs_backend and not xy_active and await engine_pending(b, request)
+    if needs_backend and not xy_active and not pending and not (await b.status()).get("ok"):
+        raise HTTPException(502, tr("server.generate.cannotConnectCheckRunningURL", label=b.label))
+
+    # 以下はバックエンドに問い合わせる確かめ。X/Y/Z ではこのバックエンドを起動しないので、つながっているときだけ確かめる
+    # （Hires.fix は X/Y/Z では使わない）
+    if gen_mode == "outpaint" and not pending and (not xy_active or (await b.status()).get("ok")):
+        if await b.supports_reference(prof) and await b.find_lora(outpaint_mod.is_extend_lora) is None:
+            pre_warnings.append(tr("server.generate.outpaintExtendLoraMissing"))
+    if hires_active and not xy_active:
+        hr_up = str(hires_req.get("upscaler") or "Lanczos").strip()
+        if not pipe_mod.is_builtin_upscaler(hr_up) and not pending:
+            avail_ups = await b.list_upscalers()
+            if not avail_ups:
+                raise HTTPException(502, tr("server.hires.upscalerNotFound", label=b.label, model=hr_up))
+            from backends.mapping import match_backend_model
+            if not match_backend_model(hr_up, avail_ups):
+                raise HTTPException(400, tr("server.hires.upscalerNotFound", label=b.label, model=hr_up))
 
     # ---------- X/Y/Z Plot 専用パス ----------
     if xy_active:

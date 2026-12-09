@@ -140,5 +140,5 @@ class Backend(ABC):
     async def stop(self):
         pass
 
-    async def reconnect(self):
+    async def reconnect(self, wait: float = 0):
         pass

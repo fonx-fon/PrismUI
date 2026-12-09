@@ -327,17 +327,16 @@ async def autostart_backend(request=None):
 
 async def engine_pending(b, request) -> bool:
     """生成するバックエンドが PrismUI で管理しているエンジンで、まだ使えないなら起動を始め、生成をキューで待たせる（14 章）。
-    待たせるなら True。別の PC からの操作では起動しない（そのときは今までどおり「接続できません」になる）"""
+    待たせるなら True。別の PC からの操作では起動も待ちもしない（起動済みのエンジンだけを使える。
+    起動中でも、今までどおり「接続できません」になる。画面の /api/status の startable と揃える）"""
     m = engines.manager
-    if not m.startable(b.id):
+    if not m.startable(b.id) or engines.local_problem(request):
         return False
     st = m.state_of(b.id)
     if st == "ready":
         return False
     if st == "starting":
         return True
-    if engines.local_problem(request):
-        return False
     return await m.ensure_started(b.id)
 
 downloader = civdl.Downloader(hub.broadcast, lambda: civitai_api_key() or None,

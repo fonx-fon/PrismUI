@@ -623,9 +623,10 @@ class EngineManager:
                         if r.status_code == 200 and p.popen is popen and p.state == "starting":
                             # ComfyUI は WebSocket をつなぎ直してから「準備完了」にする
                             # （待っていた生成を先に流すと、進み具合や完了の知らせを取りこぼすため）
+                            # （つながらないまま長く待たせないよう、待つのは 10 秒まで。そのあとは 2 秒ごとのつなぎ直しに任せる）
                             if self.reconnect and eid == "comfy":
                                 try:
-                                    await self.reconnect(eid)
+                                    await self.reconnect(eid, wait=10)
                                 except Exception:
                                     pass
                             if p.popen is not popen or p.state != "starting":

@@ -71,6 +71,8 @@ class ComfyBackend(Backend):
         self.workflows_dir = workflows_dir
         self.client_id = "hub-" + uuid.uuid4().hex[:12]
         self.upstream = None
+        self._wake = asyncio.Event()       # つなぎ直しの待ちを今すぐ終わらせる（reconnect から）
+        self._connected = asyncio.Event()  # WebSocket がつながっているあいだ立っている
         self._tasks: list[asyncio.Task] = []
         self._step_waiters: dict[str, dict] = {}
         self._active_step_id: str | None = None
@@ -680,16 +682,25 @@ class ComfyBackend(Backend):
         ):
             asyncio.create_task(self.finalize(pid))
 
+    async def _nap(self, sec: float):
+        """つなぎ直す前の待ち。reconnect に起こされたらすぐ戻る"""
+        try:
+            await asyncio.wait_for(self._wake.wait(), sec)
+        except asyncio.TimeoutError:
+            pass
+        self._wake.clear()
+
     async def _ws_loop(self):
         while True:
             base = self.url()
             if not base:
-                await asyncio.sleep(2)
+                await self._nap(2)
                 continue
             ws_url = re.sub(r"^http", "ws", base) + f"/ws?clientId={self.client_id}"
             try:
                 async with websockets.connect(ws_url, max_size=None) as up:
                     self.upstream = up
+                    self._connected.set()
                     async for msg in up:
                         if isinstance(msg, bytes):
                             img = strip_comfy_preview(msg)
@@ -707,7 +718,8 @@ class ComfyBackend(Backend):
                 self.hub.clear_loaded_model(self.id)
             finally:
                 self.upstream = None
-            await asyncio.sleep(2)
+                self._connected.clear()
+            await self._nap(2)
 
     async def _poll_loop(self):
         while True:
@@ -754,11 +766,20 @@ class ComfyBackend(Backend):
                                 pid, "lost", tr("server.comfy.disappearedComfyUIQueueRestarted")
                             )
 
-    async def reconnect(self):
-        if self.upstream:
+    async def reconnect(self, wait: float = 0):
+        """WebSocket をつなぎ直す。wait 秒まで、つながるのを待つ（つながらなければそのまま戻る）"""
+        up = self.upstream
+        if up:
+            self._connected.clear()
             try:
-                await self.upstream.close()
+                await up.close()
             except Exception:
+                pass
+        self._wake.set()
+        if wait > 0:
+            try:
+                await asyncio.wait_for(self._connected.wait(), wait)
+            except asyncio.TimeoutError:
                 pass
 
     def start(self):

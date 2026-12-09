@@ -417,6 +417,7 @@ function noteEngineStates(snap){
   for(const [eid, e] of Object.entries(snap?.engines || {})){
     const prev = engStates[eid];
     engStates[eid] = e.state;
+    if(engInfo[eid]) engInfo[eid].state = e.state;  // 次の状態確認を待たずに engWillStart へ反映する
     if(prev && prev !== 'ready' && e.state === 'ready') window.dispatchEvent(new CustomEvent('hub:engine-ready', {detail: {backend: eid}}));
   }
 }
@@ -438,6 +439,9 @@ function applySvcInfo(st, dot1, dot2, infoEl, eng){
     sb.title = st?.ok || !st?.error ? sb.dataset.name : `${sb.dataset.name}: ${st.error}`;
   }
   if(starting){
+    // 起動中は接続エラーの文言を出さない（つながらないのは起動が終わっていないため）
+    infoEl.title = '';
+    if(sb) sb.title = sb.dataset.name;
     infoEl.textContent = t('studio.queue.engineStarting');
     if(sb && label) label.textContent = t('studio.queue.text', {label: sb.dataset.label, hint: t('studio.queue.engineStarting')});
     return;
@@ -492,7 +496,8 @@ export async function poll(){
 
     svcOk.comfy = !!s.comfy?.ok; svcOk.forge = !!s.forge?.ok;
     engInfo = s.engines || {};
-    for(const [eid, e] of Object.entries(engInfo)) engStates[eid] ??= e.state;
+    // WebSocket の知らせを取りこぼしても、状態確認で「準備完了」になったのに気づけるようにする
+    noteEngineStates(s);
     applySvcInfo(s.comfy, $('cDot'), $('cDot2'), $('cInfo2'), engInfo.comfy);
     applySvcInfo(s.forge, $('fDot'), $('fDot2'), $('fInfo2'), engInfo.forge);
 

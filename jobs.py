@@ -1149,7 +1149,7 @@ class Hub:
         for b in self.backends.values():
             await b.stop()
 
-    async def reconnect(self, backend_id: str | None = None):
+    async def reconnect(self, backend_id: str | None = None, wait: float = 0):
         targets = [self.backends[backend_id]] if backend_id and backend_id in self.backends else list(self.backends.values())
         for b in targets:
-            await b.reconnect()
+            await b.reconnect(wait)
