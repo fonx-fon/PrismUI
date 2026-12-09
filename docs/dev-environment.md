@@ -53,12 +53,21 @@ agy -p "git log -1 --oneline を実行し、その出力をファイル編集の
 
 許可は設定ファイルに書かず、起動のたびにコマンドで渡す（`docs/review-protocol.md` 6 章のコマンド）。ふだんの設定（`~/.claude/settings.json`）はデスクトップアプリの Claude も読むので、レビューのときだけの制限を入れると、ふだんの作業まで止まる。
 
-- `.review` への書き込みは `Edit(<.review のパス>/**)` と `Write(<.review のパス>/**)` で許す。Windows のパスは `/` 区切りでドライブ名を小文字にした形に直して照らし合わされるので、`//d/hobby/PrismUI/.review/**` のように書く（先頭の `//` は絶対パスの印）。`../.review/**` の形は効かない（試して確かめた）。
-- `app/` の中には書く許可を出さないので、`app/` は書き換えられない。`--permission-mode acceptEdits` と `--disallowedTools "Edit(./**)"` で `app/` を禁じる形は、`.review` への書き込みまで断られた（試して確かめた）。
+- `--setting-sources=`（値を空にする）で、設定ファイル（`~/.claude/settings.json`、プロジェクトの `.claude/settings.json`・`settings.local.json` など）を読み込まずに起動する。読み込むと、そこにたまった許可（画面で「常に許可」を選んだものなど）が起動コマンドの許可に足し合わされて通ってしまう（フォルダの `settings.local.json` に書き込みの許可を置いて試すと、読み込んだときは書け、`--setting-sources=` では断られた）。読み込まなくてもログインは外れない。
+- `.review` への書き込みは `Edit(<.review のパス>/**)` と `Write(<.review のパス>/**)` で許す。`<.review のパス>` は、`.review` の絶対パスの先頭に `//` を付け、ドライブ名を小文字にしてコロンを外し、`/` で区切った形にする（例: `D:\hobby\PrismUI\.review` → `//d/hobby/PrismUI/.review`）。Windows のパスはこの形に直して照らし合わされる。`//D:/...`・`../.review` の形は効かない（試して確かめた）。`agy` の許可（`D:/hobby/PrismUI/.review`）とは書き方が違う。
+- `app/` の中には書く許可を出さないので、Claude の編集の機能では `app/` を書き換えられない。ただし `git diff --output=...` のように git 自身がファイルを書く形は `Bash(git diff:*)` などでは止まらないので、終わったあとに作業ツリーを確かめる（`docs/review-protocol.md` 6 章）。`--permission-mode acceptEdits` と `--disallowedTools "Edit(./**)"` で `app/` を禁じる形は、`.review` への書き込みまで断られた（試して確かめた）。
 - `--disallowedTools "PowerShell"` は、Bash で断られた git を PowerShell の機能で実行し直すのを止めるため。
 - `git status` や `echo` のように読むだけのコマンドは、許可しなくても通る。
 - `--strict-mcp-config` は、ふだんの MCP サーバーを読み込まずに起動するため。
 - 断られても、`agy` と違ってその場では終わらない。
+
+### 確かめ方
+
+Claude Code の外の PowerShell で、`app/` から次を実行する。結果の JSON が `is_error` が `false`・`permission_denials` が空で、`.review/` に `_check.txt` ができていれば、ログインと許可の書き方が合っている（ログインが切れていると `is_error` が `true` で `Failed to authenticate` が出る）。確かめたら `_check.txt` は消す。
+
+```powershell
+claude -p "git log -1 --oneline を実行し、その出力を <ワークスペースの絶対パス>\.review\_check.txt に書いてください。" --setting-sources= --add-dir "<ワークスペースの絶対パス>\.review" --allowedTools "Bash(git log:*)" "Write(<.review のパス>/**)" --disallowedTools "PowerShell" --strict-mcp-config --output-format json
+```
 
 ### Claude Code の中からは起動できない
 

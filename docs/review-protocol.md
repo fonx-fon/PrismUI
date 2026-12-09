@@ -125,10 +125,10 @@ Claude Code と Antigravity（Gemini）は、片方が実装し、もう片方�
 agy -p "<依頼文>" --mode accept-edits --print-timeout 30m --output-format json
 ```
 
-**Antigravity が実装したとき（`claude` を起動する）**: 許可は起動のたびにコマンドで渡す。`<.review のパス>` の書き方は `docs/dev-environment.md`。
+**Antigravity が実装したとき（`claude` を起動する）**: 許可は起動のたびにコマンドで渡し、設定ファイルは読み込ませない（`--setting-sources=`）。`<.review のパス>` の書き方と各オプションの理由は `docs/dev-environment.md`。
 
 ```powershell
-claude -p "<依頼文>" --add-dir <ワークスペースの絶対パス>\.review --allowedTools "Bash(git diff:*)" "Bash(git show:*)" "Bash(git log:*)" "Edit(<.review のパス>/**)" "Write(<.review のパス>/**)" --disallowedTools "PowerShell" --strict-mcp-config --output-format json
+claude -p "<依頼文>" --setting-sources= --add-dir "<ワークスペースの絶対パス>\.review" --allowedTools "Bash(git diff:*)" "Bash(git show:*)" "Bash(git log:*)" "Edit(<.review のパス>/**)" "Write(<.review のパス>/**)" --disallowedTools "PowerShell" --strict-mcp-config --output-format json
 ```
 
 Antigravity から起動して、終わるまで待てるかはまだ試していない（人が別の PowerShell から起動したときは通った）。うまくいかなければ人の合図に戻す。
@@ -152,6 +152,7 @@ Antigravity から起動して、終わるまで待てるかはまだ試して�
 ### 終わったら（実装側）
 
 - 結果の JSON で断られた操作がないこと（`agy` は `denied_actions`、`claude` は `permission_denials` と `is_error`）、件のフォルダに新しい `NN-review.md` と `LOG.md` の行が増えていることを確かめる。
-- `git -C app status --short` で、作業ツリーが変わっていないことを確かめる。`agy` の許可は git の操作しか止めず、`app/` の中のファイルの書き換えは依頼文の指示で止めている。
+- `git -C app status --short` で、作業ツリーが変わっていないことを確かめる（`agy` でも `claude` でも）。どちらの許可も `git diff --output` のように git 自身がファイルを書く形までは止めず、`agy` は `app/` の中のファイルの書き換えも止めない。止めているのは依頼文の指示。
 - 断られた操作があったとき、書かれていないとき、作業ツリーが変わっていたときは、起動し直さずに人に伝え、人の合図（2 章の 2）に戻す。
+  - `claude` は断られても続けるので、断られた操作があっても `NN-review.md` と `LOG.md` の行が書かれていることがある。そのときも書かれたものは消さず、先に進まずに人に伝え、そのまま使うかやり直すかを決めてもらう。
 - 確かめたら、判定に応じて 2 章の 4（返答）か 2 章の 5（完了）に進む。4 章に当たるときは先に人に聞く。
