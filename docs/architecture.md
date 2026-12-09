@@ -7,7 +7,7 @@
 app/
 ├── AGENTS.md               # AI エージェント向けのプロジェクト全体像・開発方針（Claude Code / Antigravity 共通）
 ├── CLAUDE.md               # Claude Code に AGENTS.md を確実に読ませるための1行（@AGENTS.md）
-├── docs/                   # AGENTS.md から参照する詳細ドキュメント（構成・i18n・ロードマップ・ブランチ・レビューの決まり等）
+├── docs/                   # AGENTS.md から参照する詳細ドキュメント（構成・i18n・ロードマップ・ブランチ・レビューの決まり・開発環境の準備等）
 ├── README.md               # ユーザー向け機能説明（英語版は README.en.md）
 ├── LICENSE
 ├── .gitattributes          # 改行コード（LF / .bat は CRLF）・配布 zip に入れないもの（export-ignore）
