@@ -27,8 +27,8 @@ def _eid(eid: str) -> str:
 
 
 @router.get("/api/engines")
-async def engines_state():
-    return manager.snapshot()
+async def engines_state(request: Request):
+    return {**manager.snapshot(), "local": engines.local_problem(request) is None}
 
 
 @router.get("/api/engines/preflight")

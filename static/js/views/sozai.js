@@ -413,7 +413,7 @@ function wildFolderRow(){
   const open = el('button', 'ghost', t('folder.open')); open.type = 'button';
   open.onclick = () => openFolder('wildcards');
   const chg = el('button', 'ghost', t('folder.change')); chg.type = 'button';
-  chg.onclick = () => window.dispatchEvent(new CustomEvent('hub:open-settings', {detail: {tab: 'common', focus: 'c_wc'}}));
+  chg.onclick = () => window.dispatchEvent(new CustomEvent('hub:open-settings', {detail: {tab: 'profiles', focus: 'c_wc'}}));
   row.append(p, open, chg);
   return row;
 }
