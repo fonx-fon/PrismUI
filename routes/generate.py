@@ -189,10 +189,12 @@ async def generate(req: GenReq):
             used_bids = [b.id]
 
         # 対象バックエンドすべての接続・モデル・LoRA・モジュールを事前検証＆取得
+        # 「使わない」方は、どのバックエンドにも問い合わせる前に断る
+        for bid in used_bids:
+            _require_enabled(get_backend(bid))
         backend_resources: dict[str, dict] = {}
         for bid in used_bids:
             tb = get_backend(bid)
-            _require_enabled(tb)
             t_models = await tb.list_models(prof) if used_ckpts else None
             if used_ckpts:
                 if t_models is None:

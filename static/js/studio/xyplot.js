@@ -354,7 +354,10 @@ function renderAxisCard(axisKey) {
   // バックエンド軸（ComfyUI / Forge Neo の2択固定・並び順のみ入替可）
   if (ax.type === 'backend' && !backendAxisUsable()) {
     body.append(el('div', 'xy-hint', t('studio.xyplot.backendAxisOff')));
-  } else if (ax.type === 'backend') {
+    card.append(body);
+    return card;  // 下の入力欄は描かない（並び順の配列を文字列で上書きしないため）
+  }
+  if (ax.type === 'backend') {
     if (!Array.isArray(ax.values) || ax.values.length !== 2) {
       ax.values = ['comfy', 'forge'];
     }
