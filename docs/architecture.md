@@ -60,7 +60,7 @@ app/
 ├── savename.py             # 保存する画像のフォルダ名・ファイル名を設定の書き方（[seed] 等の語）から作る
 ├── spectrum.py             # Spectrum（ステップの一部を予測で省く高速化）の設定を両バックエンド向けに変換
 ├── setupwiz.py             # かんたん設定：StabilityMatrix のデータフォルダからモデルフォルダ・接続先を推測
-├── engines.py              # ComfyUI / Forge Neo を PrismUI フォルダの中に入れ、起動・停止を管理（ジョブオブジェクト・子プロセスの環境変数・導入の進み具合）
+├── engines.py              # ComfyUI / Forge Neo を PrismUI フォルダの中に入れ、起動・停止を管理（ジョブオブジェクト・子プロセスの環境変数・導入の進み具合・PrismUI と一緒に起動・この PC からの操作かの確かめ）
 ├── applog.py               # ログをファイルに残す（logs/。PrismUI 自身・エンジン・導入。種類ごとに直近 5 回分）
 ├── folderpick.py           # OS 標準のフォルダ選択画面（サーバーから別プロセスで起動）
 ├── updatecheck.py          # 新しい版の確認（GitHub の最新リリースと比較。1日1回まで・知らせるだけ）

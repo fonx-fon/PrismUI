@@ -103,7 +103,7 @@ export function renderEnginesPane(box, {onInstall} = {}){
       try{ await call('/api/engines', {autostart: chk.checked}, 'PUT'); }
       catch(err){ chk.checked = !chk.checked; toast(err.message, 5000); }
     };
-    const wrap = el('div', 'eng-autostart');
+    const wrap = el('div', 'cf eng-autostart');
     wrap.append(lab, el('small', 'eng-sub', t('engines.autostartNote')));
     return wrap;
   };
