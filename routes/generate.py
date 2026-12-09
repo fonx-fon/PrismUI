@@ -16,7 +16,7 @@ from backends import BackendError
 from jobs import model_sig
 from modelscan import estimate_model_bytes
 from services import get_backend, hub, input_store
-from settings import CFG, adetailer_dirs, get_profile, pstore, sam_dirs
+from settings import CFG, adetailer_dirs, backend_enabled, get_profile, pstore, sam_dirs
 from i18n import tr
 
 router = APIRouter()
@@ -63,9 +63,16 @@ async def outpaint_method(backend: str | None = None, profile: str | None = None
     }
 
 
+def _require_enabled(b) -> None:
+    """設定で「使わない」にしたバックエンドでは生成しない（PUT /api/backend が切り替えを断るのと同じ）"""
+    if not backend_enabled(b.id):
+        raise HTTPException(400, tr("server.generate.backendDisabled", label=b.label))
+
+
 @router.post("/api/generate")
 async def generate(req: GenReq):
     b = get_backend(req.backend)
+    _require_enabled(b)
     pid, prof = get_profile(req.profile)
     base = req.model_dump()
     count = max(1, min(base.pop("count") or 1, 100))
@@ -182,6 +189,9 @@ async def generate(req: GenReq):
             used_bids = [b.id]
 
         # 対象バックエンドすべての接続・モデル・LoRA・モジュールを事前検証＆取得
+        # 「使わない」方は、どのバックエンドにも問い合わせる前に断る
+        for bid in used_bids:
+            _require_enabled(get_backend(bid))
         backend_resources: dict[str, dict] = {}
         for bid in used_bids:
             tb = get_backend(bid)

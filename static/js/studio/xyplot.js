@@ -51,6 +51,14 @@ const PLACEHOLDERS = {
 
 const defAxis = (type = 'none', values = '', target = '') => ({ type, values, target });
 
+// 「バックエンド」軸は、両方のバックエンドを使うときだけ使える（設定で片方を「使わない」にしたら選べない）。
+// 選んであった軸の設定は消さずに残し、使わないあいだは無い軸として扱う（両方を使うようにすると戻る）
+function backendAxisUsable() {
+  const en = appState.backendsEnabled || {};
+  return en.comfy !== false && en.forge !== false;
+}
+const axisOff = ax => ax.type === 'none' || (ax.type === 'backend' && !backendAxisUsable());
+
 function loadInitialState() {
   const saved = store.get('xyplot', null);
   const base = {
@@ -110,7 +118,7 @@ function splitRawTokens(type, values) {
 
 function countAxisValues(ax) {
   if (!ax || ax.type === 'none') return 0;
-  if (ax.type === 'backend') return 2;
+  if (ax.type === 'backend') return backendAxisUsable() ? 2 : 0;
   const toks = splitRawTokens(ax.type, ax.values);
   if (!toks.length) return 0;
   if (!NUM_TYPES.has(ax.type)) return toks.length;
@@ -147,7 +155,7 @@ export function xyTotalCount() {
 
 export function collectXy() {
   if (!xyState.enabled) return null;
-  const pack = ax => ({
+  const pack = ax => (ax.type === 'backend' && !backendAxisUsable()) ? defAxis('none', '') : ({
     type: ax.type,
     values: ax.type === 'backend'
       ? (Array.isArray(ax.values) && ax.values.length === 2 ? ax.values : ['comfy', 'forge'])
@@ -269,12 +277,16 @@ export function syncXySummaryUI() {
 
 function renderAxisCard(axisKey) {
   const ax = xyState[axisKey];
-  const card = el('div', 'xy-card' + (ax.type === 'none' ? ' inactive' : ''));
+  const card = el('div', 'xy-card' + (axisOff(ax) ? ' inactive' : ''));
   const head = el('div', 'xy-card-h');
   head.append(el('span', 'xy-axis-tag', axisKey.toUpperCase()));
 
   const sel = el('select', 'xy-type');
-  for (const [val, lbl] of AXIS_OPTIONS) sel.add(new Option(lbl, val));
+  for (const [val, lbl] of AXIS_OPTIONS) {
+    const o = new Option(lbl, val);
+    if (val === 'backend' && !backendAxisUsable()) o.disabled = true;
+    sel.add(o);
+  }
   sel.value = ax.type;
   sel.onchange = () => {
     const prevType = ax.type;
@@ -340,6 +352,11 @@ function renderAxisCard(axisKey) {
   }
 
   // バックエンド軸（ComfyUI / Forge Neo の2択固定・並び順のみ入替可）
+  if (ax.type === 'backend' && !backendAxisUsable()) {
+    body.append(el('div', 'xy-hint', t('studio.xyplot.backendAxisOff')));
+    card.append(body);
+    return card;  // 下の入力欄は描かない（並び順の配列を文字列で上書きしないため）
+  }
   if (ax.type === 'backend') {
     if (!Array.isArray(ax.values) || ax.values.length !== 2) {
       ax.values = ['comfy', 'forge'];
@@ -457,6 +474,16 @@ function renderAxisCard(axisKey) {
   if (HINTS[ax.type]) body.append(el('div', 'xy-hint', HINTS[ax.type]));
   card.append(body);
   return card;
+}
+
+// /api/status で「使う／使わない」が変わったときに呼ぶ（変わったときだけ描き直す。入力中の欄を消さないため）
+let lastBackendAxisUsable = backendAxisUsable();
+export function syncXyBackends() {
+  const u = backendAxisUsable();
+  if (u === lastBackendAxisUsable) return;
+  lastBackendAxisUsable = u;
+  renderAxes();
+  syncXySummaryUI();
 }
 
 export function renderAxes() {
