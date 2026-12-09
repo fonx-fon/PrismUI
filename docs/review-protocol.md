@@ -34,7 +34,7 @@ Claude Code と Antigravity（Gemini）は、片方が実装し、もう片方�
 | 2026-12-09 14:30 | Gemini | 01-review を書いた | CHANGES REQUESTED (Major 1 / Minor 2) |
 ```
 
-末尾に足すだけで、既存の行は書き換えない。
+末尾に足すだけで、既存の行は書き換えない。日時は分まで書く（`YYYY-MM-DD HH:MM`）。
 
 ## 2. 流れ
 
@@ -131,11 +131,11 @@ agy -p "<依頼文>" --mode accept-edits --print-timeout 30m --output-format jso
 claude -p "<依頼文>" --setting-sources= --add-dir "<ワークスペースの絶対パス>\.review" --allowedTools "Bash(git diff:*)" "Bash(git show:*)" "Bash(git log:*)" "Edit(<.review のパス>/**)" "Write(<.review のパス>/**)" --disallowedTools "PowerShell" --strict-mcp-config --output-format json
 ```
 
-Antigravity から起動して、終わるまで待てるかはまだ試していない（人が別の PowerShell から起動したときは通った）。うまくいかなければ人の合図に戻す。
+Antigravity から起動したときは、バックグラウンドで起動し、終わってから結果を確かめて続きを進められた（2026-12-10）。起動や終わりを待つのがうまくいかなければ人の合図に戻す。
 
 ### 依頼文
 
-`<レビュー側>`（`agy` なら Gemini、`claude` なら Claude）、`<ワークスペースの絶対パス>`、`<件>` を差し替えて使う。決まりはここに書き写さず、レビュー側に `review-protocol.md` を読ませる。
+`<レビュー側>`（`agy` なら Gemini、`claude` なら Claude）、`<ワークスペースの絶対パス>`、`<件>`、`<起動した日時>`（`YYYY-MM-DD HH:MM`）を差し替えて使う。レビュー側は git 以外のコマンドを使えず今の時刻を調べられないので、`LOG.md` の日時は実装側が渡す。決まりはここに書き写さず、レビュー側に `review-protocol.md` を読ませる。
 
 ```text
 あなたは <レビュー側>（レビュー側）です。PrismUI の相互レビューで、次の件のレビューを書いてください。
@@ -146,6 +146,7 @@ Antigravity から起動して、終わるまで待てるかはまだ試して�
 - コマンドには、引数の中も含めて、パイプ・つなぎ・リダイレクト・括弧・シェルの展開に使う記号（縦棒、セミコロン、アンド、大なり、小なり、丸括弧、ドル記号、バッククォート）を入れない。git log の --format や検索の文字列の中も同じ。長い出力が自動でファイルに保存されたときは、必要な行はそのファイルから読む。
 - 差分以外のファイルも、影響範囲を見るのに必要なだけ git show <head>:<パス> で読んでよい。
 - 書いてよいのは、件のフォルダの NN-review.md と、LOG.md の末尾への 1 行だけ。app/ の中を含め、ほかのファイルは作らず、書き換えない。
+- LOG.md に足す行の日時は <起動した日時> とする。
 - 書き終えたら、判定と指摘の件数だけを短く答える。
 ```
 
