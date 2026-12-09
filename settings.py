@@ -214,6 +214,11 @@ def _map_dirs(cfg: dict, fn):
                     prof[k] = fn(prof[k])
     if "adetailer_dir" in cfg:
         cfg["adetailer_dir"] = fn(cfg["adetailer_dir"])
+    old = cfg.get("models")   # 旧形式の互換フィールド（今のプロファイルの写し）
+    if isinstance(old, dict):
+        for k in ("checkpoint_dir", "lora_dir"):
+            if k in old:
+                old[k] = fn(old[k])
     return cfg
 
 

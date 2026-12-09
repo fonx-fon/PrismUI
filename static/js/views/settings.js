@@ -20,8 +20,8 @@ function setCfgTab(tab){
   cfgTab = tab;
   for(const b of $('cfgNav').querySelectorAll('button[data-ctab]')) b.classList.toggle('on', b.dataset.ctab === tab);
   for(const p of document.querySelectorAll('#cfgDlg .cfg-pane')) p.classList.toggle('on', p.id === 'cpane-' + tab);
+  stopEngPane?.(); stopEngPane = null;
   if(tab === 'engines'){
-    stopEngPane?.();
     stopEngPane = renderEnginesPane($('engPane'), {
       onInstall: eid => window.dispatchEvent(new CustomEvent('hub:open-setup', {detail: {step: 'i', engine: eid}})),
     });
@@ -280,6 +280,8 @@ export function initSettings() {
     }catch{ toast(t('settings.canTLoadSettings')); }
   };
   $('cfgCancel').onclick = $('cfgCloseTop').onclick = () => $('cfgDlg').close();
+  // 閉じたらエンジン欄の見張り（状態の受け取り・ログの読み直し）もやめる
+  $('cfgDlg').addEventListener('close', () => { stopEngPane?.(); stopEngPane = null; });
   $('cfgForm').addEventListener('submit', async e => {
     e.preventDefault();
     if(!$('c_comfy').value.trim()){ setCfgTab('comfy'); $('c_comfy').focus(); toast(t('settings.enterComfyUIURL'), 3000); return; }

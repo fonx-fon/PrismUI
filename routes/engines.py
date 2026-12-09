@@ -21,11 +21,14 @@ def _require_local(request: Request):
     別のサイトのページから POST されてプロセスを起動されないよう、Origin / Sec-Fetch-Site も確かめる"""
     if not (request.client and request.client.host in LOOPBACK):
         raise HTTPException(403, tr("server.engines.notLocal"))
+    # Host もこの PC の名前であること（DNS リバインディングで別の名前から 127.0.0.1 に来たものを断る）
+    if (request.url.hostname or "").lower() not in LOOPBACK:
+        raise HTTPException(403, tr("server.engines.badOrigin"))
     site = request.headers.get("sec-fetch-site")
     if site and site not in ("same-origin", "none"):
         raise HTTPException(403, tr("server.engines.badOrigin"))
     origin = request.headers.get("origin")
-    if origin and origin.rstrip("/") != f"{request.url.scheme}://{request.headers.get('host', '')}":
+    if origin and origin.rstrip("/").lower() != f"{request.url.scheme}://{request.headers.get('host', '')}".lower():
         raise HTTPException(403, tr("server.engines.badOrigin"))
 
 
@@ -53,7 +56,8 @@ class InstallReq(BaseModel):
 @router.post("/api/engines/install")
 async def engines_install(req: InstallReq, request: Request):
     _require_local(request)
-    selected = [e for e in ENGINE_IDS if e in req.engines]
+    # 入り終わっているものは入れ直さない（作り直しの git clean で、あとから足したノードなどを消さないため）
+    selected = [e for e in ENGINE_IDS if e in req.engines and not engines.is_installed(e)]
     if not selected:
         raise HTTPException(400, tr("server.engines.noneSelected"))
     pf = await run_in_threadpool(engines.preflight, selected)
@@ -125,7 +129,8 @@ async def engine_config(eid: str, req: EngineCfgReq, request: Request):
             raise HTTPException(400, tr("server.engines.portTaken", port=req.port))
         if req.port != ec["port"]:
             ec["port"] = req.port
-            if ec["managed"]:
+            # 動いている間は今のポートのまま。URL は次に起動したときに start() が合わせる
+            if ec["managed"] and manager.procs[eid].state not in ("starting", "ready", "stopping"):
                 CFG[eid] = f"http://127.0.0.1:{req.port}"
                 url_changed = True
     if req.args is not None:
@@ -134,7 +139,8 @@ async def engine_config(eid: str, req: EngineCfgReq, request: Request):
     if url_changed:
         await hub.reconnect(eid)
     await manager.notify()
-    return manager.snapshot()
+    # backend: 今のバックエンドを「使わない」にしたとき、どちらへ切り替わったか（画面が一覧を読み直す）
+    return {**manager.snapshot(), "backend": CFG.get("backend")}
 
 
 @router.get("/api/engines/{eid}/log")

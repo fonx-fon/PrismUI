@@ -46,16 +46,24 @@ function logBox(id){
   head.append(name, refresh, open);
   const pre = el('pre', 'eng-log-text');
   wrap.append(head, pre);
+  // 末尾を追うか・どこまで読んだか。画面を描き直すと pre が付け直されて先頭に戻るので、表示中のスクロールだけで覚える
+  let stick = true, top = 0;
+  pre.addEventListener('scroll', () => {
+    if(!pre.isConnected || !pre.clientHeight) return;
+    stick = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 8;
+    top = pre.scrollTop;
+  });
+  const restore = () => { pre.scrollTop = stick ? pre.scrollHeight : top; };
   const load = async () => {
     const j = await fetchLog(id);
     name.textContent = j.name || t('engines.noLog');
-    const atEnd = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 8;
     pre.textContent = j.text || '';
-    if(atEnd) pre.scrollTop = pre.scrollHeight;
+    restore();
   };
   refresh.onclick = load;
   open.onclick = () => call('/api/engines/open-logs').catch(err => toast(err.message, 5000));
   wrap.load = load;
+  wrap.restore = restore;
   return wrap;
 }
 
@@ -64,8 +72,15 @@ export function renderEnginesPane(box, {onInstall} = {}){
   let timer = null;
   const logs = {};
   let pending = false;
-  // ポート・引数を打っている途中で状態が届いても、書き換えずに欄を離れてから描き直す
-  box.addEventListener('focusout', () => setTimeout(() => { if(pending && !typing()){ pending = false; draw(); } }, 0));
+  // ポート・引数を打っている途中で状態が届いても、書き換えずに欄を離れてから描き直す。
+  // 欄から「保存」などのボタンへ移ったときは、押し終わる（click が届く）まで待つ（先に描き直すとボタンが消えて押せない）
+  const redraw = () => { if(pending && !typing()){ pending = false; draw(); } };
+  const onFocusOut = e => {
+    const to = e.relatedTarget;
+    if(to && box.contains(to) && to.tagName === 'BUTTON') window.addEventListener('pointerup', () => setTimeout(redraw, 0), {once: true});
+    else setTimeout(redraw, 0);
+  };
+  box.addEventListener('focusout', onFocusOut);
   const typing = () => box.contains(document.activeElement) && document.activeElement.tagName === 'INPUT' && document.activeElement.type !== 'checkbox';
   const draw = () => {
     if(!box.isConnected){ stop(); return; }
@@ -77,6 +92,7 @@ export function renderEnginesPane(box, {onInstall} = {}){
     for(const eid of IDS) box.append(engineCard(snap.engines[eid]));
     const inst = snap.install || {};
     if(inst.running) box.append(el('p', 'eng-msg warn', t('engines.installingNow')));
+    for(const lb of Object.values(logs)) if(lb.isOpen) lb.restore();
   };
   const engineCard = e => {
     const c = el('div', 'cfg-card eng-card');
@@ -111,7 +127,10 @@ export function renderEnginesPane(box, {onInstall} = {}){
     const chk = el('input'); chk.type = 'checkbox'; chk.checked = e.enabled;
     const lab = el('label', 'cfchk'); lab.append(chk, el('span', '', t('engines.useBackend', {label: e.label})));
     chk.onchange = async () => {
-      try{ await call(`/api/engines/${e.id}`, {enabled: chk.checked}, 'PUT'); window.dispatchEvent(new CustomEvent('hub:backends-changed')); }
+      try{
+        const j = await call(`/api/engines/${e.id}`, {enabled: chk.checked}, 'PUT');
+        window.dispatchEvent(new CustomEvent('hub:backends-changed', {detail: {backend: j.backend}}));
+      }
       catch(err){ toast(err.message, 5000); chk.checked = !chk.checked; }
     };
     const f0 = el('div', 'cf'); f0.append(lab);
@@ -160,7 +179,7 @@ export function renderEnginesPane(box, {onInstall} = {}){
   // 動いている間はログを読み直す
   const tick = () => { for(const [id, lb] of Object.entries(logs)) if(lb.isOpen && ['starting', 'ready'].includes(snap?.engines?.[id]?.state)) lb.load(); };
   const off = onEngines(draw);
-  const stop = () => { off(); clearInterval(timer); };
+  const stop = () => { off(); clearInterval(timer); box.removeEventListener('focusout', onFocusOut); };
   timer = setInterval(() => { if(!box.isConnected) stop(); else tick(); }, 4000);
   draw();
   loadEngines();
@@ -168,13 +187,13 @@ export function renderEnginesPane(box, {onInstall} = {}){
 }
 
 // ---------- 導入（かんたん設定の「PrismUI で入れる」） ----------
-const STEPS = ['clone', 'venv', 'deps', 'verify', 'first_start'];
 
 export function renderInstall(box, {preselect = null, onFinished, outputDir = ''} = {}){
   let sel = new Set(preselect ? [preselect] : IDS);
   let pf = null;
   let pfSeq = 0;
   let logTimer = null;
+  let logOpen = true;   // 導入のログを閉じたら、描き直しても閉じたまま
   const logEl = logBox('install');
   const stop = () => { off(); clearInterval(logTimer); };
 
@@ -246,7 +265,8 @@ export function renderInstall(box, {preselect = null, onFinished, outputDir = ''
     if(inst.error) c.append(el('p', 'su-msg err', inst.error));
     frag.append(c);
     if(inst.running || inst.error){
-      const det = el('details', 'eng-det'); det.open = true;
+      const det = el('details', 'eng-det'); det.open = logOpen;
+      det.ontoggle = () => { logOpen = det.open; if(det.open) logEl.restore(); };
       det.append(el('summary', '', t('engines.installLog')), logEl);
       frag.append(det);
     }
@@ -273,8 +293,12 @@ export function renderInstall(box, {preselect = null, onFinished, outputDir = ''
     box.replaceChildren(mode === 'progress' ? progress() : chooser());
     if(keepOut !== undefined && $('engOut')) $('engOut').value = keepOut;
     if(mode === 'progress' && shown !== 'progress'){ clearInterval(logTimer); logTimer = setInterval(() => { if(snap?.install?.running) logEl.load(); }, 3000); }
-    if(mode === 'progress') logEl.load();
-    if(shown === 'progress' && inst.step === 'finished' && !inst.running && !finishedCalled){ finishedCalled = true; onFinished?.(snap); }
+    if(mode === 'progress'){ logEl.restore(); logEl.load(); }
+    if(shown === 'progress' && inst.step === 'finished' && !inst.running && !finishedCalled){
+      finishedCalled = true; onFinished?.(snap);
+      // 画面を閉じたあとも終わりを待っていた場合は、ここで見張りをやめる
+      if(!box.closest('dialog')?.open){ stop(); return; }
+    }
     shown = mode;
     box.dispatchEvent(new CustomEvent('eng:mode', {detail: {mode, canStart: mode === 'choose' && !!pf?.ok && sel.size > 0, running: !!inst.running, finished: inst.step === 'finished' && !inst.running && !inst.error}}));
   };
@@ -299,6 +323,9 @@ export function renderInstall(box, {preselect = null, onFinished, outputDir = ''
   };
 
   const off = onEngines(draw);
-  loadEngines().then(() => { if(snap?.install?.running) shown = 'progress'; draw(); checkPreflight(); });
+  loadEngines().then(() => {
+    if(snap?.install?.running){ shown = 'progress'; draw(); }
+    else checkPreflight();   // 中で描く
+  });
   return stop;
 }

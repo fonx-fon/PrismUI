@@ -341,6 +341,11 @@ export function initSetup(){
   $('suApply').onclick = apply;
   $('suRecheck').onclick = runCheck;
   $('suDone').onclick = $('suClose').onclick = () => { store.set('setupDone', true); $('setupDlg').close(); };
+  // 閉じたら見張りをやめる。導入中だけは終わりを待つ（終わったらモデルの一覧などを読み直すため。終われば自分で止まる）
+  $('setupDlg').addEventListener('close', () => {
+    stopCheckWatch?.();
+    if(!engineSnap()?.install?.running){ stopInstall?.(); stopInstall = null; }
+  });
   $('openSetup').onclick = () => openSetup(1);
   window.addEventListener('hub:open-setup', e => openSetup(e.detail?.step || 1, e.detail?.engine || null));
   $('suInstallOpen').onclick = () => openInstall();

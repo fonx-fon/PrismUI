@@ -336,10 +336,17 @@ def spawn_in_job(argv: list[str], *, cwd: Path, env: dict, log, job: int | None 
     if not _k32.AssignProcessToJobObject(job, int(p._handle)):
         err = ctypes.get_last_error()
         p.kill()
+        p.wait()
         if own:
             close_job(job)
         raise ctypes.WinError(err)
-    _ntdll.NtResumeProcess(int(p._handle))
+    status = _ntdll.NtResumeProcess(int(p._handle))
+    if status != 0:   # NTSTATUS。0 以外は失敗（止まったままのプロセスを残さない）
+        p.kill()
+        p.wait()
+        if own:
+            close_job(job)
+        raise OSError(f"NtResumeProcess failed: 0x{status & 0xFFFFFFFF:08X}")
     return p, job
 
 
@@ -383,10 +390,11 @@ def model_dirs() -> dict[str, list[str]]:
 
 def write_comfy_paths():
     """ComfyUI の extra_model_paths.yaml（値は JSON の文字列で書く。YAML としてそのまま読め、記号で壊れない）"""
-    lines = ["# PrismUI が起動のたびに書き直します（手で書き換えても戻ります）", "prismui:"]
-    for key, dirs in model_dirs().items():
-        if dirs:
-            lines.append(f"  {key}: {json.dumps(chr(10).join(d.replace(chr(92), '/') for d in dirs), ensure_ascii=False)}")
+    lines = ["# PrismUI が起動のたびに書き直します（手で書き換えても戻ります）"]
+    entries = [f"  {key}: {json.dumps(chr(10).join(d.replace(chr(92), '/') for d in dirs), ensure_ascii=False)}"
+               for key, dirs in model_dirs().items() if dirs]
+    if entries:   # 1 つも無いときは節ごと書かない（中身が空の節は ComfyUI が None として読む）
+        lines += ["prismui:"] + entries
     (engine_dir("comfy") / "extra_model_paths.yaml").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
@@ -458,7 +466,7 @@ class EngineManager:
                 "ref": (info or {}).get("ref", ""),
                 "managed": ec["managed"],
                 "enabled": bool(CFG["backends_enabled"].get(eid, True)),
-                "port": p.port or ec["port"],
+                "port": ec["port"],
                 "args": ec.get("args") or [],
                 "state": p.state,
                 "exit_code": p.exit_code,
@@ -523,7 +531,7 @@ class EngineManager:
                 p.state = "exited"
                 raise RuntimeError(tr("server.engines.cantStart", label=ENGINE_DEFS[eid]["label"], msg=str(e))) from e
             p.state, p.exit_code, p.port, p.started = "starting", None, port, time.time()
-            p.task = asyncio.create_task(self._watch(eid, p))
+            p.task = asyncio.create_task(self._watch(eid, p, p.popen, port))
         await self.notify()
         return self.snapshot()
 
@@ -542,26 +550,27 @@ class EngineManager:
             save_cfg()
         return port
 
-    async def _watch(self, eid: str, p: _Proc):
-        url = f"http://127.0.0.1:{p.port}{ENGINE_DEFS[eid]['ready']}"
+    async def _watch(self, eid: str, p: _Proc, popen: subprocess.Popen, port: int):
+        """この回の起動（popen）だけを見張る。止められた・起動し直されたら何も書き換えずに抜ける"""
+        url = f"http://127.0.0.1:{port}{ENGINE_DEFS[eid]['ready']}"
         async with httpx.AsyncClient(timeout=5) as client:
             while True:
                 await asyncio.sleep(1.5)
-                if p.popen is None:
+                if p.popen is not popen or p.state == "stopping":
                     return
-                rc = p.popen.poll()
+                rc = popen.poll()
                 if rc is not None:
-                    self._cleanup(p)
-                    if p.state != "stopping":
+                    async with self.locks[eid]:
+                        if p.popen is not popen:
+                            return
+                        self._cleanup(p)
                         p.state, p.exit_code = "exited", rc
-                    else:
-                        p.state = "stopped"
                     await self.notify()
                     return
                 if p.state == "starting":
                     try:
                         r = await client.get(url)
-                        if r.status_code == 200:
+                        if r.status_code == 200 and p.popen is popen and p.state == "starting":
                             p.state = "ready"
                             await self.notify()
                             if self.reconnect and eid == "comfy":
@@ -573,8 +582,12 @@ class EngineManager:
                         pass
 
     def _cleanup(self, p: _Proc):
+        """この回の起動の後片付け（ジョブ・ログを閉じ、ポートと見張りを外す）。何度呼んでもよい"""
         close_job(p.job)
         p.job = None
+        p.popen = None
+        p.port = None
+        p.task = None
         if p.log_f:
             try:
                 p.log_f.close()
@@ -598,26 +611,31 @@ class EngineManager:
         """ジョブを閉じてすぐに止める（13 章）"""
         async with self.locks[eid]:
             p = self.procs[eid]
-            if p.popen is None or p.popen.poll() is not None:
-                p.state = "stopped" if p.state != "exited" else p.state
+            popen, port, task = p.popen, p.port, p.task
+            if task and task is not asyncio.current_task():
+                task.cancel()
+            if popen is None:
+                if p.state != "exited":
+                    p.state = "stopped"
+            elif popen.poll() is not None:
+                # 見張りが気づく前に落ちていた
+                self._cleanup(p)
+                p.state, p.exit_code = "exited", popen.returncode
             else:
                 p.state = "stopping"
                 close_job(p.job)
                 p.job = None
                 try:
-                    await asyncio.to_thread(p.popen.wait, 30)
+                    await asyncio.to_thread(popen.wait, 30)
                 except subprocess.TimeoutExpired:
-                    p.popen.kill()
-                if p.task:
-                    p.task.cancel()
+                    popen.kill()
                 self._cleanup(p)
                 p.state = "stopped"
                 # ポートが空くのを待つ（すぐに起動し直したときにぶつからないように）
                 for _ in range(20):
-                    if not await asyncio.to_thread(port_busy, p.port):
+                    if not port or not await asyncio.to_thread(port_busy, port):
                         break
                     await asyncio.sleep(0.5)
-            p.popen = None
         await self.notify()
         return self.snapshot()
 
@@ -626,7 +644,7 @@ class EngineManager:
         for p in self.procs.values():
             if p.task:
                 p.task.cancel()
-            p.state = "stopping"
+            p.state = "stopped"
             self._cleanup(p)
         close_job(self._install_job)
         self._install_job = None
@@ -652,9 +670,11 @@ class EngineManager:
 
     async def _install(self, selected: list[str], log_path: Path):
         st = self.install_state
-        log = open(log_path, "ab")
-        self._install_job = _new_job()
+        log = None
+        restore: dict[str, tuple] = {}   # 初回起動まで行かずに失敗したら戻す設定（R1-5）
         try:
+            log = open(log_path, "ab")
+            self._install_job = _new_job()
             await self._set_step(None, "tools")
             await asyncio.to_thread(self._ensure_tools, log)
             await asyncio.to_thread(ensure_model_dirs)
@@ -666,6 +686,7 @@ class EngineManager:
                 await self._set_step(eid, "first_start")
                 ec = CFG["engines"][eid]
                 if not ec["managed"]:
+                    restore[eid] = (ec["port"], CFG.get(eid))
                     ec["managed"] = True
                     ec["port"] = await asyncio.to_thread(pick_port, eid, {CFG["engines"][o]["port"] for o in ENGINE_IDS if o != eid and CFG["engines"][o]["managed"]})
                     CFG[eid] = f"http://127.0.0.1:{ec['port']}"
@@ -680,6 +701,7 @@ class EngineManager:
                 (engine_dir(eid) / MARKER).write_text(json.dumps({
                     "ref": manifest()[eid]["ref"], "installed": time.strftime("%Y-%m-%d %H:%M:%S"),
                 }, ensure_ascii=False), encoding="utf-8")
+                restore.pop(eid, None)
                 st["done"].append(eid)
                 self._save_state()
                 await self.notify()
@@ -692,7 +714,8 @@ class EngineManager:
         except Exception as e:
             msg = str(e) or e.__class__.__name__
             try:
-                log.write(f"\n[PrismUI] {msg}\n".encode("utf-8"))
+                if log:
+                    log.write(f"\n[PrismUI] {msg}\n".encode("utf-8"))
             except OSError:
                 pass
             st.update(running=False, error=msg)
@@ -700,14 +723,29 @@ class EngineManager:
             cur = st.get("current")
             if cur in self.procs and not is_installed(cur):
                 await self.stop(cur)
+            # 入り終わらなかったエンジンは、管理する前の設定（URL・ポート）に戻す
+            for eid, (port, url) in restore.items():
+                CFG["engines"][eid].update(managed=False, port=port)
+                CFG[eid] = url
+            if restore:
+                save_cfg()
+            # 入り終わった方は使えるようにする
+            if st["done"]:
+                try:
+                    await asyncio.to_thread(self._after_install, list(st["done"]))
+                    if self.on_cfg_changed:
+                        self.on_cfg_changed()
+                except Exception:
+                    pass
         finally:
             close_job(self._install_job)
             self._install_job = None
-            log.close()
+            if log:
+                log.close()
             self._save_state()
             await self.notify()
         if self.reconnect:
-            for eid in selected:
+            for eid in list(st["done"]) + list(restore):
                 try:
                     await self.reconnect(eid)
                 except Exception:
@@ -774,7 +812,7 @@ class EngineManager:
                 if members_filter and not members_filter(m.filename):
                     continue
                 target = (tmp / m.filename).resolve()
-                if not str(target).startswith(str(tmp.resolve())):
+                if not target.is_relative_to(tmp.resolve()):
                     raise RuntimeError(tr("server.engines.badZip"))
                 z.extract(m, tmp)
         remove_tree(dest)
@@ -812,7 +850,13 @@ class EngineManager:
         if d.exists() and not (d / ".git").is_dir():
             remove_tree(d)
         if d.exists():
-            # 取得は済んでいる。途中で止まった取得でも、決めた版を取り出し直せば元に戻る
+            # 取得は済んでいる。途中で止まった取得でも、決めた版を取り出し直せば元に戻る。
+            # 強制終了で残ったロック（index.lock など）は先に消す
+            for lock in (d / ".git").rglob("*.lock"):
+                try:
+                    lock.unlink()
+                except OSError:
+                    pass
             ok = subprocess.run([str(GIT_EXE), "-C", str(d), "cat-file", "-e", em["ref"] + "^{commit}"],
                                 env=env, capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW).returncode == 0
             if not ok:
@@ -824,6 +868,8 @@ class EngineManager:
                 argv += ["--branch", em["branch"]]
             self._run(argv + [em["repo"], str(d)], log, cwd=cwd, env=env, what="git clone")
         self._run([str(GIT_EXE), "-C", str(d), "checkout", "--force", "--detach", em["ref"]], log, cwd=d, env=env, what="git checkout")
+        # 前回の途中で書きかけたもの（Forge Neo の repositories/ など）も消す。venv はこの下で作り直すので消さない
+        self._run([str(GIT_EXE), "-C", str(d), "clean", "-ffdx", "-e", "/.venv", "-e", "/venv"], log, cwd=d, env=env, what="git clean")
 
         # venv は毎回作り直す（途中で止まった venv の上から入れると、書きかけの部品を「入っている」と見て飛ばすことがある）
         self._set_step_sync(eid, "venv")
