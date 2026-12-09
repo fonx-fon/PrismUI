@@ -18,6 +18,7 @@ import { checkUpdate, describeUpdate } from './update.js';
 let cfgTab = 'common';
 let engMount = null;
 let formDirty = false;
+let otherDirty = false;
 
 function setDirty(dirty){
   formDirty = !!dirty;
@@ -25,6 +26,9 @@ function setDirty(dirty){
   if(!h) return;
   h.classList.toggle('dirty', formDirty);
   h.textContent = formDirty ? t('settings.unsavedChanges') : '';
+}
+function refreshDirty(){
+  setDirty(otherDirty || !!engMount?.hasDrafts());
 }
 
 function setCfgTab(tab){
@@ -210,7 +214,7 @@ function initSaveName(){
       const s = inp.selectionStart ?? inp.value.length, e2 = inp.selectionEnd ?? s;
       // 語の直後に入れるときは - で区切る（[seed][model_name] とくっつかないように）
       inp.setRangeText((inp.value[s - 1] === ']' ? '-' : '') + `[${k}]`, s, e2, 'end');
-      inp.focus(); updateSavePreview(); setDirty(true);
+      inp.focus(); updateSavePreview(); otherDirty = true; refreshDirty();
     };
     box.append(b);
   }
@@ -258,11 +262,12 @@ export function initSettings() {
     });
   }
 
-  // 未保存の変更を検知（即時反映する操作やエイリアス入力欄は除く）
+  // 未保存の変更を検知（即時反映する操作・エイリアス入力・エンジン個別ドラフト管理の欄は除く）
   const onFormChange = e => {
     const tgt = e.target;
-    if(!tgt || tgt.id === 'c_aliasJp' || tgt.id === 'c_aliasTag' || tgt.classList?.contains('eng-live-ctl')) return;
-    setDirty(true);
+    if(!tgt || tgt.id === 'c_aliasJp' || tgt.id === 'c_aliasTag' || tgt.classList?.contains('eng-live-ctl') || tgt.dataset?.engDraft) return;
+    otherDirty = true;
+    refreshDirty();
   };
   $('cfgForm').addEventListener('input', onFormChange);
   $('cfgForm').addEventListener('change', onFormChange);
@@ -332,9 +337,10 @@ export function initSettings() {
         autostartBox: $('engAutostartBox'),
         onInstall: eid => window.dispatchEvent(new CustomEvent('hub:open-setup', {detail: {step: 'i', engine: eid}})),
         onStateChange: snap => syncNavStates(snap),
-        onDirty: () => setDirty(true),
+        onDirty: () => refreshDirty(),
       });
       syncNavStates();
+      otherDirty = false;
       setDirty(false);
 
       setCfgTab(cfgTab || 'common');
@@ -345,14 +351,13 @@ export function initSettings() {
   };
   $('cfgCancel').onclick = $('cfgCloseTop').onclick = () => $('cfgDlg').close();
   // 閉じたらエンジン欄の見張り（状態の受け取り・ログの読み直し）と未保存状態を片付ける
-  $('cfgDlg').addEventListener('close', () => { engMount?.stop(); engMount = null; setDirty(false); });
+  $('cfgDlg').addEventListener('close', () => { engMount?.stop(); engMount = null; otherDirty = false; setDirty(false); });
   $('cfgForm').addEventListener('submit', async e => {
     e.preventDefault();
     const snap = engineSnap();
     const comfyEng = snap?.engines?.comfy;
-    const comfyManaged = !!(comfyEng?.managed && comfyEng?.installed);
-    const comfyEnabled = comfyEng ? comfyEng.enabled : true;
-    if(!comfyManaged && comfyEnabled && !$('c_comfy').value.trim()){ setCfgTab('comfy'); $('c_comfy').focus(); toast(t('settings.enterComfyUIURL'), 3000); return; }
+    const comfyManaged = !!comfyEng?.managed;
+    if(!comfyManaged && !$('c_comfy').value.trim()){ setCfgTab('comfy'); $('c_comfy').focus(); toast(t('settings.enterComfyUIURL'), 3000); return; }
     if($('c_llm').checked && !$('c_ollama').value.trim()){ setCfgTab('llm'); $('c_ollama').focus(); toast(t('settings.enterOllamaURL'), 3000); return; }
     const tagCfg = pid => ({
       tag_style: {underscore: !$(`t_${pid}_sp`).checked, escape: $(`t_${pid}_esc`).checked},
@@ -401,6 +406,7 @@ export function initSettings() {
       const j = await r.json();
       if(!r.ok) throw new Error(j.detail || r.statusText);
       if($('c_nsfw').checked !== nsfwOk()){ store.set('civNsfw', $('c_nsfw').checked); applyNsfw(); }
+      otherDirty = false;
       setDirty(false);
       $('cfgDlg').close();
       if($('c_lang').value !== lang){

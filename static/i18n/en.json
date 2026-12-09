@@ -1021,7 +1021,6 @@
     "forgeNeoSettings": "Forge Neo",
     "forgeNeoURL": "Forge Neo URL",
     "general": "General",
-    "generalFolders": "General & folders",
     "headroom": "Headroom",
     "hiddenAliases": "Hidden aliases",
     "ifEmptyModelsAfterDetailerUltralytics": "If empty, Models\\AfterDetailer / Ultralytics is detected automatically",
@@ -2043,8 +2042,6 @@
     "pickFailed": "Couldn't pick a folder: {msg}"
   },
   "engines": {
-    "tab": "Engines",
-    "paneLead": "Start and stop the ComfyUI / Forge Neo installed by PrismUI, and choose which backends to use. Engines run without a window; their output is kept in the logs folder.",
     "loading": "Loading…",
     "autostart": "Start with PrismUI",
     "autostartNote": "When PrismUI starts, only the engine for the selected backend is started. Switching backends starts the one you switch to (the previous one keeps running). Even when this is off, generating on a stopped engine starts it first.",
@@ -2150,7 +2147,6 @@
     "installLog": "Install log",
     "confirmTitle": "Install engines",
     "confirmMsg": "Install {names}.\nWhere: inside {path} (engines, models, .tools)\nDisk space: about {gb} GB\nTime: about 10–30 minutes the first time (depends on your connection)\nDownloads from: GitHub, download.pytorch.org, PyPI\nNothing on the rest of the PC changes.",
-    "urlManaged": "This engine is started by PrismUI. Change its port in Engines",
     "startingWait": "Starting {label}…",
     "stoppedHint": "{label} is stopped. Start it to check the connection again",
     "modeManaged": "Managed by PrismUI",
@@ -2161,6 +2157,7 @@
     "autostartShortNote": "Starts automatically on launch and when switching backends. Generation also starts it even when off.",
     "autostartUnused": "Available once you install ComfyUI or Forge Neo with PrismUI.",
     "argsNoteSave": "Arguments added by PrismUI (port, model folders, etc.) don't need to be written here. Click Save at the bottom to apply changes.",
+    "localOnly": "This can only be changed from the PC running PrismUI.",
     "externalInstallHint": "Connects to an external engine via URL. You can also let PrismUI manage starting and stopping via \"Install with PrismUI\" above."
   }
 }

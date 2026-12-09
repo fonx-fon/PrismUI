@@ -72,7 +72,7 @@ On the first start, `start.bat` asks whether to install uv. Answer Y and it puts
 If you don't have ComfyUI / Forge Neo yet, choose "Install with PrismUI" in Quick setup. PrismUI installs them inside its own folder (`engines`) and starts and stops them for you (about 10–30 minutes the first time). Nothing system-wide is changed.
 
 - Models go in `models` inside the PrismUI folder (same layout as StabilityMatrix). Downloads from the model manager go there too
-- The engines run without a window. Start, stop and logs are in "Settings" → "Engines". Quitting PrismUI stops them too
+- The engines run without a window. Start, stop and logs are in "Settings" → "ComfyUI" / "Forge Neo" (start and stop are also available in the popup from the status bar at the bottom). Quitting PrismUI stops them too
 - **Deleting the PrismUI folder also deletes the models in `models`.** Your images (by default in `outputs`, outside the PrismUI folder) are kept
 
 If you don't use StabilityMatrix, set things up by hand:
@@ -82,8 +82,8 @@ Folders such as VAE are found automatically near those folders if left empty.
 
 **ComfyUI / Forge Neo must be able to see the same folders** (StabilityMatrix's shared model folder works as is).
 
-The ComfyUI / Forge Neo addresses are in the "ComfyUI" and "Forge Neo" tabs.
-The image output folder, the Ollama address, the Civitai API key and Auto VRAM are in the "General & folders" tab.
+The ComfyUI / Forge Neo addresses are in the "ComfyUI" and "Forge Neo" tabs, and the Ollama address is in the "LLM (Ollama)" tab.
+The image output folder is in "Image saving", the Civitai API key is in "General", and Auto VRAM is in the "VRAM & Startup" tab.
 
 ## Usage
 
@@ -118,7 +118,7 @@ The image output folder, the Ollama address, the Civitai API key and Auto VRAM a
 Put a txt (or yaml) file with one option per line in the wildcards folder and use it as `__filename__`. Files in a subfolder are `__folder/filename__`.
 
 - The default folder is `userdata/wildcards` inside PrismUI
-- If you already have a `wildcards` folder for an A1111 / Forge extension (such as sd-dynamic-prompts) or ComfyUI's Impact Pack, set that folder in "Settings" → "General & folders" and it works as is (files are not moved)
+- If you already have a `wildcards` folder for an A1111 / Forge extension (such as sd-dynamic-prompts) or ComfyUI's Impact Pack, set that folder in "Settings" → "Models & folders" and it works as is (files are not moved)
 - The current folder is shown above the wildcards list in "Prompts". "Open folder" opens it in Explorer
 
 ### img2img / inpaint / ADetailer
@@ -161,7 +161,7 @@ A list of your saved images. Switch between "Saved", "Temp" and "Rejects".
 - **List**: shows your local models by type; check sizes, add notes, organize
 - **Fetch info**: fetches model info and preview images from Civitai
 - **Download**: paste a Civitai model URL and it is saved to the right folder.
-  Models that require login need a Civitai API key ("Settings" → "General & folders")
+  Models that require login need a Civitai API key ("Settings" → "General")
 
 ### LLM (Ollama)
 
@@ -175,16 +175,16 @@ The "LLM" tab at the top lets you adjust the model and the instructions.
 
 ### Auto VRAM
 
-For when you use both ComfyUI and Forge Neo ("Settings" → "General & folders", or "Auto VRAM" in the status bar at the bottom).
+For when you use both ComfyUI and Forge Neo ("Settings" → "VRAM & Startup", or "Auto VRAM" in the status bar at the bottom).
 When on, it frees memory from the backend not in use only when VRAM runs short, then generates.
 
 ## Saving images
 
-PrismUI saves the images (by default to `outputs` next to the PrismUI folder; change it in "Settings" → "General & folders"). They are saved even if the browser is closed.
+PrismUI saves the images (by default to `outputs` next to the PrismUI folder; change it in "Settings" → "Image saving"). They are saved even if the browser is closed.
 The current folder is shown at the bottom left of the Gallery, and "Open folder" opens it in Explorer.
 The prompt and settings are recorded in the image, so A1111's PNG Info and Civitai can read them as is.
 
-You can change the folder and file names under "File naming" in "Settings" → "General & folders". The syntax is the same as A1111 / Forge.
+You can change the folder and file names under "File naming" in "Settings" → "Image saving". The syntax is the same as A1111 / Forge.
 
 | Field | Default | Example |
 |---|---|---|

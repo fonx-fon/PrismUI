@@ -1021,7 +1021,6 @@
     "forgeNeoSettings": "Forge Neo",
     "forgeNeoURL": "Forge Neo のURL",
     "general": "一般",
-    "generalFolders": "全般・保存先",
     "headroom": "余裕マージン",
     "hiddenAliases": "出さないようにしたエイリアス",
     "ifEmptyModelsAfterDetailerUltralytics": "空欄なら Models\\AfterDetailer / Ultralytics を自動検出",
@@ -2043,8 +2042,6 @@
     "pickFailed": "フォルダを選べませんでした: {msg}"
   },
   "engines": {
-    "tab": "エンジンの管理",
-    "paneLead": "PrismUI で入れた ComfyUI / Forge Neo の起動・停止と、バックエンドを使うかどうかを設定します。エンジンは窓を出さずに動き、出力は logs フォルダに残ります。",
     "loading": "読み込んでいます…",
     "autostart": "PrismUI と一緒に起動する",
     "autostartNote": "PrismUI の起動時に、今選んでいるバックエンドのエンジンだけを起動します。バックエンドを切り替えたら、切り替えた先も起動します（前の方は止めません）。オフでも、止まっているエンジンで生成したときは起動してから生成します。",
@@ -2150,7 +2147,6 @@
     "installLog": "導入のログ",
     "confirmTitle": "エンジンを入れる",
     "confirmMsg": "{names} を入れます。\n場所: {path} の中（engines・models・.tools）\n使う容量: 約 {gb} GB\nかかる時間: 初めては 10〜30 分ほど（回線の速さによります）\nダウンロード元: GitHub・download.pytorch.org・PyPI\nPC 全体の設定は変えません。",
-    "urlManaged": "PrismUI が起動しているエンジンです。ポートは「エンジンの管理」で変えられます",
     "startingWait": "{label} を起動しています…",
     "stoppedHint": "{label} は止まっています。起動すると接続を確かめ直します",
     "modeManaged": "PrismUI で管理",
@@ -2161,6 +2157,7 @@
     "autostartShortNote": "起動時やバックエンド切替時に自動で起動します。オフでも生成時は自動で起動します。",
     "autostartUnused": "ComfyUI や Forge Neo を PrismUI で入れると、ここで自動起動を設定できます。",
     "argsNoteSave": "PrismUI が付ける引数（ポート・モデルのフォルダなど）は、ここに書かなくても付きます。変更は下部の「保存」で反映されます。",
+    "localOnly": "この操作は PrismUI を動かしている PC の画面からだけ行えます。",
     "externalInstallHint": "別の環境で動かしているエンジンへ URL で接続します。右上の「PrismUI で入れる」から、起動・停止の管理ごと任せることもできます。"
   }
 }

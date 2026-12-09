@@ -5,12 +5,14 @@ import { t } from '../core/i18n.js';
 
 const IDS = ['comfy', 'forge'];
 let snap = null;
+let isLocal = null;  // GET /api/engines が返すこの PC からの接続判定（WS 更新では上書きしない）
 const listeners = new Set();
 
 export const engineSnap = () => snap;
 export function onEngines(fn){ listeners.add(fn); return () => listeners.delete(fn); }
 function setSnap(s){
   if(!s || !s.engines) return;
+  if('local' in s) isLocal = !!s.local;
   snap = s;
   for(const fn of listeners){ try{ fn(s); }catch(e){ console.error(e); } }
 }
@@ -92,7 +94,10 @@ export function mountEngineSettings({cards, autostartBox, onInstall, onStateChan
   for(const c of Object.values(cards || {})) c.bodyBox?.addEventListener('focusout', onFocusOut);
 
   const autostartControl = (compact = false) => {
+    const canLocal = isLocal !== false;
     const chk = el('input', 'eng-live-ctl'); chk.type = 'checkbox'; chk.checked = snap.autostart !== false;
+    chk.disabled = !canLocal;
+    if(!canLocal) chk.title = t('engines.localOnly');
     const lab = el('label', 'cfchk');
     lab.append(chk, el('span', '', t(compact ? 'engines.autostartShared' : 'engines.autostart')));
     chk.onchange = async () => {
@@ -126,16 +131,20 @@ export function mountEngineSettings({cards, autostartBox, onInstall, onStateChan
     }
     const e = snap.engines[eid];
     if(!e) return;
+    const canLocal = isLocal !== false;
     const managed = !!(e.managed && e.installed);
     const busy = snap.install?.running && (snap.install.engines || []).includes(eid);
+    const urlLocked = !!(e.managed || busy);
 
     // --- ヘッダー（方式・状態・起動/停止 or 導入・使う/使わない） ---
     headBox.replaceChildren();
     const h = el('div', 'cfg-card-h');
     h.append(el('b', '', e.label));
-    h.append(el('span', 'eng-mode ' + (managed ? 'managed' : 'external'), t(managed ? 'engines.modeManaged' : 'engines.modeExternal')));
+    h.append(el('span', 'eng-mode ' + (urlLocked ? 'managed' : 'external'), t(urlLocked ? 'engines.modeManaged' : 'engines.modeExternal')));
     if(managed){
       h.append(el('span', 'eng-state ' + stateCls(e.state), stateText(e)));
+    }else if(busy){
+      h.append(el('span', 'eng-state busy', t('engines.installing')));
     }else if(e.partial){
       h.append(el('span', 'eng-state busy', t('engines.partial')));
     }else if(!e.enabled){
@@ -146,7 +155,8 @@ export function mountEngineSettings({cards, autostartBox, onInstall, onStateChan
       const running = e.state === 'starting' || e.state === 'ready';
       const sb = el('button', running ? 'ghost' : 'go', running ? t('engines.stop') : t('engines.start'));
       sb.type = 'button';
-      sb.disabled = busy || e.state === 'stopping';
+      sb.disabled = !canLocal || busy || e.state === 'stopping';
+      if(!canLocal) sb.title = t('engines.localOnly');
       sb.onclick = async () => {
         sb.disabled = true;
         try{ await (running ? stopEngine(eid) : startEngine(eid)); }
@@ -156,7 +166,8 @@ export function mountEngineSettings({cards, autostartBox, onInstall, onStateChan
     }else{
       const ib = el('button', e.partial ? 'go' : 'ghost', e.partial ? t('engines.reinstall') : t('engines.install'));
       ib.type = 'button';
-      ib.disabled = busy || !snap.supported;
+      ib.disabled = !canLocal || busy || !snap.supported;
+      if(!canLocal) ib.title = t('engines.localOnly');
       ib.onclick = () => onInstall?.(eid);
       right.append(ib);
     }
@@ -165,6 +176,8 @@ export function mountEngineSettings({cards, autostartBox, onInstall, onStateChan
 
     // 使う／使わない（即時反映）
     const chk = el('input', 'eng-live-ctl'); chk.type = 'checkbox'; chk.checked = e.enabled;
+    chk.disabled = !canLocal;
+    if(!canLocal) chk.title = t('engines.localOnly');
     const lab = el('label', 'cfchk'); lab.append(chk, el('span', '', t('engines.useBackend', {label: e.label})));
     chk.onchange = async () => {
       try{
@@ -176,9 +189,9 @@ export function mountEngineSettings({cards, autostartBox, onInstall, onStateChan
     const f0 = el('div', 'cf'); f0.append(lab);
     headBox.append(f0);
 
-    // --- URL 欄（外部連携のときだけ表示。管理中はポートから自動決定） ---
+    // --- URL 欄（外部連携のときだけ表示。管理中・導入中はポートから自動決定） ---
     if(urlWrap){
-      urlWrap.hidden = managed;
+      urlWrap.hidden = urlLocked;
       urlWrap.classList.toggle('off', !e.enabled);
     }
 
@@ -187,7 +200,7 @@ export function mountEngineSettings({cards, autostartBox, onInstall, onStateChan
     if(snap.install?.running){
       bodyBox.append(el('p', 'eng-msg warn', t('engines.installingNow')));
     }
-    if(e.partial){
+    if(e.partial && !busy){
       bodyBox.append(el('p', 'eng-note', t('engines.partialNote')));
     }
 
@@ -207,11 +220,14 @@ export function mountEngineSettings({cards, autostartBox, onInstall, onStateChan
       const row = el('div', 'eng-cfg');
       const pf = el('div', 'cf eng-port');
       const port = el('input'); port.type = 'number'; port.min = 1024; port.max = 65535; port.value = curPort;
+      port.dataset.engDraft = '1'; port.disabled = !canLocal;
       pf.append(el('label', '', t('engines.port')), port);
       const af = el('div', 'cf eng-args');
       const args = el('input'); args.spellcheck = false; args.value = curArgs;
+      args.dataset.engDraft = '1'; args.disabled = !canLocal;
       args.placeholder = eid === 'comfy' ? '--fast' : '--sage';
       af.append(el('label', '', t('engines.extraArgs')), args);
+      if(!canLocal) port.title = args.title = t('engines.localOnly');
       const syncDraft = () => {
         const srvArgs = (e.args || []).join(' ');
         if(port.value === String(e.port) && args.value.trim() === srvArgs.trim()) delete drafts[eid];
@@ -221,13 +237,13 @@ export function mountEngineSettings({cards, autostartBox, onInstall, onStateChan
       port.addEventListener('input', syncDraft);
       args.addEventListener('input', syncDraft);
       row.append(pf, af);
-      cfgWrap.append(row, el('small', 'eng-sub', t('engines.argsNoteSave')));
+      cfgWrap.append(row, el('small', 'eng-sub', t(canLocal ? 'engines.argsNoteSave' : 'engines.localOnly')));
       bodyBox.append(cfgWrap);
 
       const autoWrap = el('div', 'eng-auto-inline');
       autoWrap.append(autostartControl(true));
       bodyBox.append(autoWrap);
-    }else if(!e.partial){
+    }else if(!e.partial && !busy){
       const hint = el('div', 'eng-install-hint');
       hint.append(el('p', '', t(snap.supported ? 'engines.externalInstallHint' : 'engines.unsupported')));
       bodyBox.append(hint);
@@ -241,7 +257,7 @@ export function mountEngineSettings({cards, autostartBox, onInstall, onStateChan
       det.append(el('summary', '', t('engines.log')), lb);
       bodyBox.append(det);
       if(det.open) lb.load();
-      if(!busy){
+      if(!busy && canLocal){
         const dangerRow = el('div', 'eng-danger-row');
         const ub = el('button', 'ghost danger eng-uninst', t('engines.uninstall')); ub.type = 'button';
         ub.onclick = async () => {
@@ -268,6 +284,7 @@ export function mountEngineSettings({cards, autostartBox, onInstall, onStateChan
   // フッターの「保存」から、変更がある管理エンジンのポート・引数をまとめて保存する
   const saveEdits = async () => {
     let needsRestart = false;
+    if(isLocal === false) return {needsRestart};
     for(const eid of IDS){
       const d = drafts[eid];
       const e = snap?.engines?.[eid];
