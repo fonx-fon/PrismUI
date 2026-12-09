@@ -32,6 +32,8 @@ set "UV_PYTHON_INSTALL_DIR=%TOOLS%\python"
 set "UV_PYTHON_BIN_DIR=%TOOLS%\python\bin"
 set "UV_TOOL_DIR=%TOOLS%\tool"
 set "UV_TOOL_BIN_DIR=%TOOLS%\tool\bin"
+rem Without this, uv writes a lock file to %APPDATA%\uv\credentials when it looks at an extra package index.
+set "UV_CREDENTIALS_DIR=%TOOLS%\credentials"
 rem Use only Pythons that uv installed into .tools (not a Python installed on this PC)
 set "UV_PYTHON_PREFERENCE=only-managed"
 rem An empty config file: the PC's uv settings (%APPDATA%\uv\uv.toml etc.) are not read.

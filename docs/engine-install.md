@@ -51,14 +51,16 @@ PrismUI/                        ← 配布 zip を展開したフォルダ（= a
 - `.gitignore` に `engines/`・`models/` を足す。
 - `models/` の分け方は StabilityMatrix と同じにする（正確な一覧は実装時に StabilityMatrix に合わせる）。`settings.py` のフォルダ推測・`organize.py` の振り分けをそのまま使える。
 - 導入時に `models/` の下のフォルダを全部先に作る。`setupwiz.suggest_folders()` は実在するフォルダを探すので、空の `models/` だけでは何も見つからない。
-- **PrismUI フォルダを動かしたとき**: venv は Python の場所を絶対パスで持つので、エンジンは動かなくなる。動かしたことを見つけたら（`engines/` に記録した場所と今の場所が違う）「修復」（venv の作り直し）を案内する。11 章で実際に壊れるかを確かめる。モデルのフォルダは 7 章のとおり場所に付いてくるようにする。
+- **PrismUI フォルダを動かしたとき**: venv は Python の場所を絶対パスで持つので、エンジンは動かなくなる（11 章で確認）。動かしたことを見つけたら（`engines/` に記録した場所と今の場所が違う）「修復」を案内する。モデルのフォルダは 7 章のとおり場所に付いてくるようにする。
+  - 修復は `uv venv <venv> --python 3.13 --allow-existing`（Forge Neo は `--seed` も付ける）。入っている部品は入れ直さずに済む（2026-12-09 に確認。数秒）。`pyvenv.cfg` の `home` を書き換えるだけでは直らない。
+  - 修復しても `venv\Scripts` の中の `pip.exe` などの実行ファイルは元の場所を指したままになる。PrismUI とエンジンは `python.exe` と `python -m pip` だけを使うので困らない。
 
 ## 4. uv を `.tools/uv` に統一する（P1 の最初の作業・別ブランチ）
 
 エンジン導入とは独立した小さな変更なので、別ブランチで先に出す。
 
 - `start.bat` は PC の uv（PATH・`%USERPROFILE%\.local\bin`）を探さず、常に `.tools\uv` を使う。無ければ `install-uv.ps1` で入れる。
-- `start.bat` でも 9 章の uv 用の環境変数（`UV_PYTHON_PREFERENCE=only-managed`・`UV_CONFIG_FILE`・`UV_TOOL_BIN_DIR` など）を設定し、PC の Python や `%APPDATA%\uv\uv.toml` に左右されないようにする。
+- `start.bat` でも 9 章の uv 用の環境変数（`UV_PYTHON_PREFERENCE=only-managed`・`UV_CONFIG_FILE`・`UV_TOOL_BIN_DIR`・`UV_CREDENTIALS_DIR` など）を設定し、PC の Python や `%APPDATA%\uv\uv.toml` に左右されないようにする。
   - PC 側の uv の設定は、空の設定ファイル（`scripts/uv-isolated.toml`）を `UV_CONFIG_FILE` に渡して読ませない。`UV_NO_CONFIG=1` は `.python-version` まで無視する（3.12 の指定が効かず、最新の Python で環境が作られる）ので使わない（2026-12-09 に uv 0.13.13 で確認）。
   - `UV_CONFIG_FILE` を渡すと、`pyproject.toml` の `[tool.uv]` の一般設定（`index-url`・`required-version` など）も読まれなくなる。`[tool.uv.sources]`・`[[tool.uv.index]]`・`.python-version` は読まれる。一般設定が要るときは `scripts/uv-isolated.toml` に書く。
   - PC の環境変数の `UV_*`（`UV_NO_CONFIG`・`UV_PROJECT_ENVIRONMENT`・`UV_PYTHON`・`UV_INDEX_URL`・`UV_OFFLINE` など）は隔離や初回の準備を壊すので、`start.bat` で消してから設定する。プロキシの下で要りそうなネットの設定（`UV_NATIVE_TLS`・`UV_HTTP_TIMEOUT`・`UV_HTTP_RETRIES`・`UV_CONCURRENT_*` など）だけ残す。`VIRTUAL_ENV`・`PYTHONHOME`・`PYTHONPATH` も消す。
@@ -85,9 +87,12 @@ PrismUI/                        ← 配布 zip を展開したフォルダ（= a
     "index": "https://download.pytorch.org/whl/cu130"
   },
   "comfy": { "repo": "https://github.com/Comfy-Org/ComfyUI", "ref": "v0.x.y", "python": "3.13" },
-  "forge": { "repo": "https://github.com/Haoming02/sd-webui-forge-classic", "ref": "<neo ブランチのコミット>", "python": "3.13" }
+  "forge": { "repo": "https://github.com/Haoming02/sd-webui-forge-classic", "ref": "<neo ブランチのコミット>", "python": "3.13",
+             "pre_requirements": ["packaging==26.3", "gradio==4.40.0", "gradio_rangeslider==0.0.8"] }
 }
 ```
+
+- `forge.pre_requirements` は 6 章の Forge Neo の手順 3-2 で入れるもの。`launch_utils.py` の `prepare_environment()` が `requirements.txt` の前に入れる版を、`ref` を上げるたびに取り直す。
 
 - torch は 2 つのエンジンで**同じ版**を使う。Forge Neo の `launch_utils.py` が固定している `torch==2.14.0+cu130`・`torchvision==0.29.0+cu130` に合わせる（2026-12-09 時点）。torchaudio はどちらも使わないので入れない。キャッシュを共有しているのでダウンロードは 1 回で済み、uv のハードリンクでディスクも二重に使わない。
 - ComfyUI の `requirements.txt` は版の固定がゆるい（`torch`・`torchvision` も版なし）。torch の版は制約ファイル（`-c`）で固定し、依存も壊れたら同じ制約ファイルで固定する（`uv pip compile` で作り、`engines.json` と一緒に置く）。
@@ -108,7 +113,7 @@ PrismUI/                        ← 配布 zip を展開したフォルダ（= a
 ### ComfyUI
 1. `git clone -c core.longpaths=true` → `engines.json` の `ref` を checkout（設定はリポジトリ単位。PC の `.gitconfig` は書き換えない）。
 2. `uv venv --python 3.13` で `engines/ComfyUI/.venv` を作る。
-3. torch と `requirements.txt` を **1 回の `uv pip install`** で入れる（torch の取得元を `--extra-index-url` で足し、`--index-strategy unsafe-best-match`、torch の版は制約ファイルで固定）。PyPI の CPU 版に置き換わらないようにするため。
+3. torch と `requirements.txt` を **1 回の `uv pip install`** で入れる（torch の取得元を `--extra-index-url` で足し、`--index-strategy unsafe-best-match`、torch の版は制約ファイルで固定）。PyPI の CPU 版に置き換わらないようにするため。（2026-12-09 に v0.47.0 で 1 回で入ることを確認。キャッシュなしで約 1 分）
 4. `torch.cuda.is_available()` が真で、torch の版が `engines.json` と同じことを確かめる。
 5. `extra_model_paths.yaml` を書き出して `models/` を見させる（7 章）。
 6. 試しに起動し、`/system_stats` が返れば完了。
@@ -116,11 +121,19 @@ PrismUI/                        ← 配布 zip を展開したフォルダ（= a
 ### Forge Neo
 1. `git clone -c core.longpaths=true --branch neo` → `engines.json` の `ref` を checkout。
 2. 公式の推奨どおり `uv venv venv --python 3.13 --seed`。
-3. **依存は PrismUI が uv で先に入れる**。Forge Neo の `launch_utils.py` は依存を `python -m pip` で入れる（`--uv` は `webui.bat` の側の仕組み）ので、そのままだと uv のキャッシュを共有できない。torch（5 章）と Forge の依存一覧を uv で入れておき、起動時の環境準備では入れるものが無い状態にする。`--skip-prepare-environment` を付けるかは 11 章で確かめる。
+3. **依存は PrismUI が uv で先に入れる**。`launch_utils.prepare_environment()` が入れるものを、同じ順に**別々の `uv pip install`** で入れる（11 章で確認）。
+   1. torch（5 章。`--extra-index-url` と `--index-strategy unsafe-best-match`）
+   2. `engines.json` の `forge.pre_requirements`（`packaging`・`gradio`・`gradio_rangeslider`。5 章）
+   3. `-r requirements.txt`。末尾に版なしの `torch` があるので、ComfyUI と同じく `--extra-index-url`・`--index-strategy unsafe-best-match` と制約ファイル（`-c`）で torch・torchvision を 1 の版に固定する（PyPI の CPU 版や、cu130 に出た新しい版に置き換わらないように。版がずれるとハードリンクの共有も外れる）
+   - 1 回にまとめると解けない。`gradio==4.40.0` は `pillow<11`、`requirements.txt` は `pillow==13.0.0` を求めていて、上流も pip を別々に呼んで食い違ったまま動かしている。版を上げるときは、この順と版を `launch_utils.py` から取り直す。
+   - 起動引数の `--uv` を付けると、Forge Neo は `subprocess.run` を差し替えて `python -m pip` を PATH の `uv pip` に置き換える（`modules_forge/uv_hook.py`。`webui.bat` の仕組みではなく `launch.py` の引数）。PATH の先頭に `.tools/uv` があるので、`.tools/cache` を共有する。
+   - ただし内蔵拡張の `install.py`（ControlNet の前処理用の `mediapipe`・`insightface`・`onnxruntime` など）は別のプロセスで動くので `--uv` が効かず、初回の起動で pip で入る（約 50 秒。pip のキャッシュは `PIP_CACHE_DIR` で `engines/cache/pip` に入る）。2 回目からの環境準備は約 5 秒。
+   - `--skip-prepare-environment` は付けない。付けても縮むのは約 5 秒で、あとから入れた拡張の `install.py` が動かなくなる。
+   - ComfyUI の手順 4 と同じく、入れたあとに `torch.cuda.is_available()` が真で torch の版が `engines.json` と同じことを確かめる。初回の起動（内蔵拡張の `install.py` が動いたあと）にももう一度確かめる。
 4. **`webui-user.bat` は使わない**。`venv\Scripts\python.exe launch.py <引数>` を引数の並び（シェルなし）で直接起動する（9 章）。
    - 上流の `webui.bat` は終了時・失敗時に `pause` するので、子プロセスとして使うと止まったままになるか、終了コードが分からなくなる。
    - `webui-user.bat` の書き換えもしないので、利用者の引数が cmd の記号（`&` `|` `^` `%` `"`）で壊れることも、設定が二重になることもない。
-5. 試しに起動し、API（`/sdapi/v1/options`）が返れば完了。
+5. 試しに起動し、API（`/sdapi/v1/options`）が返れば完了。モデルの一覧は API が待ち受ける前にできているので、返った時点で `/sdapi/v1/sd-models` も使える（モデルが 0 個なら `[]`。11 章で確認）。
 
 ### 共通の後処理
 - `userdata/config.json` に、管理しているエンジンの情報と接続先を書く（8 章）。
@@ -130,7 +143,7 @@ PrismUI/                        ← 配布 zip を展開したフォルダ（= a
 ## 7. モデルの共有
 
 - **ComfyUI**: `extra_model_paths.yaml` で `models/` の各フォルダを割り当てる。`checkpoints`（StableDiffusion）・`loras`・`vae`・`text_encoders`・`diffusion_models`・`upscale_models`（ESRGAN）など。
-- **Forge Neo**: 起動引数でフォルダごとに渡す。チェックポイントは `models/StableDiffusion`（SDXL）と `models/DiffusionModels`（Anima）の両方を `--ckpt-dirs` で渡す（`action="append"` なので繰り返して指定する）。`modules/cmd_args.py`（neo）に `--ckpt-dirs`・`--lora-dirs`・`--vae-dirs`・`--text-encoder-dirs`・`--esrgan-models-path` がある（2026-12-09 に確認。README にある `--model-ref` は `cmd_args.py` に見当たらない）。実際に読まれるかは 11 章で確かめる。
+- **Forge Neo**: 起動引数でフォルダごとに渡す。チェックポイントは `models/StableDiffusion`（SDXL）と `models/DiffusionModels`（Anima）の両方を `--ckpt-dirs` で渡す（`action="append"` なので繰り返して指定する）。`modules/cmd_args.py`（neo）に `--ckpt-dirs`・`--lora-dirs`・`--vae-dirs`・`--text-encoder-dirs`・`--esrgan-models-path` がある（2026-12-09 に確認。11 章で実際に読まれることも確かめた）。README にある `--model-ref`（`modules/paths_internal.py`）はモデルの親フォルダを変えるだけで、その下のフォルダ名（`Stable-diffusion` など）は StabilityMatrix の形（`StableDiffusion` など）と合わないので使わない。
 - `extra_model_paths.yaml` と Forge の引数は、**起動のたびに今の場所から作り直す**。PrismUI フォルダを動かしてもモデルのフォルダが付いてくる。
 - 新規に入れた人のプロファイル（`sdxl` / `anima`）のフォルダは `models/` の下に自動で設定する。設定には、既定の `models/` の下なら PrismUI フォルダからの相対パスで書き、読むときに PrismUI フォルダ基準で解決する（`wildcards_cfg_value` と同じ考え方。`settings.py` のフォルダ解決に足す）。
 - PrismUI の ADetailer（`detector.py`）が使う `Ultralytics`・`Sams` も `models/` の下に作る。
@@ -160,7 +173,12 @@ AGENTS.md の決まりどおり `config.example.json` と `settings.py` の `_no
 ### 起動のしかた
 - エンジンは PrismUI のサーバーの子プロセスとして、シェル（cmd）を通さずに起動する。
   - ComfyUI: `.venv\Scripts\python.exe main.py --port <番号> --preview-method auto ...`
-  - Forge Neo: `venv\Scripts\python.exe launch.py --api --port <番号> ...`（6 章）
+  - Forge Neo: `venv\Scripts\python.exe launch.py --nowebui --api --uv --server-name 127.0.0.1 --port <番号> ...`（6 章）
+    - `--server-name 127.0.0.1` は必ず付ける。`--nowebui` では API を uvicorn で直接立てていて、`--server-name` も `--listen` も無いと `host=None` になり `0.0.0.0`（LAN 全体）で待ち受ける（11 章で確認）。認証のない API が LAN に出てしまう。ComfyUI は既定で `127.0.0.1`。
+    - `--nowebui` で Gradio の画面を作らない。`--api` だけだと画面も作り、Forge の設定 `auto_launch_browser` の既定（`Local`）で起動のたびにブラウザが開く。
+    - `--nowebui` だけだと `/sdapi/v1/loras`・`/sdapi/v1/refresh-loras` が出ない（`sd_forge_lora` は `--api` のときだけ登録する）。PrismUI はこれを使うので両方付ける。
+  - venv の `python.exe` は uv が作った中継役で、本物の Python（`.tools/python` の中）を子プロセスとして起動する。エンジンの本体はいつも孫プロセスになる（11 章で確認）。`taskkill /T` では孫を止めそこねたことがあった。
+  - 標準入力は必ず `subprocess.DEVNULL` にする。Forge Neo は異常時に `input("Press Enter to Continue...")` で待つところがあり（`modules_forge/uv_hook.py`・`launch_utils.py` の `verify_version()`）、標準入力をつないだままだと裏で止まったままになる。標準出力・標準エラーはログに受ける。
 - **エンジンごとに別のジョブオブジェクト**にひも付ける（`ctypes` で `CreateJobObject` ＋ `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`）。片方だけ止めるときに、もう片方を道連れにしない。
   - ハンドルは継承させない（`CreateJobObject` のセキュリティ属性を NULL にする。Python の `subprocess` は Windows では既定で handle を継承させない）。もう片方のエンジンがハンドルを持ってしまうと、PrismUI が落ちてもジョブが閉じず、`KILL_ON_JOB_CLOSE` が働かない。
   - **割り当て前に孫プロセスが生まれないようにする**: `CREATE_SUSPENDED` で起動 → `AssignProcessToJobObject` → 再開。`subprocess.Popen` はスレッドのハンドルを閉じてしまうので、再開は `NtResumeProcess` で行う（またはプロセスを `CreateProcess` で直接作り `PROC_THREAD_ATTRIBUTE_JOB_LIST` を使う）。
@@ -169,17 +187,17 @@ AGENTS.md の決まりどおり `config.example.json` と `settings.py` の `_no
 - P1 は画面のボタンで起動・停止する（導入直後は起動したまま。6 章）。PrismUI と一緒に起動する、VRAM 自動管理で解放の代わりに止める、は P2。
 
 ### 子プロセスに渡す環境変数（PrismUI フォルダの外に書かせない・PC の設定に左右されない）
-全部で足りるかは 11 章で実機で確かめる。
+11 章で、これで PrismUI フォルダの外に書かないことを確かめた（起動とモデル一覧まで。画像の生成はまだ）。
 
 | 対象 | 変数 |
 |---|---|
-| 道具の場所 | `PATH` の先頭に エンジンの `venv\Scripts`・`.tools/uv`・`.tools/git/cmd`。`GIT`・`GIT_PYTHON_GIT_EXECUTABLE` も `.tools/git` を指す。`VIRTUAL_ENV` |
-| uv | `UV_CACHE_DIR`・`UV_PYTHON_INSTALL_DIR`・`UV_PYTHON_BIN_DIR`・`UV_TOOL_DIR`・`UV_TOOL_BIN_DIR`・`UV_PYTHON_PREFERENCE=only-managed`・`UV_CONFIG_FILE`（4 章の空の設定ファイル。`UV_NO_CONFIG` は使わない）。PC の `UV_*` は 4 章と同じく、ネットの設定を除いて消す |
-| pip | `PIP_CACHE_DIR`・`PIP_CONFIG_FILE`（PC の `pip.ini` を読ませない） |
+| 道具の場所 | `PATH` の先頭に エンジンの `venv\Scripts`・`.tools/uv`・`.tools/git/cmd`。`GIT`・`GIT_PYTHON_GIT_EXECUTABLE` も `.tools/git` を指す。`VIRTUAL_ENV`（エンジンの venv。Forge Neo の `--uv` が呼ぶ `uv pip` は、venv の名前が `.venv` でないので、これが無いと入れる先を見つけられない） |
+| uv | `UV_CACHE_DIR`・`UV_PYTHON_INSTALL_DIR`・`UV_PYTHON_BIN_DIR`・`UV_TOOL_DIR`・`UV_TOOL_BIN_DIR`・`UV_PYTHON_PREFERENCE=only-managed`・`UV_CONFIG_FILE`（4 章の空の設定ファイル。`UV_NO_CONFIG` は使わない）・`UV_CREDENTIALS_DIR`（`.tools/credentials`。無いと、`--extra-index-url` などの取得元を使ったときに `%APPDATA%\uv\credentials\credentials.toml.lock` を作る。11 章で確認）。PC の `UV_*` は 4 章と同じく、ネットの設定を除いて消す |
+| pip | `PIP_CACHE_DIR`・`PIP_CONFIG_FILE`（PC の `pip.ini` を読ませない）。PC の `PIP_*`（`PIP_USER`・`PIP_TARGET`・`PIP_PREFIX`・`PIP_INDEX_URL`・`PIP_EXTRA_INDEX_URL`・`PIP_NO_INDEX` など）はネットの設定（`PIP_PROXY`・`PIP_CERT`・`PIP_TIMEOUT` など）を除いて消す。内蔵拡張の `install.py` は `python -m pip` を使い、`PIP_CONFIG_FILE` では環境変数の `PIP_*` を防げない（`PIP_USER=1` だと `%APPDATA%\Python` に書く） |
 | git | `GIT_CONFIG_NOSYSTEM=1`・`GIT_CONFIG_GLOBAL`（`.tools/git` の専用ファイル）。PC の `.gitconfig`（proxy・`insteadOf`・`autocrlf` など）に左右されない |
 | モデル・学習系のキャッシュ | `HF_HOME`・`TORCH_HOME`・`TRITON_CACHE_DIR`・`TORCHINDUCTOR_CACHE_DIR`・`CUDA_CACHE_PATH`・`MPLCONFIGDIR`・`YOLO_CONFIG_DIR`・`XDG_CACHE_HOME` |
 | 一時ファイル | `TEMP`・`TMP`・`GRADIO_TEMP_DIR` を `engines/cache/tmp/<名前>`（エンジンごとに別）に。エンジンを起動する前に自分のフォルダの中身だけ消す（動いているもう片方の一時ファイルを消さない） |
-| PC 側の設定を消す | `HUGGINGFACE_HUB_CACHE`・`HF_HUB_CACHE`・`TRANSFORMERS_CACHE`（`HF_HOME` より優先されるため、PC に設定されていたら子プロセスには渡さない） |
+| PC 側の設定を消す | `HUGGINGFACE_HUB_CACHE`・`HF_HUB_CACHE`・`TRANSFORMERS_CACHE`・`HF_DATASETS_CACHE`・`HUGGINGFACE_ASSETS_CACHE`（`HF_HOME` より優先されるため。Forge Neo は `modules_forge/initialization.py` で、設定されていないものだけを自分のフォルダに向ける）。`COMMANDLINE_ARGS`（Forge Neo の `modules/paths_internal.py` が無条件で引数に足す）。`TORCH_COMMAND`・`TORCH_INDEX_URL`・`INDEX_URL`・`REQS_FILE`・`PACKAGING_PACKAGE`・`GRADIO_PACKAGE`・`XFORMERS_PACKAGE`（Forge Neo の `launch_utils.py` が入れるものを変える） |
 
 ## 10. 画面・API・ファイル（仮）
 
@@ -199,16 +217,43 @@ AGENTS.md の決まりどおり `config.example.json` と `settings.py` の `_no
 - [x] Forge Neo は起動時に git で別のリポジトリを取りに行かない（`launch_utils.py` の `git_clone` などは `NotImplementedError`。拡張の更新は `--update-all-extensions` のときだけ）
 - [x] Forge Neo にフォルダごとの起動引数がある（`--ckpt-dirs`・`--lora-dirs`・`--vae-dirs`・`--text-encoder-dirs`・`--esrgan-models-path`）
 
-実機で確かめること:
-- [ ] Forge Neo を `venv\Scripts\python.exe launch.py` で直接起動できるか（依存を uv で先に入れた状態での初回・2 回目以降。`--skip-prepare-environment` が要るか）
-- [ ] Forge Neo の起動引数で渡したフォルダから、SDXL・Anima（`DiffusionModels`・`TextEncoders`・`VAE`）が両方見えるか（`--ckpt-dirs` を 2 回指定して両方読まれるか）。ComfyUI の `extra_model_paths.yaml` も同じ
-- [ ] モデルが 0 個の状態で両方を起動したとき、既定のモデルを勝手にダウンロードしないか・起動エラーにならないか（neo の `cmd_args.py` には `--no-download-sd-model` が無い）
-- [ ] ComfyUI の依存を入れたあとも `torch.cuda.is_available()` が真のままで、torch が Forge Neo とキャッシュをハードリンクで共有できているか
-- [ ] 9 章の環境変数で、PrismUI フォルダの外への書き込みが本当にゼロになるか（`%LOCALAPPDATA%`・`%APPDATA%`・`%USERPROFILE%\.cache`・`%TEMP%` の残りを見る）
-- [ ] PC に `.gitconfig`・`%APPDATA%\uv\uv.toml`・Python 3.13 がある状態でも、それに左右されずに入れて起動できるか
-- [ ] `start.bat` の窓を × で閉じたとき（`lifespan` の終了を待たずに止められたとき）も、両方のエンジンが孫プロセスまで消えるか。片方だけ止めたときに、もう片方が止まらないか
-- [ ] `CREATE_SUSPENDED` → ジョブに割り当て → `NtResumeProcess` の流れが `subprocess.Popen` で動くか
-- [ ] PrismUI フォルダを別の場所へ動かしたとき、エンジンの venv が動かなくなるか（3 章の「修復」が要るか）
+実機で確かめたこと（2026-12-09。RTX 4070 Ti SUPER・ドライバ 616.64・Windows 11。uv 0.13.13・Python 3.13.18・torch 2.14.0+cu130・ComfyUI v0.47.0・Forge Neo `3e6168c`。PrismUI の代わりに `D:\prism-enginetest` に 3 章と同じ形のフォルダを作り、9 章の環境変数を付けて試した）:
+- [x] Forge Neo を `venv\Scripts\python.exe launch.py` で直接起動できるか
+  - できた。依存を 6 章の順で uv で入れた状態で、初回は 80 秒（うち環境準備 50 秒。内蔵拡張の `install.py` が pip で入れる分）、2 回目からは 26〜30 秒。
+  - `--skip-prepare-environment` は要らない（6 章）。引数は `--nowebui --api --uv --server-name 127.0.0.1` にする（9 章）。`--server-name` が無いと `0.0.0.0` で待ち受けていた（ログの `Uvicorn running on http://0.0.0.0:7861`）。付けると `127.0.0.1` だけになった。
+  - 依存は 1 回の `uv pip install` では解けない（6 章）。
+- [x] Forge Neo の起動引数で渡したフォルダから、SDXL・Anima が両方見えるか。ComfyUI の `extra_model_paths.yaml` も同じ
+  - Forge Neo: `--ckpt-dirs` を `StableDiffusion` と `DiffusionModels` で 2 回指定して、両方のチェックポイント（30 個）が `/sdapi/v1/sd-models` に出た。LoRA 65 個、VAE・テキストエンコーダー 15 個も出た。
+  - ComfyUI: `checkpoints`・`diffusion_models`・`text_encoders`・`vae`・`loras`・`upscale_models` を StabilityMatrix の形のフォルダに割り当てて、全部見えた。
+- [x] モデルが 0 個の状態で両方を起動したとき、勝手にダウンロードしないか・起動エラーにならないか
+  - どちらもダウンロードせず、起動した。Forge Neo はログに「モデルがない」（CRITICAL）と出し、`/sdapi/v1/sd-models` は `[]` を返す。
+  - 初めは「名前の空の項目 1 つを返す」「起動直後の数秒は一覧が空」と書いたが、試験スクリプトの誤り（PowerShell の変数名が大文字・小文字を区別せず、`[string]` の引数 `$M` に結果を入れていた）だった。curl で生の応答を見て、モデルが 0 個なら `[]`、ある場合は待ち受けを始めた直後から全部（30 個）返ることを確かめ直した。
+- [x] ComfyUI の依存を入れたあとも `torch.cuda.is_available()` が真のままで、torch をハードリンクで共有できているか
+  - 両方で真。torch の DLL は `.tools/cache` と 2 つの venv の 3 か所が同じ実体（`fsutil hardlink list` で確認）。2 つのエンジンで増えたディスクは約 6GB、Forge Neo の依存はキャッシュが効いて 21 秒で入った。
+- [x] 9 章の環境変数で、PrismUI フォルダの外への書き込みがゼロになるか
+  - 試験の間に `%LOCALAPPDATA%`・`%APPDATA%`・`%USERPROFILE%\.cache`・`%USERPROFILE%\.config`・`%USERPROFILE%\.triton`・`%TEMP%` で更新されたファイルを調べて、エンジン由来のものは無かった。
+  - ただし `APPDATA` を試験用のフォルダに向けていたので、本物の `%APPDATA%` に書くものはそちらに出ていた。そこに uv の `uv\credentials\credentials.toml.lock` があった。`--extra-index-url` を使った `uv pip install` で作られ、`UV_CREDENTIALS_DIR` を付けると中に向くことを確かめた（9 章・4 章に追加）。PrismUI 自身の `uv run` は `uv.lock` があるので取得元を見に行かず、作らなかった。
+  - 更新時刻と名前で絞って調べたので、取りこぼしはありうる。画像の生成（モデルの読み込み・推論）はしていないので、推論で初めて書くキャッシュ（トークナイザ・CUDA や Triton のコンパイル結果など）はまだ見ていない（下の「P1-3 のあとに確かめること」）。
+  - `%TEMP%` に 0 バイトの `<GUID>.tmp` が 2 つあったが、エンジンが動いていない時刻のもので、試験を動かしていた PowerShell のものと見ている。エンジンの子プロセスの `TEMP` は `engines/cache/tmp/<名前>` に向けてある。
+- [x] PC の `.gitconfig`・`%APPDATA%\uv\uv.toml`・Python に左右されずに入れて起動できるか
+  - `GIT_CONFIG_NOSYSTEM`・`GIT_CONFIG_GLOBAL` で、PC の `.gitconfig` の項目は git から 1 つも見えなかった。
+  - `uv.toml` は、本物の `%APPDATA%` には置かず、`APPDATA` を試験用のフォルダに向けて、そこに壊れた設定（届かない `index-url`・`python-preference = "only-system"`）を置いた。読まれず、導入も起動もできた。
+  - PC には Python 3.14・3.11 があったが使われず、`.tools/python` に 3.13 が入った。PC に 3.13 がある場合は試していない（`only-managed` で同じく使われないはず）。
+- [x] PrismUI が後片付けなしで落ちたとき（`start.bat` の窓を × で閉じたとき）、両方のエンジンが孫プロセスまで消えるか。片方だけ止めたときに、もう片方が止まらないか
+  - 9 章の作りの試作（エンジンごとのジョブ・`KILL_ON_JOB_CLOSE`）で、サーバー役のプロセスを強制終了すると、両方のエンジンが孫（本物の Python）まで消え、ポートも空いた。
+  - 片方のジョブだけ閉じると、そのエンジンだけが孫まで消え、もう片方は動いたままだった。普通に終わったときも全部消えた。
+  - 窓を × で閉じる操作そのものはしていない（後片付けなしで落ちる場合として、強制終了で代えた）。
+- [x] `CREATE_SUSPENDED` → ジョブに割り当て → `NtResumeProcess` の流れが `subprocess.Popen` で動くか
+  - 動いた（`NtResumeProcess` は 0 を返し、両方のエンジンが起動した）。`Popen._handle` でプロセスのハンドルが取れる。
+- [x] PrismUI フォルダを別の場所へ動かしたとき、エンジンの venv が動かなくなるか
+  - 両方とも動かなくなった（`pyvenv.cfg` の `home` が元の場所を指す）。修復は 3 章のとおり `uv venv --allow-existing` で済んだ。`extra_model_paths.yaml` も元の場所を指したままなので、7 章のとおり起動のたびに作り直す。
+
+ほかに分かったこと:
+- この PC では StabilityMatrix の ComfyUI（8188）と Forge Neo（7860）が動いていて、既定のポートはどちらも使われていた。8 章の「空いている番号を選ぶ」が実際に要る。
+
+P1-3（実装）のあとに確かめること:
+- [ ] PrismUI から画像を 1 枚ずつ生成する（ComfyUI・Forge Neo の両方。Forge Neo は `--nowebui --api` で `txt2img` と LoRA が使えること）。そのあいだも PrismUI フォルダの外に書かないこと
+- [ ] 本物の `start.bat`（`cmd.exe` → `uv.exe` → PrismUI の `python.exe`）の窓を × で閉じて、両方のエンジンが孫まで消えること
 
 ## 12. 段階
 
@@ -220,5 +265,8 @@ AGENTS.md の決まりどおり `config.example.json` と `settings.py` の `_no
 - **P3**: AMD / Intel・古い GPU、ComfyUI-Manager などの追加機能
 
 ## 13. 未決（次回以降）
+
+- **普通に止めるときのやり方**（P1-3 で決める）: 試作は「停止」ボタンでもジョブを閉じて（`KILL_ON_JOB_CLOSE`）すぐに止めた。ComfyUI は SQLite のデータベースを使うので、先に穏やかに終わらせる（例: `CTRL_BREAK_EVENT` を送って待ち、時間内に終わらなければジョブを閉じる）かを決める。ジョブを閉じるのは、PrismUI が落ちたときの最後の手段としては必ず残す。
+- **コンソールの扱い**（P1-3 で決める）: 試作ではエンジンが PrismUI のコンソールを共有していた（`conhost.exe` が子に付く）。共有していると `start.bat` の窓での Ctrl+C がエンジンにも届く。`CREATE_NO_WINDOW`・`CREATE_NEW_PROCESS_GROUP` を付けるかを、上の止め方と合わせて決める。
 
 - **最初のモデル**: 新しく入れた人はモデルが 1 つもなく生成できない。やるかどうかも含めて次回以降に検討する。
