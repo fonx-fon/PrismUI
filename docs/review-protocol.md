@@ -135,6 +135,7 @@ agy -p "<依頼文>" --mode accept-edits --print-timeout 30m --output-format jso
 - 最初に docs/review-protocol.md を読み、その決まりに従う（今の作業フォルダは app/）。
 - 件のフォルダの LOG.md と、これまでのファイル全部（00-request.md、過去の NN-review.md と NN-reply.md）を読み、何周目のレビューか、前回の head、これまでの指摘と [ユーザー判断] をつかむ。
 - 使ってよいコマンドは git diff / git show / git log だけ。-C app は付けない。
+- コマンドにパイプ（|）やつなぎ記号（; & > など）を付けない。長い出力は自動でファイルに保存されるので、必要な行はそのファイルから読む。
 - 差分以外のファイルも、影響範囲を見るのに必要なだけ git show <head>:<パス> で読んでよい。
 - 書いてよいのは、件のフォルダの NN-review.md と、LOG.md の末尾への 1 行だけ。app/ の中を含め、ほかのファイルは作らず、書き換えない。
 - 書き終えたら、判定と指摘の件数だけを短く答える。
