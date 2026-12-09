@@ -447,7 +447,15 @@ export function renderInstall(box, {preselect = null, onFinished, outputDir = ''
     const names = [...sel].map(label).join(' / ');
     const ok = await askConfirm({
       title: t('engines.confirmTitle'),
-      message: t('engines.confirmMsg', {names, path: pf.path, gb: pf.need_gb}),
+      message: t('engines.confirmLead', {names}),
+      details: [
+        {label: t('engines.confirmPlace'), value: pf.path, mono: true, note: t('engines.confirmPlaceNote')},
+        {label: t('engines.confirmSize'), value: t('engines.confirmSizeVal', {gb: pf.need_gb})},
+        {label: t('engines.confirmTime'), value: t('engines.confirmTimeVal')},
+        {label: t('engines.confirmSrc'), value: t('engines.confirmSrcVal')},
+      ],
+      foot: t('engines.confirmFoot'),
+      wide: true,
       okLabel: t('engines.installBtn'),
     });
     if(!ok) return false;

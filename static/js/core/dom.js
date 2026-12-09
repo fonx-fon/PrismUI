@@ -77,12 +77,35 @@ export const relFromUrl = u => {
 };
 
 // 確認ダイアログ（Promise<boolean>）
-export function askConfirm({title=t('common.confirm'), message='', okLabel=t('common.deleteAction')}){
+// details: [{label, value, note?, mono?}] を渡すと、message の下に項目名と値の表で並べる。note は値の下に小さく添える。
+// foot は表の下に添える一文。wide なら幅を広げる（長い場所などを折り返しにくくする）
+export function askConfirm({title=t('common.confirm'), message='', okLabel=t('common.deleteAction'), details=null, foot='', wide=false}){
   return new Promise(resolve => {
     const dlg = $('cfmDlg');
     $('cfmTitle').textContent = title;
     $('cfmMsg').textContent = message;
     $('cfmOk').textContent = okLabel;
+    dlg.classList.toggle('wide', !!wide);
+    const dl = $('cfmDetails');
+    dl.replaceChildren();
+    for(const d of details || []){
+      const dt = document.createElement('dt');
+      dt.textContent = d.label;
+      const dd = document.createElement('dd');
+      const v = document.createElement('span');
+      v.textContent = d.value;
+      if(d.mono) v.className = 'mono';
+      dd.append(v);
+      if(d.note){
+        const n = document.createElement('small');
+        n.textContent = d.note;
+        dd.append(n);
+      }
+      dl.append(dt, dd);
+    }
+    dl.hidden = !details?.length;
+    $('cfmFoot').textContent = foot;
+    $('cfmFoot').hidden = !foot;
     let settled = false;
     const finish = val => {
       if(settled) return;
