@@ -7,29 +7,17 @@ import applog
 import engines
 from engines import manager
 from i18n import tr
-from services import hub
+from services import autostart_backend, hub
 from settings import CFG, ENGINE_IDS, save_cfg
 from util import reveal_in_explorer
 
 router = APIRouter()
 
-LOOPBACK = ("127.0.0.1", "::1", "localhost")
-
-
 def _require_local(request: Request):
-    """入れる・起動する・消す操作は、この PC で開いた PrismUI の画面からだけ許す。
-    別のサイトのページから POST されてプロセスを起動されないよう、Origin / Sec-Fetch-Site も確かめる"""
-    if not (request.client and request.client.host in LOOPBACK):
-        raise HTTPException(403, tr("server.engines.notLocal"))
-    # Host もこの PC の名前であること（DNS リバインディングで別の名前から 127.0.0.1 に来たものを断る）
-    if (request.url.hostname or "").lower() not in LOOPBACK:
-        raise HTTPException(403, tr("server.engines.badOrigin"))
-    site = request.headers.get("sec-fetch-site")
-    if site and site not in ("same-origin", "none"):
-        raise HTTPException(403, tr("server.engines.badOrigin"))
-    origin = request.headers.get("origin")
-    if origin and origin.rstrip("/").lower() != f"{request.url.scheme}://{request.headers.get('host', '')}".lower():
-        raise HTTPException(403, tr("server.engines.badOrigin"))
+    """入れる・起動する・消す操作は、この PC で開いた PrismUI の画面からだけ許す（engines.local_problem）"""
+    key = engines.local_problem(request)
+    if key:
+        raise HTTPException(403, tr(key))
 
 
 def _eid(eid: str) -> str:
@@ -100,6 +88,21 @@ async def engine_uninstall(eid: str, request: Request):
         raise HTTPException(409, str(e)) from e
 
 
+class EnginesCfgReq(BaseModel):
+    autostart: bool | None = None
+
+
+@router.put("/api/engines")
+async def engines_config(req: EnginesCfgReq, request: Request):
+    """エンジン全体の設定。autostart: PrismUI の起動時・バックエンドの切り替え時に起動する（14・15 章）"""
+    _require_local(request)
+    if req.autostart is not None:
+        CFG["engines_autostart"] = bool(req.autostart)
+        save_cfg()
+    await manager.notify()
+    return manager.snapshot()
+
+
 class EngineCfgReq(BaseModel):
     enabled: bool | None = None
     port: int | None = None
@@ -112,6 +115,7 @@ async def engine_config(eid: str, req: EngineCfgReq, request: Request):
     _require_local(request)
     _eid(eid)
     ec = CFG["engines"][eid]
+    prev_backend = CFG.get("backend")
     if req.enabled is not None:
         en = dict(CFG["backends_enabled"])
         en[eid] = bool(req.enabled)
@@ -138,6 +142,8 @@ async def engine_config(eid: str, req: EngineCfgReq, request: Request):
     save_cfg()
     if url_changed:
         await hub.reconnect(eid)
+    if CFG.get("backend") != prev_backend:   # 「使わない」にしたので、もう片方へ切り替わった
+        await autostart_backend(request)
     await manager.notify()
     # backend: 今のバックエンドを「使わない」にしたとき、どちらへ切り替わったか（画面が一覧を読み直す）
     return {**manager.snapshot(), "backend": CFG.get("backend")}

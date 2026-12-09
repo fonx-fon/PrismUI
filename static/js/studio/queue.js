@@ -109,7 +109,7 @@ function onMsg(m){
   else if(m.type==='hub_saved') onSaved(d);
   else if(m.type==='hub_done') onDone(d);
   else if(m.type==='hub_notice' && d.message){ toast(d.message, 4500); pollSoon(700); }
-  else if(m.type==='engines'){ window.dispatchEvent(new CustomEvent('hub:engines', {detail: d})); pollSoon(700); }
+  else if(m.type==='engines'){ window.dispatchEvent(new CustomEvent('hub:engines', {detail: d})); noteEngineStates(d); pollSoon(700); }
   else if(m.type==='xy_start') onXyStart(d);
   else if(m.type==='xy_cell') onXyCell(d);
   else if(m.type==='xy_grid') onXyGrid(d);
@@ -267,12 +267,13 @@ export async function generate(overridePayload){
   const activeAdUnits = (prePayload.adetailer?.units || []).filter(u => u.enabled && u.model);
   const needsDiffusion = !(prePayload.mode === 'upscale' && !prePayload.hires?.refine && !(prePayload.adetailer?.enabled && activeAdUnits.length));
   if(needsDiffusion && !$('ckpt').value){ toast(t('studio.queue.chooseCheckpoint')); return; }
-  // 左下が赤（未接続）なら送らない。表示が古いこともあるので、送る前に一度だけ確かめ直す
+  // 左下が赤（未接続）なら送らない。表示が古いこともあるので、送る前に一度だけ確かめ直す。
+  // PrismUI で管理しているエンジンは、止まっていても起動中でも送る（サーバーが起動して、使えるようになってから流す）
   const bid = prePayload.backend || appState.curBackend;
   const xyRun = isXyActive();
-  if(needsDiffusion && !xyRun && svcOk[bid] === false){
+  if(needsDiffusion && !xyRun && svcOk[bid] === false && !engWillStart(bid)){
     await poll();
-    if(svcOk[bid] === false){
+    if(svcOk[bid] === false && !engWillStart(bid)){
       const label = bid === 'forge' ? 'Forge Neo' : 'ComfyUI';
       toast(t('studio.queue.backendOffline', {label}), 6000);
       return;
@@ -410,8 +411,22 @@ function setStack(prefix, pcts){
   $(prefix + 'O').style.width = pcts.o.toFixed(2) + '%';
   $(prefix + 'X').style.width = pcts.x.toFixed(2) + '%';
 }
-function applySvcInfo(st, dot1, dot2, infoEl){
-  const cls = 'dot ' + (st?.ok ? 'ok' : 'ng');
+// PrismUI で管理しているエンジンが「準備完了」になったら知らせる（起動中に取れなかった選択肢・一覧を読み直すため。14 章）
+const engStates = {};
+function noteEngineStates(snap){
+  for(const [eid, e] of Object.entries(snap?.engines || {})){
+    const prev = engStates[eid];
+    engStates[eid] = e.state;
+    if(prev && prev !== 'ready' && e.state === 'ready') window.dispatchEvent(new CustomEvent('hub:engine-ready', {detail: {backend: eid}}));
+  }
+}
+// 止まっていても、生成を押せば起動して待つエンジンか（/api/status の engines。この PC からのときだけ）
+let engInfo = {};
+const engWillStart = bid => !!engInfo[bid]?.startable && engInfo[bid].state !== 'stopping';
+
+function applySvcInfo(st, dot1, dot2, infoEl, eng){
+  const starting = !st?.ok && eng?.state === 'starting';
+  const cls = 'dot ' + (st?.ok ? 'ok' : starting ? 'wait' : 'ng');
   dot1.className = dot2.className = cls;
   infoEl.title = st?.ok ? '' : (st?.error || '');
   // ステータスバー側（常に見えている所）にも原因の手がかりを出す
@@ -421,6 +436,11 @@ function applySvcInfo(st, dot1, dot2, infoEl){
     sb.dataset.label ??= label.textContent;
     label.textContent = st?.hint ? t('studio.queue.text', {label: sb.dataset.label, hint: st.hint}) : sb.dataset.label;
     sb.title = st?.ok || !st?.error ? sb.dataset.name : `${sb.dataset.name}: ${st.error}`;
+  }
+  if(starting){
+    infoEl.textContent = t('studio.queue.engineStarting');
+    if(sb && label) label.textContent = t('studio.queue.text', {label: sb.dataset.label, hint: t('studio.queue.engineStarting')});
+    return;
   }
   if(!st?.ok){
     infoEl.textContent = st?.hint ? t('studio.queue.notConnected', {hint: st.hint}) : t('studio.queue.notConnected2');
@@ -471,8 +491,10 @@ export async function poll(){
     $('sysForge').classList.toggle('active', appState.curBackend === 'forge');
 
     svcOk.comfy = !!s.comfy?.ok; svcOk.forge = !!s.forge?.ok;
-    applySvcInfo(s.comfy, $('cDot'), $('cDot2'), $('cInfo2'));
-    applySvcInfo(s.forge, $('fDot'), $('fDot2'), $('fInfo2'));
+    engInfo = s.engines || {};
+    for(const [eid, e] of Object.entries(engInfo)) engStates[eid] ??= e.state;
+    applySvcInfo(s.comfy, $('cDot'), $('cDot2'), $('cInfo2'), engInfo.comfy);
+    applySvcInfo(s.forge, $('fDot'), $('fDot2'), $('fInfo2'), engInfo.forge);
 
     const oCls = 'dot ' + (s.ollama.ok ? 'ok' : 'ng');
     $('oDot').className = $('oDot2').className = oCls;

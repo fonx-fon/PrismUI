@@ -311,6 +311,34 @@ def invalidate_ckpt_map():
 engines.manager.broadcast = hub.broadcast
 engines.manager.reconnect = hub.reconnect
 engines.manager.on_cfg_changed = invalidate_ckpt_map
+hub.engine_state_fn = engines.manager.state_of   # 起動が終わる前に積んだ生成を待たせる（14 章）
+
+
+async def autostart_backend(request=None):
+    """PrismUI の起動時・バックエンドを切り替えたあと。今のバックエンドが PrismUI で管理しているエンジンなら起動を始める
+    （14 章。設定でオフなら起動しない）。request があるときは、この PC からの操作のときだけ起動する（10 章）"""
+    if request is not None and engines.local_problem(request):
+        return
+    try:
+        await engines.manager.autostart(active_backend_id())
+    except Exception:
+        pass
+
+
+async def engine_pending(b, request) -> bool:
+    """生成するバックエンドが PrismUI で管理しているエンジンで、まだ使えないなら起動を始め、生成をキューで待たせる（14 章）。
+    待たせるなら True。別の PC からの操作では起動しない（そのときは今までどおり「接続できません」になる）"""
+    m = engines.manager
+    if not m.startable(b.id):
+        return False
+    st = m.state_of(b.id)
+    if st == "ready":
+        return False
+    if st == "starting":
+        return True
+    if engines.local_problem(request):
+        return False
+    return await m.ensure_started(b.id)
 
 downloader = civdl.Downloader(hub.broadcast, lambda: civitai_api_key() or None,
                               BASE / ".cache" / "downloads.json", on_done=_on_download_done)

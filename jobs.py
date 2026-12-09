@@ -230,6 +230,7 @@ class Hub:
         self.adetailer_dirs_fn = None
         self.sam_dirs_fn = None
         self.estimate_bytes_fn = None
+        self.engine_state_fn = None   # (backend_id) -> エンジンの状態（engines.py。起動が終わるまで待たせる）
         self.prompt_store_fn = None
         self._pipeline_cancels: dict[str, asyncio.Event] = {}
         # バックエンドごとの直近ロード済みモデル構成
@@ -425,6 +426,7 @@ class Hub:
         available_models=None,
         available_loras=None,
         available_modules=None,
+        wait_engines: list[str] | None = None,
     ) -> str:
         """共通キューに未投入ジョブを積む（VRAM自動管理ON時）"""
         temp_id = "hub-" + uuid.uuid4().hex[:12]
@@ -457,6 +459,7 @@ class Hub:
             "available_models": available_models,
             "available_loras": available_loras,
             "available_modules": available_modules,
+            "wait_engines": list(wait_engines or []),
             "created": created,
             "number": self._seq,
         })
@@ -477,6 +480,7 @@ class Hub:
         available_models=None,
         available_loras=None,
         available_modules=None,
+        wait_engines: list[str] | None = None,
     ) -> str:
         """I2I / Inpaint / After Detailer 用のパイプラインジョブをキューに積む"""
         job_id = "pipe-" + uuid.uuid4().hex[:12]
@@ -522,6 +526,7 @@ class Hub:
             "available_models": available_models,
             "available_loras": available_loras,
             "available_modules": available_modules,
+            "wait_engines": list(wait_engines or []),
             "created": created,
             "number": self._seq,
         })
@@ -772,6 +777,24 @@ class Hub:
 
         return not self._is_cancelled(temp_id)
 
+    async def _wait_engines(self, temp_id: str, item: dict) -> bool:
+        """起動が終わる前に積んだ生成は、エンジンが使えるようになるまで待つ（docs/engine-install.md 14 章）。
+        起動に失敗した・止められたら、この生成はエラーにする（自動で起動し直さない）。キャンセル・エラーなら False"""
+        for bid in item.get("wait_engines") or []:
+            b = self.backends.get(bid)
+            label = b.label if b else bid
+            while True:
+                st = self.engine_state_fn(bid) if self.engine_state_fn else "ready"
+                if st == "ready":
+                    break
+                if st != "starting":
+                    await self.on_job_done(temp_id, "error", tr("server.jobs.engineNotStarted", label=label))
+                    return False
+                await self._set_wait(temp_id, tr("server.jobs.engineStarting", label=label))
+                if await self._sleep_cancelable(temp_id, 1.0):
+                    return False
+        return True
+
     async def _dispatch_one(self, item: dict):
         temp_id = item["temp_id"]
         if self._is_cancelled(temp_id):
@@ -782,6 +805,8 @@ class Hub:
         try:
             # すでに他で実行中・投入済みのジョブが終わるのを待つ
             if not await self._wait_for_submitted_clear(temp_id):
+                return
+            if not await self._wait_engines(temp_id, item):
                 return
 
             vram_cfg = self._vram_cfg()

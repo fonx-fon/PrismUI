@@ -1,14 +1,14 @@
 """設定画面の読み書き"""
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
 import savename
 import tagdb
 from gallery import is_safe_temp_dir
-from services import gallery, hub, invalidate_ckpt_map, purge_trash
+from services import autostart_backend, gallery, hub, invalidate_ckpt_map, purge_trash
 from settings import (
     CFG,
     OLD_OUTPUT_DIR,
@@ -87,7 +87,8 @@ class ConfigReq(BaseModel):
 
 
 @router.put("/api/config")
-async def put_config(req: ConfigReq):
+async def put_config(req: ConfigReq, request: Request):
+    prev_backend = CFG.get("backend")
     out_candidate = Path(req.output_dir.strip() or OLD_OUTPUT_DIR)
     temp_str = req.temp_dir.strip()
     if temp_str:
@@ -192,6 +193,8 @@ async def put_config(req: ConfigReq):
 
     if comfy_changed:
         await hub.reconnect("comfy")
+    if CFG.get("backend") != prev_backend:
+        await autostart_backend(request)
     return {"ok": True, "warnings": warn, "purged": purged}
 
 

@@ -362,6 +362,12 @@ export function initModels() {
     renderBackendProfileUI();
     await Promise.all([loadCheckpoints(), loadOptions(), loadUpscalers(), poll()]);
   });
+  // 今のバックエンドのエンジンが起動し終わったら、起動中に取れなかった選択肢・一覧・照合を読み直す（engine-install.md 14 章）
+  window.addEventListener('hub:engine-ready', async e => {
+    if(e.detail?.backend !== appState.curBackend) return;
+    renderBackendProfileUI();   // Outpaint の方式も確かめ直す
+    await Promise.all([loadCheckpoints(), loadOptions(), loadUpscalers()]);
+  });
   Object.assign(browsers, {
     ckpt: makeBrowser('ckpt', {empty:t('studio.models.noCheckpointsFoundCheckFolders'),
       bad: it => ckptInfo.backend_ok && !it.backend_name,

@@ -37,6 +37,7 @@ from routes import (
     ui_state,
 )
 from services import (
+    autostart_backend,
     downloader,
     http,
     hub,
@@ -67,9 +68,12 @@ async def lifespan(_app):
     input_store.cleanup(keep_ids=hub.active_input_ids())
     hub.start()
     downloader.start()
+    # 今のバックエンドが PrismUI で管理しているエンジンなら、それだけを起動する（docs/engine-install.md 14 章）
+    autostart_task = asyncio.create_task(autostart_backend())
     purge_task = asyncio.create_task(trash_purge_loop())
     yield
     purge_task.cancel()
+    autostart_task.cancel()
     await downloader.stop()
     engines.manager.shutdown()   # PrismUI で起動したエンジンも止める（落ちたときもジョブが閉じて止まる）
     await hub.stop()
