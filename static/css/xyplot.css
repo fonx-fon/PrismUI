@@ -359,14 +359,20 @@
   align-items: center;
   gap: 8px;
   min-width: 0;
+  flex: 1 1 auto;
 }
 .xy-stage-title {
   font-size: 12px;
   font-weight: 600;
   color: var(--hud-ink);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
 }
 .xy-stage-prog {
+  flex: none;
+  white-space: nowrap;
   font-size: 11px;
   font-family: var(--mono);
   color: var(--hud-mute);
@@ -445,10 +451,29 @@
   word-break: break-word;
   line-height: 1.3;
 }
-.xy-table th.xy-corner {
+.xy-table th.xy-corner,
+.xy-table th.xy-axis-title {
   font-size: 10.5px;
   color: var(--hud-mute);
   font-weight: 500;
+}
+/* 左上の角（Y の軸名）は値の見出しの列に合わせ、軸名の長さでは広げない */
+.xy-table th.xy-corner {
+  min-width: clamp(72px, 10vw, 160px);
+  max-width: 160px;
+  text-align: right;
+  vertical-align: bottom;
+}
+/* 軸の名前は 1 行で「…」。width: 0 で、名前の長さが列の幅を決めないようにする */
+.xy-ttl {
+  width: 0;
+  min-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.xy-title-row th {
+  padding-bottom: 0;
 }
 .xy-table th.xy-row-h {
   text-align: right;
@@ -527,6 +552,10 @@
   font-size: 11.5px;
   font-weight: 500;
   color: var(--hud-mute);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .xy-wrap-grid {
   display: grid;
