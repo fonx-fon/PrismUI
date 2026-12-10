@@ -177,7 +177,8 @@ function updCandidateBar(){
   }
   D.classList.toggle('open', candOpen);
   const H = $('candHandle');
-  H.textContent = `${t('studio.i2i.candidatesHandle', {n: cands.length})} ${candOpen ? '▾' : '▴'}`;
+  // 矢印は情報のタブ（#infoTab）と同じ見た目にそろえる
+  H.replaceChildren(el('span', null, t('studio.i2i.candidatesHandle', {n: cands.length})), el('span', 'dock-arrow', candOpen ? '▾' : '▴'));
   H.title = candOpen ? t('studio.i2i.candidatesClose') : t('studio.i2i.candidatesOpen');
   H.setAttribute('aria-expanded', String(candOpen));
   const key = currentInputKey();
@@ -213,7 +214,9 @@ function updCandidateBar(){
 // 開いているかどうかは表示の好みなので localStorage だけに覚える
 let infoOpen = store.get('infoDockOpen', false);
 function syncInfoDock(){
-  const has = $('hudSummary').childElementCount > 0;
+  // XYZ の表を出している間は隠す（出ているのは表に入る前の 1 枚の情報で、表とは関係ないため。候補と同じ）
+  const xyOpen = !!$('xyStage') && !$('xyStage').hidden;
+  const has = $('hudSummary').childElementCount > 0 && !xyOpen;
   const open = has && infoOpen;
   const tab = $('infoTab');
   tab.hidden = !has;
@@ -598,6 +601,8 @@ export function initStage() {
   // 生成情報の中身（renderInfo / 消去）と「通常フォルダへ保存」の出し入れに合わせて、タブと帯をそろえる
   new MutationObserver(syncInfoDock).observe($('hudSummary'), {childList: true});
   new MutationObserver(syncInfoDock).observe($('saveTempBtn'), {attributes: true, attributeFilter: ['hidden']});
+  // XYZ の表の出し入れ（表を開く・閉じる・1 枚を拡大して戻る）
+  new MutationObserver(syncInfoDock).observe($('xyStage'), {attributes: true, attributeFilter: ['hidden']});
   syncInfoDock();
   // 履歴をスクロールしたとき・画面を切り替えたときはホバー表示を消す（mouseleave が来ないことがある）
   document.addEventListener('scroll', hideHistPeek, {capture: true, passive: true});
