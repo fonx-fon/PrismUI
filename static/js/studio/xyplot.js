@@ -875,8 +875,20 @@ function fitXyStage() {
     const firstRow = table.querySelector('tbody tr');
     const nCols = firstRow ? firstRow.querySelectorAll('td').length : 1;
     const headW = rowHead ? rowHead.offsetWidth + spacing : 0;
-    const cw = Math.floor((availW - headW - spacing * (nCols + 1) - 2) / nCols);
-    table.style.setProperty('--xy-cw', `${Math.max(XY_CELL_MIN, Math.min(XY_CELL_MAX, cw))}px`);
+    const byW = Math.floor((availW - headW - spacing * (nCols + 1) - 2) / nCols);
+    // 高さにも収める。今の表の高さから「マス以外の高さ」（見出しの行・すき間・枠線）を測って引き、
+    // 行の数で割ってマスの縦横比で幅に直す
+    const nRows = table.querySelectorAll('tbody tr').length || 1;
+    const ar = parseFloat(table.style.getPropertyValue('--xy-ar')) || 1;
+    const cell = table.querySelector('.xy-cell');
+    const cellH = cell?.offsetHeight || 0;
+    // マスの枠線など、--xy-cw（CSS の width）に比例しない高さ
+    const cellExtra = cell ? cellH - parseFloat(getComputedStyle(cell).width) / ar : 0;
+    const overhead = table.offsetHeight - nRows * cellH;
+    const byH = Math.floor(((availH - overhead) / nRows - cellExtra) * ar);
+    // どちらにも収まらないほど行・列が多いときは最小の大きさでスクロールする
+    const cw = Math.max(XY_CELL_MIN, Math.min(XY_CELL_MAX, byW, byH));
+    table.style.setProperty('--xy-cw', `${cw}px`);
     return;
   }
 
