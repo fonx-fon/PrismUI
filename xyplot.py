@@ -4,6 +4,7 @@ ComfyUI / Forge Neo どちらのバックエンドでも拡張ノードなしで
 """
 from __future__ import annotations
 
+import math
 import re
 from functools import lru_cache
 from pathlib import Path
@@ -434,8 +435,13 @@ def render_grid_image(
     z_banner: str = "",
     draw_legend: bool = True,
     gap: int = 8,
+    wrap_single: bool = False,
 ) -> Image.Image:
-    """2次元配列 grid_images[y][x] からラベル付き結合グリッド PNG 用 Image を生成する"""
+    """2次元配列 grid_images[y][x] からラベル付き結合グリッド PNG 用 Image を生成する。
+
+    wrap_single: X か Y のどちらか片方だけが並ぶ（1 列か 1 行の）とき、一列に並べず
+    正方形に近い形に折り返す。各行の上にその行のマスの値を描く。
+    """
     ny = len(grid_images)
     nx = len(grid_images[0]) if ny else 0
     if nx == 0 or ny == 0:
@@ -461,6 +467,27 @@ def render_grid_image(
     dummy = ImageDraw.Draw(Image.new("RGB", (10, 10)))
     line_h = int(base_fs * 1.35)
     pad = max(12, int(base_fs * 0.6))
+
+    if wrap_single and (nx == 1) != (ny == 1):
+        if ny == 1:
+            cells, labels, title = list(grid_images[0]), x_labels, x_title
+        else:
+            cells, labels, title = [row[0] for row in grid_images], y_labels, y_title
+        return _render_wrapped(
+            cells,
+            labels=labels,
+            title=title,
+            z_banner=z_banner,
+            draw_legend=draw_legend,
+            gap=gap,
+            cell_w=cell_w,
+            cell_h=cell_h,
+            font=font,
+            font_title=font_title,
+            title_fs=title_fs,
+            line_h=line_h,
+            pad=pad,
+        )
 
     has_x = draw_legend and len(x_labels) > 0 and bool(x_title)
     has_y = draw_legend and len(y_labels) > 0 and bool(y_title)
@@ -569,28 +596,117 @@ def render_grid_image(
         for xi in range(nx):
             px = origin_x + xi * (cell_w + gap)
             py = origin_y + yi * (cell_h + gap)
-            im = grid_images[yi][xi]
-            if im is None:
-                draw.rectangle([px, py, px + cell_w - 1, py + cell_h - 1], fill=(228, 231, 236), outline=(205, 210, 218))
-                ph = tr("server.xyplot.notGenerated")
-                bb = draw.textbbox((0, 0), ph, font=font)
-                draw.text(
-                    (px + (cell_w - (bb[2] - bb[0])) // 2, py + (cell_h - (bb[3] - bb[1])) // 2),
-                    ph,
-                    fill=(130, 138, 150),
-                    font=font,
-                )
-            else:
-                rgb = im.convert("RGB")
-                if rgb.size != (cell_w, cell_h):
-                    # アスペクト比を維持して中央にフィット
-                    scale = min(cell_w / rgb.width, cell_h / rgb.height)
-                    nw, nh = max(1, int(rgb.width * scale)), max(1, int(rgb.height * scale))
-                    resized = rgb.resize((nw, nh), Image.Resampling.LANCZOS)
-                    draw.rectangle([px, py, px + cell_w - 1, py + cell_h - 1], fill=(235, 237, 240))
-                    canvas.paste(resized, (px + (cell_w - nw) // 2, py + (cell_h - nh) // 2))
-                else:
-                    canvas.paste(rgb, (px, py))
+            _paste_cell(canvas, draw, grid_images[yi][xi], px, py, cell_w, cell_h, font)
+
+    return canvas
+
+
+def _paste_cell(canvas: Image.Image, draw: ImageDraw.ImageDraw, im: Image.Image | None,
+                px: int, py: int, cell_w: int, cell_h: int, font) -> None:
+    """1 マス分の画像を貼る（未生成なら灰色の枠と「未生成」）"""
+    if im is None:
+        draw.rectangle([px, py, px + cell_w - 1, py + cell_h - 1], fill=(228, 231, 236), outline=(205, 210, 218))
+        ph = tr("server.xyplot.notGenerated")
+        bb = draw.textbbox((0, 0), ph, font=font)
+        draw.text(
+            (px + (cell_w - (bb[2] - bb[0])) // 2, py + (cell_h - (bb[3] - bb[1])) // 2),
+            ph,
+            fill=(130, 138, 150),
+            font=font,
+        )
+        return
+    rgb = im.convert("RGB")
+    if rgb.size != (cell_w, cell_h):
+        # アスペクト比を維持して中央にフィット
+        scale = min(cell_w / rgb.width, cell_h / rgb.height)
+        nw, nh = max(1, int(rgb.width * scale)), max(1, int(rgb.height * scale))
+        resized = rgb.resize((nw, nh), Image.Resampling.LANCZOS)
+        draw.rectangle([px, py, px + cell_w - 1, py + cell_h - 1], fill=(235, 237, 240))
+        canvas.paste(resized, (px + (cell_w - nw) // 2, py + (cell_h - nh) // 2))
+    else:
+        canvas.paste(rgb, (px, py))
+
+
+def wrap_columns(n: int, cell_w: int, cell_h: int, label_h: int = 0) -> int:
+    """n 枚を折り返して並べるときの列数。全体が正方形にいちばん近くなる列数を選ぶ
+    （同じくらいなら空きマスが少ない方）。画面の表は画面の広さに収まる列数を別に選ぶ（xyplot.js の fitXyStage）。"""
+    if n <= 1:
+        return max(1, n)
+    best_cols, best_key = n, None
+    for cols in range(1, n + 1):
+        rows = math.ceil(n / cols)
+        w = cols * cell_w
+        h = rows * (cell_h + label_h)
+        key = (round(abs(math.log(w / h)), 3), rows * cols - n)
+        if best_key is None or key < best_key:
+            best_cols, best_key = cols, key
+    return best_cols
+
+
+def _render_wrapped(
+    cells: list[Image.Image | None],
+    *,
+    labels: list[str],
+    title: str,
+    z_banner: str,
+    draw_legend: bool,
+    gap: int,
+    cell_w: int,
+    cell_h: int,
+    font,
+    font_title,
+    title_fs: int,
+    line_h: int,
+    pad: int,
+) -> Image.Image:
+    """1 軸だけの結果を折り返して並べる。軸の名前は一番上に 1 回、値は各マスの上に描く"""
+    n = len(cells)
+    dummy = ImageDraw.Draw(Image.new("RGB", (10, 10)))
+    has_lbl = draw_legend and bool(title) and len(labels) > 0
+    has_z = draw_legend and bool(z_banner)
+
+    wrapped: list[list[str]] = []
+    label_h = 0
+    if has_lbl:
+        max_w = max(80, cell_w - pad * 2)
+        wrapped = [_wrap_text(dummy, labels[i] if i < len(labels) else "", font, max_w, max_lines=3) for i in range(n)]
+        label_h = max((len(ls) for ls in wrapped), default=1) * line_h + pad
+
+    cols = wrap_columns(n, cell_w, cell_h, label_h)
+    rows = math.ceil(n / cols)
+
+    margin = gap
+    z_h = (int(title_fs * 1.5) + pad) if has_z else 0
+    title_h = (line_h + pad) if has_lbl else 0
+    row_h = label_h + cell_h
+    total_w = margin * 2 + cols * cell_w + (cols - 1) * gap
+    total_h = margin * 2 + z_h + title_h + rows * row_h + (rows - 1) * gap
+
+    canvas = Image.new("RGB", (total_w, total_h), (248, 249, 251))
+    draw = ImageDraw.Draw(canvas)
+
+    if has_z:
+        draw.rectangle([0, 0, total_w, z_h + margin], fill=(30, 34, 42))
+        bb = draw.textbbox((0, 0), z_banner, font=font_title)
+        tw, th = bb[2] - bb[0], bb[3] - bb[1]
+        draw.text(((total_w - tw) // 2, (z_h + margin - th) // 2), z_banner, fill=(242, 245, 250), font=font_title)
+
+    if has_lbl:
+        bb = draw.textbbox((0, 0), title, font=font)
+        draw.text(((total_w - (bb[2] - bb[0])) // 2, margin + z_h + pad // 2), title, fill=(100, 110, 125), font=font)
+
+    origin_y = margin + z_h + title_h
+    for i in range(n):
+        ri, ci = divmod(i, cols)
+        px = margin + ci * (cell_w + gap)
+        py = origin_y + ri * (row_h + gap)
+        if has_lbl:
+            lines = wrapped[i]
+            ty = py + (label_h - len(lines) * line_h) // 2
+            for li, ln in enumerate(lines):
+                bb = draw.textbbox((0, 0), ln, font=font)
+                draw.text((px + (cell_w - (bb[2] - bb[0])) // 2, ty + li * line_h), ln, fill=(24, 28, 36), font=font)
+        _paste_cell(canvas, draw, cells[i], px, py + label_h, cell_w, cell_h, font)
 
     return canvas
 

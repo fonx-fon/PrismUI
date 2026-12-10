@@ -1334,6 +1334,8 @@
     "downloads": "Downloads",
     "dragResizeDoubleClickReset": "Drag to resize / double-click to reset",
     "drawLabels": "Draw labels",
+    "wrapSingleAxis": "Wrap when only one axis",
+    "wrapSingleAxisTip": "When only X or Y is used, wrap the cells into a near-square grid instead of a single line (live table and combined image)",
     "drop": "Drop",
     "drop2": "Drop /",
     "dropImage": "Drop an image",

@@ -424,7 +424,10 @@
   padding: 14px;
   display: flex;
   align-items: flex-start;
-  justify-content: center;
+}
+/* 中央寄せは子の margin で行う（justify-content: center だと、はみ出た左側へスクロールで戻れない） */
+.xy-scroll > * {
+  margin-inline: auto;
 }
 .xy-table {
   border-collapse: separate;
@@ -457,7 +460,7 @@
 }
 .xy-cell {
   position: relative;
-  width: clamp(140px, 20vw, 280px);
+  width: var(--xy-cw, clamp(140px, 20vw, 280px));
   aspect-ratio: var(--xy-ar, 1);
   background: var(--surface);
   border: 1px solid var(--line);
@@ -509,6 +512,35 @@
   max-height: 100%;
   object-fit: contain;
   cursor: zoom-in;
+}
+
+/* 1 軸だけのときの折り返し表示（列数とマスの幅は xyplot.js の fitXyStage が決める） */
+.xy-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+.xy-wrap-title {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--hud-mute);
+}
+.xy-wrap-grid {
+  display: grid;
+  gap: 8px 8px;
+}
+.xy-wrap-lbl {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--hud-ink);
+  text-align: center;
+  line-height: 1.3;
+  padding: 2px 4px 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  width: var(--xy-cw);
 }
 
 /* 1枚拡大中からXYZ表へ戻る・上下左右切替フローティングバー */

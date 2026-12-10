@@ -1334,6 +1334,8 @@
     "downloads": "ダウンロード",
     "dragResizeDoubleClickReset": "ドラッグで幅を変更 / ダブルクリックで元に戻す",
     "drawLabels": "ラベルを描画",
+    "wrapSingleAxis": "1軸のときは折り返して並べる",
+    "wrapSingleAxisTip": "X か Y の片方だけを使うとき、一列に並べず正方形に近い形に折り返します（画面の表と結合画像）",
     "drop": "ドロップ",
     "drop2": "ドロップ /",
     "dropImage": "画像をドロップ",

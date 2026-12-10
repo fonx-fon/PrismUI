@@ -288,6 +288,7 @@ async def generate(req: GenReq, request: Request):
                 "draw_legend": bool(xy_req.get("draw_legend", True)),
                 "cell_save_mode": xy_req.get("cell_save_mode", "temp"),
                 "expand_per_cell": expand_per_cell,
+                "wrap_single": bool(xy_req.get("wrap_single", True)),
             },
             "backend_resources": backend_resources,
         }
