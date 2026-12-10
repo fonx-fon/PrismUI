@@ -4,6 +4,7 @@
 設定は settings.py、共有オブジェクトは services.py、API は routes/ 以下。
 """
 import asyncio
+import logging
 import mimetypes
 from contextlib import asynccontextmanager
 
@@ -136,8 +137,18 @@ class NoCacheStaticFiles(StaticFiles):
 
 app.mount("/", NoCacheStaticFiles(directory=BASE / "static", html=True), name="static")
 
+def _quiet_ws_log(record: logging.LogRecord) -> bool:
+    """WebSocket の接続・切断の知らせ（画面を開く・更新するたびに出る）を捨てる"""
+    msg = record.getMessage()
+    return not (msg.endswith('" [accepted]') or msg in ("connection open", "connection closed"))
+
+
 if __name__ == "__main__":
     host, port = CFG.get("host", "127.0.0.1"), CFG.get("port", 7870)
     # アクセスログ（1リクエスト1行）は画面を開いているだけで流れ続け、エラーが埋もれるので標準では出さない。
     # 調べたいときは userdata/config.json に "access_log": true を書く（エラーと起動時の案内はどちらでも出る）
-    uvicorn.run(app, host=host, port=port, access_log=bool(CFG.get("access_log", False)))
+    # WebSocket の接続の知らせはアクセスログではなく uvicorn.error から出るので、同じ設定でまとめて止める
+    access_log = bool(CFG.get("access_log", False))
+    if not access_log:
+        logging.getLogger("uvicorn.error").addFilter(_quiet_ws_log)
+    uvicorn.run(app, host=host, port=port, access_log=access_log)
