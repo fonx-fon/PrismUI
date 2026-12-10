@@ -139,8 +139,12 @@ app.mount("/", NoCacheStaticFiles(directory=BASE / "static", html=True), name="s
 
 def _quiet_ws_log(record: logging.LogRecord) -> bool:
     """WebSocket の接続・切断の知らせ（画面を開く・更新するたびに出る）を捨てる"""
+    # 捨てるのは例外の付かない INFO だけ。警告やエラーは同じ文でも残す
+    if record.levelno != logging.INFO or record.exc_info:
+        return True
     msg = record.getMessage()
-    return not (msg.endswith('" [accepted]') or msg in ("connection open", "connection closed"))
+    accepted = ' - "WebSocket ' in msg and msg.endswith('" [accepted]')
+    return not (accepted or msg in ("connection open", "connection closed"))
 
 
 if __name__ == "__main__":
