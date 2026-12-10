@@ -1022,6 +1022,8 @@ async def execute_xyplot(
     if cell_save_mode not in ("none", "temp", "save"):
         cell_save_mode = "temp"
     expand_per_cell = bool(xy_opts.get("expand_per_cell", False))
+    # 1 軸だけのとき結合画像を折り返して並べる（既定オン）
+    wrap_single = bool(xy_opts.get("wrap_single", True))
 
     axes = plan["axes"]
     nx, ny, nz = plan["dims"]
@@ -1205,6 +1207,7 @@ async def execute_xyplot(
                 y_title=y_ax["title"] if y_ax["type"] != "none" else "",
                 z_banner=z_banner,
                 draw_legend=draw_legend,
+                wrap_single=wrap_single,
             )
             grid_bytes = await asyncio.to_thread(image_to_png_bytes, grid_im)
             grid_params = {

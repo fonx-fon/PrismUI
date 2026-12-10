@@ -70,6 +70,7 @@ function loadInitialState() {
     draw_legend: true,
     cell_save_mode: 'temp',
     expand_per_cell: false,
+    wrap_single: true,  // 1 軸だけのとき折り返して並べる（画面の表・結合画像とも）
   };
   if (saved && typeof saved === 'object') {
     for (const k of ['x', 'y', 'z']) {
@@ -85,6 +86,7 @@ function loadInitialState() {
     if (saved.draw_legend !== undefined) base.draw_legend = !!saved.draw_legend;
     if (saved.cell_save_mode) base.cell_save_mode = String(saved.cell_save_mode);
     if (saved.expand_per_cell !== undefined) base.expand_per_cell = !!saved.expand_per_cell;
+    if (saved.wrap_single !== undefined) base.wrap_single = !!saved.wrap_single;
   }
   return base;
 }
@@ -100,6 +102,7 @@ function persistXy() {
     draw_legend: xyState.draw_legend,
     cell_save_mode: xyState.cell_save_mode,
     expand_per_cell: xyState.expand_per_cell,
+    wrap_single: xyState.wrap_single,
   });
 }
 
@@ -171,6 +174,7 @@ export function collectXy() {
     draw_legend: xyState.draw_legend,
     cell_save_mode: xyState.cell_save_mode,
     expand_per_cell: xyState.expand_per_cell,
+    wrap_single: xyState.wrap_single,
   };
 }
 
@@ -744,6 +748,60 @@ function renderXyStage() {
   const wVal = +$('w')?.value || 1024, hVal = +$('h')?.value || 1024;
   const ar = (wVal / hVal).toFixed(3);
 
+  // 1 マス分の箱（画像・クリック・右クリック）
+  const makeCell = (xi, yi) => {
+    const c = s.cells.get(`${s.curZ}:${yi}:${xi}`);
+    const box = el('div', 'xy-cell' + (c ? ' done' : ''));
+    if (c) {
+      const im = document.createElement('img');
+      im.src = c.url;
+      im.alt = '';
+      im.title = t('studio.xyplot.clickEnlargeRightClickMenu');
+      box.onclick = () => {
+        openXyCellView(xi, yi, s.curZ);
+      };
+      box.oncontextmenu = e => {
+        e.preventDefault();
+        openStageCtx(e.clientX, e.clientY, {
+          url: c.url,
+          temp: !!c.temp,
+          params: c.params,
+        });
+      };
+      box.append(im);
+      if (c.params?.backend && (axX.type === 'backend' || axY.type === 'backend' || axZ.type === 'backend')) {
+        box.append(el('span', 'xy-cbadge', c.params.backend === 'forge' ? 'Forge' : 'Comfy'));
+      }
+    } else {
+      box.append(el('span', 'xy-ph', t('studio.xyplot.waiting')));
+    }
+    return box;
+  };
+
+  // X か Y の片方だけを使うときは折り返して並べる（各マスの上に値、軸の名前は一番上に 1 回）
+  // もう片方の軸に 1 値だけ入っているときは、その値が見えなくなるので折り返さない
+  const onlyX = nx > 1 && ny === 1 && axY.type === 'none';
+  const onlyY = ny > 1 && nx === 1 && axX.type === 'none';
+  if (xyState.wrap_single && (onlyX || onlyY)) {
+    const ax = onlyX ? axX : axY;
+    const n = onlyX ? nx : ny;
+    const wrap = el('div', 'xy-wrap');
+    wrap.style.setProperty('--xy-ar', ar);
+    wrap.append(el('div', 'xy-wrap-title', ax.title));
+    const grid = el('div', 'xy-wrap-grid');
+    for (let i = 0; i < n; i++) {
+      const item = el('div', 'xy-wrap-item');
+      const lbl = el('div', 'xy-wrap-lbl', ax.labels[i] ?? String(i + 1));
+      lbl.title = `${ax.title}: ${ax.labels[i] ?? ''}`;
+      item.append(lbl, onlyX ? makeCell(i, 0) : makeCell(0, i));
+      grid.append(item);
+    }
+    wrap.append(grid);
+    scroll.append(wrap);
+    fitXyStage();
+    return;
+  }
+
   const table = el('table', 'xy-table');
   table.style.setProperty('--xy-ar', ar);
 
@@ -773,38 +831,67 @@ function renderXyStage() {
     }
     for (let xi = 0; xi < nx; xi++) {
       const td = document.createElement('td');
-      const c = s.cells.get(`${s.curZ}:${yi}:${xi}`);
-      const box = el('div', 'xy-cell' + (c ? ' done' : ''));
-      if (c) {
-        const im = document.createElement('img');
-        im.src = c.url;
-        im.alt = '';
-        im.title = t('studio.xyplot.clickEnlargeRightClickMenu');
-        box.onclick = () => {
-          openXyCellView(xi, yi, s.curZ);
-        };
-        box.oncontextmenu = e => {
-          e.preventDefault();
-          openStageCtx(e.clientX, e.clientY, {
-            url: c.url,
-            temp: !!c.temp,
-            params: c.params,
-          });
-        };
-        box.append(im);
-        if (c.params?.backend && (axX.type === 'backend' || axY.type === 'backend' || axZ.type === 'backend')) {
-          box.append(el('span', 'xy-cbadge', c.params.backend === 'forge' ? 'Forge' : 'Comfy'));
-        }
-      } else {
-        box.append(el('span', 'xy-ph', t('studio.xyplot.waiting')));
-      }
-      td.append(box);
+      td.append(makeCell(xi, yi));
       tr.append(td);
     }
     tbody.append(tr);
   }
   table.append(tbody);
   scroll.append(table);
+  fitXyStage();
+}
+
+// 表のマスの大きさを中央の広さに合わせる（表を作り直さず、幅だけ決め直す）
+const XY_CELL_MIN = 64, XY_CELL_MAX = 280, XY_WRAP_MAX = 480;
+function fitXyStage() {
+  const scroll = $('xyScroll');
+  if (!scroll || $('xyStage')?.hidden) return;
+  const cs = getComputedStyle(scroll);
+  const availW = scroll.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+  const availH = scroll.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+  if (availW <= 0) return;
+
+  const table = scroll.querySelector('.xy-table');
+  if (table) {
+    // 横幅に全部の列が収まる大きさ（収まらないほど列が多いときは最小の大きさで横スクロール）
+    const spacing = parseFloat(getComputedStyle(table).borderSpacing) || 0;
+    const rowHead = table.querySelector('th.xy-row-h');
+    const firstRow = table.querySelector('tbody tr');
+    const nCols = firstRow ? firstRow.querySelectorAll('td').length : 1;
+    const headW = rowHead ? rowHead.offsetWidth + spacing : 0;
+    const cw = Math.floor((availW - headW - spacing * (nCols + 1) - 2) / nCols);
+    table.style.setProperty('--xy-cw', `${Math.max(XY_CELL_MIN, Math.min(XY_CELL_MAX, cw))}px`);
+    return;
+  }
+
+  const wrap = scroll.querySelector('.xy-wrap');
+  if (!wrap) return;
+  const grid = wrap.querySelector('.xy-wrap-grid');
+  const n = grid.children.length;
+  const ar = parseFloat(wrap.style.getPropertyValue('--xy-ar')) || 1;
+  const gap = parseFloat(getComputedStyle(grid).columnGap) || 0;
+  const rowGap = parseFloat(getComputedStyle(grid).rowGap) || 0;
+  const titleH = wrap.querySelector('.xy-wrap-title')?.offsetHeight || 0;
+  const lblH = grid.querySelector('.xy-wrap-lbl')?.offsetHeight || 0;
+  const h = availH - titleH - parseFloat(getComputedStyle(wrap).rowGap || 0);
+  // 全部が画面に入り、マスがいちばん大きくなる列数（同じなら空きの少ない方）
+  let best = { cols: 1, cw: -Infinity, empty: Infinity };
+  for (let cols = 1; cols <= n; cols++) {
+    const rows = Math.ceil(n / cols);
+    const byW = (availW - gap * (cols - 1)) / cols;
+    const byH = ((h - rowGap * (rows - 1)) / rows - lblH) * ar;
+    const cw = Math.min(byW, byH, XY_WRAP_MAX);
+    const empty = rows * cols - n;
+    if (cw > best.cw + 0.5 || (Math.abs(cw - best.cw) <= 0.5 && empty < best.empty)) best = { cols, cw, empty };
+  }
+  let cw = Math.floor(best.cw);
+  if (cw < XY_CELL_MIN) {
+    // 1 画面に収まらないときは、最小の大きさで横幅に入るだけ並べ、縦にスクロールして見る
+    cw = XY_CELL_MIN;
+    best.cols = Math.min(n, Math.max(1, Math.floor((availW + gap) / (cw + gap))));
+  }
+  wrap.style.setProperty('--xy-cw', `${cw}px`);
+  grid.style.gridTemplateColumns = `repeat(${best.cols}, ${cw}px)`;
 }
 
 // ---------- 初期化 ----------
@@ -814,12 +901,14 @@ export function initXyPlot() {
   const dl = $('xyDrawLegend');
   const cs = $('xyCellSave');
   const ex = $('xyExpandMode');
+  const ws = $('xyWrapSingle');
 
   en.checked = xyState.enabled;
   sg.checked = xyState.save_grid;
   dl.checked = xyState.draw_legend;
   cs.value = xyState.cell_save_mode;
   ex.value = xyState.expand_per_cell ? 'per_cell' : 'shared';
+  ws.checked = xyState.wrap_single;
 
   en.onchange = () => {
     xyState.enabled = en.checked;
@@ -830,6 +919,13 @@ export function initXyPlot() {
   dl.onchange = () => { xyState.draw_legend = dl.checked; persistXy(); };
   cs.onchange = () => { xyState.cell_save_mode = cs.value; persistXy(); };
   ex.onchange = () => { xyState.expand_per_cell = ex.value === 'per_cell'; persistXy(); };
+  ws.onchange = () => {
+    xyState.wrap_single = ws.checked;
+    persistXy();
+    if (liveSession?.open) renderXyStage();
+  };
+  // 中央の広さが変わったら（パネルの開け閉め・窓の大きさ）マスの大きさを決め直す
+  new ResizeObserver(() => fitXyStage()).observe($('xyScroll'));
 
   $('xySwap').onclick = () => {
     [xyState.x, xyState.y] = [xyState.y, xyState.x];
