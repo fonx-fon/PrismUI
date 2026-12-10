@@ -875,8 +875,25 @@ function fitXyStage() {
     const firstRow = table.querySelector('tbody tr');
     const nCols = firstRow ? firstRow.querySelectorAll('td').length : 1;
     const headW = rowHead ? rowHead.offsetWidth + spacing : 0;
-    const cw = Math.floor((availW - headW - spacing * (nCols + 1) - 2) / nCols);
-    table.style.setProperty('--xy-cw', `${Math.max(XY_CELL_MIN, Math.min(XY_CELL_MAX, cw))}px`);
+    const byW = Math.floor((availW - headW - spacing * (nCols + 1) - 2) / nCols);
+    // 高さにも収める。行見出しや X の値の見出しは折り返しで高さが変わるので、計算で見込まず、
+    // マスの大きさを試しに入れて表の実際の高さを測り、収まるいちばん大きい値を二分探索で探す
+    const upper = Math.max(XY_CELL_MIN, Math.min(XY_CELL_MAX, byW));
+    const fits = cw => {
+      table.style.setProperty('--xy-cw', `${cw}px`);
+      return table.getBoundingClientRect().height <= availH - 1;   // 端数の丸めで 1px はみ出さないように
+    };
+    let cw = upper;
+    if (!fits(upper)) {
+      // 最小の大きさでも入らないほど行が多いときは、最小の大きさで縦にスクロールする
+      let lo = XY_CELL_MIN, hi = upper;
+      while (hi - lo > 1) {
+        const mid = Math.floor((lo + hi) / 2);
+        if (fits(mid)) lo = mid; else hi = mid;
+      }
+      cw = lo;
+    }
+    table.style.setProperty('--xy-cw', `${cw}px`);
     return;
   }
 
