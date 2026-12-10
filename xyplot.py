@@ -708,8 +708,10 @@ def _render_wrapped(
         draw.text(((total_w - tw) // 2, (z_h + margin - th) // 2), z_banner, fill=(242, 245, 250), font=font_title)
 
     if has_lbl:
-        bb = draw.textbbox((0, 0), title, font=font)
-        draw.text(((total_w - (bb[2] - bb[0])) // 2, margin + z_h + pad // 2), title, fill=(100, 110, 125), font=font)
+        # 画像の幅より長い名前は「…」で切る
+        title_line = _wrap_text(dummy, title, font, max(80, total_w - margin * 2), max_lines=1)[0]
+        bb = draw.textbbox((0, 0), title_line, font=font)
+        draw.text(((total_w - (bb[2] - bb[0])) // 2, margin + z_h + pad // 2), title_line, fill=(100, 110, 125), font=font)
 
     origin_y = margin + z_h + title_h
     for i in range(n):
