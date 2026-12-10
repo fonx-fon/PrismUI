@@ -488,6 +488,8 @@ class EngineManager:
                 "managed": ec["managed"],
                 "enabled": bool(CFG["backends_enabled"].get(eid, True)),
                 "port": ec["port"],
+                # 画面に出す接続先。動いている間は実際に起動したポート（設定のポートは次の起動から効くため）
+                "url": f"http://127.0.0.1:{p.port or ec['port']}",
                 "args": ec.get("args") or [],
                 "state": p.state,
                 "exit_code": p.exit_code,

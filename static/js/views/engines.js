@@ -143,6 +143,7 @@ export function mountEngineSettings({cards, autostartBox, onInstall, onStateChan
     h.append(el('span', 'eng-mode ' + (urlLocked ? 'managed' : 'external'), t(urlLocked ? 'engines.modeManaged' : 'engines.modeExternal')));
     if(managed){
       h.append(el('span', 'eng-state ' + stateCls(e.state), stateText(e)));
+      if(e.ref) h.append(el('span', 'eng-ver', t('engines.version', {ref: e.ref.length > 12 ? e.ref.slice(0, 7) : e.ref})));
     }else if(busy){
       h.append(el('span', 'eng-state busy', t('engines.installing')));
     }else if(e.partial){
@@ -206,38 +207,30 @@ export function mountEngineSettings({cards, autostartBox, onInstall, onStateChan
 
     if(managed){
       const cfgWrap = el('div', e.enabled ? '' : 'cf off');
-      const meta = el('div', 'eng-meta-row');
-      const urlSpan = el('span', '');
-      urlSpan.append(t('engines.managedUrl') + ' ', el('code', '', `http://127.0.0.1:${e.port}`));
-      meta.append(urlSpan);
-      if(e.ref) meta.append(el('span', '', t('engines.version', {ref: e.ref.length > 12 ? e.ref.slice(0, 7) : e.ref})));
-      cfgWrap.append(meta);
 
-      const d = drafts[eid];
-      const curPort = d?.port ?? String(e.port);
-      const curArgs = d?.args ?? (e.args || []).join(' ');
+      // 接続先：外部連携の URL 欄と同じ位置・見た目で、書き換えられない形で出す。
+      // ポートは起動時に空いている番号を PrismUI が選ぶので、画面では変えさせない（docs/engine-install.md）
+      const uf = el('div', 'cf eng-url-wrap');
+      const urlId = `engUrl_${eid}`;
+      const urlLab = el('label', '', t(eid === 'comfy' ? 'settings.comfyuiURL' : 'settings.forgeNeoURL'));
+      urlLab.htmlFor = urlId;
+      const url = el('input', 'eng-url-ro'); url.id = urlId; url.readOnly = true; url.tabIndex = -1;
+      url.value = e.url || `http://127.0.0.1:${e.port}`;
+      uf.append(urlLab, url);
+      cfgWrap.append(uf);
 
-      const row = el('div', 'eng-cfg');
-      const pf = el('div', 'cf eng-port');
-      const port = el('input'); port.type = 'number'; port.min = 1024; port.max = 65535; port.value = curPort;
-      port.dataset.engDraft = '1'; port.disabled = !canLocal;
-      pf.append(el('label', '', t('engines.port')), port);
       const af = el('div', 'cf eng-args');
-      const args = el('input'); args.spellcheck = false; args.value = curArgs;
+      const args = el('input'); args.spellcheck = false; args.value = drafts[eid]?.args ?? (e.args || []).join(' ');
       args.dataset.engDraft = '1'; args.disabled = !canLocal;
       args.placeholder = eid === 'comfy' ? '--fast' : '--sage';
+      if(!canLocal) args.title = t('engines.localOnly');
       af.append(el('label', '', t('engines.extraArgs')), args);
-      if(!canLocal) port.title = args.title = t('engines.localOnly');
-      const syncDraft = () => {
-        const srvArgs = (e.args || []).join(' ');
-        if(port.value === String(e.port) && args.value.trim() === srvArgs.trim()) delete drafts[eid];
-        else drafts[eid] = {port: port.value, args: args.value};
+      args.addEventListener('input', () => {
+        if(args.value.trim() === (e.args || []).join(' ').trim()) delete drafts[eid];
+        else drafts[eid] = {args: args.value};
         onDirty?.();
-      };
-      port.addEventListener('input', syncDraft);
-      args.addEventListener('input', syncDraft);
-      row.append(pf, af);
-      cfgWrap.append(row, el('small', 'eng-sub', t(canLocal ? 'engines.argsNoteSave' : 'engines.localOnly')));
+      });
+      cfgWrap.append(af, el('small', 'eng-sub', t(canLocal ? 'engines.argsNoteSave' : 'engines.localOnly')));
       bodyBox.append(cfgWrap);
 
       const autoWrap = el('div', 'eng-auto-inline');
@@ -281,7 +274,7 @@ export function mountEngineSettings({cards, autostartBox, onInstall, onStateChan
     if(snap) onStateChange?.(snap);
   };
 
-  // フッターの「保存」から、変更がある管理エンジンのポート・引数をまとめて保存する
+  // フッターの「保存」から、変更がある管理エンジンの起動引数をまとめて保存する
   const saveEdits = async () => {
     let needsRestart = false;
     if(isLocal === false) return {needsRestart};
@@ -289,12 +282,10 @@ export function mountEngineSettings({cards, autostartBox, onInstall, onStateChan
       const d = drafts[eid];
       const e = snap?.engines?.[eid];
       if(!d || !e?.managed || !e.installed) continue;
-      const portNum = Number.isInteger(parseInt(d.port, 10)) ? parseInt(d.port, 10) : 0;
       const argsList = d.args.split(/\s+/).filter(Boolean);
-      const srvArgs = (e.args || []).join(' ');
-      if(portNum === e.port && argsList.join(' ') === srvArgs){ delete drafts[eid]; continue; }
+      if(argsList.join(' ') === (e.args || []).join(' ')){ delete drafts[eid]; continue; }
       try{
-        await call(`/api/engines/${eid}`, {port: portNum, args: argsList}, 'PUT');
+        await call(`/api/engines/${eid}`, {args: argsList}, 'PUT');
         delete drafts[eid];
         if(e.state !== 'stopped' && e.state !== 'exited') needsRestart = true;
       }catch(err){

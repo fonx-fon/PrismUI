@@ -380,7 +380,7 @@ export function initSettings() {
       },
     };
     try{
-      // 管理エンジンのポート・起動引数に変更があれば先に保存する
+      // 管理エンジンの起動引数に変更があれば先に保存する
       let engNeedsRestart = false;
       if(engMount){
         const res = await engMount.saveEdits();
