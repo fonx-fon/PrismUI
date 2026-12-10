@@ -746,23 +746,7 @@ dialog#gpDlg::backdrop { background: rgb(6 8 12 / .64); backdrop-filter: blur(4p
 .eng-state.ok { color: var(--ok); border-color: var(--ok); }
 .eng-state.ng { color: var(--err); border-color: var(--err); }
 .eng-state.busy { color: var(--warn); border-color: var(--warn); }
-.eng-meta-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 14px;
-  margin: 0 0 12px;
-  font-size: 12px;
-  color: var(--mute);
-}
-.eng-meta-row code {
-  font: 12px var(--mono);
-  color: var(--ink-2);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  padding: 1px 7px;
-  border-radius: 6px;
-}
+.eng-ver { font: 11.5px var(--mono); color: var(--mute); }
 .eng-sub { display: block; font-size: 12px; color: var(--mute); margin: 4px 0 8px; line-height: 1.5; }
 .eng-url-wrap { margin-top: 10px; }
 .eng-url-wrap[hidden] { display: none; }
@@ -779,11 +763,12 @@ dialog#gpDlg::backdrop { background: rgb(6 8 12 / .64); backdrop-filter: blur(4p
   line-height: 1.5;
 }
 .eng-install-hint p { margin: 0; }
-.eng-cfg { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; margin-top: 10px; }
-.eng-cfg .cf { margin-bottom: 4px; }
-.eng-cfg .eng-port input { width: 110px; }
-.eng-cfg .eng-args { flex: 1; min-width: 220px; }
-.eng-cfg .eng-args input { width: 100%; }
+/* 管理中の接続先（書き換えられない）。外部連携の URL 欄と同じ位置・形で、入力できないことが分かる見た目にする。
+   背景はカードと同じ --bg に沈める（--surface-2 だとライトテーマで入力欄より白く浮く） */
+#cfgDlg .cf input.eng-url-ro { background: var(--bg); color: var(--ink-2); cursor: default; }
+#cfgDlg .cf input.eng-url-ro:focus { outline: none; box-shadow: none; border-color: var(--line); }
+/* 起動引数の欄は下の注記とつなげる（#cfgDlg .cf の 12px だと注記が離れる） */
+#cfgDlg .cf.eng-args { margin-bottom: 4px; }
 .eng-auto-inline {
   margin-top: 12px;
   padding-top: 10px;
