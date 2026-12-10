@@ -263,7 +263,8 @@ body.mode-sozai .app, body.mode-gallery .app { display: none !important; }
 .stage-hud > * { pointer-events: auto; }
 /* タブの列は横幅いっぱいの箱なので、透明な左右はクリックを下へ通す（タブだけ受ける） */
 .stage-hud > .dock-tabs { pointer-events: none; }
-.dock-tabs { display: flex; justify-content: center; align-items: flex-end; gap: 6px; height: var(--dock-tab-h); }
+/* タブは右端に寄せる（画像はたいてい中央にあるので、帯を開いてもタブが画像に重なりにくい） */
+.dock-tabs { display: flex; justify-content: flex-end; align-items: flex-end; gap: 6px; height: var(--dock-tab-h); padding-right: 12px; }
 .dock-tab {
   pointer-events: auto;
   display: inline-flex;
