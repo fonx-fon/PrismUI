@@ -419,7 +419,9 @@ function noteEngineStates(snap){
     const prev = engStates[eid];
     engStates[eid] = e.state;
     if(engInfo[eid]) engInfo[eid].state = e.state;  // 次の状態確認を待たずに engWillStart へ反映する
-    if(e.state === 'stopped' || e.state === 'exited' || e.state === 'stopping') svcOk[eid] = false;
+    // 管理エンジンが止まった「瞬間」だけ未接続にする。PrismUI で管理していない（外で起動した）エンジンは
+    // state がずっと stopped のままなので、毎回 false にすると左下が緑なのに生成を止めてしまう
+    if(prev && prev !== e.state && (e.state === 'stopped' || e.state === 'exited' || e.state === 'stopping')) svcOk[eid] = false;
     if(prev && prev !== 'ready' && e.state === 'ready') window.dispatchEvent(new CustomEvent('hub:engine-ready', {detail: {backend: eid}}));
   }
   syncSysEngineBtns();
