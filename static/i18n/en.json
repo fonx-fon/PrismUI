@@ -1364,6 +1364,11 @@
     "height": "Height",
     "hideH": "Hide (H)",
     "history": "History",
+    "dock": {
+      "info": "ⓘ Info",
+      "infoOpen": "Show generation info",
+      "infoClose": "Hide generation info"
+    },
     "i2i": {
       "addTopCurrentMask": "Add on top of the current mask",
       "adetailerNoUnitSelected": "ADetailer (no unit selected)",

@@ -169,8 +169,7 @@ function updCandidateBar(){
   const xyOpen = !!$('xyStage') && !$('xyStage').hidden;   // XYZ の表を出している間は表の邪魔をしない
   const D = $('candDrawer'), show = cands.length > 0 && !xyOpen;
   D.hidden = !show;
-  $('stage').classList.toggle('has-cand', show);
-  $('stage').classList.toggle('cand-open', show && candOpen);
+  $('candHandle').hidden = !show;
   if(!show){
     // txt2img や XYZ の表から戻っただけで「増えた」と光らないよう、I2I 系で表を出していないときだけ数え直す
     if(i2i && !xyOpen) candSeen = {key: currentInputKey(), n: cands.length};
@@ -209,6 +208,26 @@ function updCandidateBar(){
   });
   // 見ている候補が見えるところまで横に送る
   T.querySelector('img.sel')?.scrollIntoView({block: 'nearest', inline: 'nearest'});
+}
+// 生成情報の帯: 下の端のタブ「ⓘ 情報」で開け閉めする。閉じているときは画像に重ならない
+// 開いているかどうかは表示の好みなので localStorage だけに覚える
+let infoOpen = store.get('infoDockOpen', false);
+function syncInfoDock(){
+  const has = $('hudSummary').childElementCount > 0;
+  const open = has && infoOpen;
+  const tab = $('infoTab');
+  tab.hidden = !has;
+  $('hudBar').hidden = !open;
+  if(!open){ $('infoSheet').hidden = true; $('toggleInfo').classList.remove('on'); }
+  // 一時保存の画像なら、閉じていても保存し忘れに気づけるようタブに印を出す
+  $('infoTabTemp').hidden = $('saveTempBtn').hidden;
+  $('infoTabArrow').textContent = infoOpen ? '▾' : '▴';
+  tab.title = t(infoOpen ? 'studio.dock.infoClose' : 'studio.dock.infoOpen');
+  tab.setAttribute('aria-expanded', String(open));
+}
+function setInfoOpen(v){
+  infoOpen = !!v; store.set('infoDockOpen', infoOpen);
+  syncInfoDock();
 }
 export function updBatchBar(){
   updCandidateBar();
@@ -575,6 +594,11 @@ export function initStage() {
   $('bGridBtn').onclick = () => bGridOn ? showImage(appState.shown.src, appState.shown.params, {view: true}) : showBatchGrid(appState.shown?.src);
   $('candGridBtn').onclick = () => bGridOn ? showImage(appState.shown.src, appState.shown.params, {view: true}) : showBatchGrid();
   $('candHandle').onclick = () => setCandOpen(!candOpen);
+  $('infoTab').onclick = () => setInfoOpen(!infoOpen);
+  // 生成情報の中身（renderInfo / 消去）と「通常フォルダへ保存」の出し入れに合わせて、タブと帯をそろえる
+  new MutationObserver(syncInfoDock).observe($('hudSummary'), {childList: true});
+  new MutationObserver(syncInfoDock).observe($('saveTempBtn'), {attributes: true, attributeFilter: ['hidden']});
+  syncInfoDock();
   // 履歴をスクロールしたとき・画面を切り替えたときはホバー表示を消す（mouseleave が来ないことがある）
   document.addEventListener('scroll', hideHistPeek, {capture: true, passive: true});
   window.addEventListener('modechange', hideHistPeek);

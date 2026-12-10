@@ -1364,6 +1364,11 @@
     "height": "高さ",
     "hideH": "非表示 (H)",
     "history": "履歴",
+    "dock": {
+      "info": "ⓘ 情報",
+      "infoOpen": "生成情報を開く",
+      "infoClose": "生成情報を閉じる"
+    },
     "i2i": {
       "addTopCurrentMask": "現在のマスクに重ねて追加する",
       "adetailerNoUnitSelected": "ADetailer（Unit未選択）",

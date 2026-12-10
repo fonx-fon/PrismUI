@@ -222,14 +222,23 @@
       <div class="counter" id="counter"></div>
     </div>
 
+    <!-- 中央の下の端にくっつく引き出し。閉じているときはタブだけ、押すと帯が下の端から生える（帯は画像に重なる） -->
     <div class="stage-hud">
-      <!-- I2I 系: 入力から作った候補の引き出し（下に引っ込み、つまみを押すと上に伸びる） -->
+      <div class="dock-tabs">
+        <!-- I2I 系: 入力から作った候補 -->
+        <button type="button" class="dock-tab cd-handle" id="candHandle" aria-expanded="false" hidden></button>
+        <!-- 生成情報（一時保存の画像なら「一時」の印） -->
+        <button type="button" class="dock-tab" id="infoTab" aria-expanded="false" hidden>
+          <span data-i18n="studio.dock.info">ⓘ 情報</span>
+          <span class="dock-temp" id="infoTabTemp" hidden data-i18n="studio.stage.temp">一時保存</span>
+          <span class="dock-arrow" id="infoTabArrow">▴</span>
+        </button>
+      </div>
       <div class="cand-drawer" id="candDrawer" hidden>
         <div class="cd-panel" id="candPanel">
           <button type="button" class="cd-grid" id="candGridBtn" title="候補を並べて見る" data-i18n-title="studio.i2i.candidatesGridTip" data-i18n="studio.grid">▦ 並べる</button>
           <div class="cd-list" id="candList"></div>
         </div>
-        <button type="button" class="cd-handle" id="candHandle" aria-expanded="false"></button>
       </div>
       <div class="info-sheet" id="infoSheet" hidden>
         <div class="info-sheet-h">
@@ -238,7 +247,7 @@
         </div>
         <pre id="infoText"></pre>
       </div>
-      <div class="hud-bar">
+      <div class="hud-bar" id="hudBar">
         <div class="hud-summary" id="hudSummary" title="クリックで生成パラメータ全文を表示 / 操作は画像の右クリックメニューから" data-i18n-title="studio.clickShowFullGenerationParameters"></div>
         <div class="hud-actions">
           <button type="button" id="saveTempBtn" class="promote" hidden data-i18n="studio.saveOutputFolder">通常フォルダへ保存</button>
