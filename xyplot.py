@@ -524,6 +524,12 @@ def render_grid_image(
             max_line_px = max(max_line_px, bb[2] - bb[0])
         left_w = max(100, min(target_y_w, max_line_px + pad * 2 + 8))
 
+    # Y 軸の名前（左上）は左の列の幅で折り返す（LoRA のファイル名などで長いと左の端からはみ出していた）
+    y_title_lines: list[str] = []
+    if has_y and ny > 1 and y_title and has_x:
+        y_title_lines = _wrap_text(dummy, y_title, font, max(40, left_w - pad), max_lines=3)
+        top_h = max(top_h, pad + len(y_title_lines) * line_h + pad // 2)
+
     # Z バナー高さ
     z_h = (int(title_fs * 1.5) + pad) if has_z else 0
 
@@ -552,12 +558,14 @@ def render_grid_image(
     # X 軸ヘッダ描画
     if has_x:
         if nx > 1 and x_title:
-            bb = draw.textbbox((0, 0), x_title, font=font)
-            tw = bb[2] - bb[0]
             grid_span_w = nx * cell_w + (nx - 1) * gap
+            # 列の幅の合計より長い名前は「…」で切る
+            x_title_line = _wrap_text(dummy, x_title, font, grid_span_w, max_lines=1)[0]
+            bb = draw.textbbox((0, 0), x_title_line, font=font)
+            tw = bb[2] - bb[0]
             draw.text(
                 (origin_x + (grid_span_w - tw) // 2, margin + z_h + pad // 2),
-                x_title,
+                x_title_line,
                 fill=(100, 110, 125),
                 font=font,
             )
@@ -574,15 +582,17 @@ def render_grid_image(
 
     # Y 軸ヘッダ描画
     if has_y:
-        if ny > 1 and y_title and has_x:
-            bb = draw.textbbox((0, 0), y_title, font=font)
-            tw = bb[2] - bb[0]
-            draw.text(
-                (margin + (left_w - tw) // 2, origin_y - line_h - pad // 2),
-                y_title,
-                fill=(100, 110, 125),
-                font=font,
-            )
+        if y_title_lines:
+            ty0 = origin_y - len(y_title_lines) * line_h - pad // 2
+            for li, ln in enumerate(y_title_lines):
+                bb = draw.textbbox((0, 0), ln, font=font)
+                tw = bb[2] - bb[0]
+                draw.text(
+                    (margin + (left_w - tw) // 2, ty0 + li * line_h),
+                    ln,
+                    fill=(100, 110, 125),
+                    font=font,
+                )
         for yi, lines in enumerate(y_wrapped):
             cy = origin_y + yi * (cell_h + gap) + cell_h // 2
             block_h = len(lines) * line_h
@@ -698,8 +708,10 @@ def _render_wrapped(
         draw.text(((total_w - tw) // 2, (z_h + margin - th) // 2), z_banner, fill=(242, 245, 250), font=font_title)
 
     if has_lbl:
-        bb = draw.textbbox((0, 0), title, font=font)
-        draw.text(((total_w - (bb[2] - bb[0])) // 2, margin + z_h + pad // 2), title, fill=(100, 110, 125), font=font)
+        # 画像の幅より長い名前は「…」で切る
+        title_line = _wrap_text(dummy, title, font, max(80, total_w - margin * 2), max_lines=1)[0]
+        bb = draw.textbbox((0, 0), title_line, font=font)
+        draw.text(((total_w - (bb[2] - bb[0])) // 2, margin + z_h + pad // 2), title_line, fill=(100, 110, 125), font=font)
 
     origin_y = margin + z_h + title_h
     for i in range(n):

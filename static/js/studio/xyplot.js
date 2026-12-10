@@ -703,6 +703,7 @@ function renderXyStage() {
   if (axY.type !== 'none') titleParts.push(`Y:${axY.title}`);
   if (axZ.type !== 'none') titleParts.push(`Z:${axZ.title}`);
   $('xyStageTitle').textContent = titleParts.length ? `XYZ Plot (${titleParts.join(' × ')})` : 'XYZ Plot';
+  $('xyStageTitle').title = $('xyStageTitle').textContent;  // 長くて「…」で切れたとき用
   $('xyStageProg').textContent = `${s.done} / ${s.total}`;
 
   // Z 軸切替タブ
@@ -787,7 +788,9 @@ function renderXyStage() {
     const n = onlyX ? nx : ny;
     const wrap = el('div', 'xy-wrap');
     wrap.style.setProperty('--xy-ar', ar);
-    wrap.append(el('div', 'xy-wrap-title', ax.title));
+    const wt = el('div', 'xy-wrap-title', ax.title);
+    wt.title = ax.title;
+    wrap.append(wt);
     const grid = el('div', 'xy-wrap-grid');
     for (let i = 0; i < n; i++) {
       const item = el('div', 'xy-wrap-item');
@@ -805,12 +808,25 @@ function renderXyStage() {
   const table = el('table', 'xy-table');
   table.style.setProperty('--xy-ar', ar);
 
-  // ヘッダ行（X軸）
+  // 軸の名前は 1 行で、長ければ「…」で切る（LoRA のファイル名などで表が崩れないように）。全文はマウスを乗せると出る
+  const axisTitle = (cls, text) => {
+    const th = el('th', cls);
+    th.title = text;
+    th.append(el('div', 'xy-ttl', text));
+    return th;
+  };
+  // ヘッダ行（X軸）: 1 行目に X の軸名（列の上に横長に）、2 行目の左上の角に Y の軸名と X の値
   if (axX.type !== 'none') {
     const thead = document.createElement('thead');
+    const trT = el('tr', 'xy-title-row');
+    if (axY.type !== 'none') trT.append(el('th', 'xy-corner'));
+    const xt = axisTitle('xy-axis-title', axX.title);
+    xt.colSpan = nx;
+    trT.append(xt);
+    thead.append(trT);
     const tr = document.createElement('tr');
     if (axY.type !== 'none') {
-      tr.append(el('th', 'xy-corner', `${axY.title} \\ ${axX.title}`));
+      tr.append(axisTitle('xy-corner', axY.title));
     }
     for (let xi = 0; xi < nx; xi++) {
       const th = el('th', null, axX.labels[xi] ?? String(xi + 1));
