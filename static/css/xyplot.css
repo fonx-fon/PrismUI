@@ -421,6 +421,8 @@
 .xy-scroll {
   flex: 1;
   overflow: auto;
+  /* 縦スクロールバーの出入りで幅が変わり、マスの大きさの計算が行ったり来たりしないように */
+  scrollbar-gutter: stable;
   padding: 14px;
   display: flex;
   align-items: flex-start;

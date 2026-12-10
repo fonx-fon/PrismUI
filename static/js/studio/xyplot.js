@@ -778,8 +778,10 @@ function renderXyStage() {
     return box;
   };
 
-  // X か Y の片方だけが並ぶときは折り返して並べる（各マスの上に値、軸の名前は一番上に 1 回）
-  const onlyX = nx > 1 && ny === 1, onlyY = ny > 1 && nx === 1;
+  // X か Y の片方だけを使うときは折り返して並べる（各マスの上に値、軸の名前は一番上に 1 回）
+  // もう片方の軸に 1 値だけ入っているときは、その値が見えなくなるので折り返さない
+  const onlyX = nx > 1 && ny === 1 && axY.type === 'none';
+  const onlyY = ny > 1 && nx === 1 && axX.type === 'none';
   if (xyState.wrap_single && (onlyX || onlyY)) {
     const ax = onlyX ? axX : axY;
     const n = onlyX ? nx : ny;
@@ -873,7 +875,7 @@ function fitXyStage() {
   const lblH = grid.querySelector('.xy-wrap-lbl')?.offsetHeight || 0;
   const h = availH - titleH - parseFloat(getComputedStyle(wrap).rowGap || 0);
   // 全部が画面に入り、マスがいちばん大きくなる列数（同じなら空きの少ない方）
-  let best = { cols: n, cw: 0, empty: 0 };
+  let best = { cols: 1, cw: -Infinity, empty: Infinity };
   for (let cols = 1; cols <= n; cols++) {
     const rows = Math.ceil(n / cols);
     const byW = (availW - gap * (cols - 1)) / cols;
@@ -882,7 +884,12 @@ function fitXyStage() {
     const empty = rows * cols - n;
     if (cw > best.cw + 0.5 || (Math.abs(cw - best.cw) <= 0.5 && empty < best.empty)) best = { cols, cw, empty };
   }
-  const cw = Math.max(XY_CELL_MIN, Math.floor(best.cw));
+  let cw = Math.floor(best.cw);
+  if (cw < XY_CELL_MIN) {
+    // 1 画面に収まらないときは、最小の大きさで横幅に入るだけ並べ、縦にスクロールして見る
+    cw = XY_CELL_MIN;
+    best.cols = Math.min(n, Math.max(1, Math.floor((availW + gap) / (cw + gap))));
+  }
   wrap.style.setProperty('--xy-cw', `${cw}px`);
   grid.style.gridTemplateColumns = `repeat(${best.cols}, ${cw}px)`;
 }

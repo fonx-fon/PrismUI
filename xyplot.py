@@ -468,7 +468,8 @@ def render_grid_image(
     line_h = int(base_fs * 1.35)
     pad = max(12, int(base_fs * 0.6))
 
-    if wrap_single and (nx == 1) != (ny == 1):
+    # もう片方の軸を使っていないときだけ（1 値だけの軸があると、その値が描けなくなるため）
+    if wrap_single and ((nx > 1 and ny == 1 and not y_title) or (ny > 1 and nx == 1 and not x_title)):
         if ny == 1:
             cells, labels, title = list(grid_images[0]), x_labels, x_title
         else:
@@ -633,11 +634,16 @@ def wrap_columns(n: int, cell_w: int, cell_h: int, label_h: int = 0) -> int:
     if n <= 1:
         return max(1, n)
     best_cols, best_key = n, None
-    for cols in range(1, n + 1):
-        rows = math.ceil(n / cols)
+    # 行数ごとに、その行数で足りるいちばん少ない列数だけを候補にする
+    # （同じ行数のまま列を増やすと空きマスが増えるだけなので選ばない）
+    for rows in range(1, n + 1):
+        cols = math.ceil(n / rows)
+        if math.ceil(n / cols) != rows:
+            continue
         w = cols * cell_w
         h = rows * (cell_h + label_h)
-        key = (round(abs(math.log(w / h)), 3), rows * cols - n)
+        # 同じくらいなら空きの少ない方、それも同じなら横長の方（ラベルの有無で向きが変わらないように）
+        key = (round(abs(math.log(w / h)), 3), rows * cols - n, 0 if w >= h else 1)
         if best_key is None or key < best_key:
             best_cols, best_key = cols, key
     return best_cols
