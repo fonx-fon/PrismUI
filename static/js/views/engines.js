@@ -76,12 +76,13 @@ function logBox(id){
 export function mountEngineSettings({cards, autostartBox, onInstall, onStateChange, onDirty} = {}){
   let timer = null;
   const logs = {};
-  const drafts = {};  // { [eid]: { port: string, args: string } }（フッター「保存」待ちの編集値）
+  const drafts = {};  // { [eid]: { args: string } }（フッター「保存」待ちの編集値）
   let pending = false;
 
   const isEditing = () => {
     const a = document.activeElement;
-    if(!a || a.tagName !== 'INPUT' || a.type === 'checkbox') return false;
+    // 読み取り専用の欄（管理中の接続先）は編集ではない。含めると、そこにフォーカスがある間は状態の描き直しが止まる
+    if(!a || a.tagName !== 'INPUT' || a.type === 'checkbox' || a.readOnly) return false;
     return Object.values(cards || {}).some(c => c.bodyBox?.contains(a));
   };
   const redraw = () => { if(pending && !isEditing()){ pending = false; draw(); } };

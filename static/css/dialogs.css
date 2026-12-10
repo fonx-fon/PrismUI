@@ -763,8 +763,9 @@ dialog#gpDlg::backdrop { background: rgb(6 8 12 / .64); backdrop-filter: blur(4p
   line-height: 1.5;
 }
 .eng-install-hint p { margin: 0; }
-/* 管理中の接続先（書き換えられない）。外部連携の URL 欄と同じ位置・形で、入力できないことが分かる見た目にする */
-#cfgDlg .cf input.eng-url-ro { background: var(--surface-2); color: var(--ink-2); cursor: default; }
+/* 管理中の接続先（書き換えられない）。外部連携の URL 欄と同じ位置・形で、入力できないことが分かる見た目にする。
+   背景はカードと同じ --bg に沈める（--surface-2 だとライトテーマで入力欄より白く浮く） */
+#cfgDlg .cf input.eng-url-ro { background: var(--bg); color: var(--ink-2); cursor: default; }
 #cfgDlg .cf input.eng-url-ro:focus { outline: none; box-shadow: none; border-color: var(--line); }
 /* 起動引数の欄は下の注記とつなげる（#cfgDlg .cf の 12px だと注記が離れる） */
 #cfgDlg .cf.eng-args { margin-bottom: 4px; }
