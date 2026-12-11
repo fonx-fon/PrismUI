@@ -496,7 +496,8 @@ class EngineManager:
                 "log": log.name if log else "",
             }
         return {"supported": SUPPORTED, "engines": engines, "install": self.install_state,
-                "autostart": bool(CFG.get("engines_autostart", True))}
+                "autostart": bool(CFG.get("engines_autostart", True)),
+                "install_enabled": bool(CFG.get("engine_install", False))}
 
     async def notify(self):
         if self.broadcast:

@@ -977,6 +977,7 @@
       "badOrigin": "Requests from other sites are not accepted",
       "noneSelected": "Choose what to install",
       "preflightFailed": "This PC can't install them. See the check items",
+      "installDisabled": "Installing engines is not available in this PrismUI",
       "needOneBackend": "At least one backend must be in use",
       "badPort": "Use a port number from 1024 to 65535",
       "portTaken": "Port {port} is used by the other engine"
@@ -1108,6 +1109,10 @@
     "paneDescForge": "Enable/disable, connection, and managed engine controls",
     "paneDescLlm": "Ollama integration for prompt conversion, drafting, and organizing",
     "paneDescVram": "VRAM coordination across backends and auto-starting managed engines",
+    "tabVramOnly": "VRAM",
+    "paneDescComfyBasic": "Enable/disable, connection, and workflows",
+    "paneDescForgeBasic": "Enable/disable and connection",
+    "paneDescVramBasic": "VRAM coordination across backends",
     "cardDisplay": "Display & language",
     "cardExternal": "External services",
     "civitaiAPIKeyNote": "Used to download or fetch info for models that require login",
@@ -2077,6 +2082,7 @@
     "reinstall": "Reinstall",
     "install": "Install with PrismUI",
     "partialNote": "The last install stopped partway. Reinstalling removes what was left and builds it again (downloaded parts are reused, so it is quicker than the first time).",
+    "partialNoteNoInstall": "A folder from an install that stopped partway is left over. If you don't need it, remove it with \"Uninstall\".",
     "useBackend": "Use {label} (if off, it is hidden from the switcher and the status display; the URL is kept)",
     "extraArgs": "Extra launch arguments (space-separated)",
     "saved": "Saved",
@@ -2187,6 +2193,7 @@
     "autostartUnused": "Available once you install ComfyUI or Forge Neo with PrismUI.",
     "argsNoteSave": "Arguments added by PrismUI (port, model folders, etc.) don't need to be written here. Click Save at the bottom to apply changes.",
     "localOnly": "This can only be changed from the PC running PrismUI.",
-    "externalInstallHint": "Connects to an external engine via URL. You can also let PrismUI manage starting and stopping via \"Install with PrismUI\" above."
+    "externalInstallHint": "Connects to an external engine via URL. You can also let PrismUI manage starting and stopping via \"Install with PrismUI\" above.",
+    "externalHint": "Connects to an external engine via URL."
   }
 }

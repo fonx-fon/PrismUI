@@ -182,6 +182,9 @@ def _normalize_engines(cfg: dict):
     cfg["engines"] = engines
     # PrismUI の起動時・バックエンドの切り替え時に、今のバックエンドのエンジンを起動する（docs/engine-install.md 14・15 章）
     cfg["engines_autostart"] = bool(cfg.get("engines_autostart", True))
+    # PrismUI からエンジンを入れる入口を出すか（画面に出さない実験的機能のフラグ。既定はオフ）。
+    # オフでも、すでに入れたエンジンの起動・停止・アンインストールは今までどおり使える
+    cfg["engine_install"] = bool(cfg.get("engine_install", False))
 
 
 def backend_enabled(bid: str) -> bool:

@@ -73,6 +73,17 @@ function logBox(id){
 }
 
 // ---------- 設定画面内のエンジン管理（ComfyUI / Forge Neo / VRAM・自動起動へ統合） ----------
+// 管理エンジンの話（自動起動の欄・data-eng-alt の付いたタブ名と説明）を出すか
+function showManagedText(show){
+  const card = $('engAutostartBox')?.closest('.cfg-card');
+  if(card) card.hidden = !show;
+  for(const n of document.querySelectorAll('[data-eng-alt]')){
+    n.dataset.engKey ||= n.dataset.i18n;
+    const k = show ? n.dataset.engKey : n.dataset.engAlt;
+    if(n.dataset.i18n !== k){ n.dataset.i18n = k; n.textContent = t(k); }
+  }
+}
+
 export function mountEngineSettings({cards, autostartBox, onInstall, onStateChange, onDirty} = {}){
   let timer = null;
   const logs = {};
@@ -113,8 +124,11 @@ export function mountEngineSettings({cards, autostartBox, onInstall, onStateChan
   const drawAutostart = () => {
     if(!autostartBox) return;
     autostartBox.replaceChildren();
+    // 入れる入口を閉じていて（実験的機能のフラグ）、PrismUI で入れたエンジンもないときは、管理エンジンの話を出さない。
+    // 状態を読む前も出さない側にしておく（読めたら出し直す。出していたものが消える見え方を避ける）
+    const anyManaged = !!snap && IDS.some(eid => snap.engines[eid]?.managed && snap.engines[eid]?.installed);
+    showManagedText(!!snap && (!!snap.install_enabled || anyManaged));
     if(!snap){ autostartBox.append(el('p', 'eng-note', t('engines.loading'))); return; }
-    const anyManaged = IDS.some(eid => snap.engines[eid]?.managed && snap.engines[eid]?.installed);
     if(anyManaged){
       autostartBox.append(autostartControl(false));
     }else{
@@ -165,7 +179,8 @@ export function mountEngineSettings({cards, autostartBox, onInstall, onStateChan
         catch(err){ toast(err.message, 6000); sb.disabled = false; }
       };
       right.append(sb);
-    }else{
+    }else if(snap.install_enabled){
+      // 入れる入口は実験的機能のフラグ（config.json の engine_install）で閉じている
       const ib = el('button', e.partial ? 'go' : 'ghost', e.partial ? t('engines.reinstall') : t('engines.install'));
       ib.type = 'button';
       ib.disabled = !canLocal || busy || !snap.supported;
@@ -203,7 +218,8 @@ export function mountEngineSettings({cards, autostartBox, onInstall, onStateChan
       bodyBox.append(el('p', 'eng-msg warn', t('engines.installingNow')));
     }
     if(e.partial && !busy){
-      bodyBox.append(el('p', 'eng-note', t('engines.partialNote')));
+      // 入れる入口を閉じているときは「入れ直す」ボタンがないので、消し方だけを案内する
+      bodyBox.append(el('p', 'eng-note', t(snap.install_enabled ? 'engines.partialNote' : 'engines.partialNoteNoInstall')));
     }
 
     if(managed){
@@ -239,7 +255,7 @@ export function mountEngineSettings({cards, autostartBox, onInstall, onStateChan
       bodyBox.append(autoWrap);
     }else if(!e.partial && !busy){
       const hint = el('div', 'eng-install-hint');
-      hint.append(el('p', '', t(snap.supported ? 'engines.externalInstallHint' : 'engines.unsupported')));
+      hint.append(el('p', '', t(!snap.install_enabled ? 'engines.externalHint' : snap.supported ? 'engines.externalInstallHint' : 'engines.unsupported')));
       bodyBox.append(hint);
     }
 

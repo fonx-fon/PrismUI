@@ -11,6 +11,7 @@
     "forge": { "managed": false, "port": 7860, "args": [] }
   },
   "engines_autostart": true,
+  "engine_install": false,
   "profile": "sdxl",
   "output_dir": "",
   "temp_dir": "",

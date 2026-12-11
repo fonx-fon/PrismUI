@@ -44,6 +44,9 @@ class InstallReq(BaseModel):
 @router.post("/api/engines/install")
 async def engines_install(req: InstallReq, request: Request):
     _require_local(request)
+    # 入れる入口は実験的機能のフラグ（config.json の engine_install）で閉じている。画面を通さずに呼ばれても入れない
+    if not CFG.get("engine_install", False):
+        raise HTTPException(403, tr("server.engines.installDisabled"))
     # 入り終わっているものは入れ直さない（作り直しの git clean で、あとから足したノードなどを消さないため）
     selected = [e for e in ENGINE_IDS if e in req.engines and not engines.is_installed(e)]
     if not selected:
