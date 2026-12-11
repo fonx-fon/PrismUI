@@ -149,14 +149,23 @@ class ComfyBackend(Backend):
         out["spectrum"] = {"available": await self.spectrum_available(), "install_url": spectrum_mod.COMFY_NODE_URL}
         return out
 
-    async def spectrum_available(self) -> bool:
-        """Spectrum 用のカスタムノードが入っていて、使う入力がそろっているか"""
+    async def spectrum_available(self) -> bool | None:
+        """Spectrum 用のカスタムノードが入っていて、使う入力がそろっているか。
+        ComfyUI に問い合わせられなかったとき（起動中・忙しくて時間切れなど）は None（分からない）を返す。
+        「入っていない」と答えると、画面が読み直すまで使えない扱いのままになるため"""
         try:
-            req = await self._node_inputs(spectrum_mod.COMFY_NODE)
+            r = await self.http.get(f"{self.url()}/object_info/{spectrum_mod.COMFY_NODE}", timeout=10)
+            r.raise_for_status()
+            info = r.json()
         except Exception:
-            return False
+            return None
         need = ("model", "w", "m", "lam", "window_size", "flex_window", "warmup_steps", "stop_caching_step", "steps")
-        return all(k in req for k in need)
+        try:
+            # 知らないノード名には {} が返る（＝入っていない）
+            req = info[spectrum_mod.COMFY_NODE]["input"]["required"]
+            return all(k in req for k in need)
+        except (KeyError, TypeError):
+            return False
 
     async def list_models(self, profile: dict):
         cls, key = "CheckpointLoaderSimple", "ckpt_name"
@@ -374,7 +383,8 @@ class ComfyBackend(Backend):
             else:
                 comfy_clip = req_clip
 
-        if params.get("spectrum") and not await self.spectrum_available():
+        # 確かめられなかったとき（None）は止めない。本当に無ければ ComfyUI がワークフローを受け付けない
+        if params.get("spectrum") and await self.spectrum_available() is False:
             raise BackendError(tr("server.comfy.spectrumNodeMissing", url=spectrum_mod.COMFY_NODE_URL), 400)
 
         loras = available_loras if available_loras is not None else await self.list_loras()
