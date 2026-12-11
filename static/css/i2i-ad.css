@@ -282,3 +282,15 @@ input.sl-num { width:72px !important; min-height:24px !important; height:24px; p
 .op-gradual{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;margin-bottom:8px}
 .op-gradual label{display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:11.5px;color:var(--ink)}
 .op-gradual-n{color:var(--mute)}
+
+/* ADetailer の検出プレビュー（中央の画像に重ねる SVG と、上のバー） */
+.stage svg.adp-ov { position:absolute; pointer-events:none; z-index:2; overflow:visible; transform-origin:50% 50%; }
+.stage svg.adp-ov[hidden] { display:none; }
+.stage svg.adp-ov .adp-txt { fill:#fff; font-family:var(--mono, monospace); font-weight:600; paint-order:stroke; stroke:rgb(0 0 0 / .75); stroke-width:3px; stroke-linejoin:round; vector-effect:non-scaling-stroke; }
+.stage.adp-on #viewMaskOv { display:none; }
+.adp-bar { justify-content:safe center; }
+.adp-k { flex:none; font-weight:600; cursor:help; }
+.adp-status { flex:none; color:var(--hud-mute); }
+.adp-status[hidden] { display:none; }
+.adp-x { padding:2px 8px; }
+.adp-btn { padding:3px 9px; font-size:11.5px; }

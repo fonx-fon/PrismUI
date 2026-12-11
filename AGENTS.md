@@ -44,7 +44,7 @@
 - `docs/architecture.md` — ディレクトリ構成とモジュール責務・Git 管理外のローカルファイル。ファイルの置き場所や責務を知りたいとき、ファイルを追加・移動・削除するときに読む。
 - `docs/i18n.md` — 表示言語（`t()` / `tr()`・`data-i18n` 属性・辞書 JSON）の詳細ルール。画面やサーバーから出る文言を追加・変更するときに読む。
 - `docs/roadmap.md` — 予定している機能・検討事項。次に何を作るか考えるとき、機能を作り終えて項目の状態を更新するときに読む。
-- `docs/i2i-stage-input.md` — I2I 系入力画像 UX 刷新（`feature/i2i-stage-input` / `feature/i2i-candidates`）の設計方針・フェーズ計画・引き継ぎメモ。ステップ 1c・3 を進める際に読む。
+- `docs/i2i-stage-input.md` — I2I 系入力画像 UX 刷新（ステップ 1a〜3。3 は ADetailer の検出プレビュー）の設計方針・実装メモ。I2I の入力・候補・履歴まわりや検出プレビューを直すときに読む。
 - `docs/engine-install.md` — ComfyUI / Forge Neo を PrismUI から入れて起動を管理する機能（`feature/engine-install`）の設計・決定事項・段階の計画。この機能を実装・レビューするときに読む。
 - `docs/branching.md` — ブランチの種類・切る元とマージ先・レビューの要否。ブランチを切る・マージする・リリースするときに読む。
 - `docs/review-protocol.md` — Claude Code と Antigravity の相互レビューの進め方（`.review/` のファイルで受け渡す。実装側がもう片方の CLI を画面なしで起動してレビューを頼む）。レビューに出す・レビューする・指摘に答えるときに読む。

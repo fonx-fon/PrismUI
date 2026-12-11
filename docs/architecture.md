@@ -28,7 +28,7 @@ app/
 │   ├── models.py           # チェックポイント/LoRA/VAE/TE 一覧・モデル詳細・プレビューサムネ
 │   ├── downloads.py        # Civitai（サンプル・ギャラリー・モデル情報）とダウンロードキュー
 │   ├── models_manage.py    # モデル管理タブ（台帳・同期・編集・削除・情報補完）
-│   ├── inputs_ad.py        # 入力画像/マスクと After Detailer（検出モデル・マスク下書き）
+│   ├── inputs_ad.py        # 入力画像/マスクと After Detailer（検出モデル・マスク下書き・実行前の検出プレビュー）
 │   ├── generate.py         # 生成リクエスト・キュー操作
 │   ├── sozai.py            # 辞書・ワイルドカード・プリセット・展開プレビュー
 │   ├── images.py           # ギャラリー（保存/一時/ボツ箱）と画像・サムネ配信
@@ -123,7 +123,8 @@ app/
         │   ├── gallery-picker.js # スタジオ内ギャラリーピッカー（保存済み／一時保存から検索して対象選択）
         │   ├── outpaint.js     # Outpaint の枠（辺のドラッグ・数値入力・クイックボタンで広げる幅を決める）
         │   ├── hires.js        # Hires.fix（折りたたみパネル）＆ 単体アップスケール（Upscale モード）管理
-        │   ├── adetailer.js    # After Detailer ユニット設定・検出マスクプレビュー
+        │   ├── adetailer.js    # After Detailer ユニット設定
+        │   ├── ad-preview.js   # After Detailer の検出プレビュー（中央の画像に検出枠・マスク・描き直す範囲を重ねる）
         │   ├── xyplot.js       # X/Y/Z Plot 設定UI・枚数見積もり・中央ステージライブマトリクス表
         │   ├── detail.js       # モデル詳細モーダル（.cm-info.json / safetensors タグ / Civitai サンプル）
         │   ├── png-info.js     # D&D / 貼付による PNG Info 解析（A1111 / ComfyUI / NovelAI 対応）
