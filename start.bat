@@ -12,6 +12,10 @@ set "UV=%TOOLS%\uv\uv.exe"
 
 if exist "%UV%" goto run
 
+rem When start.bat is opened from PowerShell 7, PSModulePath still lists PowerShell 7's module folders,
+rem and Windows PowerShell 5.1 then loads modules it cannot run (Get-FileHash, Expand-Archive ... fail).
+rem Without PSModulePath, Windows PowerShell 5.1 uses only its own default module folders.
+set "PSModulePath="
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\install-uv.ps1" -Dest "%TOOLS%\uv" -Manifest "%~dp0engines.json"
 if errorlevel 1 (
   pause
