@@ -77,9 +77,13 @@ def page_url(host: str, port: int) -> str:
 def open_browser(url: str):
     """既定のブラウザで開く。開けなくても PrismUI は動き続けるので、案内を出すだけにする"""
     try:
-        webbrowser.open(url)
+        # Windows では開けなくても例外にならず False が返る
+        if webbrowser.open(url):
+            return
+        reason = "no browser found"
     except Exception as e:
-        print(f"[PrismUI] could not open the browser ({e}): {url}", flush=True)
+        reason = str(e)
+    print(f"[PrismUI] could not open the browser ({reason}): {url}", flush=True)
 
 
 class PrismServer(uvicorn.Server):
