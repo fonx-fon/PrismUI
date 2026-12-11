@@ -6,7 +6,7 @@ import { currentInputKey, ensureActiveInputId, ensureUploadedMask, getActiveTarg
 import { LORA_RE, known, renderBackendProfileUI } from './models.js';
 import { bGridOn, fmtSec, renderHistory, renderInfo, setProgress, showBatchGrid, showImage, updBatchBar } from './stage.js';
 import { isXyActive, onXyCell, onXyGrid, onXyStart, syncXyBackends, xyTotalCount } from './xyplot.js';
-import { setSpectrumProgress, spectrumAvailabilityUnknown } from './spectrum.js';
+import { setSpectrumProgress } from './spectrum.js';
 import { dl, dlRender, dlUpdate } from '../views/downloads.js';
 import { startEngine, stopEngine } from '../views/engines.js';
 import { HIST_MAX, glSoon } from '../views/gallery.js';
@@ -532,14 +532,7 @@ export async function poll(){
     $('sysComfy').classList.toggle('active', appState.curBackend === 'comfy');
     $('sysForge').classList.toggle('active', appState.curBackend === 'forge');
 
-    const prevOk = {...svcOk};
     svcOk.comfy = !!s.comfy?.ok; svcOk.forge = !!s.forge?.ok;
-    // 今のバックエンドにつながった（つながらない→つながる）とき、または Spectrum が使えるかまだ分からないときは
-    // 選択肢を読み直す。PrismUI の外で起動したバックエンドは hub:engine-ready が来ないため、ここで気づく
-    const cb = appState.curBackend;
-    if(svcOk[cb] && (prevOk[cb] === false || spectrumAvailabilityUnknown())){
-      window.dispatchEvent(new CustomEvent('hub:backend-up', {detail: {backend: cb}}));
-    }
     engInfo = s.engines || {};
     // WebSocket の知らせを取りこぼしても、状態確認で「準備完了」になったのに気づけるようにする
     noteEngineStates(s);

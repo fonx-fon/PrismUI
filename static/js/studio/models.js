@@ -251,8 +251,11 @@ export async function loadOptions(){
       ensureOpt(sel, cur); sel.value = cur;
     }
     syncHiresOptionLists(o.samplers, o.schedulers);
-    setSpectrumAvailability(o.spectrum, appState.curBackend);
-  }catch{}
+    setSpectrumAvailability(o.spectrum, appState.curBackend, loadOptions);
+  }catch{
+    // サーバーにも届かなかったときも「確かめられなかった」にする（再取得ボタンを出す）
+    setSpectrumAvailability(null, appState.curBackend, loadOptions);
+  }
 }
 
 // ---------- LoRA ----------
@@ -367,11 +370,6 @@ export function initModels() {
     if(e.detail?.backend !== appState.curBackend) return;
     renderBackendProfileUI();   // Outpaint の方式も確かめ直す
     await Promise.all([loadCheckpoints(), loadOptions(), loadUpscalers()]);
-  });
-  // PrismUI の外で起動したバックエンドにつながったとき、または Spectrum が使えるかまだ分からないとき（queue.js の状態確認から）
-  window.addEventListener('hub:backend-up', async e => {
-    if(e.detail?.backend !== appState.curBackend) return;
-    await loadOptions();
   });
   Object.assign(browsers, {
     ckpt: makeBrowser('ckpt', {empty:t('studio.models.noCheckpointsFoundCheckFolders'),

@@ -43,8 +43,10 @@ const MULTI_EVAL = /^(heun|heunpp2|dpm_2|dpm_2_ancestral|dpmpp_2s_ancestral.*|dp
 
 const saved = store.get('spectrum', null);
 const spState = {open: false, advOpen: false, profiles: {}, ...(saved && typeof saved === 'object' ? saved : {})};
-let avail = {available: null, backend: ''};
-let availLoaded = false; // /api/options を一度でも受け取ったか（起動直後の読み込みと重ねないため）
+// available: true＝使える / false＝入っていない / null＝確かめられなかった（バックエンドの応答なしなど）
+// loaded: /api/options の結果を一度でも受け取ったか（受け取る前は使える扱いで表示する）
+let avail = {available: null, backend: '', loaded: false};
+let recheckFn = null; // 「再取得」ボタンで呼ぶ（models.js の loadOptions）
 let liveProg = null; // 生成中の 1 段目進捗 {value, max}（未実行時は null）
 
 function save(){ store.set('spectrum', spState); }
@@ -92,6 +94,14 @@ function clampVal(key, v){
   if(Number.isNaN(n)) n = DEFAULTS[key];
   n = Math.max(f[1], Math.min(f[2], n));
   return INT_KEYS.has(key) ? n : Math.round(n * 100) / 100;
+}
+
+// 使えると分かっているか。入っていない・確かめられなかったときは使えない扱いにする
+function isUsable(){
+  return !avail.loaded || avail.available === true;
+}
+function isUnknown(){
+  return avail.loaded && avail.available === null;
 }
 
 function isComfyBackend(){
@@ -197,7 +207,8 @@ function syncWarn(){
 export function syncSpectrumUI(){
   const pid = appState.curProfile || '_';
   const s = cur();
-  const usable = avail.available !== false;
+  const usable = isUsable();
+  const unknown = isUnknown();
   const preset = s.preset === 'custom' ? null : (s.preset || matchPreset(s, pid));
   if($('spEnabled')){ $('spEnabled').checked = !!s.enabled; $('spEnabled').disabled = !usable; }
   if($('spSec')) $('spSec').classList.toggle('enabled', !!s.enabled && usable);
@@ -223,13 +234,25 @@ export function syncSpectrumUI(){
   if($('spReset')) $('spReset').hidden = locked;
   const pv = $('spPreview');
   if(pv){
-    pv.textContent = usable ? t(preset ? PRESET_I18N[preset] : 'studio.spectrum.presetCustom') : t('studio.spectrum.unavailableShort');
+    pv.textContent = usable ? t(preset ? PRESET_I18N[preset] : 'studio.spectrum.presetCustom')
+      : t(unknown ? 'studio.spectrum.uncheckedShort' : 'studio.spectrum.unavailableShort');
     pv.classList.toggle('on', !!s.enabled && usable);
   }
   const note = $('spNote');
   if(note){
     note.innerHTML = '';
-    if(!usable){
+    if(unknown){
+      // 入っているかどうか確かめられなかった。F5 と同じく選択肢を読み直せるようにする
+      note.append(t('studio.spectrum.checkFailed') + ' ');
+      const b = el('button', 'ghost sp-recheck', t('studio.spectrum.recheck'));
+      b.type = 'button';
+      b.addEventListener('click', async () => {
+        if(!recheckFn) return;
+        b.disabled = true;
+        try{ await recheckFn(); }finally{ b.disabled = false; }
+      });
+      note.append(b);
+    }else if(!usable){
       if(avail.backend === 'forge') note.textContent = t('studio.spectrum.forgeMissing');
       else {
         note.append(t('studio.spectrum.comfyMissing') + ' ');
@@ -244,23 +267,18 @@ export function syncSpectrumUI(){
 }
 
 // /api/options の spectrum（{available, install_url}）を受け取る。
-// available が null（バックエンドに問い合わせられなかった）や、options 自体が取れなかったときは「分からない」（null）にする。
-// 「使えない」にすると、F5 するまでチェックを外したまま Spectrum なしで生成してしまうため
-export function setSpectrumAvailability(spec, backend){
+// available が null（サーバーが確かめられなかった）や、options 自体が取れなかった（spec なし）ときは「確かめられなかった」にする
+// recheck は「再取得」ボタンで呼ぶ関数
+export function setSpectrumAvailability(spec, backend, recheck){
   const a = spec && typeof spec.available === 'boolean' ? spec.available : null;
-  avail = {available: a, install_url: spec?.install_url || '', backend: backend || ''};
-  availLoaded = true;
+  avail = {available: a, install_url: spec?.install_url || '', backend: backend || '', loaded: true};
+  if(recheck) recheckFn = recheck;
   syncSpectrumUI();
-}
-
-// 使えるかまだ確かめられていないか（バックエンドにつながったら options を読み直す目印）
-export function spectrumAvailabilityUnknown(){
-  return availLoaded && avail.available === null;
 }
 
 export function collectSpectrum(){
   const s = cur();
-  if(!s.enabled || avail.available === false) return null;
+  if(!s.enabled || !isUsable()) return null;
   const out = {enabled: true};
   for(const [k] of FIELDS) out[k] = s[k];
   return out;
