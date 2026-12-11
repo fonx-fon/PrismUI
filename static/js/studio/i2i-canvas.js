@@ -2097,7 +2097,12 @@ export function initI2iCanvas() {
   $('baBefore').onclick = () => { baMode = 'before'; syncBeforeAfterUI(); };
   $('baAfter').onclick = () => { baMode = 'after'; syncBeforeAfterUI(); };
   $('baSplit').onclick = () => { baMode = 'split'; syncBeforeAfterUI(); };
-  $('baMaskToggle').onclick = () => { baShowMask = !baShowMask; syncBeforeAfterUI(); };
+  $('baMaskToggle').onclick = () => {
+    // 検出プレビューを出している間は「マスク重ね」が ON でも隠れている。そのとき押したら ON のまま見せる
+    // （検出プレビューは ad-preview.js が同じクリックで閉じる）
+    if(!($('stage').classList.contains('adp-on') && baShowMask)) baShowMask = !baShowMask;
+    syncBeforeAfterUI();
+  };
   $('cmpBeforeImg').onclick = () => { const h = currentHistoryItem(); if(h?.beforeUrl) openLb(h.beforeUrl, {list: () => [{url: h.beforeUrl, params: h.params}], move: () => {}}); };
   $('cmpAfterImg').onclick = () => openLightbox();
   registerHiresHooks({

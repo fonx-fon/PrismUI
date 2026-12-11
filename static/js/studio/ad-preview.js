@@ -76,7 +76,7 @@ export async function runAdPreview({quiet = false, reuse = false} = {}){
   const key = target.key;
   const sig = unitsSig(units);
   // 同じ画像なら古い重ね表示は残したまま「検出中」を出す（ちらつかせない）
-  if(prev && prev.key !== key) prev = null;
+  if(prev && prev.key !== key){ prev = null; hiddenUnits.clear(); }
   const kept = new Map();
   if(reuse && prev){
     for(const r of prev.units) if(!r.error) kept.set(r.sig, r);
@@ -121,10 +121,10 @@ export async function runAdPreview({quiet = false, reuse = false} = {}){
     const j = await call(false);
     if(seq !== reqSeq) return;
     inflight = null;
-    // 待っている間に別の画像へ移っていたら出さない（外部画像の再登録で URL が変わっただけなら同じ画像）
-    const cur = viewedImage();
-    if(keyOf(cur) !== key){ prev = null; return; }
-    prev = {key, src: cur.src, sig, width: j.width, height: j.height, units: merge(j)};
+    // 待っている間に別の画像へ移っていたら出さない（外部画像の再登録で URL が変わっただけなら同じ画像）。
+    // 比較・編集画面などで一時的に隠れているだけなら結果は残し、出すかどうかは finally の render() に任せる
+    if(keyOf(appState.shown) !== key){ prev = null; hiddenUnits.clear(); return; }
+    prev = {key, src: appState.shown.src, sig, width: j.width, height: j.height, units: merge(j)};
     for(const u of j.units || []) if(u.error) toast(`Unit ${u.unit}: ${u.error}`, 5000);
   }catch(e){
     if(seq !== reqSeq) return;
@@ -140,6 +140,7 @@ export async function runAdPreview({quiet = false, reuse = false} = {}){
 export function clearAdPreview(){
   cancelInflight();
   prev = null;
+  hiddenUnits.clear();
   clearTimeout(rerunTimer);
   rerunTimer = 0;
   render();
@@ -251,7 +252,7 @@ function render(){
   // 表示している画像（appState.shown）が別の画像になったら、結果も実行中の検出も捨てる。
   // 同じ画像に戻っても古い結果は出さない。編集画面・並べ表示などで一時的に隠れているだけなら残す
   const shownKey = keyOf(appState.shown);
-  if(prev && shownKey !== prev.key) prev = null;
+  if(prev && shownKey !== prev.key){ prev = null; hiddenUnits.clear(); }
   if(inflight && shownKey !== inflight.key) cancelInflight();
   const visible = !!prev && !!shown && curKey === prev.key;
   if(visible) prev.src = shown.src;

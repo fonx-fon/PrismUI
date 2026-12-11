@@ -218,6 +218,17 @@ class _SamFailed(Exception):
 
 def _preview_unit(img, u: AdPreviewUnit, model_path, sam_path) -> dict:
     """1 ユニット分の検出（任意で SAM）を行い、本番と同じマスク拡張・クロップ計算で描き直し範囲を求める（CPU のみ）"""
+    # 数値は画面の入力欄の範囲に収める。表示中は打ち替えの途中でも自動で送られるため、
+    # 一時的に大きな値（マスク拡張 999 など）が来ても長く CPU を占めないようにする（422 で弾くとプレビューが失敗で消える）
+    u = u.model_copy(update={
+        "confidence": max(0.01, min(0.99, u.confidence)),
+        "max_detections": max(1, min(16, u.max_detections)),
+        "sam_mask_threshold": max(-8.0, min(8.0, u.sam_mask_threshold)),
+        "mask_dilation": max(-32, min(64, u.mask_dilation)),
+        "mask_blur": max(0, min(64, u.mask_blur)),
+        "padding": max(0, min(256, u.padding)),
+        "resolution": max(256, min(2048, u.resolution)),
+    })
     dets = detector.detect(
         img,
         model_path,
@@ -229,7 +240,7 @@ def _preview_unit(img, u: AdPreviewUnit, model_path, sam_path) -> dict:
     sam_used = False
     if dets and sam_path is not None:
         try:
-            dets = detector.refine_with_sam(img, dets, sam_path, mask_threshold=max(-8.0, min(8.0, u.sam_mask_threshold)))
+            dets = detector.refine_with_sam(img, dets, sam_path, mask_threshold=u.sam_mask_threshold)
         except Exception as e:
             raise _SamFailed(e) from e
         sam_used = True
