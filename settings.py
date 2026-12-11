@@ -104,6 +104,8 @@ def _normalize_cfg(cfg: dict) -> dict:
     cfg["auto_vram"] = bool(cfg.get("auto_vram", False))
     cfg["llm_enabled"] = bool(cfg.get("llm_enabled", True))
     cfg["update_check"] = bool(cfg.get("update_check", True))
+    # 起動したらブラウザで画面を開く
+    cfg["open_browser"] = bool(cfg.get("open_browser", True))
     cfg["trash_keep_days"] = clamp_int(cfg.get("trash_keep_days"), 0, 0, 3650)
     if cfg.get("temp_on_start") not in ("delete", "trash"):
         cfg["temp_on_start"] = "delete"

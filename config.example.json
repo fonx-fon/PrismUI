@@ -4,6 +4,7 @@
   "ollama": "http://127.0.0.1:11434",
   "host": "127.0.0.1",
   "port": 7870,
+  "open_browser": true,
   "backend": "comfy",
   "backends_enabled": { "comfy": true, "forge": true },
   "engines": {

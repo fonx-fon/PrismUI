@@ -1114,6 +1114,7 @@
     "paneDescForgeBasic": "Enable/disable and connection",
     "paneDescVramBasic": "VRAM coordination across backends",
     "cardDisplay": "Display & language",
+    "openBrowserOnStart": "Open the page in the browser on startup",
     "cardExternal": "External services",
     "civitaiAPIKeyNote": "Used to download or fetch info for models that require login",
     "cardSaveDest": "Output folder & naming",
