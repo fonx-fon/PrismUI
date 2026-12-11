@@ -6,6 +6,7 @@
 import asyncio
 import logging
 import mimetypes
+import sys
 import webbrowser
 from contextlib import asynccontextmanager
 
@@ -62,25 +63,36 @@ def quiet_connection_reset(loop, context):
     loop.default_exception_handler(context)
 
 
-async def open_browser_when_ready():
-    """設定がオンなら、サーバーがつながるようになってから既定のブラウザで画面を開く"""
-    if not CFG.get("open_browser", True):
-        return
-    host, port = CFG.get("host", "127.0.0.1"), CFG.get("port", 7870)
-    # lifespan の起動処理は待ち受けを始める前に走るので、つながるまで待ってから開く
-    probe = "127.0.0.1" if host in ("", "0.0.0.0", "::", "localhost") else host
-    for _ in range(120):   # 最長 30 秒
-        try:
-            _r, w = await asyncio.open_connection(probe, port)
-            w.close()
-            break
-        except OSError:
-            await asyncio.sleep(0.25)
-    else:
-        return
-    # 127.0.0.1 は localhost へ転送されるので、最初から localhost で開く
-    url_host = "localhost" if probe in ("127.0.0.1", "::1") else host
-    await asyncio.to_thread(webbrowser.open, f"http://{url_host}:{port}/")
+def page_url(host: str, port: int) -> str:
+    """ブラウザで開く画面の URL。自分の PC で待ち受けているときは localhost で開く
+    （127.0.0.1 で開くと localhost へ転送されるため。0.0.0.0 / :: でも localhost で届く）"""
+    h = (host or "").strip()
+    if h in ("", "0.0.0.0", "::", "127.0.0.1", "::1", "localhost"):
+        h = "localhost"
+    elif ":" in h and not h.startswith("["):
+        h = f"[{h}]"   # IPv6 のアドレスは角括弧で囲む
+    return f"http://{h}:{port}/"
+
+
+def open_browser(url: str):
+    """既定のブラウザで開く。開けなくても PrismUI は動き続けるので、案内を出すだけにする"""
+    try:
+        webbrowser.open(url)
+    except Exception as e:
+        print(f"[PrismUI] could not open the browser ({e}): {url}", flush=True)
+
+
+class PrismServer(uvicorn.Server):
+    """待ち受けを始めてから画面をブラウザで開く uvicorn のサーバー。
+    lifespan の起動処理は待ち受け（bind）より先に走るので、そこでは開かない。
+    ポートが使われていて待ち受けられないときは super().startup() が終了させるので、開かない"""
+
+    async def startup(self, sockets=None):
+        await super().startup(sockets=sockets)
+        if self.started and not self.should_exit and CFG.get("open_browser", True):
+            # ブラウザの起動を待たずに先へ進む（タスクは消えないよう持っておく）
+            self._browser_task = asyncio.create_task(
+                asyncio.to_thread(open_browser, page_url(self.config.host, self.config.port)))
 
 
 @asynccontextmanager
@@ -94,9 +106,7 @@ async def lifespan(_app):
     # 今のバックエンドが PrismUI で管理しているエンジンなら、それだけを起動する（docs/engine-install.md 14 章）
     autostart_task = asyncio.create_task(autostart_backend())
     purge_task = asyncio.create_task(trash_purge_loop())
-    browser_task = asyncio.create_task(open_browser_when_ready())
     yield
-    browser_task.cancel()
     purge_task.cancel()
     autostart_task.cancel()
     await downloader.stop()
@@ -179,4 +189,11 @@ if __name__ == "__main__":
     access_log = bool(CFG.get("access_log", False))
     if not access_log:
         logging.getLogger("uvicorn.error").addFilter(_quiet_ws_log)
-    uvicorn.run(app, host=host, port=port, access_log=access_log)
+    # uvicorn.run と同じ流れ。待ち受けを始めてからブラウザで開くため、サーバーは PrismServer にする
+    server = PrismServer(uvicorn.Config(app, host=host, port=port, access_log=access_log))
+    try:
+        server.run()
+    except KeyboardInterrupt:
+        pass
+    if not server.started:
+        sys.exit(3)   # 待ち受けられなかった（uvicorn の STARTUP_FAILURE と同じ値）
