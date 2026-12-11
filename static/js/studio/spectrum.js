@@ -47,6 +47,7 @@ const spState = {open: false, advOpen: false, profiles: {}, ...(saved && typeof 
 // loaded: /api/options の結果を一度でも受け取ったか（受け取る前は使える扱いで表示する）
 let avail = {available: null, backend: '', loaded: false};
 let recheckFn = null; // 「再取得」ボタンで呼ぶ（models.js の loadOptions）
+let rechecking = false; // 再取得の途中か（ボタンは syncSpectrumUI のたびに作り直すので、ここで持つ）
 let liveProg = null; // 生成中の 1 段目進捗 {value, max}（未実行時は null）
 
 function save(){ store.set('spectrum', spState); }
@@ -244,12 +245,13 @@ export function syncSpectrumUI(){
     if(unknown){
       // 入っているかどうか確かめられなかった。F5 と同じく選択肢を読み直せるようにする
       note.append(t('studio.spectrum.checkFailed') + ' ');
-      const b = el('button', 'ghost sp-recheck', t('studio.spectrum.recheck'));
+      const b = el('button', 'sp-recheck', t('studio.spectrum.recheck'));
       b.type = 'button';
+      b.disabled = rechecking;
       b.addEventListener('click', async () => {
-        if(!recheckFn) return;
-        b.disabled = true;
-        try{ await recheckFn(); }finally{ b.disabled = false; }
+        if(!recheckFn || rechecking) return;
+        rechecking = true; syncSpectrumUI();
+        try{ await recheckFn(); }finally{ rechecking = false; syncSpectrumUI(); }
       });
       note.append(b);
     }else if(!usable){

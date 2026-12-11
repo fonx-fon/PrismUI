@@ -241,9 +241,15 @@ function openCompPicker(kind){
   rb.onmousedown = async e => { e.preventDefault(); closePop(); await loadComponents(); openCompPicker(kind); };
   src.append(rb); pop.append(src);
 }
+let optSeq = 0; // loadOptions の呼び出し番号（後から返ってきた古い応答で上書きしないため）
 export async function loadOptions(){
+  const seq = ++optSeq;
   try{
-    const o = await (await fetch('/api/options')).json();
+    const r = await fetch('/api/options');
+    const o = await r.json();
+    if(seq !== optSeq) return;
+    // 取れなかった（502 など）ときは一覧を触らず、Spectrum だけ「確かめられなかった」にする
+    if(!r.ok) throw new Error(o?.detail || r.statusText);
     for(const [id, list] of [['sampler', o.samplers], ['scheduler', o.schedulers]]){
       if(!list?.length) continue;
       const sel = $(id), cur = sel.value; sel.innerHTML = '';
@@ -253,7 +259,8 @@ export async function loadOptions(){
     syncHiresOptionLists(o.samplers, o.schedulers);
     setSpectrumAvailability(o.spectrum, appState.curBackend, loadOptions);
   }catch{
-    // サーバーにも届かなかったときも「確かめられなかった」にする（再取得ボタンを出す）
+    if(seq !== optSeq) return;
+    // 一覧が取れなかった・サーバーにも届かなかったときは「確かめられなかった」にする（再取得ボタンを出す）
     setSpectrumAvailability(null, appState.curBackend, loadOptions);
   }
 }

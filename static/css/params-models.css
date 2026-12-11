@@ -425,6 +425,14 @@ body.temp-mode .deck-foot .go:hover {
 .sp-note[hidden], .sp-warn[hidden] { display: none; }
 .sp-note { color: var(--mute); }
 .sp-note a { color: var(--acc); word-break: break-all; }
+/* 確認できなかったときの「再取得」。案内文の行に収まる小さなボタン */
+.sp-note .sp-recheck {
+  min-height: 0; padding: 1px 8px; margin-left: 2px;
+  font-size: 11px; line-height: 1.5; vertical-align: baseline;
+  color: var(--acc); background: transparent; border: 1px solid currentColor; border-radius: 4px;
+}
+.sp-note .sp-recheck:hover:not(:disabled) { background: var(--surface-hover); }
+.sp-note .sp-recheck:disabled { opacity: .5; cursor: default; }
 .sp-warn { color: var(--warn, #b7791f); }
 .sp-adv-body { gap: 10px; }
 .sp-viz { display: flex; flex-direction: column; gap: 5px; }

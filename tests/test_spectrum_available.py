@@ -63,3 +63,9 @@ def test_forge_installed_and_missing():
 
 def test_forge_unreachable_is_unknown():
     assert asyncio.run(_forge(httpx.ReadTimeout("busy")).spectrum_available()) is None
+
+
+def test_comfy_broken_inputs_is_false():
+    # required が辞書でない（壊れた応答）ときも例外にせず「入っていない」
+    info = {spectrum.COMFY_NODE: {"input": {"required": None}}}
+    assert asyncio.run(_comfy(info).spectrum_available()) is False

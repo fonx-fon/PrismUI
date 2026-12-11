@@ -159,13 +159,13 @@ class ComfyBackend(Backend):
             info = r.json()
         except Exception:
             return None
+        need = ("model", "w", "m", "lam", "window_size", "flex_window", "warmup_steps", "stop_caching_step", "steps")
         try:
             # 知らないノード名には {} が返る（＝入っていない）
             req = info[spectrum_mod.COMFY_NODE]["input"]["required"]
+            return all(k in req for k in need)
         except (KeyError, TypeError):
             return False
-        need = ("model", "w", "m", "lam", "window_size", "flex_window", "warmup_steps", "stop_caching_step", "steps")
-        return all(k in req for k in need)
 
     async def list_models(self, profile: dict):
         cls, key = "CheckpointLoaderSimple", "ckpt_name"
