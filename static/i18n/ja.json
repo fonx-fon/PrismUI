@@ -740,6 +740,7 @@
       "afterDetailerDetectionModelNot": "After Detailer の検出モデル「{model}」が見つかりません。設定の「モデル・フォルダ」を確認してください",
       "afterDetailerDetectionRuntimeNot": "After Detailer の検出ランタイムが利用できません",
       "alreadyFinished": "もう終わっています",
+      "backendDisabled": "{label}は「使わない」設定になっています（設定の「{label}」で使うようにできます）",
       "cannotConnectCheckRunningURL": "{label}に接続できません（起動状態やURLを確認してください）",
       "cannotSeeCheckModelFolder": "{label}から「{checkpoint}」が見えません。モデルフォルダ設定を確認してください",
       "couldNotQueueItemLater": "{n}件目以降を積めませんでした: {e}",
@@ -755,6 +756,8 @@
       "inputImageNotFound": "入力画像が見つかりません: {input_id}"
     },
     "jobs": {
+      "engineNotStarted": "{label} を起動できませんでした。設定の「{label}」でログを確かめてください",
+      "engineStarting": "{label} を起動しています…（使えるようになったら生成します）",
       "freedSMemoryMakeRoom": "VRAM確保のため {label} のメモリを解放しました",
       "freeingMakeRoomVram": "VRAM確保のため {label} を解放中…",
       "pipelineError": "パイプラインエラー: {e}",
@@ -955,6 +958,28 @@
       "notLocal": "フォルダの選択は PrismUI を動かしている PC でしか使えません",
       "alreadyOpen": "フォルダの選択画面がもう開いています",
       "failed": "フォルダの選択画面を開けませんでした: {msg}"
+    },
+    "engines": {
+      "cantRemove": "フォルダを消せませんでした: {path}",
+      "unsupported": "この PC では PrismUI からエンジンを動かせません（Windows のみ）",
+      "notInstalled": "{label} は PrismUI で入れていないか、導入が途中です",
+      "cantStart": "{label} を起動できませんでした: {msg}",
+      "alreadyInstalling": "いま入れている途中です",
+      "firstStartFailed": "{label} の初めての起動がうまくいきませんでした。ログ（logs\\{log}）を見てください",
+      "stepFailed": "{step} に失敗しました（終了コード {code}）。導入のログを見てください",
+      "shaMismatch": "{name} のダウンロードが壊れているか、別のファイルでした（sha256 が合いません）",
+      "badZip": "ダウンロードした zip の中身がおかしいので展開しませんでした",
+      "torchBroken": "PyTorch が読み込めませんでした。導入のログを見てください",
+      "noCuda": "PyTorch（{version}）が GPU を使えません。NVIDIA ドライバを更新してから入れ直してください",
+      "torchVersion": "PyTorch の版が違います（{version}。{want} のはず）",
+      "busyInstalling": "このエンジンは入れている途中です",
+      "notLocal": "この操作は、PrismUI を動かしている PC で開いた画面からだけできます",
+      "badOrigin": "ほかのサイトからの操作は受け付けません",
+      "noneSelected": "入れるものを選んでください",
+      "preflightFailed": "この PC では入れられません。確認の項目を見てください",
+      "needOneBackend": "バックエンドは少なくとも 1 つ使う必要があります",
+      "badPort": "ポートは 1024〜65535 の番号にしてください",
+      "portTaken": "ポート {port} はもう片方のエンジンが使っています"
     }
   },
   "settings": {
@@ -972,7 +997,7 @@
     "checkpoints": "チェックポイント",
     "civitaiAPIKey": "Civitai APIキー",
     "clear": "消す",
-    "comfyuiSettings": "ComfyUI 設定",
+    "comfyuiSettings": "ComfyUI",
     "comfyuiURL": "ComfyUI のURL",
     "common": "共通",
     "copyright": "作品",
@@ -993,10 +1018,9 @@
     "enterComfyUIURL": "ComfyUI のURLを入力してください",
     "enterOllamaURL": "Ollama のURLを入力してください",
     "escapeParentheses": "括弧をエスケープ",
-    "forgeNeoSettings": "Forge Neo 設定",
+    "forgeNeoSettings": "Forge Neo",
     "forgeNeoURL": "Forge Neo のURL",
     "general": "一般",
-    "generalFolders": "全般・保存先",
     "headroom": "余裕マージン",
     "hiddenAliases": "出さないようにしたエイリアス",
     "ifEmptyModelsAfterDetailerUltralytics": "空欄なら Models\\AfterDetailer / Ultralytics を自動検出",
@@ -1070,7 +1094,29 @@
       "cfg": "CFG",
       "profile": "プロファイル（SDXL / Anima）",
       "backend": "バックエンド（ComfyUI / Forge Neo）"
-    }
+    },
+    "navBasic": "基本",
+    "navAssets": "素材・モデル",
+    "tabGeneral": "全般",
+    "tabSave": "画像の保存",
+    "tabVramStartup": "VRAM・自動起動",
+    "paneDescGeneral": "表示言語・外部サービス連携・アプリの更新設定",
+    "paneDescSave": "生成した画像の保存先・ファイル名と、一時保存やボツ箱の扱い",
+    "paneDescProfiles": "チェックポイント・LoRA・VAE やプロンプト素材の読み込み先フォルダ",
+    "paneDescTags": "プロンプト入力時の Danbooru タグ補完とエイリアス設定",
+    "paneDescComfy": "使うかどうか・接続先・PrismUI からの起動管理・使うワークフロー",
+    "paneDescForge": "使うかどうか・接続先・PrismUI からの起動管理",
+    "paneDescLlm": "プロンプトの自然文変換・整理などに使う Ollama との連携設定",
+    "paneDescVram": "バックエンド間の VRAM 制御と、PrismUI 管理エンジンの自動起動",
+    "cardDisplay": "表示と言語",
+    "cardExternal": "外部サービス",
+    "civitaiAPIKeyNote": "ログインが必要なモデルのダウンロードや情報取得に使います",
+    "cardSaveDest": "保存先とファイル名",
+    "cardTempTrash": "一時保存・ボツ箱",
+    "cardPromptAssets": "プロンプト素材",
+    "cardTagList": "タグ一覧と絞り込み",
+    "cardAutostart": "エンジンの自動起動",
+    "unsavedChanges": "未保存の変更があります"
   },
   "sozai": {
     "addDictionaryEntry": "辞書を追加",
@@ -1303,6 +1349,8 @@
     "downloads": "ダウンロード",
     "dragResizeDoubleClickReset": "ドラッグで幅を変更 / ダブルクリックで元に戻す",
     "drawLabels": "ラベルを描画",
+    "wrapSingleAxis": "1軸のときは折り返して並べる",
+    "wrapSingleAxisTip": "X か Y の片方だけを使うとき、一列に並べず正方形に近い形に折り返します（画面の表と結合画像）",
     "drop": "ドロップ",
     "drop2": "ドロップ /",
     "dropImage": "画像をドロップ",
@@ -1331,6 +1379,11 @@
     "height": "高さ",
     "hideH": "非表示 (H)",
     "history": "履歴",
+    "dock": {
+      "info": "ⓘ 情報",
+      "infoOpen": "生成情報を開く",
+      "infoClose": "生成情報を閉じる"
+    },
     "i2i": {
       "addTopCurrentMask": "現在のマスクに重ねて追加する",
       "adetailerNoUnitSelected": "ADetailer（Unit未選択）",
@@ -1567,6 +1620,9 @@
       "noLLMLoaded": "読み込まれているLLMはありません",
       "noMaskPaintedPaintArea": "マスクが描かれていません。修正したい箇所を塗るか「マスクを使う」を OFF にしてください",
       "notConnected": "未接続（{hint}）",
+      "engineStarting": "起動中…",
+      "engineStopped": "停止中（PrismUI で管理）",
+      "engineExited": "止まりました（設定でログを確認）",
       "notConnected2": "未接続",
       "backendOffline": "{label}が起動していないようです。起動してから生成してください",
       "nothingLoaded": "読み込みなし",
@@ -1672,6 +1728,7 @@
       "appendCurrentFormValue": "フォームの現在値を末尾に追加",
       "applyTo": "置換対象",
       "autoDefault": "自動 / 標準",
+      "backendAxisOff": "使うバックエンドが 1 つだけなので、この軸は使いません（設定の ComfyUI / Forge Neo で両方を使うようにすると戻ります）",
       "backendComfyForge": "バックエンド（Comfy / Forge）",
       "both": "両方",
       "checkpointModel": "Checkpoint（モデル）",
@@ -1897,7 +1954,10 @@
     "wcCurrent": "今の場所（{n} 個）",
     "wcFound": "{where}（{n} 個）",
     "wcNote": "A1111 / Forge の拡張や ComfyUI の Impact Pack で使っている wildcards フォルダがあれば、そのフォルダをそのまま指定できます。",
-    "wcFoundNote": "すでに使っている wildcards フォルダが見つかりました。押すとそのフォルダを使います（ファイルは動かしません。PrismUI で編集すると、そのフォルダのファイルが書き換わります）。"
+    "wcFoundNote": "すでに使っている wildcards フォルダが見つかりました。押すとそのフォルダを使います（ファイルは動かしません。PrismUI で編集すると、そのフォルダのファイルが書き換わります）。",
+    "installTitle": "ComfyUI / Forge Neo をまだ入れていない",
+    "installLead": "PrismUI のフォルダの中に入れて、PrismUI から起動・停止できます。PC 全体の設定は変えず、PrismUI のフォルダを消せば一緒に消えます。",
+    "installOpen": "PrismUI で入れる"
   },
   "update": {
     "badge": "新しい版 {v}",
@@ -2002,5 +2062,131 @@
     "pickTitle": "フォルダを選ぶ",
     "pickHint": "フォルダの選択画面を開きます（PrismUI を動かしている PC に出ます）",
     "pickFailed": "フォルダを選べませんでした: {msg}"
+  },
+  "engines": {
+    "loading": "読み込んでいます…",
+    "autostart": "PrismUI と一緒に起動する",
+    "autostartNote": "PrismUI の起動時に、今選んでいるバックエンドのエンジンだけを起動します。バックエンドを切り替えたら、切り替えた先も起動します（前の方は止めません）。オフでも、止まっているエンジンで生成したときは起動してから生成します。",
+    "unsupported": "この PC（Windows 以外）では、PrismUI からエンジンを入れられません。",
+    "installingNow": "エンジンを入れています。進み具合は「かんたん設定」で見られます。",
+    "partial": "導入が途中です",
+    "notInstalled": "PrismUI では入れていません",
+    "start": "起動",
+    "stop": "停止",
+    "version": "版: {ref}",
+    "reinstall": "入れ直す",
+    "install": "PrismUI で入れる",
+    "partialNote": "前回の導入が途中で止まっています。入れ直すと、途中のものを消して作り直します（ダウンロード済みの部品は使い回すので、初めてより早く終わります）。",
+    "useBackend": "{label} を使う（使わないと、切り替えと状態の表示から外れます。URL は消えません）",
+    "extraArgs": "足す起動引数（空白区切り）",
+    "saved": "保存しました",
+    "savedRestart": "保存しました。次に起動したときから効きます",
+    "argsNote": "PrismUI が付ける引数（ポート・モデルのフォルダなど）は、ここに書かなくても付きます。",
+    "log": "ログ",
+    "refreshLog": "↻ 読み直す",
+    "openLogs": "ログのフォルダを開く",
+    "noLog": "（ログはまだありません）",
+    "uninstall": "アンインストール",
+    "uninstallTitle": "{label} をアンインストール",
+    "uninstallMsg": "PrismUI のフォルダの engines の中の {label}（本体と Python の環境）を消します。元に戻せません。\nモデル（models フォルダ）と作った画像は消しません。\nなお、PrismUI のフォルダごと消すと、models フォルダのモデルも一緒に消えます。",
+    "uninstalled": "{label} をアンインストールしました",
+    "state": {
+      "stopped": "停止中",
+      "starting": "起動中…",
+      "ready": "動いています",
+      "stopping": "停止しています…",
+      "exited": "止まりました（終了コード {code}）。ログを見てください"
+    },
+    "installTitle": "ComfyUI / Forge Neo を入れる",
+    "installBtn": "入れる",
+    "toCheck": "接続の確認へ",
+    "interrupted": "前回の導入は途中で止まりました。もう一度入れると、途中のものを作り直します。",
+    "lastError": "前回の導入は失敗しました: {msg}",
+    "chooseTitle": "入れるもの",
+    "alreadyInstalled": "{label}（入っています）",
+    "choose": {
+      "comfy": "ComfyUI（ワークフローで動くエンジン。新しいモデルへの対応が早い）",
+      "forge": "Forge Neo（A1111 系のエンジン）"
+    },
+    "chooseNote": "片方だけでも使えます。あとから設定の ComfyUI / Forge Neo から足せます。",
+    "checkTitle": "この PC で入れられるか",
+    "checking": "確かめています…",
+    "cantCheck": "確かめられませんでした。PrismUI のサーバーが動いているか確かめてください。",
+    "check": {
+      "platform": {
+        "ok": "Windows",
+        "ng": "Windows 以外では入れられません",
+        "hint": "StabilityMatrix などで入れて、URL でつないでください。"
+      },
+      "gpu_none": {
+        "ok": "NVIDIA の GPU",
+        "ng": "NVIDIA の GPU が見つかりません",
+        "hint": "AMD・Intel の GPU には、まだ PrismUI からは入れられません。StabilityMatrix などで入れて、URL でつないでください。"
+      },
+      "gpu": {
+        "ok": "{name}（compute capability {cc}）",
+        "ng": "{name}（compute capability {cc}）には対応していません",
+        "hint": "compute capability {min} 以上（GTX 16 シリーズ・RTX 20 シリーズ以降）が必要です。StabilityMatrix などで入れて、URL でつないでください。"
+      },
+      "driver": {
+        "ok": "NVIDIA ドライバ {version}",
+        "ng": "NVIDIA ドライバ {version} は古すぎます",
+        "hint": "{min} 以上が必要です。NVIDIA のサイトか NVIDIA App でドライバを更新してから、もう一度開いてください。"
+      },
+      "path_chars": {
+        "ok": "フォルダの場所: {path}",
+        "ng": "フォルダの場所に全角文字か空白が入っています: {path}",
+        "hint": "エンジンの部品が読めなくなることがあります。PrismUI を終了し、PrismUI のフォルダごと C:\\PrismUI のような英数字だけの場所へ移してから、start.bat を開き直してください。"
+      },
+      "path_len": {
+        "ok": "フォルダの場所の長さ: {len} 文字",
+        "ng": "フォルダの場所が長すぎます（{len} 文字）",
+        "hint": "{max} 文字以下にしてください。PrismUI を終了し、PrismUI のフォルダごと C:\\PrismUI のような短い場所へ移してから、start.bat を開き直してください。"
+      },
+      "disk": {
+        "ok": "空き容量 {free} GB（約 {need} GB 使います）",
+        "ng": "空き容量が足りません（空き {free} GB / 約 {need} GB 必要）",
+        "hint": "このドライブの空きを増やすか、PrismUI のフォルダごと空きの多いドライブへ移してください。"
+      }
+    },
+    "outTitle": "作った画像の保存先",
+    "outNote": "既定は PrismUI のフォルダの外（隣の outputs）です。PrismUI のフォルダを消しても画像は残ります。",
+    "whereNote": "入れる場所: {path} の中（engines・models・.tools）。ダウンロード元は GitHub・PyTorch・PyPI の公式だけです。",
+    "dontStop": "セットアップ中です。初めてのときは 10〜30 分ほどかかります。途中で PrismUI を止めると、次は最初からやり直しになります。",
+    "installing": "入れています",
+    "failed": "入れられませんでした",
+    "finished": "入れ終わりました",
+    "step": {
+      "tools": "道具（git・uv）を用意しています",
+      "clone": "本体をダウンロードしています",
+      "venv": "Python の環境を作っています",
+      "deps": "部品（PyTorch など）を入れています。数 GB をダウンロードします",
+      "verify": "GPU で動くか確かめています",
+      "first_start": "初めての起動をしています（Forge Neo はここで追加の部品を入れます）",
+      "finished": "入れ終わりました"
+    },
+    "installLog": "導入のログ",
+    "confirmTitle": "エンジンを入れる",
+    "confirmLead": "{names} を入れます。",
+    "confirmPlace": "場所",
+    "confirmPlaceNote": "中に engines・models・.tools を作ります",
+    "confirmSize": "使う容量",
+    "confirmSizeVal": "約 {gb} GB",
+    "confirmTime": "かかる時間",
+    "confirmTimeVal": "初めては 10〜30 分ほど（回線の速さによります）",
+    "confirmSrc": "ダウンロード元",
+    "confirmSrcVal": "GitHub・download.pytorch.org・PyPI",
+    "confirmFoot": "PC 全体の設定は変えません。",
+    "startingWait": "{label} を起動しています…",
+    "stoppedHint": "{label} は止まっています。起動すると接続を確かめ直します",
+    "modeManaged": "PrismUI で管理",
+    "modeExternal": "外部連携",
+    "stateDisabled": "オフ",
+    "autostartShared": "PrismUI と一緒に起動する（管理エンジン共通）",
+    "autostartShortNote": "起動時やバックエンド切替時に自動で起動します。オフでも生成時は自動で起動します。",
+    "autostartUnused": "ComfyUI や Forge Neo を PrismUI で入れると、ここで自動起動を設定できます。",
+    "argsNoteSave": "PrismUI が付ける引数（ポート・モデルのフォルダなど）は、ここに書かなくても付きます。変更は下部の「保存」で反映されます。",
+    "localOnly": "この操作は PrismUI を動かしている PC の画面からだけ行えます。",
+    "externalInstallHint": "別の環境で動かしているエンジンへ URL で接続します。右上の「PrismUI で入れる」から、起動・停止の管理ごと任せることもできます。"
   }
 }

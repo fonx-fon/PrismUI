@@ -114,6 +114,8 @@ body.mode-sozai .app, body.mode-gallery .app { display: none !important; }
   background-image: radial-gradient(var(--canvas-dot) 1px, transparent 1px);
   background-size: 20px 20px;
 }
+/* 中央の下の引き出しのタブの高さ（画像の下余白・並べ表示・比較表示でも使う） */
+:root { --dock-tab-h: 26px; }
 .stage {
   position: relative;
   flex: 1;
@@ -121,7 +123,8 @@ body.mode-sozai .app, body.mode-gallery .app { display: none !important; }
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 18px 20px 66px;
+  /* 下は引き出しのタブの高さ（--dock-tab-h）と画像とのすき間の分だけ空ける。開いた帯は画像に重なる */
+  padding: 18px 20px calc(var(--dock-tab-h) + 18px);
   overflow: hidden;
 }
 .stage img {
@@ -134,7 +137,7 @@ body.mode-sozai .app, body.mode-gallery .app { display: none !important; }
   box-shadow: 0 24px 68px rgb(0 0 0 / .62), 0 0 0 1px rgb(255 255 255 / .06);
 }
 /* バッチ（1回の生成で複数枚）: 並べて表示 */
-.bgrid { position: absolute; inset: 58px 20px 66px; display: grid; gap: 10px; align-content: center; justify-content: center; }
+.bgrid { position: absolute; inset: 58px 20px calc(var(--dock-tab-h) + 18px); display: grid; gap: 10px; align-content: center; justify-content: center; }
 .bgrid .bt { position: relative; min-width: 0; min-height: 0; display: flex; align-items: center; justify-content: center; }
 .stage .bgrid img { max-width: 100%; max-height: 100%; cursor: pointer; box-shadow: 0 10px 30px rgb(0 0 0 / .5), 0 0 0 1px rgb(255 255 255 / .06); }
 .stage .bgrid img:hover { box-shadow: 0 10px 30px rgb(0 0 0 / .5), 0 0 0 2px var(--acc); }
@@ -145,10 +148,10 @@ body.mode-sozai .app, body.mode-gallery .app { display: none !important; }
 .bthumbs { display: flex; gap: 4px; }
 .stage .bthumbs img { width: 34px; height: 34px; object-fit: cover; border-radius: 5px; cursor: pointer; box-shadow: none; opacity: .65; border: 2px solid transparent; }
 .stage .bthumbs img.sel { opacity: 1; border-color: var(--acc); }
-/* I2I 系: 候補の引き出し（.stage-hud の中、情報欄のすぐ上）。閉じているときはつまみだけ、押すと上に伸びる */
-.cand-drawer { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; }
+/* I2I 系: 候補の帯（.stage-hud の中、生成情報の帯の上）。タブ「候補 N」を押すと下の端から生える */
+.cand-drawer { display: flex; flex-direction: column; min-width: 0; }
 .cand-drawer[hidden] { display: none; }
-.cd-panel { display: none; align-items: center; gap: 8px; max-width: 100%; min-width: 0; padding: 6px 10px; background: var(--hud-bg); color: var(--hud-ink); backdrop-filter: blur(16px); border: 1px solid var(--hud-line); border-radius: 12px; box-shadow: var(--shadow-md); }
+.cd-panel { display: none; align-items: center; justify-content: center; gap: 8px; min-width: 0; padding: 6px 12px; }
 .cand-drawer.open .cd-panel { display: flex; animation: cd-up .18s var(--ease); }
 @keyframes cd-up { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
 .cd-grid { flex: none; min-height: 28px; font-size: 12px; padding: 0 10px; background: transparent; color: var(--hud-ink); border: 1px solid var(--hud-line); }
@@ -165,18 +168,10 @@ body.mode-sozai .app, body.mode-gallery .app { display: none !important; }
 .cd-no { position: absolute; left: 4px; bottom: 2px; font: 600 10px var(--mono); color: #fff; text-shadow: 0 0 3px #000; pointer-events: none; }
 .cd-cand .use-btn { position: absolute; right: 3px; top: 3px; width: 22px; height: 22px; display: none; }
 .cd-cand:hover .use-btn { display: inline-flex; }
-.cd-handle { min-height: 24px; padding: 0 14px; font-size: 11.5px; border-radius: 99px; background: var(--hud-bg); color: var(--hud-ink); border: 1px solid var(--hud-line); backdrop-filter: blur(16px); box-shadow: var(--shadow-md); }
 /* 共通の button:hover（明るい背景）に負けないよう、引き出しのボタンはホバーでも暗い HUD のまま */
-.cand-drawer .cd-grid:not(.on):hover, .cand-drawer .cd-handle:hover { background: rgb(255 255 255 / .12); border-color: var(--hud-mute); color: var(--hud-ink); }
-.cand-drawer .cd-handle:hover { background: var(--hud-bg); box-shadow: var(--shadow-md), inset 0 0 0 999px rgb(255 255 255 / .08); }
+.cand-drawer .cd-grid:not(.on):hover { background: rgb(255 255 255 / .12); border-color: var(--hud-mute); color: var(--hud-ink); }
 .cd-handle.pulse { animation: cd-pulse .6s ease 3; }
 @keyframes cd-pulse { 50% { border-color: var(--acc); box-shadow: 0 0 0 3px var(--acc-soft); } }
-/* 引き出しのつまみの分だけ、画像を上に寄せる */
-.stage.has-cand { padding-bottom: 96px; }
-.stage.has-cand.cand-open { padding-bottom: 180px; }
-/* 絶対配置の並べ表示・比較表示にも、引き出しの分の下余白を取る */
-.stage.has-cand .bgrid, .stage.has-cand .cmp-view { bottom: 96px; }
-.stage.has-cand.cand-open .bgrid, .stage.has-cand.cand-open .cmp-view { bottom: 180px; }
 /* 編集アイコン（四角に上矢印のアイコンだけ） */
 .use-btn { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; min-height: 0; padding: 0; border-radius: 6px; border: 1px solid rgb(255 255 255 / .25); background: rgb(0 0 0 / .55); color: #fff; cursor: pointer; }
 .use-btn:hover { background: var(--acc); border-color: var(--acc); color: var(--acc-ink); }
@@ -253,29 +248,57 @@ body.mode-sozai .app, body.mode-gallery .app { display: none !important; }
 @keyframes pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .4; transform: scale(.8); } }
 
 /* ステージ下部：グラスモーフィズムHUD & 展開パラメータシート */
+/* 中央の下の端にくっつく引き出し。上からタブの列、候補の帯、生成パラメータ全文、生成情報の帯の順に積む。
+   帯は横幅いっぱいで下の端にすき間なく付き、開いている間は画像に重なる */
 .stage-hud {
   position: absolute;
-  left: 14px;
-  right: 14px;
-  bottom: 12px;
+  left: 0;
+  right: 0;
+  bottom: 0;
   z-index: 8;
   display: flex;
   flex-direction: column;
-  gap: 8px;
   pointer-events: none;
 }
 .stage-hud > * { pointer-events: auto; }
-/* 引き出しは横幅いっぱいの箱なので、透明な左右はクリックを下へ通す（パネルとつまみだけ受ける） */
-.stage-hud > .cand-drawer { pointer-events: none; }
-.cand-drawer .cd-panel, .cand-drawer .cd-handle { pointer-events: auto; }
-.info-sheet {
+/* タブの列は横幅いっぱいの箱なので、透明な左右はクリックを下へ通す（タブだけ受ける） */
+.stage-hud > .dock-tabs { pointer-events: none; }
+/* タブは右端に寄せる（画像はたいてい中央にあるので、帯を開いてもタブが画像に重なりにくい） */
+.dock-tabs { display: flex; justify-content: flex-end; align-items: flex-end; gap: 6px; height: var(--dock-tab-h); padding-right: 12px; }
+.dock-tab {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--dock-tab-h);
+  min-height: 0;
+  padding: 0 14px;
+  font-size: 11.5px;
+  border-radius: 8px 8px 0 0;
   background: var(--hud-bg);
   color: var(--hud-ink);
-  backdrop-filter: blur(18px);
   border: 1px solid var(--hud-line);
-  border-radius: 12px;
+  border-bottom: none;
+  backdrop-filter: blur(16px);
+}
+.dock-tab[hidden] { display: none; }
+.dock-tab:hover { background: var(--hud-bg); border-color: var(--hud-mute); color: var(--hud-ink); box-shadow: inset 0 0 0 999px rgb(255 255 255 / .08); }
+.dock-tab[aria-expanded="true"] { color: var(--hud-ink); border-color: var(--hud-mute); }
+.dock-arrow { color: var(--hud-mute); }
+.dock-temp { font-weight: 600; color: var(--warn); }
+.dock-temp[hidden] { display: none; }
+/* 帯（候補・生成パラメータ全文・生成情報）: 角を丸めず、上の線だけで区切る */
+.cd-panel, .info-sheet, .hud-bar {
+  background: var(--hud-bg);
+  color: var(--hud-ink);
+  backdrop-filter: blur(16px);
+  border: none;
+  border-top: 1px solid var(--hud-line);
+  border-radius: 0;
+  box-shadow: none;
+}
+.info-sheet {
   padding: 10px 14px 12px;
-  box-shadow: var(--shadow-lg);
 }
 .info-sheet-h {
   display: flex;
@@ -302,12 +325,6 @@ body.mode-sozai .app, body.mode-gallery .app { display: none !important; }
   align-items: center;
   gap: 8px;
   padding: 6px 8px 6px 12px;
-  background: var(--hud-bg);
-  color: var(--hud-ink);
-  backdrop-filter: blur(16px);
-  border: 1px solid var(--hud-line);
-  border-radius: 12px;
-  box-shadow: var(--shadow-md);
   min-height: 44px;
   min-width: 0;
   flex-wrap: wrap;
@@ -325,8 +342,8 @@ body.mode-sozai .app, body.mode-gallery .app { display: none !important; }
 }
 .hud-summary::-webkit-scrollbar { display: none; }
 .hud-summary:not(:empty) { cursor: pointer; }
-/* 画像が選ばれていない（生成情報が空）ときはバーごと隠す */
-.hud-bar:has(#hudSummary:empty) { display: none; }
+/* 閉じているとき・画像が選ばれていない（生成情報が空）ときは帯ごと隠す */
+.hud-bar[hidden], .hud-bar:has(#hudSummary:empty) { display: none; }
 .hud-pill {
   font: 500 11.5px var(--mono);
   font-variant-numeric: tabular-nums;

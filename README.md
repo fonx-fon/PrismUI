@@ -26,8 +26,9 @@ ComfyUI / Stable Diffusion WebUI Forge Neo を生成エンジンに、Ollama を
 
 - **Windows 10 / 11**
 - [uv](https://docs.astral.sh/uv/)（Python などは uv が用意します）
-  - 入っていなければ、`start.bat` が確認してから PrismUI のフォルダ内（`.tools`）に入れます。PC 全体の設定は変えません
+  - `start.bat` が確認してから PrismUI のフォルダ内（`.tools`）に入れます。PC に別の uv が入っていても、そちらは使いません。PC 全体の設定は変えません
 - 生成エンジン：[ComfyUI](https://github.com/comfyanonymous/ComfyUI) または [Stable Diffusion WebUI Forge Neo](https://github.com/Haoming02/sd-webui-forge-classic/tree/neo)（どちらか一方でも可）
+  - まだ入れていなければ、かんたん設定の「PrismUI で入れる」で PrismUI のフォルダの中に入れられます（NVIDIA の GPU〔GTX 16 / RTX 20 シリーズ以降〕とドライバ 580 以上が必要）
 - 任意：[Ollama](https://ollama.com/)（LLM 機能を使うとき）
 
 PrismUI 自身は GPU を使わないので、生成に使う VRAM を減らしません。
@@ -60,11 +61,17 @@ cd PrismUI
 
 初回は必要なものをダウンロードするので、少し時間がかかります。
 
-uv が PC に入っていないときは、`start.bat` が入れてよいか聞いてきます。Y と答えると、uv の公式リリースを PrismUI のフォルダ内（`.tools`）に入れ、Python やキャッシュもそこに置きます。PC 全体の設定は変えないので、PrismUI のフォルダを消せば一緒に消えます。すでに uv が入っていれば、そちらを使います。
+初めて起動するときは、`start.bat` が uv を入れてよいか聞いてきます。Y と答えると、uv の公式リリース（PrismUI が動作を確かめた版）を PrismUI のフォルダ内（`.tools`）に入れ、Python やキャッシュもそこに置きます。PC に別の uv や Python が入っていても、そちらは使いません。PC 全体の設定は変えないので、PrismUI のフォルダを消せば一緒に消えます。
 
 ## 最初の設定
 
 初めて開いたときは「かんたん設定」が開きます。StabilityMatrix のフォルダを指定すると、モデルのフォルダと ComfyUI / Forge Neo の接続先を自動で埋め、起動引数の不足（`--api` など）やつながるかどうかも確かめます。画像の保存先とワイルドカードのフォルダもここで選べます（StabilityMatrix の拡張で使っている wildcards フォルダがあれば候補に出ます）。あとから「設定」→「かんたん設定」「接続の確認」で開き直せます。
+
+ComfyUI / Forge Neo をまだ入れていない場合は、かんたん設定の「PrismUI で入れる」を選ぶと、PrismUI のフォルダの中（`engines`）に入れて、PrismUI から起動・停止できるようになります（初めては 10〜30 分ほど）。PC 全体の設定は変えません。
+
+- モデルは PrismUI のフォルダの中の `models`（フォルダ分けは StabilityMatrix と同じ）に置きます。モデル管理のダウンロードもここに入ります
+- エンジンは窓を出さずに動きます。起動・停止・ログは「設定」→「ComfyUI」／「Forge Neo」にあります（起動・停止は画面下のステータスバーから開くポップアップでも行えます）。PrismUI を終了すると、エンジンも一緒に止まります
+- **PrismUI のフォルダを消すと、`models` のモデルも一緒に消えます**。作った画像（既定は PrismUI のフォルダの外の `outputs`）は残ります
 
 StabilityMatrix を使っていない場合は、次のように手で設定します。
 
@@ -73,8 +80,8 @@ VAE などのフォルダは、空欄なら近くのフォルダから自動で�
 
 **ComfyUI / Forge Neo からも同じフォルダが見えている必要があります**（StabilityMatrix の共有モデルフォルダならそのままで大丈夫です）。
 
-ComfyUI / Forge Neo の接続先は「ComfyUI」「Forge Neo」タブで変えられます。
-画像の保存先、Ollama の接続先、Civitai の API キー、VRAM 自動管理は「全般・保存先」タブにあります。
+ComfyUI / Forge Neo の接続先は「ComfyUI」「Forge Neo」タブで、Ollama の接続先は「LLM (Ollama)」タブで変えられます。
+画像の保存先は「画像の保存」、Civitai の API キーは「全般」、VRAM 自動管理は「VRAM・自動起動」タブにあります。
 
 ## 使い方
 
@@ -109,7 +116,7 @@ ComfyUI / Forge Neo の接続先は「ComfyUI」「Forge Neo」タブで変え�
 ワイルドカードは、1行に1つ候補を書いた txt（または yaml）をワイルドカードのフォルダに置くと、`__ファイル名__` で使えます。サブフォルダに入れたものは `__フォルダ/ファイル名__` です。
 
 - 既定のフォルダは PrismUI の中の `userdata/wildcards` です
-- A1111 / Forge の拡張（sd-dynamic-prompts など）や ComfyUI の Impact Pack で使っている `wildcards` フォルダがあれば、そのフォルダを「設定」→「全般・保存先」で指定すると、そのまま使えます（ファイルは動かしません）
+- A1111 / Forge の拡張（sd-dynamic-prompts など）や ComfyUI の Impact Pack で使っている `wildcards` フォルダがあれば、そのフォルダを「設定」→「モデル・フォルダ」で指定すると、そのまま使えます（ファイルは動かしません）
 - 今のフォルダの場所は「プロンプト管理」のワイルドカード一覧の上に出ています。「フォルダを開く」でエクスプローラーが開きます
 
 ### img2img / inpaint / ADetailer
@@ -152,7 +159,7 @@ ComfyUI / Forge Neo の接続先は「ComfyUI」「Forge Neo」タブで変え�
 - **一覧**：手元のモデルを種類ごとに表示し、容量の確認やメモ、分類ができます
 - **情報の取得**：Civitai からモデルの情報とプレビュー画像を取ってきます
 - **ダウンロード**：Civitai のモデルの URL を貼ると、適切なフォルダに保存します。
-  ログインが必要なモデルには Civitai の API キー（「設定」→「全般・保存先」）が要ります
+  ログインが必要なモデルには Civitai の API キー（「設定」→「全般」）が要ります
 
 ### LLM（Ollama）
 
@@ -166,16 +173,16 @@ ComfyUI / Forge Neo の接続先は「ComfyUI」「Forge Neo」タブで変え�
 
 ### VRAM 自動管理
 
-ComfyUI と Forge Neo を両方使うときの機能です（「設定」→「全般・保存先」、または下のステータスバーの「自動VRAM」）。
+ComfyUI と Forge Neo を両方使うときの機能です（「設定」→「VRAM・自動起動」、または下のステータスバーの「自動VRAM」）。
 オンにすると、VRAM が足りないときだけ、使っていない方のメモリを自動で空けてから生成します。
 
 ## 画像の保存
 
-画像は PrismUI が保存します（既定は PrismUI のフォルダの隣の `outputs`。「設定」→「全般・保存先」で変更可）。ブラウザを閉じていても保存されます。
+画像は PrismUI が保存します（既定は PrismUI のフォルダの隣の `outputs`。「設定」→「画像の保存」で変更可）。ブラウザを閉じていても保存されます。
 今の保存先はギャラリーの左下に出ていて、「フォルダを開く」でエクスプローラーが開きます。
 プロンプトや設定も画像に記録されるので、A1111 の PNG Info や Civitai でそのまま読めます。
 
-フォルダ名とファイル名は「設定」→「全般・保存先」の「保存する名前」で変えられます。書き方は A1111 / Forge と同じです。
+フォルダ名とファイル名は「設定」→「画像の保存」の「保存する名前」で変えられます。書き方は A1111 / Forge と同じです。
 
 | 欄 | 既定 | 例 |
 |---|---|---|
@@ -195,6 +202,9 @@ ComfyUI と Forge Neo を両方使うときの機能です（「設定」→「�
 | `.cache/` | サムネイルなど | 消しても大丈夫です |
 | `userdata/wildcards/` | ワイルドカード（設定で変更可） | |
 | `../outputs/` | 生成した画像（設定で変更可） | |
+| `logs/` | PrismUI と、PrismUI で入れたエンジンのログ（直近 5 回分） | 消しても大丈夫です |
+| `engines/`・`.tools/` | PrismUI で入れたエンジンと道具（uv・git・Python） | 消すと入れ直しになります |
+| `models/` | PrismUI で入れたエンジンと使うモデル | PrismUI のフォルダを消すと一緒に消えます |
 
 v1.1.2 までは、ワイルドカードの既定が PrismUI のフォルダの隣の `wildcards` でした。そこにファイルがある場合は、更新後もそのフォルダを使い続けます。
 
@@ -203,6 +213,8 @@ v1.1.2 までは、ワイルドカードの既定が PrismUI のフォルダの�
 設定や履歴（`userdata/`）、入れた uv（`.tools/`）は zip に入っていないので、上書きしても消えません。念のため、更新の前に `userdata/` をバックアップしておくと安心です。
 
 新しい版が出ると、1日1回の確認で見つけて、画面下のステータスバーにお知らせを出します。
+
+v1.4.0 までの版を PC の uv で起動していた場合、更新後の最初の起動で uv を入れてよいか聞かれ、Python と部品を `.tools` に入れ直します（初回だけ少し時間がかかります）。PC 側に置かれた Python とキャッシュ（`%APPDATA%\uv\python`、`%LOCALAPPDATA%\uv\cache`）は PrismUI では使わなくなります。ほかで uv を使っていなければ、消してかまいません。
 
 - **zip で入れた場合**：新しい zip を、今の `PrismUI` フォルダがある場所に展開し、「ファイルを置き換える」を選びます
   - 例：`D:\AI\PrismUI` で使っているなら、展開先は `D:\AI` です。Windows の「すべて展開」は zip の名前のフォルダ（`PrismUI-x.y.z`）を展開先に出すので、そこを消して `D:\AI` にしてください

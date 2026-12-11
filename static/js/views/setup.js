@@ -1,5 +1,6 @@
 // かんたん設定（ウィザード）：StabilityMatrix のデータフォルダから設定を埋め、接続を確かめる
 // 1. 場所 → 2. 見つかった内容（直せる）→ 3. 接続の確認
+// 1 から「PrismUI で入れる」（i）へも進める（engines.js。入れたら 3 へ）
 import { $, el, postJSON, store, toast } from '../core/dom.js';
 import { attachPicker } from '../core/folders.js';
 import { t } from '../core/i18n.js';
@@ -7,6 +8,7 @@ import { loadSozai } from '../prompt/sozai-core.js';
 import { loadAdModels } from '../studio/adetailer.js';
 import { loadCheckpoints, loadComponents, loadLoras, loadOptions } from '../studio/models.js';
 import { poll } from '../studio/queue.js';
+import { engineSnap, loadEngines, onEngines, renderInstall } from './engines.js';
 
 const PROFILES = [
   ['sdxl', 'SDXL', [['checkpoint_dir', 'settings.checkpoints'], ['lora_dir', 'LoRA'], ['vae_dir', 'VAE']]],
@@ -19,7 +21,21 @@ let found = null;   // /api/setup/detect の結果
 
 function setStep(n){
   for(const s of document.querySelectorAll('#setupDlg .su-step')) s.hidden = s.dataset.step !== String(n);
-  for(const d of document.querySelectorAll('#setupDlg .su-dots i')) d.classList.toggle('on', +d.dataset.step <= n);
+  const k = n === 'i' ? 2 : n;   // 「PrismUI で入れる」は 2 番目の段に数える
+  for(const d of document.querySelectorAll('#setupDlg .su-dots i')) d.classList.toggle('on', +d.dataset.step <= k);
+  if(n !== 'i') stopInstall?.();
+  if(n !== 3) stopCheckWatch?.();
+}
+
+// ---------- i. PrismUI で入れる ----------
+let stopInstall = null;
+async function openInstall(engine = null){
+  setStep('i');
+  stopInstall?.();
+  $('suInstGo').hidden = false; $('suInstGo').disabled = true; $('suInstNext').hidden = true;
+  let out = '';
+  try{ out = (await fetch('/api/config').then(r => r.json())).output_dir || ''; }catch{ /* 空欄のまま */ }
+  stopInstall = renderInstall($('suInstall'), {preselect: engine, outputDir: out, onFinished: reloadAll});
 }
 
 function card(title, ...children){
@@ -217,8 +233,38 @@ function row(ok, title, ...details){
   return r;
 }
 
+// 管理しているエンジンが止まっていたら、接続の確認の画面から起動できるようにする
+let stopCheckWatch = null;
+function engineRow(id){
+  const e = engineSnap()?.engines?.[id];
+  if(!e?.managed || !e.installed) return null;
+  if(e.state === 'starting') return row(null, t('engines.startingWait', {label: e.label}));
+  if(e.state === 'ready') return null;
+  const b = el('button', 'go', t('engines.start')); b.type = 'button';
+  b.onclick = async () => {
+    b.disabled = true;
+    try{
+      const r = await fetch(`/api/engines/${id}/start`, {method: 'POST'});
+      if(!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+      loadEngines();
+    }catch(err){ toast(err.message, 6000); b.disabled = false; }
+  };
+  return row(null, t('engines.stoppedHint', {label: e.label}), b);
+}
+
 async function runCheck(){
   const box = $('suCheck');
+  await loadEngines();
+  if(!stopCheckWatch){
+    // 起動が終わったら確かめ直す
+    let last = JSON.stringify(Object.values(engineSnap()?.engines || {}).map(e => e.state));
+    const off = onEngines(s => {
+      const now = JSON.stringify(Object.values(s.engines).map(e => e.state));
+      if(now !== last && Object.values(s.engines).some(e => e.state === 'ready')){ last = now; runCheck(); }
+      else last = now;
+    });
+    stopCheckWatch = () => { off(); stopCheckWatch = null; };
+  }
   box.replaceChildren(el('p', 'su-lead', t('setup.checking')));
   $('suRecheck').disabled = true;
   let j;
@@ -241,7 +287,8 @@ async function runCheck(){
   for(const b of j.backends || []){
     const c = card(b.label);
     if(!b.ok){
-      c.append(row(false, t('setup.cantConnect', {label: b.label, url: b.url || '-'}), b.error, b.issues.length ? issueList(b.issues) : null));
+      const er = engineRow(b.id);
+      c.append(er || row(false, t('setup.cantConnect', {label: b.label, url: b.url || '-'}), b.error, b.issues.length ? issueList(b.issues) : null));
       box.append(c); continue;
     }
     anyOk = true;
@@ -269,10 +316,11 @@ async function runCheck(){
 }
 
 // ---------- 開く ----------
-export function openSetup(step = 1){
+export function openSetup(step = 1, engine = null){
   $('cfgDlg').open && $('cfgDlg').close();
   $('suFindMsg').textContent = '';
-  setStep(step);
+  if(step === 'i') openInstall(engine);
+  else setStep(step);
   if(step === 1) loadCandidates();
   else if(step === 3) runCheck();
   if(!$('setupDlg').open) $('setupDlg').showModal();
@@ -293,7 +341,27 @@ export function initSetup(){
   $('suApply').onclick = apply;
   $('suRecheck').onclick = runCheck;
   $('suDone').onclick = $('suClose').onclick = () => { store.set('setupDone', true); $('setupDlg').close(); };
+  // 閉じたら見張りをやめる。導入中だけは終わりを待つ（終わったらモデルの一覧などを読み直すため。終われば自分で止まる）
+  $('setupDlg').addEventListener('close', () => {
+    stopCheckWatch?.();
+    if(!engineSnap()?.install?.running){ stopInstall?.(); stopInstall = null; }
+  });
   $('openSetup').onclick = () => openSetup(1);
+  window.addEventListener('hub:open-setup', e => openSetup(e.detail?.step || 1, e.detail?.engine || null));
+  $('suInstallOpen').onclick = () => openInstall();
+  $('suInstBack').onclick = () => setStep(1);
+  $('suInstGo').onclick = async () => {
+    $('suInstGo').disabled = true;
+    if(!await $('suInstall').startInstall?.()) $('suInstGo').disabled = false;
+  };
+  $('suInstNext').onclick = () => { store.set('setupDone', true); reloadAll(); setStep(3); runCheck(); };
+  $('suInstall').addEventListener('eng:mode', e => {
+    const d = e.detail;
+    $('suInstGo').hidden = d.mode !== 'choose';
+    $('suInstGo').disabled = !d.canStart;
+    $('suInstNext').hidden = !d.finished;
+    $('suInstBack').disabled = d.running;
+  });
   $('openCheck').onclick = () => openSetup(3);
 
   // 初回（どのプロファイルにもモデルのフォルダがない）は自動で開く

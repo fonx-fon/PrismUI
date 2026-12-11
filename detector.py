@@ -16,7 +16,7 @@ from PIL import Image, ImageChops
 from cropstitch import bbox_to_mask
 from i18n import tr
 
-# ultralytics の設定キャッシュを hub/.cache/ultralytics に閉じて AppData 干渉を防ぐ
+# ultralytics の設定キャッシュを .cache/ultralytics（リポジトリ直下）に閉じて AppData 干渉を防ぐ
 _YOLO_CFG_DIR = Path(__file__).parent / ".cache" / "ultralytics"
 _YOLO_CFG_DIR.mkdir(parents=True, exist_ok=True)
 os.environ.setdefault("YOLO_CONFIG_DIR", str(_YOLO_CFG_DIR))

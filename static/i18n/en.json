@@ -740,6 +740,7 @@
       "afterDetailerDetectionModelNot": "After Detailer detection model \"{model}\" not found. Check Settings → Models & folders",
       "afterDetailerDetectionRuntimeNot": "The After Detailer detection runtime is not available",
       "alreadyFinished": "Already finished",
+      "backendDisabled": "{label} is set to not be used (you can turn it on in Settings → {label})",
       "cannotConnectCheckRunningURL": "Cannot connect to {label} (check that it is running and the URL)",
       "cannotSeeCheckModelFolder": "{label} cannot see \"{checkpoint}\". Check the model folder settings",
       "couldNotQueueItemLater": "Could not queue item {n} and later: {e}",
@@ -755,6 +756,8 @@
       "inputImageNotFound": "Input image not found: {input_id}"
     },
     "jobs": {
+      "engineNotStarted": "Could not start {label}. Check its log in Settings → {label}",
+      "engineStarting": "Starting {label}… (generation will run once it is ready)",
       "freedSMemoryMakeRoom": "Freed {label}'s memory to make room in VRAM",
       "freeingMakeRoomVram": "Freeing {label} to make room in VRAM…",
       "pipelineError": "Pipeline error: {e}",
@@ -955,6 +958,28 @@
       "notLocal": "Folder picking only works on the PC running PrismUI",
       "alreadyOpen": "The folder picker is already open",
       "failed": "Couldn't open the folder picker: {msg}"
+    },
+    "engines": {
+      "cantRemove": "Couldn't delete the folder: {path}",
+      "unsupported": "PrismUI can only run engines on Windows",
+      "notInstalled": "{label} isn't installed by PrismUI, or its install didn't finish",
+      "cantStart": "Couldn't start {label}: {msg}",
+      "alreadyInstalling": "An install is already in progress",
+      "firstStartFailed": "{label} didn't start properly the first time. See the log (logs\\{log})",
+      "stepFailed": "{step} failed (exit code {code}). See the install log",
+      "shaMismatch": "The download of {name} is broken or a different file (sha256 doesn't match)",
+      "badZip": "The downloaded zip looked wrong, so it wasn't extracted",
+      "torchBroken": "Couldn't load PyTorch. See the install log",
+      "noCuda": "PyTorch ({version}) can't use the GPU. Update the NVIDIA driver and install again",
+      "torchVersion": "Wrong PyTorch version ({version}; expected {want})",
+      "busyInstalling": "This engine is being installed",
+      "notLocal": "This can only be done from a page opened on the PC running PrismUI",
+      "badOrigin": "Requests from other sites are not accepted",
+      "noneSelected": "Choose what to install",
+      "preflightFailed": "This PC can't install them. See the check items",
+      "needOneBackend": "At least one backend must be in use",
+      "badPort": "Use a port number from 1024 to 65535",
+      "portTaken": "Port {port} is used by the other engine"
     }
   },
   "settings": {
@@ -972,7 +997,7 @@
     "checkpoints": "Checkpoints",
     "civitaiAPIKey": "Civitai API key",
     "clear": "Clear",
-    "comfyuiSettings": "ComfyUI settings",
+    "comfyuiSettings": "ComfyUI",
     "comfyuiURL": "ComfyUI URL",
     "common": "Common",
     "copyright": "Copyright",
@@ -993,10 +1018,9 @@
     "enterComfyUIURL": "Enter the ComfyUI URL",
     "enterOllamaURL": "Enter the Ollama URL",
     "escapeParentheses": "Escape parentheses",
-    "forgeNeoSettings": "Forge Neo settings",
+    "forgeNeoSettings": "Forge Neo",
     "forgeNeoURL": "Forge Neo URL",
     "general": "General",
-    "generalFolders": "General & folders",
     "headroom": "Headroom",
     "hiddenAliases": "Hidden aliases",
     "ifEmptyModelsAfterDetailerUltralytics": "If empty, Models\\AfterDetailer / Ultralytics is detected automatically",
@@ -1070,7 +1094,29 @@
       "cfg": "CFG",
       "profile": "Profile (SDXL / Anima)",
       "backend": "Backend (ComfyUI / Forge Neo)"
-    }
+    },
+    "navBasic": "Basic",
+    "navAssets": "Models & Prompts",
+    "tabGeneral": "General",
+    "tabSave": "Image saving",
+    "tabVramStartup": "VRAM & Startup",
+    "paneDescGeneral": "Display language, external services, and update checks",
+    "paneDescSave": "Output folder, file naming, and temporary / rejected images",
+    "paneDescProfiles": "Folders for checkpoints, LoRAs, VAEs, and prompt assets",
+    "paneDescTags": "Danbooru tag autocomplete and custom aliases while typing prompts",
+    "paneDescComfy": "Enable/disable, connection, managed engine controls, and workflows",
+    "paneDescForge": "Enable/disable, connection, and managed engine controls",
+    "paneDescLlm": "Ollama integration for prompt conversion, drafting, and organizing",
+    "paneDescVram": "VRAM coordination across backends and auto-starting managed engines",
+    "cardDisplay": "Display & language",
+    "cardExternal": "External services",
+    "civitaiAPIKeyNote": "Used to download or fetch info for models that require login",
+    "cardSaveDest": "Output folder & naming",
+    "cardTempTrash": "Temporary & rejects",
+    "cardPromptAssets": "Prompt assets",
+    "cardTagList": "Tag list & filters",
+    "cardAutostart": "Engine auto-start",
+    "unsavedChanges": "You have unsaved changes"
   },
   "sozai": {
     "addDictionaryEntry": "Add dictionary entry",
@@ -1303,6 +1349,8 @@
     "downloads": "Downloads",
     "dragResizeDoubleClickReset": "Drag to resize / double-click to reset",
     "drawLabels": "Draw labels",
+    "wrapSingleAxis": "Wrap when only one axis",
+    "wrapSingleAxisTip": "When only X or Y is used, wrap the cells into a near-square grid instead of a single line (live table and combined image)",
     "drop": "Drop",
     "drop2": "Drop /",
     "dropImage": "Drop an image",
@@ -1331,6 +1379,11 @@
     "height": "Height",
     "hideH": "Hide (H)",
     "history": "History",
+    "dock": {
+      "info": "ⓘ Info",
+      "infoOpen": "Show generation info",
+      "infoClose": "Hide generation info"
+    },
     "i2i": {
       "addTopCurrentMask": "Add on top of the current mask",
       "adetailerNoUnitSelected": "ADetailer (no unit selected)",
@@ -1567,6 +1620,9 @@
       "noLLMLoaded": "No LLM is loaded",
       "noMaskPaintedPaintArea": "No mask is painted. Paint the area to fix, or turn off \"Use mask\"",
       "notConnected": "Not connected ({hint})",
+      "engineStarting": "Starting…",
+      "engineStopped": "Stopped (managed by PrismUI)",
+      "engineExited": "Exited (check log in Settings)",
       "notConnected2": "Not connected",
       "backendOffline": "{label} doesn't seem to be running. Start it, then generate",
       "nothingLoaded": "Nothing loaded",
@@ -1672,6 +1728,7 @@
       "appendCurrentFormValue": "Append the current form value",
       "applyTo": "Apply to",
       "autoDefault": "Auto / default",
+      "backendAxisOff": "Only one backend is in use, so this axis is skipped (turn both on in Settings → ComfyUI / Forge Neo to use it again)",
       "backendComfyForge": "Backend (Comfy / Forge)",
       "both": "Both",
       "checkpointModel": "Checkpoint (model)",
@@ -1897,7 +1954,10 @@
     "wcCurrent": "Current location ({n} files)",
     "wcFound": "{where} ({n} files)",
     "wcNote": "If you already have a wildcards folder for an A1111 / Forge extension or ComfyUI's Impact Pack, you can point to that folder as is.",
-    "wcFoundNote": "Existing wildcards folders were found. Press one to use it (files are not moved; editing in PrismUI changes the files in that folder)."
+    "wcFoundNote": "Existing wildcards folders were found. Press one to use it (files are not moved; editing in PrismUI changes the files in that folder).",
+    "installTitle": "Don't have ComfyUI / Forge Neo yet?",
+    "installLead": "PrismUI can install them inside its own folder and start or stop them for you. Nothing on the rest of the PC changes, and deleting the PrismUI folder removes them too.",
+    "installOpen": "Install with PrismUI"
   },
   "update": {
     "badge": "New version {v}",
@@ -2002,5 +2062,131 @@
     "pickTitle": "Choose a folder",
     "pickHint": "Opens the folder picker (on the PC running PrismUI)",
     "pickFailed": "Couldn't pick a folder: {msg}"
+  },
+  "engines": {
+    "loading": "Loading…",
+    "autostart": "Start with PrismUI",
+    "autostartNote": "When PrismUI starts, only the engine for the selected backend is started. Switching backends starts the one you switch to (the previous one keeps running). Even when this is off, generating on a stopped engine starts it first.",
+    "unsupported": "PrismUI can only install engines on Windows.",
+    "installingNow": "Installing engines. You can watch the progress in Quick setup.",
+    "partial": "Install not finished",
+    "notInstalled": "Not installed by PrismUI",
+    "start": "Start",
+    "stop": "Stop",
+    "version": "Version: {ref}",
+    "reinstall": "Reinstall",
+    "install": "Install with PrismUI",
+    "partialNote": "The last install stopped partway. Reinstalling removes what was left and builds it again (downloaded parts are reused, so it is quicker than the first time).",
+    "useBackend": "Use {label} (if off, it is hidden from the switcher and the status display; the URL is kept)",
+    "extraArgs": "Extra launch arguments (space-separated)",
+    "saved": "Saved",
+    "savedRestart": "Saved. Takes effect the next time it starts",
+    "argsNote": "Arguments PrismUI always adds (port, model folders, etc.) don't need to be written here.",
+    "log": "Log",
+    "refreshLog": "↻ Reload",
+    "openLogs": "Open logs folder",
+    "noLog": "(No log yet)",
+    "uninstall": "Uninstall",
+    "uninstallTitle": "Uninstall {label}",
+    "uninstallMsg": "This deletes {label} (the program and its Python environment) from the engines folder inside PrismUI. This cannot be undone.\nYour models (models folder) and images are not deleted.\nNote that deleting the whole PrismUI folder also deletes the models in its models folder.",
+    "uninstalled": "Uninstalled {label}",
+    "state": {
+      "stopped": "Stopped",
+      "starting": "Starting…",
+      "ready": "Running",
+      "stopping": "Stopping…",
+      "exited": "Stopped unexpectedly (exit code {code}). See the log"
+    },
+    "installTitle": "Install ComfyUI / Forge Neo",
+    "installBtn": "Install",
+    "toCheck": "Check connections",
+    "interrupted": "The last install stopped partway. Installing again rebuilds what was left.",
+    "lastError": "The last install failed: {msg}",
+    "chooseTitle": "What to install",
+    "alreadyInstalled": "{label} (installed)",
+    "choose": {
+      "comfy": "ComfyUI (workflow-based engine; quick to support new models)",
+      "forge": "Forge Neo (A1111-style engine)"
+    },
+    "chooseNote": "Either one is enough. You can add the other later in Settings → ComfyUI / Forge Neo.",
+    "checkTitle": "Can this PC run them?",
+    "checking": "Checking…",
+    "cantCheck": "Couldn't check. Make sure the PrismUI server is running.",
+    "check": {
+      "platform": {
+        "ok": "Windows",
+        "ng": "Only Windows is supported",
+        "hint": "Install them with StabilityMatrix or similar and connect by URL."
+      },
+      "gpu_none": {
+        "ok": "NVIDIA GPU",
+        "ng": "No NVIDIA GPU found",
+        "hint": "PrismUI can't install engines for AMD or Intel GPUs yet. Install them with StabilityMatrix or similar and connect by URL."
+      },
+      "gpu": {
+        "ok": "{name} (compute capability {cc})",
+        "ng": "{name} (compute capability {cc}) is not supported",
+        "hint": "Compute capability {min} or later (GTX 16 series, RTX 20 series or newer) is required. Install with StabilityMatrix or similar and connect by URL."
+      },
+      "driver": {
+        "ok": "NVIDIA driver {version}",
+        "ng": "NVIDIA driver {version} is too old",
+        "hint": "{min} or later is required. Update the driver from the NVIDIA website or the NVIDIA App, then open this again."
+      },
+      "path_chars": {
+        "ok": "Folder: {path}",
+        "ng": "The folder path contains non-ASCII characters or spaces: {path}",
+        "hint": "Some engine parts can't load from such a path. Quit PrismUI, move the whole PrismUI folder to a plain path like C:\\PrismUI, and run start.bat again."
+      },
+      "path_len": {
+        "ok": "Folder path length: {len} characters",
+        "ng": "The folder path is too long ({len} characters)",
+        "hint": "Keep it at {max} characters or fewer. Quit PrismUI, move the whole PrismUI folder to a short path like C:\\PrismUI, and run start.bat again."
+      },
+      "disk": {
+        "ok": "{free} GB free (uses about {need} GB)",
+        "ng": "Not enough free space ({free} GB free / about {need} GB needed)",
+        "hint": "Free up space on this drive, or move the whole PrismUI folder to a drive with more space."
+      }
+    },
+    "outTitle": "Where to save images",
+    "outNote": "By default images go outside the PrismUI folder (the outputs folder next to it), so they stay even if you delete PrismUI.",
+    "whereNote": "Installs into {path} (engines, models, .tools). Downloads come only from the official GitHub, PyTorch and PyPI.",
+    "dontStop": "Setting up. The first time takes about 10–30 minutes. If you stop PrismUI now, it will start over next time.",
+    "installing": "Installing",
+    "failed": "Couldn't install",
+    "finished": "Installed",
+    "step": {
+      "tools": "Preparing tools (git, uv)",
+      "clone": "Downloading the program",
+      "venv": "Creating the Python environment",
+      "deps": "Installing parts (PyTorch etc.). This downloads several GB",
+      "verify": "Checking that it runs on the GPU",
+      "first_start": "Starting for the first time (Forge Neo installs extra parts here)",
+      "finished": "Installed"
+    },
+    "installLog": "Install log",
+    "confirmTitle": "Install engines",
+    "confirmLead": "Install {names}.",
+    "confirmPlace": "Where",
+    "confirmPlaceNote": "Creates engines, models and .tools inside",
+    "confirmSize": "Disk space",
+    "confirmSizeVal": "About {gb} GB",
+    "confirmTime": "Time",
+    "confirmTimeVal": "About 10–30 minutes the first time (depends on your connection)",
+    "confirmSrc": "Downloads from",
+    "confirmSrcVal": "GitHub, download.pytorch.org, PyPI",
+    "confirmFoot": "Nothing on the rest of the PC changes.",
+    "startingWait": "Starting {label}…",
+    "stoppedHint": "{label} is stopped. Start it to check the connection again",
+    "modeManaged": "Managed by PrismUI",
+    "modeExternal": "External",
+    "stateDisabled": "Off",
+    "autostartShared": "Start with PrismUI (shared across managed engines)",
+    "autostartShortNote": "Starts automatically on launch and when switching backends. Generation also starts it even when off.",
+    "autostartUnused": "Available once you install ComfyUI or Forge Neo with PrismUI.",
+    "argsNoteSave": "Arguments added by PrismUI (port, model folders, etc.) don't need to be written here. Click Save at the bottom to apply changes.",
+    "localOnly": "This can only be changed from the PC running PrismUI.",
+    "externalInstallHint": "Connects to an external engine via URL. You can also let PrismUI manage starting and stopping via \"Install with PrismUI\" above."
   }
 }

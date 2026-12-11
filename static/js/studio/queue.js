@@ -5,9 +5,10 @@ import { collect } from './form.js';
 import { currentInputKey, ensureActiveInputId, ensureUploadedMask, getActiveTarget, getActiveTargetStatus, hasImportedBytes, hasUnsentStageEdit, invalidateInputCache, isI2iFamilyMode, markStageEditSent, snapshotCurrentMaskBlob, syncUploadedMaskId, uploadMaskBlob } from './i2i-canvas.js';
 import { LORA_RE, known, renderBackendProfileUI } from './models.js';
 import { bGridOn, fmtSec, renderHistory, renderInfo, setProgress, showBatchGrid, showImage, updBatchBar } from './stage.js';
-import { isXyActive, onXyCell, onXyGrid, onXyStart, xyTotalCount } from './xyplot.js';
+import { isXyActive, onXyCell, onXyGrid, onXyStart, syncXyBackends, xyTotalCount } from './xyplot.js';
 import { setSpectrumProgress } from './spectrum.js';
 import { dl, dlRender, dlUpdate } from '../views/downloads.js';
+import { startEngine, stopEngine } from '../views/engines.js';
 import { HIST_MAX, glSoon } from '../views/gallery.js';
 
 let jobs = [], runningId = null, runningHasSpectrum = false, previewUrl = null;
@@ -109,6 +110,7 @@ function onMsg(m){
   else if(m.type==='hub_saved') onSaved(d);
   else if(m.type==='hub_done') onDone(d);
   else if(m.type==='hub_notice' && d.message){ toast(d.message, 4500); pollSoon(700); }
+  else if(m.type==='engines'){ window.dispatchEvent(new CustomEvent('hub:engines', {detail: d})); noteEngineStates(d); pollSoon(700); }
   else if(m.type==='xy_start') onXyStart(d);
   else if(m.type==='xy_cell') onXyCell(d);
   else if(m.type==='xy_grid') onXyGrid(d);
@@ -266,12 +268,13 @@ export async function generate(overridePayload){
   const activeAdUnits = (prePayload.adetailer?.units || []).filter(u => u.enabled && u.model);
   const needsDiffusion = !(prePayload.mode === 'upscale' && !prePayload.hires?.refine && !(prePayload.adetailer?.enabled && activeAdUnits.length));
   if(needsDiffusion && !$('ckpt').value){ toast(t('studio.queue.chooseCheckpoint')); return; }
-  // 左下が赤（未接続）なら送らない。表示が古いこともあるので、送る前に一度だけ確かめ直す
+  // 左下が赤（未接続）なら送らない。表示が古いこともあるので、送る前に一度だけ確かめ直す。
+  // PrismUI で管理しているエンジンは、止まっていても起動中でも送る（サーバーが起動して、使えるようになってから流す）
   const bid = prePayload.backend || appState.curBackend;
   const xyRun = isXyActive();
-  if(needsDiffusion && !xyRun && svcOk[bid] === false){
+  if(needsDiffusion && !xyRun && svcOk[bid] === false && !engWillStart(bid)){
     await poll();
-    if(svcOk[bid] === false){
+    if(svcOk[bid] === false && !engWillStart(bid)){
       const label = bid === 'forge' ? 'Forge Neo' : 'ComfyUI';
       toast(t('studio.queue.backendOffline', {label}), 6000);
       return;
@@ -409,8 +412,50 @@ function setStack(prefix, pcts){
   $(prefix + 'O').style.width = pcts.o.toFixed(2) + '%';
   $(prefix + 'X').style.width = pcts.x.toFixed(2) + '%';
 }
-function applySvcInfo(st, dot1, dot2, infoEl){
-  const cls = 'dot ' + (st?.ok ? 'ok' : 'ng');
+// PrismUI で管理しているエンジンが「準備完了」になったら知らせる（起動中に取れなかった選択肢・一覧を読み直すため。14 章）
+const engStates = {};
+function noteEngineStates(snap){
+  for(const [eid, e] of Object.entries(snap?.engines || {})){
+    const prev = engStates[eid];
+    engStates[eid] = e.state;
+    if(engInfo[eid]) engInfo[eid].state = e.state;  // 次の状態確認を待たずに engWillStart へ反映する
+    // 管理エンジンが止まった「瞬間」だけ未接続にする。PrismUI で管理していない（外で起動した）エンジンは
+    // state がずっと stopped のままなので、毎回 false にすると左下が緑なのに生成を止めてしまう
+    if(prev && prev !== e.state && (e.state === 'stopped' || e.state === 'exited' || e.state === 'stopping')) svcOk[eid] = false;
+    if(prev && prev !== 'ready' && e.state === 'ready') window.dispatchEvent(new CustomEvent('hub:engine-ready', {detail: {backend: eid}}));
+  }
+  syncSysEngineBtns();
+}
+// 止まっていても、生成を押せば起動して待つエンジンか（/api/status の engines。この PC からのときだけ）
+let engInfo = {};
+const engWillStart = bid => !!engInfo[bid]?.startable && engInfo[bid].state !== 'stopping';
+
+// ステータスバーのシステムポップアップ：管理エンジンの「起動／停止」ボタンと「モデルを解放」の表示を合わせる
+function syncSysEngineBtns(){
+  for(const [eid, btnId, freeId] of [['comfy', 'engToggleC', 'freeC'], ['forge', 'engToggleF', 'freeF']]){
+    const btn = $(btnId), freeBtn = $(freeId);
+    if(!btn || !freeBtn) continue;
+    const eng = engInfo[eid];
+    if(!eng?.startable){
+      btn.hidden = true;
+      freeBtn.hidden = false;
+      continue;
+    }
+    const st = eng.state;
+    const running = st === 'starting' || st === 'ready';
+    const stopping = st === 'stopping';
+    btn.hidden = false;
+    btn.disabled = stopping;
+    btn.className = 'sys-eng-btn ' + (running ? 'stop' : 'start');
+    btn.textContent = stopping ? t('engines.state.stopping') : running ? t('engines.stop') : t('engines.start');
+    freeBtn.hidden = !svcOk[eid];
+  }
+}
+
+function applySvcInfo(st, dot1, dot2, infoEl, eng){
+  const starting = !st?.ok && eng?.state === 'starting';
+  const stopping = !st?.ok && eng?.state === 'stopping';
+  const cls = 'dot ' + (st?.ok ? 'ok' : (starting || stopping) ? 'wait' : 'ng');
   dot1.className = dot2.className = cls;
   infoEl.title = st?.ok ? '' : (st?.error || '');
   // ステータスバー側（常に見えている所）にも原因の手がかりを出す
@@ -421,7 +466,25 @@ function applySvcInfo(st, dot1, dot2, infoEl){
     label.textContent = st?.hint ? t('studio.queue.text', {label: sb.dataset.label, hint: st.hint}) : sb.dataset.label;
     sb.title = st?.ok || !st?.error ? sb.dataset.name : `${sb.dataset.name}: ${st.error}`;
   }
+  if(starting){
+    // 起動中は接続エラーの文言を出さない（つながらないのは起動が終わっていないため）
+    infoEl.title = '';
+    if(sb) sb.title = sb.dataset.name;
+    infoEl.textContent = t('studio.queue.engineStarting');
+    if(sb && label) label.textContent = t('studio.queue.text', {label: sb.dataset.label, hint: t('studio.queue.engineStarting')});
+    return;
+  }
+  if(stopping){
+    infoEl.title = '';
+    if(sb) sb.title = sb.dataset.name;
+    infoEl.textContent = t('engines.state.stopping');
+    return;
+  }
   if(!st?.ok){
+    if(eng?.startable){
+      infoEl.textContent = eng.state === 'exited' ? t('studio.queue.engineExited') : t('studio.queue.engineStopped');
+      return;
+    }
     infoEl.textContent = st?.hint ? t('studio.queue.notConnected', {hint: st.hint}) : t('studio.queue.notConnected2');
     return;
   }
@@ -456,16 +519,25 @@ export async function poll(){
     if(s.profile) appState.curProfile = s.profile;
     if(s.profiles) appState.profList = s.profiles;
     if(s.tag_categories) appState.tagCategories = s.tag_categories;
+    if(s.backends_enabled) appState.backendsEnabled = s.backends_enabled;
     renderBackendProfileUI();
+    syncXyBackends();
 
+    // 「使わない」にしたバックエンドは状態の表示も出さない
+    const en = appState.backendsEnabled || {};
+    $('sbComfy').hidden = $('sysComfy').hidden = en.comfy === false;
+    $('sbForge').hidden = $('sysForge').hidden = en.forge === false;
     $('sbComfy').classList.toggle('active', appState.curBackend === 'comfy');
     $('sbForge').classList.toggle('active', appState.curBackend === 'forge');
     $('sysComfy').classList.toggle('active', appState.curBackend === 'comfy');
     $('sysForge').classList.toggle('active', appState.curBackend === 'forge');
 
     svcOk.comfy = !!s.comfy?.ok; svcOk.forge = !!s.forge?.ok;
-    applySvcInfo(s.comfy, $('cDot'), $('cDot2'), $('cInfo2'));
-    applySvcInfo(s.forge, $('fDot'), $('fDot2'), $('fInfo2'));
+    engInfo = s.engines || {};
+    // WebSocket の知らせを取りこぼしても、状態確認で「準備完了」になったのに気づけるようにする
+    noteEngineStates(s);
+    applySvcInfo(s.comfy, $('cDot'), $('cDot2'), $('cInfo2'), engInfo.comfy);
+    applySvcInfo(s.forge, $('fDot'), $('fDot2'), $('fInfo2'), engInfo.forge);
 
     const oCls = 'dot ' + (s.ollama.ok ? 'ok' : 'ng');
     $('oDot').className = $('oDot2').className = oCls;
@@ -528,12 +600,14 @@ export async function poll(){
       const el2 = $(id);
       if(el2){ el2.textContent = on ? 'ON' : 'OFF'; el2.classList.toggle('on', on); }
     }
+    window.dispatchEvent(new CustomEvent('hub:status-updated'));
   }catch{
     for(const id of ['cDot', 'fDot', 'oDot', 'cDot2', 'fDot2', 'oDot2']) $(id).className = 'dot ng';
     $('vramTotalTxt').textContent = t('studio.queue.offline');
     $('vramFreeTxt').textContent = '';
     $('vramSumTxt').textContent = t('studio.queue.serverNotConnected');
     $('cInfo2').textContent = $('fInfo2').textContent = $('oInfo2').textContent = t('studio.queue.serverNotConnected');
+    engInfo = {}; syncSysEngineBtns();
   }finally{
     pollBusy = false;
     schedulePoll();
@@ -569,6 +643,21 @@ export function initQueue() {
   });
   $('freeC').onclick = async () => { await fetch('/api/free/comfy', {method:'POST'}).catch(()=>{}); toast(t('studio.queue.unloadedComfyUIModels')); pollSoon(800); };
   $('freeF').onclick = async () => { await fetch('/api/free/forge', {method:'POST'}).catch(()=>{}); toast(t('studio.queue.unloadedForgeNeoModels')); pollSoon(800); };
+  for(const [eid, btnId] of [['comfy', 'engToggleC'], ['forge', 'engToggleF']]){
+    const btn = $(btnId);
+    if(!btn) continue;
+    btn.onclick = async () => {
+      const running = ['starting', 'ready'].includes(engInfo[eid]?.state);
+      btn.disabled = true;
+      try{
+        await (running ? stopEngine(eid) : startEngine(eid));
+        pollSoon(500);
+      }catch(err){
+        toast(err.message, 6000);
+        syncSysEngineBtns();
+      }
+    };
+  }
   $('freeO').onclick = async () => {
     try{ const j = await (await fetch('/api/free/ollama', {method:'POST'})).json(); toast(j.remaining?.length ? t('studio.queue.stillUnloading', {models: j.remaining.join(', ')}) : j.unloaded?.length ? t('studio.queue.unloaded')+j.unloaded.join(', ') : t('studio.queue.noLLMLoaded'), j.remaining?.length ? 6000 : undefined); }catch{ toast(t('studio.queue.canTConnectOllama')); }
     pollSoon(800);

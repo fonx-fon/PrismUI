@@ -31,7 +31,7 @@ dialog#cfgDlg::backdrop, dialog#det::backdrop { background: rgb(6 8 12 / .64); b
 #cfgDlg .cfg-head .xclose { margin-left: auto; }
 #cfgDlg .cfg-body {
   display: grid;
-  grid-template-columns: 224px minmax(0, 1fr);
+  grid-template-columns: 232px minmax(0, 1fr);
   min-height: 0;
 }
 #cfgDlg .cfg-nav {
@@ -40,7 +40,7 @@ dialog#cfgDlg::backdrop, dialog#det::backdrop { background: rgb(6 8 12 / .64); b
   padding: 14px 10px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
   overflow-y: auto;
 }
 /* 見出しの .ng と、未接続ドットの .dot.ng がぶつからないよう .dot を除外 */
@@ -49,7 +49,7 @@ dialog#cfgDlg::backdrop, dialog#det::backdrop { background: rgb(6 8 12 / .64); b
   font-weight: 700;
   color: var(--mute);
   letter-spacing: .06em;
-  padding: 10px 10px 4px;
+  padding: 12px 10px 4px;
 }
 #cfgDlg .cfg-nav .ng:not(.dot):first-child { padding-top: 2px; }
 #cfgDlg .cfg-nav button {
@@ -73,47 +73,85 @@ dialog#cfgDlg::backdrop, dialog#det::backdrop { background: rgb(6 8 12 / .64); b
   color: var(--acc);
   font-weight: 600;
 }
+#cfgDlg .cfg-nav button.is-off:not(.on) { color: var(--mute); }
+#cfgDlg .cfg-nav button .cfg-nav-meta {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
 #cfgDlg .cfg-nav button .dot { margin-left: auto; }
+#cfgDlg .cfg-nav button .cfg-nav-meta .dot { margin-left: 0; }
+#cfgDlg .cfg-off-pill {
+  font: 600 10px/1 var(--mono);
+  letter-spacing: .04em;
+  padding: 2px 5px;
+  border-radius: 99px;
+  border: 1px solid var(--line-strong);
+  color: var(--mute);
+  background: var(--surface);
+}
 #cfgDlg .cfg-main {
   overflow-y: auto;
-  padding: 20px 28px 22px;
+  padding: 20px 28px 24px;
 }
-#cfgDlg .cfg-pane { display: none; }
+#cfgDlg .cfg-pane { display: none; max-width: 780px; }
 #cfgDlg .cfg-pane.on { display: block; }
-#cfgDlg .cfg-pane-h { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 14px; }
-#cfgDlg .cfg-pane-h h3 { font-size: 16px; font-weight: 700; color: var(--ink); margin: 0 0 3px; letter-spacing: 0; }
+#cfgDlg .cfg-pane-h { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 16px; }
+#cfgDlg .cfg-pane-h h3 { font-size: 16.5px; font-weight: 700; color: var(--ink); margin: 0 0 3px; letter-spacing: 0; }
 #cfgDlg .cfg-pane-h p { margin: 0; font-size: 12.5px; color: var(--mute); line-height: 1.5; }
 #cfgDlg .cfg-pane-h .act { margin-left: auto; flex: none; }
 #cfgDlg .cfg-card {
   background: var(--bg);
   border: 1px solid var(--line);
   border-radius: 12px;
-  padding: 14px 18px;
-  margin-bottom: 12px;
+  padding: 15px 18px;
+  margin-bottom: 14px;
+  transition: opacity .15s;
 }
+#cfgDlg .cfg-card.off { opacity: .55; }
 #cfgDlg .cfg-card:last-child { margin-bottom: 0; }
 #cfgDlg .cfg-card-h {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
-  margin-bottom: 10px;
-  padding-bottom: 8px;
+  margin-bottom: 12px;
+  padding-bottom: 9px;
   border-bottom: 1px solid var(--line);
 }
 #cfgDlg .cfg-card-h b { font-size: 14px; }
 #cfgDlg .cfg-card-h .pid { font: 11.5px var(--mono); color: var(--mute); background: var(--surface); border: 1px solid var(--line); padding: 1px 7px; border-radius: 99px; }
 #cfgDlg .cfg-card-h .right { margin-left: auto; display: flex; gap: 6px; align-items: center; }
-#cfgDlg .cf { margin-bottom: 10px; }
+#cfgDlg .cf { margin-bottom: 12px; }
 #cfgDlg .cf:last-child { margin-bottom: 0; }
 #cfgDlg .cf label { display: block; font-size: 12.5px; font-weight: 500; color: var(--ink-2); margin-bottom: 4px; }
 #cfgDlg .cf input, #cfgDlg .cf textarea, #cfgDlg .cf select { font-family: var(--mono); font-size: 13px; background: var(--surface); }
+#cfgDlg .cf select.cf-narrow { max-width: 280px; font-family: var(--sans); }
 #cfgDlg .cf textarea { min-height: 64px; resize: vertical; line-height: 1.5; }
-#cfgDlg .cf label.cfchk { display: flex; gap: 8px; align-items: center; cursor: pointer; margin: 0; }
+#cfgDlg .cf label.cfchk { display: flex; gap: 8px; align-items: center; cursor: pointer; margin: 0; font-family: var(--sans); }
 #cfgDlg .cf label.cfchk input { width: auto; min-height: 0; margin: 0; }
 #cfgDlg .vram-sub { display: flex; flex-direction: column; gap: 10px; padding-left: 22px; margin-top: 2px; transition: opacity .15s; }
 #cfgDlg .vram-sub.off { opacity: .48; pointer-events: none; }
-#cfgDlg .vram-row { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--ink-2); }
+#cfgDlg .vram-row { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--ink-2); margin-bottom: 12px; }
+#cfgDlg .vram-row:last-child { margin-bottom: 0; }
 #cfgDlg .vram-row input { width: 84px; min-height: 30px; padding: 4px 8px; }
+.cf-row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; }
+.cf-row2 > small { grid-column: 1 / -1; }
+.cf-row2 > div { display: flex; flex-direction: column; gap: 4px; }
+.cf-days { display: flex; align-items: center; gap: 6px; }
+.cf-days input { width: 90px; }
+.cf-days .cf-days-note { margin: 0 0 0 4px; color: var(--mute); font-size: 11.5px; }
+.cf-inrow { display: flex; gap: 6px; align-items: center; }
+.cf-inrow input { flex: 1; min-width: 0; }
+.cf-inrow button { flex: none; white-space: nowrap; }
+.cf-savename { display: grid; grid-template-columns: auto 1fr; gap: 6px 10px; align-items: center; }
+.cf-savename label { margin: 0; font-size: 12px; color: var(--ink-2); }
+.cf-savename input { font-family: var(--mono); }
+.cf-tokens { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.cf-tokens button { min-height: 24px; padding: 0 7px; font: 11.5px var(--mono); }
+#c_savePreview { font-family: var(--mono); word-break: break-all; color: var(--ink); }
 .sys-auto { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px; border-top: 1px solid var(--line); font-size: 11.5px; color: var(--mute); }
 .sys-auto b { font-weight: 600; color: var(--ink-2); }
 .sys-auto b.on { color: var(--ok); }
@@ -137,12 +175,13 @@ dialog#cfgDlg::backdrop, dialog#det::backdrop { background: rgb(6 8 12 / .64); b
 #cfgDlg .cfg-foot {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
   padding: 11px 22px;
   border-top: 1px solid var(--line);
   background: var(--surface);
 }
-#cfgDlg .cfg-foot .hint { margin: 0; font-size: 12px; }
+#cfgDlg .cfg-foot .hint { margin: 0; font-size: 12px; color: var(--mute); }
+#cfgDlg .cfg-foot .hint.dirty { color: var(--acc); font-weight: 600; }
 #cfgDlg .cfg-foot .cfbtn { margin: 0 0 0 auto; display: flex; gap: 8px; }
 #cfgDlg .cfg-foot .go { min-height: 36px; padding: 0 24px; }
 .sys-card.active { border: 1px solid var(--acc); }
@@ -361,6 +400,22 @@ dialog#lb::backdrop { background: transparent; }
 .cfm-body { padding: 18px 20px 14px; display: flex; flex-direction: column; gap: 8px; }
 .cfm-body h3 { margin: 0; font-size: 15px; font-weight: 700; }
 .cfm-body p { margin: 0; font-size: 13px; line-height: 1.6; color: var(--ink-2); white-space: pre-line; }
+#cfmDlg.wide { width: min(580px, 92vw); }
+/* 項目名と値の表（項目名の列を揃え、値は値の列の中で折り返す） */
+#cfmDetails {
+  margin: 4px 0 0;
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 16px;
+  font-size: 13px;
+  line-height: 1.55;
+}
+#cfmDetails[hidden] { display: none; }
+#cfmDetails dt { color: var(--mute); }
+#cfmDetails dd { margin: 0; color: var(--ink); min-width: 0; overflow-wrap: anywhere; }
+#cfmDetails .mono { font: 12.5px/1.55 var(--mono); }
+#cfmDetails small { display: block; font-size: 12px; color: var(--mute); }
+#cfmFoot { margin-top: 4px; font-size: 12.5px; color: var(--mute); }
 .cfm-foot {
   display: flex;
   justify-content: flex-end;
@@ -663,3 +718,74 @@ dialog#gpDlg::backdrop { background: rgb(6 8 12 / .64); backdrop-filter: blur(4p
 }
 .gp-foot-acts { display: flex; align-items: center; gap: 8px; flex: none; }
 .gp-foot-acts button { min-height: 34px; padding: 0 14px; }
+
+/* ---------- PrismUI で入れるエンジン（views/engines.js） ---------- */
+#setupDlg .su-alt { margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--line); }
+#setupDlg .su-alt h3 { margin-top: 0; }
+.eng-note { margin: 0 0 10px; font-size: 12.5px; color: var(--mute); line-height: 1.6; }
+.eng-note:last-child { margin-bottom: 0; }
+.eng-autostart { margin: 0; }
+.eng-msg { margin: 0 0 10px; font-size: 12.5px; line-height: 1.6; }
+.eng-msg.warn { color: var(--warn); }
+.eng-msg.err { color: var(--err); white-space: pre-line; }
+.eng-mode {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 8px;
+  border-radius: 99px;
+  border: 1px solid var(--line);
+  color: var(--ink-2);
+  background: var(--surface);
+}
+.eng-mode.managed {
+  color: var(--acc);
+  border-color: color-mix(in srgb, var(--acc) 45%, transparent);
+  background: var(--acc-soft);
+}
+.eng-state { font-size: 11.5px; color: var(--mute); padding: 1px 8px; border: 1px solid var(--line); border-radius: 99px; }
+.eng-state.ok { color: var(--ok); border-color: var(--ok); }
+.eng-state.ng { color: var(--err); border-color: var(--err); }
+.eng-state.busy { color: var(--warn); border-color: var(--warn); }
+.eng-ver { font: 11.5px var(--mono); color: var(--mute); }
+.eng-sub { display: block; font-size: 12px; color: var(--mute); margin: 4px 0 8px; line-height: 1.5; }
+.eng-url-wrap { margin-top: 10px; }
+.eng-url-wrap[hidden] { display: none; }
+.eng-install-hint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--mute);
+  line-height: 1.5;
+}
+.eng-install-hint p { margin: 0; }
+/* 管理中の接続先（書き換えられない）。外部連携の URL 欄と同じ位置・形で、入力できないことが分かる見た目にする。
+   背景はカードと同じ --bg に沈める（--surface-2 だとライトテーマで入力欄より白く浮く） */
+#cfgDlg .cf input.eng-url-ro { background: var(--bg); color: var(--ink-2); cursor: default; }
+#cfgDlg .cf input.eng-url-ro:focus { outline: none; box-shadow: none; border-color: var(--line); }
+/* 起動引数の欄は下の注記とつなげる（#cfgDlg .cf の 12px だと注記が離れる） */
+#cfgDlg .cf.eng-args { margin-bottom: 4px; }
+.eng-auto-inline {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.eng-det { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.eng-det summary { cursor: pointer; font-size: 12.5px; color: var(--ink-2); font-weight: 500; }
+.eng-log-h { display: flex; gap: 6px; align-items: center; margin: 8px 0 6px; }
+.eng-log-name { flex: 1; font: 11.5px var(--mono); color: var(--mute); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.eng-log-text { margin: 0; max-height: 260px; overflow: auto; padding: 8px 10px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; font: 11.5px/1.5 var(--mono); white-space: pre-wrap; word-break: break-all; }
+.eng-log-text:empty::before { content: '—'; color: var(--mute); }
+.eng-danger-row {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.eng-uninst.danger { color: var(--err); }
+.eng-uninst.danger:hover { border-color: var(--err); background: rgb(242 109 125 / .12); }

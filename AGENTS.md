@@ -31,6 +31,7 @@
 ### 連携する外部サービス
 - **ComfyUI** (既定 `http://127.0.0.1:8188`): REST + WebSocket
 - **Forge Neo** (既定 `http://127.0.0.1:7860`): `/sdapi/v1/*`
+- ComfyUI / Forge Neo は、PrismUI のフォルダの中に入れて起動・停止を任せることもできる（`engines.py`。設計は `docs/engine-install.md`）。その場合 URL はポートから決まり、今のバックエンドだけ PrismUI と一緒に起動する（起動が終わる前の生成はキューで待つ）
 - **Ollama** (既定 `http://127.0.0.1:11434`): ステータス確認・VRAM 解放（LLM タブ統合予定）
 - **Civitai API**: モデル詳細・サンプル画像取得・並列ダウンロード
 
@@ -44,6 +45,10 @@
 - `docs/i18n.md` — 表示言語（`t()` / `tr()`・`data-i18n` 属性・辞書 JSON）の詳細ルール。画面やサーバーから出る文言を追加・変更するときに読む。
 - `docs/roadmap.md` — 予定している機能・検討事項。次に何を作るか考えるとき、機能を作り終えて項目の状態を更新するときに読む。
 - `docs/i2i-stage-input.md` — I2I 系入力画像 UX 刷新（ステップ 1a〜3。3 は ADetailer の検出プレビュー）の設計方針・実装メモ。I2I の入力・候補・履歴まわりや検出プレビューを直すときに読む。
+- `docs/engine-install.md` — ComfyUI / Forge Neo を PrismUI から入れて起動を管理する機能（`feature/engine-install`）の設計・決定事項・段階の計画。この機能を実装・レビューするときに読む。
+- `docs/branching.md` — ブランチの種類・切る元とマージ先・レビューの要否。ブランチを切る・マージする・リリースするときに読む。
+- `docs/review-protocol.md` — Claude Code と Antigravity の相互レビューの進め方（`.review/` のファイルで受け渡す。実装側がもう片方の CLI を画面なしで起動してレビューを頼む）。レビューに出す・レビューする・指摘に答えるときに読む。
+- `docs/dev-environment.md` — PC ごとの開発環境の準備（Antigravity CLI・Claude Code CLI の許可やログインなど）。新しい PC で開発を始めるとき、開発に使う道具が思ったとおりに動かないときに読む。
 ---
 
 ## 4. アーキテクチャと設計上の重要原則

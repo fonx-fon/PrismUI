@@ -1,7 +1,7 @@
 """生成リクエストの受け付けとキュー操作"""
 import random
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from PIL import Image
 from pydantic import BaseModel
@@ -15,8 +15,8 @@ import xyplot as xy_mod
 from backends import BackendError
 from jobs import model_sig
 from modelscan import estimate_model_bytes
-from services import get_backend, hub, input_store
-from settings import CFG, adetailer_dirs, get_profile, pstore, sam_dirs
+from services import engine_pending, get_backend, hub, input_store
+from settings import CFG, adetailer_dirs, backend_enabled, get_profile, pstore, sam_dirs
 from i18n import tr
 
 router = APIRouter()
@@ -63,9 +63,16 @@ async def outpaint_method(backend: str | None = None, profile: str | None = None
     }
 
 
+def _require_enabled(b) -> None:
+    """設定で「使わない」にしたバックエンドでは生成しない（PUT /api/backend が切り替えを断るのと同じ）"""
+    if not backend_enabled(b.id):
+        raise HTTPException(400, tr("server.generate.backendDisabled", label=b.label))
+
+
 @router.post("/api/generate")
-async def generate(req: GenReq):
+async def generate(req: GenReq, request: Request):
     b = get_backend(req.backend)
+    _require_enabled(b)
     pid, prof = get_profile(req.profile)
     base = req.model_dump()
     count = max(1, min(base.pop("count") or 1, 100))
@@ -93,13 +100,8 @@ async def generate(req: GenReq):
     use_pipeline = (gen_mode != "txt2img") or hires_active or ad_active or xy_active
     needs_diffusion = not (gen_mode == "upscale" and not hires_refine and not ad_active)
 
-    # バックエンドが起動していないときは、モデルや超解像が「見つからない」と誤って出る前に接続できないと伝える
-    # （X/Y/Z は軸ごとに使うバックエンドが変わるので、その中で個別に確かめる）
     hr_up_name = str(hires_req.get("upscaler") or "Lanczos").strip()
     needs_backend = needs_diffusion or (hires_active and not pipe_mod.is_builtin_upscaler(hr_up_name))
-    if needs_backend and not xy_active and not (await b.status()).get("ok"):
-        raise HTTPException(502, tr("server.generate.cannotConnectCheckRunningURL", label=b.label))
-
     pre_warnings: list[str] = []
     # 入力画像・マスク・ADetailer モデルの事前チェック（キューに積む前に即時エラー返却）
     if gen_mode in ("img2img", "inpaint", "outpaint", "adetailer", "upscale"):
@@ -122,19 +124,8 @@ async def generate(req: GenReq):
             return outpaint_mod.normalize_pads(i2i_req.get("outpaint"), w, h).any
         if not await run_in_threadpool(_pads_any):
             raise HTTPException(400, tr("server.pipeline.outpaintNoArea"))
-        if await b.supports_reference(prof) and await b.find_lora(outpaint_mod.is_extend_lora) is None:
-            pre_warnings.append(tr("server.generate.outpaintExtendLoraMissing"))
     if gen_mode == "adetailer" and not ad_active:
         raise HTTPException(400, tr("server.common.afterDetailerHasNoEnabled"))
-    if hires_active:
-        hr_up = str(hires_req.get("upscaler") or "Lanczos").strip()
-        if not pipe_mod.is_builtin_upscaler(hr_up):
-            avail_ups = await b.list_upscalers()
-            if not avail_ups:
-                raise HTTPException(502, tr("server.hires.upscalerNotFound", label=b.label, model=hr_up))
-            from backends.mapping import match_backend_model
-            if not match_backend_model(hr_up, avail_ups):
-                raise HTTPException(400, tr("server.hires.upscalerNotFound", label=b.label, model=hr_up))
     if ad_active:
         rt = detector.runtime_status()
         if not rt["available"]:
@@ -153,6 +144,29 @@ async def generate(req: GenReq):
                         detector.resolve_sam_target(str(u.get("sam_model") or "sam2.1_t.pt"), sdirs)
                     except ValueError as e:
                         raise HTTPException(400, str(e))
+
+    # バックエンドに問い合わせない確かめが済んでから、PrismUI で管理しているエンジンがまだ使えないときは起動を始め、生成はキューで待たせる（docs/engine-install.md 14 章）。
+    # そのあいだはバックエンドに問い合わせられないので、モデルなどの確かめはキューで流すときに回す。
+    # 起動していないときは、モデルや超解像が「見つからない」と誤って出る前に接続できないと伝える
+    # （X/Y/Z は軸ごとに使うバックエンドが変わるので、その中で個別に確かめる）
+    pending = needs_backend and not xy_active and await engine_pending(b, request)
+    if needs_backend and not xy_active and not pending and not (await b.status()).get("ok"):
+        raise HTTPException(502, tr("server.generate.cannotConnectCheckRunningURL", label=b.label))
+
+    # 以下はバックエンドに問い合わせる確かめ。X/Y/Z ではこのバックエンドを起動しないので、つながっているときだけ確かめる
+    # （Hires.fix は X/Y/Z では使わない）
+    if gen_mode == "outpaint" and not pending and (not xy_active or (await b.status()).get("ok")):
+        if await b.supports_reference(prof) and await b.find_lora(outpaint_mod.is_extend_lora) is None:
+            pre_warnings.append(tr("server.generate.outpaintExtendLoraMissing"))
+    if hires_active and not xy_active:
+        hr_up = str(hires_req.get("upscaler") or "Lanczos").strip()
+        if not pipe_mod.is_builtin_upscaler(hr_up) and not pending:
+            avail_ups = await b.list_upscalers()
+            if not avail_ups:
+                raise HTTPException(502, tr("server.hires.upscalerNotFound", label=b.label, model=hr_up))
+            from backends.mapping import match_backend_model
+            if not match_backend_model(hr_up, avail_ups):
+                raise HTTPException(400, tr("server.hires.upscalerNotFound", label=b.label, model=hr_up))
 
     # ---------- X/Y/Z Plot 専用パス ----------
     if xy_active:
@@ -182,9 +196,18 @@ async def generate(req: GenReq):
             used_bids = [b.id]
 
         # 対象バックエンドすべての接続・モデル・LoRA・モジュールを事前検証＆取得
+        # 「使わない」方は、どのバックエンドにも問い合わせる前に断る
+        for bid in used_bids:
+            _require_enabled(get_backend(bid))
         backend_resources: dict[str, dict] = {}
+        wait_engines: list[str] = []
         for bid in used_bids:
             tb = get_backend(bid)
+            if await engine_pending(tb, request):
+                # 起動が終わってから流す。一覧は None にしておくと、流すときにバックエンドから取る
+                wait_engines.append(bid)
+                backend_resources[bid] = {"models": None, "loras": None, "modules": None}
+                continue
             t_models = await tb.list_models(prof) if used_ckpts else None
             if used_ckpts:
                 if t_models is None:
@@ -265,6 +288,7 @@ async def generate(req: GenReq):
                 "draw_legend": bool(xy_req.get("draw_legend", True)),
                 "cell_save_mode": xy_req.get("cell_save_mode", "temp"),
                 "expand_per_cell": expand_per_cell,
+                "wrap_single": bool(xy_req.get("wrap_single", True)),
             },
             "backend_resources": backend_resources,
         }
@@ -281,6 +305,7 @@ async def generate(req: GenReq):
             available_models=first_res.get("models"),
             available_loras=first_res.get("loras"),
             available_modules=first_res.get("modules"),
+            wait_engines=wait_engines,
         )
         await hub.send_queue()
         return {
@@ -295,13 +320,19 @@ async def generate(req: GenReq):
         }
 
     # バッチ回数ぶんのループ前にバックエンド側のモデル・LoRA・追加モジュール一覧をまとめて取得
-    avail_models = await b.list_models(prof) if (req.checkpoint and needs_diffusion) else None
-    avail_loras = await b.list_loras() if needs_diffusion else []
+    # （起動を待つときは取らない。None なら、流すときにバックエンドから取る）
     has_forge_mods = bool(prof.get("vae") or prof.get("text_encoder"))
-    avail_modules = await b.list_modules() if (b.id == "forge" and has_forge_mods and needs_diffusion) else None
+    if pending:
+        avail_models = avail_loras = avail_modules = None
+    else:
+        avail_models = await b.list_models(prof) if (req.checkpoint and needs_diffusion) else None
+        avail_loras = await b.list_loras() if needs_diffusion else []
+        avail_modules = await b.list_modules() if (b.id == "forge" and has_forge_mods and needs_diffusion) else None
 
-    managed = bool(CFG.get("auto_vram", False))
-    if needs_diffusion and (managed or use_pipeline) and req.checkpoint:
+    # 起動を待つ生成は、VRAM 自動管理がオフでも共通キューを通す（その場で送るとつながらない）
+    managed = bool(CFG.get("auto_vram", False)) or pending
+    wait_engines = [b.id] if pending else []
+    if needs_diffusion and (managed or use_pipeline) and req.checkpoint and not pending:
         if avail_models is None:
             raise HTTPException(502, tr("server.generate.cannotConnectCheckRunningURL", label=b.label))
         if not b.resolve_model(req.checkpoint, avail_models):
@@ -401,6 +432,7 @@ async def generate(req: GenReq):
                 available_models=avail_models,
                 available_loras=avail_loras,
                 available_modules=avail_modules,
+                wait_engines=wait_engines,
             )
             jobs_out.append({"id": jid, "seed": p["seed"]})
             continue
@@ -419,6 +451,7 @@ async def generate(req: GenReq):
                 available_models=avail_models,
                 available_loras=avail_loras,
                 available_modules=avail_modules,
+                wait_engines=wait_engines,
             )
             jobs_out.append({"id": jid, "seed": p["seed"]})
             continue

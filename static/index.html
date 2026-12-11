@@ -231,14 +231,23 @@
       <div class="counter" id="counter"></div>
     </div>
 
+    <!-- 中央の下の端にくっつく引き出し。閉じているときはタブだけ、押すと帯が下の端から生える（帯は画像に重なる） -->
     <div class="stage-hud">
-      <!-- I2I 系: 入力から作った候補の引き出し（下に引っ込み、つまみを押すと上に伸びる） -->
+      <div class="dock-tabs">
+        <!-- I2I 系: 入力から作った候補 -->
+        <button type="button" class="dock-tab cd-handle" id="candHandle" aria-expanded="false" hidden></button>
+        <!-- 生成情報（一時保存の画像なら「一時」の印） -->
+        <button type="button" class="dock-tab" id="infoTab" aria-expanded="false" hidden>
+          <span data-i18n="studio.dock.info">ⓘ 情報</span>
+          <span class="dock-temp" id="infoTabTemp" hidden data-i18n="studio.stage.temp">一時保存</span>
+          <span class="dock-arrow" id="infoTabArrow">▴</span>
+        </button>
+      </div>
       <div class="cand-drawer" id="candDrawer" hidden>
         <div class="cd-panel" id="candPanel">
           <button type="button" class="cd-grid" id="candGridBtn" title="候補を並べて見る" data-i18n-title="studio.i2i.candidatesGridTip" data-i18n="studio.grid">▦ 並べる</button>
           <div class="cd-list" id="candList"></div>
         </div>
-        <button type="button" class="cd-handle" id="candHandle" aria-expanded="false"></button>
       </div>
       <div class="info-sheet" id="infoSheet" hidden>
         <div class="info-sheet-h">
@@ -247,7 +256,7 @@
         </div>
         <pre id="infoText"></pre>
       </div>
-      <div class="hud-bar">
+      <div class="hud-bar" id="hudBar">
         <div class="hud-summary" id="hudSummary" title="クリックで生成パラメータ全文を表示 / 操作は画像の右クリックメニューから" data-i18n-title="studio.clickShowFullGenerationParameters"></div>
         <div class="hud-actions">
           <button type="button" id="saveTempBtn" class="promote" hidden data-i18n="studio.saveOutputFolder">通常フォルダへ保存</button>
@@ -677,6 +686,9 @@
               </label>
               <label style="display:flex;align-items:center;gap:6px;font-size:11.5px;cursor:pointer">
                 <input type="checkbox" id="xyDrawLegend" checked> <span data-i18n="studio.drawLabels">ラベルを描画</span>
+              </label>
+              <label style="display:flex;align-items:center;gap:6px;font-size:11.5px;cursor:pointer" title="X か Y の片方だけを使うとき、一列に並べず正方形に近い形に折り返します（画面の表と結合画像）" data-i18n-title="studio.wrapSingleAxisTip">
+                <input type="checkbox" id="xyWrapSingle" checked> <span data-i18n="studio.wrapSingleAxis">1軸のときは折り返して並べる</span>
               </label>
             </div>
             <div class="xy-opt-row">
@@ -1114,15 +1126,35 @@
           </div>
         </div>
         <div class="sys-card" id="sysComfy">
-          <div class="sys-card-h"><span class="dot" id="cDot2"></span><span>ComfyUI</span><button type="button" id="freeC" data-i18n="nav.unloadModels">モデルを解放</button></div>
+          <div class="sys-card-h">
+            <span class="dot" id="cDot2"></span>
+            <span>ComfyUI</span>
+            <div class="sys-card-acts">
+              <button type="button" id="freeC" data-i18n="nav.unloadModels">モデルを解放</button>
+              <button type="button" class="sys-eng-btn" id="engToggleC" hidden></button>
+            </div>
+          </div>
           <code id="cInfo2">—</code>
         </div>
         <div class="sys-card" id="sysForge">
-          <div class="sys-card-h"><span class="dot" id="fDot2"></span><span>Forge Neo</span><button type="button" id="freeF" data-i18n="nav.unloadModels">モデルを解放</button></div>
+          <div class="sys-card-h">
+            <span class="dot" id="fDot2"></span>
+            <span>Forge Neo</span>
+            <div class="sys-card-acts">
+              <button type="button" id="freeF" data-i18n="nav.unloadModels">モデルを解放</button>
+              <button type="button" class="sys-eng-btn" id="engToggleF" hidden></button>
+            </div>
+          </div>
           <code id="fInfo2">—</code>
         </div>
         <div class="sys-card llm-only">
-          <div class="sys-card-h"><span class="dot" id="oDot2"></span><span>Ollama</span><button type="button" id="freeO" data-i18n="nav.unloadLLM">LLMを解放</button></div>
+          <div class="sys-card-h">
+            <span class="dot" id="oDot2"></span>
+            <span>Ollama</span>
+            <div class="sys-card-acts">
+              <button type="button" id="freeO" data-i18n="nav.unloadLLM">LLMを解放</button>
+            </div>
+          </div>
           <code id="oInfo2">—</code>
         </div>
         <div class="sys-auto">
@@ -1150,23 +1182,53 @@
           <button type="button" class="ghost" id="openSetup" data-i18n="setup.title">かんたん設定</button>
           <button type="button" class="ghost" id="openCheck" data-i18n="setup.checkTitle">接続の確認</button>
         </div>
-        <div class="ng" data-i18n="settings.common">共通</div>
-        <button type="button" class="on" data-ctab="common" data-i18n="settings.generalFolders">全般・保存先</button>
+
+        <div class="ng" data-i18n="settings.navBasic">基本</div>
+        <button type="button" class="on" data-ctab="common" data-i18n="settings.tabGeneral">全般</button>
+        <button type="button" data-ctab="save" data-i18n="settings.tabSave">画像の保存</button>
+
+        <div class="ng" data-i18n="settings.navAssets">素材・モデル</div>
         <button type="button" data-ctab="profiles" data-i18n="settings.modelsFolders">モデル・フォルダ</button>
         <button type="button" data-ctab="tags" data-i18n="settings.tagAutocomplete">タグ補完</button>
+
         <div class="ng" data-i18n="settings.backends">バックエンド</div>
-        <button type="button" data-ctab="comfy">ComfyUI <span class="dot" id="cfgDotC"></span></button>
-        <button type="button" data-ctab="forge">Forge Neo <span class="dot" id="cfgDotF"></span></button>
+        <button type="button" data-ctab="comfy" id="cfgNavComfy"><span>ComfyUI</span><span class="cfg-nav-meta"><span class="cfg-off-pill" id="cfgOffC" hidden>OFF</span><span class="dot" id="cfgDotC"></span></span></button>
+        <button type="button" data-ctab="forge" id="cfgNavForge"><span>Forge Neo</span><span class="cfg-nav-meta"><span class="cfg-off-pill" id="cfgOffF" hidden>OFF</span><span class="dot" id="cfgDotF"></span></span></button>
+        <button type="button" data-ctab="llm" id="cfgNavLlm"><span>LLM (Ollama)</span><span class="cfg-nav-meta"><span class="cfg-off-pill" id="cfgOffO" hidden>OFF</span><span class="dot" id="cfgDotO"></span></span></button>
+        <button type="button" data-ctab="vram" data-i18n="settings.tabVramStartup">VRAM・自動起動</button>
       </nav>
 
       <div class="cfg-main">
-        <!-- 共通：全般・保存先 -->
+        <!-- 基本：全般 -->
         <section class="cfg-pane on" id="cpane-common">
           <div class="cfg-pane-h">
             <div>
-              <h3 data-i18n="settings.generalFolders">全般・保存先</h3>
+              <h3 data-i18n="settings.tabGeneral">全般</h3>
+              <p data-i18n="settings.paneDescGeneral">表示言語・外部サービス連携・アプリの更新設定</p>
             </div>
           </div>
+
+          <div class="cfg-card">
+            <div class="cfg-card-h"><b data-i18n="settings.cardDisplay">表示と言語</b></div>
+            <div class="cf">
+              <label for="c_lang" data-i18n="settings.language">表示言語</label>
+              <select id="c_lang" class="cf-narrow"></select>
+              <small data-i18n="settings.pageReloadsWhenYouChange">切り替えると画面を読み込み直します</small>
+            </div>
+            <div class="cf">
+              <label class="cfchk"><input type="checkbox" id="c_nsfw"><span data-i18n="settings.donTBlurNsfwImages">成人向けの画像もぼかさない</span></label>
+            </div>
+          </div>
+
+          <div class="cfg-card">
+            <div class="cfg-card-h"><b data-i18n="settings.cardExternal">外部サービス</b></div>
+            <div class="cf">
+              <label for="c_civ" data-i18n="settings.civitaiAPIKey">Civitai APIキー</label>
+              <input id="c_civ" type="password" autocomplete="off" spellcheck="false">
+              <small data-i18n="settings.civitaiAPIKeyNote">ログインが必要なモデルのダウンロードや情報取得に使います</small>
+            </div>
+          </div>
+
           <div class="cfg-card">
             <div class="cfg-card-h"><b data-i18n="update.version">バージョン</b><span class="pid" id="c_ver">—</span>
               <span class="right"><button type="button" class="ghost" id="c_updNow" data-i18n="update.checkNow">今すぐ確認</button></span></div>
@@ -1175,14 +1237,19 @@
               <small id="c_updState"></small>
             </div>
           </div>
-          <div class="cfg-card">
-            <div class="cf">
-              <label for="c_lang" data-i18n="settings.language">表示言語</label>
-              <select id="c_lang"></select>
-              <small data-i18n="settings.pageReloadsWhenYouChange">切り替えると画面を読み込み直します</small>
+        </section>
+
+        <!-- 基本：画像の保存 -->
+        <section class="cfg-pane" id="cpane-save">
+          <div class="cfg-pane-h">
+            <div>
+              <h3 data-i18n="settings.tabSave">画像の保存</h3>
+              <p data-i18n="settings.paneDescSave">生成した画像の保存先・ファイル名と、一時保存やボツ箱の扱い</p>
             </div>
           </div>
+
           <div class="cfg-card">
+            <div class="cfg-card-h"><b data-i18n="settings.cardSaveDest">保存先とファイル名</b></div>
             <div class="cf">
               <label for="c_out" data-i18n="settings.outputFolder">画像の保存先</label>
               <div class="cf-inrow"><input id="c_out" spellcheck="false"><button type="button" class="ghost" id="c_outOpen" data-i18n="folder.open" data-i18n-title="folder.savedOnly">フォルダを開く</button></div>
@@ -1201,6 +1268,10 @@
               <label class="cfchk"><input type="checkbox" id="c_genTimePng"><span data-i18n="settings.genTimeInPng">生成時間を画像に書き込む</span></label>
               <small data-i18n="settings.genTimeInPngNote">PNG の生成情報に Generation time として残ります。A1111 の標準にはない項目なので、ほかのツールでは見慣れない1行として表示されます</small>
             </div>
+          </div>
+
+          <div class="cfg-card">
+            <div class="cfg-card-h"><b data-i18n="settings.cardTempTrash">一時保存・ボツ箱</b></div>
             <div class="cf">
               <label for="c_temp" data-i18n="settings.tempFolder">一時保存フォルダ</label>
               <input id="c_temp" spellcheck="false" placeholder="空欄のときは保存先フォルダ内の _temp を使用" data-i18n-placeholder="settings.ifEmptyUsesTempInside">
@@ -1215,66 +1286,18 @@
               </div>
               <div>
                 <label for="c_trashDays" data-i18n="settings.autoDeleteRejectsAfter">ボツ箱の自動削除</label>
-                <div class="cf-days"><input id="c_trashDays" type="number" min="0" max="3650" step="1"><span data-i18n="settings.days">日</span></div>
-              </div>
-              <small data-i18n="settings.n0Disables">0 で無効</small>
-            </div>
-            <div class="cf">
-              <label for="c_wc" data-i18n="settings.wildcardsFolder">ワイルドカードのフォルダ</label>
-              <div class="cf-inrow"><input id="c_wc" spellcheck="false"><button type="button" class="ghost" id="c_wcOpen" data-i18n="folder.open" data-i18n-title="folder.savedOnly">フォルダを開く</button></div>
-              <small data-i18n="settings.wildcardsFolderNote">空欄なら PrismUI の中の userdata/wildcards。A1111 の拡張や ComfyUI の Impact Pack の wildcards フォルダもそのまま指定できます</small>
-            </div>
-          </div>
-          <div class="cfg-card">
-            <div class="cf">
-              <label class="cfchk"><input type="checkbox" id="c_llm"><span data-i18n="settings.useLlm">LLM 機能を使う（Ollama が必要）</span></label>
-              <small data-i18n="settings.useLlmNote">オフにすると、LLM のタブやボタンなどを画面から消します</small>
-            </div>
-            <div class="cf" id="c_ollamaRow">
-              <label for="c_ollama" data-i18n="settings.ollamaURL">Ollama のURL</label>
-              <input id="c_ollama" spellcheck="false">
-            </div>
-            <div class="cf" id="c_llmKeepRow">
-              <label for="c_llmKeep" data-i18n="settings.llmKeepAlive">LLM を使い終わったあと</label>
-              <select id="c_llmKeep">
-                <option value="0" data-i18n="settings.llmKeep0">すぐにメモリから降ろす</option>
-                <option value="1m" data-i18n="settings.llmKeep1m">1分間は残す</option>
-                <option value="" data-i18n="settings.llmKeepDefault">5分間は残す（Ollama の既定）</option>
-                <option value="30m" data-i18n="settings.llmKeep30m">30分間は残す</option>
-              </select>
-              <small data-i18n="settings.llmKeepHint">残しておくと次の LLM がすぐ動きますが、その間は画像の生成に使える VRAM が減ります</small>
-            </div>
-            <div class="cf">
-              <label for="c_civ" data-i18n="settings.civitaiAPIKey">Civitai APIキー</label>
-              <input id="c_civ" type="password" autocomplete="off" spellcheck="false">
-            </div>
-            <div class="cf">
-              <label class="cfchk"><input type="checkbox" id="c_nsfw"><span data-i18n="settings.donTBlurNsfwImages">成人向けの画像もぼかさない</span></label>
-            </div>
-          </div>
-          <div class="cfg-card">
-            <div class="cfg-card-h"><b data-i18n="settings.autoVramManagement">VRAM 自動管理</b></div>
-            <div class="cf">
-              <label class="cfchk"><input type="checkbox" id="c_autoVram"><span data-i18n="settings.unloadOtherBackendWhenVram">VRAM不足時に他バックエンドを解放</span></label>
-            </div>
-            <div class="vram-sub" id="autoVramSub">
-              <div class="cf llm-only">
-                <label class="cfchk"><input type="checkbox" id="c_autoVramOllama"><span data-i18n="settings.alsoUnloadOllama">Ollama も解放</span></label>
-              </div>
-              <div class="vram-row">
-                <label for="c_autoVramMargin" data-i18n="settings.headroom">余裕マージン</label>
-                <input id="c_autoVramMargin" type="number" min="0" max="32" step="0.5" value="2.0">
-                <span>GB</span>
+                <div class="cf-days"><input id="c_trashDays" type="number" min="0" max="3650" step="1"><span data-i18n="settings.days">日</span><small class="cf-days-note" data-i18n="settings.n0Disables">0 で無効</small></div>
               </div>
             </div>
           </div>
         </section>
 
-        <!-- 共通：モデル・フォルダ（SDXL / Anima 固定） -->
+        <!-- 素材・モデル：モデル・フォルダ（SDXL / Anima / After Detailer / ワイルドカード） -->
         <section class="cfg-pane" id="cpane-profiles">
           <div class="cfg-pane-h">
             <div>
               <h3 data-i18n="settings.modelsFolders">モデル・フォルダ</h3>
+              <p data-i18n="settings.paneDescProfiles">チェックポイント・LoRA・VAE やプロンプト素材の読み込み先フォルダ</p>
             </div>
           </div>
 
@@ -1323,16 +1346,27 @@
               <input id="c_adDir" spellcheck="false" placeholder="空欄なら Models\AfterDetailer / Ultralytics を自動検出" data-i18n-placeholder="settings.ifEmptyModelsAfterDetailerUltralytics">
             </div>
           </div>
+
+          <div class="cfg-card">
+            <div class="cfg-card-h"><b data-i18n="settings.cardPromptAssets">プロンプト素材</b></div>
+            <div class="cf">
+              <label for="c_wc" data-i18n="settings.wildcardsFolder">ワイルドカードのフォルダ</label>
+              <div class="cf-inrow"><input id="c_wc" spellcheck="false"><button type="button" class="ghost" id="c_wcOpen" data-i18n="folder.open" data-i18n-title="folder.savedOnly">フォルダを開く</button></div>
+              <small data-i18n="settings.wildcardsFolderNote">空欄なら PrismUI の中の userdata/wildcards。A1111 の拡張や ComfyUI の Impact Pack の wildcards フォルダもそのまま指定できます</small>
+            </div>
+          </div>
         </section>
 
-        <!-- 共通：Danbooru タグ補完 -->
+        <!-- 素材・モデル：Danbooru タグ補完 -->
         <section class="cfg-pane" id="cpane-tags">
           <div class="cfg-pane-h">
             <div>
               <h3 data-i18n="settings.tagAutocomplete">タグ補完</h3>
+              <p data-i18n="settings.paneDescTags">プロンプト入力時の Danbooru タグ補完とエイリアス設定</p>
             </div>
           </div>
           <div class="cfg-card">
+            <div class="cfg-card-h"><b data-i18n="settings.cardTagList">タグ一覧と絞り込み</b></div>
             <div class="cf">
               <label data-i18n="settings.tagList">タグ一覧</label>
               <div class="tagsrc-row">
@@ -1384,20 +1418,25 @@
           </div>
         </section>
 
-        <!-- バックエンド：ComfyUI -->
+        <!-- バックエンド：ComfyUI（使う/使わない・外部連携 or PrismUI 管理・ワークフローを統合） -->
         <section class="cfg-pane" id="cpane-comfy">
           <div class="cfg-pane-h">
             <div>
-              <h3 data-i18n="settings.comfyuiSettings">ComfyUI 設定</h3>
+              <h3 data-i18n="settings.comfyuiSettings">ComfyUI</h3>
+              <p data-i18n="settings.paneDescComfy">使うかどうか・接続先・PrismUI からの起動管理・使うワークフロー</p>
             </div>
           </div>
-          <div class="cfg-card">
-            <div class="cf">
+
+          <div class="cfg-card eng-host-card" id="engComfyCard">
+            <div id="engComfyHead"></div>
+            <div class="cf eng-url-wrap" id="c_comfyUrlWrap">
               <label for="c_comfy" data-i18n="settings.comfyuiURL">ComfyUI のURL</label>
               <input id="c_comfy" spellcheck="false" placeholder="http://127.0.0.1:8188">
             </div>
+            <div id="engComfyBody"></div>
           </div>
-          <div class="cfg-card">
+
+          <div class="cfg-card" id="c_comfyWfCard">
             <div class="cfg-card-h">
               <b data-i18n="settings.workflow">使うワークフロー</b>
             </div>
@@ -1412,25 +1451,99 @@
           </div>
         </section>
 
-        <!-- バックエンド：Forge Neo -->
+        <!-- バックエンド：Forge Neo（使う/使わない・外部連携 or PrismUI 管理を統合） -->
         <section class="cfg-pane" id="cpane-forge">
           <div class="cfg-pane-h">
             <div>
-              <h3 data-i18n="settings.forgeNeoSettings">Forge Neo 設定</h3>
+              <h3 data-i18n="settings.forgeNeoSettings">Forge Neo</h3>
+              <p data-i18n="settings.paneDescForge">使うかどうか・接続先・PrismUI からの起動管理</p>
             </div>
           </div>
-          <div class="cfg-card">
-            <div class="cf">
+
+          <div class="cfg-card eng-host-card" id="engForgeCard">
+            <div id="engForgeHead"></div>
+            <div class="cf eng-url-wrap" id="c_forgeUrlWrap">
               <label for="c_forge" data-i18n="settings.forgeNeoURL">Forge Neo のURL</label>
               <input id="c_forge" spellcheck="false" placeholder="http://127.0.0.1:7860">
             </div>
+            <div id="engForgeBody"></div>
+          </div>
+        </section>
+
+        <!-- バックエンド：LLM (Ollama) -->
+        <section class="cfg-pane" id="cpane-llm">
+          <div class="cfg-pane-h">
+            <div>
+              <h3>LLM (Ollama)</h3>
+              <p data-i18n="settings.paneDescLlm">プロンプトの自然文変換・整理などに使う Ollama との連携設定</p>
+            </div>
+          </div>
+
+          <div class="cfg-card">
+            <div class="cfg-card-h">
+              <b>Ollama</b>
+              <span class="eng-mode external" data-i18n="engines.modeExternal">外部連携</span>
+              <span class="eng-state" id="c_llmStateBadge">—</span>
+            </div>
+            <div class="cf">
+              <label class="cfchk"><input type="checkbox" id="c_llm"><span data-i18n="settings.useLlm">LLM 機能を使う（Ollama が必要）</span></label>
+              <small data-i18n="settings.useLlmNote">オフにすると、LLM のタブやボタンなどを画面から消します</small>
+            </div>
+            <div class="cf" id="c_ollamaRow">
+              <label for="c_ollama" data-i18n="settings.ollamaURL">Ollama のURL</label>
+              <input id="c_ollama" spellcheck="false" placeholder="http://127.0.0.1:11434">
+            </div>
+            <div class="cf" id="c_llmKeepRow">
+              <label for="c_llmKeep" data-i18n="settings.llmKeepAlive">LLM を使い終わったあと</label>
+              <select id="c_llmKeep" class="cf-narrow">
+                <option value="0" data-i18n="settings.llmKeep0">すぐにメモリから降ろす</option>
+                <option value="1m" data-i18n="settings.llmKeep1m">1分間は残す</option>
+                <option value="" data-i18n="settings.llmKeepDefault">5分間は残す（Ollama の既定）</option>
+                <option value="30m" data-i18n="settings.llmKeep30m">30分間は残す</option>
+              </select>
+              <small data-i18n="settings.llmKeepHint">残しておくと次の LLM がすぐ動きますが、その間は画像の生成に使える VRAM が減ります</small>
+            </div>
+          </div>
+        </section>
+
+        <!-- バックエンド：VRAM・自動起動 -->
+        <section class="cfg-pane" id="cpane-vram">
+          <div class="cfg-pane-h">
+            <div>
+              <h3 data-i18n="settings.tabVramStartup">VRAM・自動起動</h3>
+              <p data-i18n="settings.paneDescVram">バックエンド間の VRAM 制御と、PrismUI 管理エンジンの自動起動</p>
+            </div>
+          </div>
+
+          <div class="cfg-card">
+            <div class="cfg-card-h"><b data-i18n="settings.autoVramManagement">VRAM 自動管理</b></div>
+            <div class="cf">
+              <label class="cfchk"><input type="checkbox" id="c_autoVram"><span data-i18n="settings.unloadOtherBackendWhenVram">VRAM不足時に他バックエンドを解放</span></label>
+            </div>
+            <div class="vram-sub" id="autoVramSub">
+              <div class="cf llm-only">
+                <label class="cfchk"><input type="checkbox" id="c_autoVramOllama"><span data-i18n="settings.alsoUnloadOllama">Ollama も解放</span></label>
+              </div>
+              <div class="vram-row">
+                <label for="c_autoVramMargin" data-i18n="settings.headroom">余裕マージン</label>
+                <input id="c_autoVramMargin" type="number" min="0" max="32" step="0.5" value="2.0">
+                <span>GB</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="cfg-card">
+            <div class="cfg-card-h">
+              <b data-i18n="settings.cardAutostart">エンジンの自動起動</b>
+            </div>
+            <div id="engAutostartBox"></div>
           </div>
         </section>
       </div>
     </div>
 
     <div class="cfg-foot">
-      <p class="hint"></p>
+      <p class="hint" id="cfgFootHint"></p>
       <div class="cfbtn">
         <button type="button" id="cfgCancel" data-i18n="common.cancel">キャンセル</button>
         <button class="go" type="submit" id="cfgSave" data-i18n="common.save">保存</button>
@@ -1466,6 +1579,11 @@
       </div>
       <div class="su-cands" id="suCands"></div>
       <p class="su-msg" id="suFindMsg"></p>
+      <div class="su-alt">
+        <h3 data-i18n="setup.installTitle">ComfyUI / Forge Neo をまだ入れていない</h3>
+        <p class="su-lead" data-i18n="setup.installLead">PrismUI のフォルダの中に入れて、PrismUI から起動・停止できます。PC 全体の設定は変えず、PrismUI のフォルダを消せば一緒に消えます。</p>
+        <button type="button" class="go" id="suInstallOpen" data-i18n="setup.installOpen">PrismUI で入れる</button>
+      </div>
     </div>
     <div class="su-foot">
       <button type="button" class="ghost" id="suManual" data-i18n="setup.manual">StabilityMatrix を使っていない（手で設定する）</button>
@@ -1478,6 +1596,18 @@
     <div class="su-foot">
       <button type="button" class="ghost" id="suBack" data-i18n="setup.back">← 戻る</button>
       <button type="button" class="go" id="suApply" data-i18n="setup.apply">この内容で保存して接続を確認</button>
+    </div>
+  </section>
+
+  <section class="su-step" data-step="i" hidden>
+    <div class="su-main">
+      <h3 data-i18n="engines.installTitle">ComfyUI / Forge Neo を入れる</h3>
+      <div id="suInstall"></div>
+    </div>
+    <div class="su-foot">
+      <button type="button" class="ghost" id="suInstBack" data-i18n="setup.back">← 戻る</button>
+      <button type="button" class="go" id="suInstGo" data-i18n="engines.installBtn">入れる</button>
+      <button type="button" class="go" id="suInstNext" data-i18n="engines.toCheck" hidden>接続の確認へ</button>
     </div>
   </section>
 
@@ -1587,6 +1717,8 @@
   <div class="cfm-body">
     <h3 id="cfmTitle" data-i18n="common.confirm">確認</h3>
     <p id="cfmMsg"></p>
+    <dl id="cfmDetails" hidden></dl>
+    <p id="cfmFoot" hidden></p>
   </div>
   <div class="cfm-foot">
     <button type="button" id="cfmCancel" data-i18n="common.cancel">キャンセル</button>

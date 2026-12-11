@@ -5,6 +5,12 @@
   "host": "127.0.0.1",
   "port": 7870,
   "backend": "comfy",
+  "backends_enabled": { "comfy": true, "forge": true },
+  "engines": {
+    "comfy": { "managed": false, "port": 8188, "args": [] },
+    "forge": { "managed": false, "port": 7860, "args": [] }
+  },
+  "engines_autostart": true,
   "profile": "sdxl",
   "output_dir": "",
   "temp_dir": "",
