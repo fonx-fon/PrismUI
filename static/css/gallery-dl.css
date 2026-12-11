@@ -64,14 +64,6 @@
 .gi.on { border-color: var(--acc); box-shadow: 0 0 0 3px var(--acc-soft); }
 .gi-left { position: absolute; left: 6px; bottom: 6px; padding: 1px 7px; border-radius: 99px; font: 600 10.5px var(--sans); color: #e8ecf4; background: rgb(16 18 22 / .78); border: 1px solid rgb(255 255 255 / .14); pointer-events: none; }
 .gi-left.soon { color: #ffd9a0; border-color: rgb(240 179 90 / .55); }
-.cf-row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; }
-.cf-row2 > small { grid-column: 1 / -1; }
-.cf-row2 > div { display: flex; flex-direction: column; gap: 4px; }
-.cf-days { display: flex; align-items: center; gap: 6px; }
-.cf-days input { width: 90px; }
-.cf-inrow { display: flex; gap: 6px; align-items: center; }
-.cf-inrow input { flex: 1; min-width: 0; }
-.cf-inrow button { flex: none; white-space: nowrap; }
 #glMore { margin: 0 16px 18px; min-height: 36px; color: var(--hud-ink); }
 
 .glr { border-left: 1px solid var(--line); padding: 14px; display: flex; flex-direction: column; gap: 10px; background: var(--surface); }
@@ -231,13 +223,6 @@
 .gl-dir h3 { font-size: 11px; font-weight: 700; color: var(--mute); letter-spacing: .06em; margin: 0 0 0 4px; }
 .gl-dir .path { padding: 0 4px; font-family: var(--mono); word-break: break-all; line-height: 1.45; }
 .gl-dir button { align-self: flex-start; min-height: 26px; padding: 0 10px; font-size: 12px; }
-/* 保存する名前 */
-.cf-savename { display: grid; grid-template-columns: auto 1fr; gap: 6px 10px; align-items: center; }
-.cf-savename label { margin: 0; font-size: 12px; color: var(--ink-2); }
-.cf-savename input { font-family: var(--mono); }
-.cf-tokens { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
-.cf-tokens button { min-height: 24px; padding: 0 7px; font: 11.5px var(--mono); }
-#c_savePreview { font-family: var(--mono); word-break: break-all; color: var(--ink); }
 
 /* ---------- 並べて比較（選んだ印とダイアログ） ---------- */
 .gi.cmp { border-color: var(--warn); }

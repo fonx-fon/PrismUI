@@ -71,6 +71,8 @@ class ComfyBackend(Backend):
         self.workflows_dir = workflows_dir
         self.client_id = "hub-" + uuid.uuid4().hex[:12]
         self.upstream = None
+        self._wake = asyncio.Event()       # つなぎ直しの待ちを今すぐ終わらせる（reconnect から）
+        self._connected = asyncio.Event()  # WebSocket がつながっているあいだ立っている
         self._tasks: list[asyncio.Task] = []
         self._step_waiters: dict[str, dict] = {}
         self._active_step_id: str | None = None
@@ -147,14 +149,23 @@ class ComfyBackend(Backend):
         out["spectrum"] = {"available": await self.spectrum_available(), "install_url": spectrum_mod.COMFY_NODE_URL}
         return out
 
-    async def spectrum_available(self) -> bool:
-        """Spectrum 用のカスタムノードが入っていて、使う入力がそろっているか"""
+    async def spectrum_available(self) -> bool | None:
+        """Spectrum 用のカスタムノードが入っていて、使う入力がそろっているか。
+        ComfyUI に問い合わせられなかったとき（起動中・忙しくて時間切れなど）は None（分からない）を返す。
+        「入っていない」と答えると、画面が読み直すまで使えない扱いのままになるため"""
         try:
-            req = await self._node_inputs(spectrum_mod.COMFY_NODE)
+            r = await self.http.get(f"{self.url()}/object_info/{spectrum_mod.COMFY_NODE}", timeout=10)
+            r.raise_for_status()
+            info = r.json()
         except Exception:
-            return False
+            return None
         need = ("model", "w", "m", "lam", "window_size", "flex_window", "warmup_steps", "stop_caching_step", "steps")
-        return all(k in req for k in need)
+        try:
+            # 知らないノード名には {} が返る（＝入っていない）
+            req = info[spectrum_mod.COMFY_NODE]["input"]["required"]
+            return all(k in req for k in need)
+        except (KeyError, TypeError):
+            return False
 
     async def list_models(self, profile: dict):
         cls, key = "CheckpointLoaderSimple", "ckpt_name"
@@ -372,7 +383,8 @@ class ComfyBackend(Backend):
             else:
                 comfy_clip = req_clip
 
-        if params.get("spectrum") and not await self.spectrum_available():
+        # 確かめられなかったとき（None）は止めない。本当に無ければ ComfyUI がワークフローを受け付けない
+        if params.get("spectrum") and await self.spectrum_available() is False:
             raise BackendError(tr("server.comfy.spectrumNodeMissing", url=spectrum_mod.COMFY_NODE_URL), 400)
 
         loras = available_loras if available_loras is not None else await self.list_loras()
@@ -680,16 +692,25 @@ class ComfyBackend(Backend):
         ):
             asyncio.create_task(self.finalize(pid))
 
+    async def _nap(self, sec: float):
+        """つなぎ直す前の待ち。reconnect に起こされたらすぐ戻る"""
+        try:
+            await asyncio.wait_for(self._wake.wait(), sec)
+        except asyncio.TimeoutError:
+            pass
+        self._wake.clear()
+
     async def _ws_loop(self):
         while True:
             base = self.url()
             if not base:
-                await asyncio.sleep(2)
+                await self._nap(2)
                 continue
             ws_url = re.sub(r"^http", "ws", base) + f"/ws?clientId={self.client_id}"
             try:
                 async with websockets.connect(ws_url, max_size=None) as up:
                     self.upstream = up
+                    self._connected.set()
                     async for msg in up:
                         if isinstance(msg, bytes):
                             img = strip_comfy_preview(msg)
@@ -707,7 +728,8 @@ class ComfyBackend(Backend):
                 self.hub.clear_loaded_model(self.id)
             finally:
                 self.upstream = None
-            await asyncio.sleep(2)
+                self._connected.clear()
+            await self._nap(2)
 
     async def _poll_loop(self):
         while True:
@@ -754,11 +776,20 @@ class ComfyBackend(Backend):
                                 pid, "lost", tr("server.comfy.disappearedComfyUIQueueRestarted")
                             )
 
-    async def reconnect(self):
-        if self.upstream:
+    async def reconnect(self, wait: float = 0):
+        """WebSocket をつなぎ直す。wait 秒まで、つながるのを待つ（つながらなければそのまま戻る）"""
+        up = self.upstream
+        if up:
+            self._connected.clear()
             try:
-                await self.upstream.close()
+                await up.close()
             except Exception:
+                pass
+        self._wake.set()
+        if wait > 0:
+            try:
+                await asyncio.wait_for(self._connected.wait(), wait)
+            except asyncio.TimeoutError:
                 pass
 
     def start(self):

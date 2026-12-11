@@ -359,14 +359,21 @@
   align-items: center;
   gap: 8px;
   min-width: 0;
+  /* 幅の基準を 0 にして、右のボタンを 2 段目に落とす前にタイトルを「…」で縮める */
+  flex: 1 1 0;
 }
 .xy-stage-title {
   font-size: 12px;
   font-weight: 600;
   color: var(--hud-ink);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
 }
 .xy-stage-prog {
+  flex: none;
+  white-space: nowrap;
   font-size: 11px;
   font-family: var(--mono);
   color: var(--hud-mute);
@@ -421,10 +428,15 @@
 .xy-scroll {
   flex: 1;
   overflow: auto;
+  /* 縦スクロールバーの出入りで幅が変わり、マスの大きさの計算が行ったり来たりしないように */
+  scrollbar-gutter: stable;
   padding: 14px;
   display: flex;
   align-items: flex-start;
-  justify-content: center;
+}
+/* 中央寄せは子の margin で行う（justify-content: center だと、はみ出た左側へスクロールで戻れない） */
+.xy-scroll > * {
+  margin-inline: auto;
 }
 .xy-table {
   border-collapse: separate;
@@ -440,10 +452,33 @@
   word-break: break-word;
   line-height: 1.3;
 }
-.xy-table th.xy-corner {
+.xy-table th.xy-corner,
+.xy-table th.xy-axis-title {
   font-size: 10.5px;
   color: var(--hud-mute);
   font-weight: 500;
+}
+/* 左上の角（Y の軸名）は値の見出しの列に合わせ、軸名の長さでは広げない */
+.xy-table th.xy-corner {
+  min-width: 88px;
+  max-width: 160px;
+  text-align: right;
+  vertical-align: bottom;
+}
+/* 軸の名前は 1 行で「…」。width: 0 で、名前の長さが列の幅を決めないようにする */
+.xy-ttl {
+  width: 0;
+  min-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.xy-title-row th {
+  padding-bottom: 0;
+}
+/* 列の上の X の軸名は列全体にまたがるので、見出しの最大幅（220px）を外す */
+.xy-table th.xy-axis-title {
+  max-width: none;
 }
 .xy-table th.xy-row-h {
   text-align: right;
@@ -457,7 +492,7 @@
 }
 .xy-cell {
   position: relative;
-  width: clamp(140px, 20vw, 280px);
+  width: var(--xy-cw, clamp(140px, 20vw, 280px));
   aspect-ratio: var(--xy-ar, 1);
   background: var(--surface);
   border: 1px solid var(--line);
@@ -509,6 +544,42 @@
   max-height: 100%;
   object-fit: contain;
   cursor: zoom-in;
+}
+
+/* 1 軸だけのときの折り返し表示（列数とマスの幅は xyplot.js の fitXyStage が決める） */
+.xy-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  /* 長い軸名で枠ごと広がらないように（軸名は .xy-wrap-title で「…」） */
+  max-width: 100%;
+  min-width: 0;
+}
+.xy-wrap-title {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--hud-mute);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.xy-wrap-grid {
+  display: grid;
+  gap: 8px 8px;
+}
+.xy-wrap-lbl {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--hud-ink);
+  text-align: center;
+  line-height: 1.3;
+  padding: 2px 4px 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  width: var(--xy-cw);
 }
 
 /* 1枚拡大中からXYZ表へ戻る・上下左右切替フローティングバー */

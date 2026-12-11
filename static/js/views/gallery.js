@@ -1,9 +1,9 @@
 import { t } from '../core/i18n.js';
 import { $, askConfirm, copyText, el, isTempUrl, postJSON, toast } from '../core/dom.js';
 import { openFolder } from '../core/folders.js';
-import { applyPromotedToHistory, openGalleryCtx, removeFromStageHistory } from '../core/menus.js';
+import { applyPromotedToHistory, openGalleryCtx, removeFromStageHistory, removeStageUrls } from '../core/menus.js';
 import { appState } from '../core/state.js';
-import { infoGroups, infoText, lbShow, openLb, renderHistory, showImage, syncStageTempUI, useParamsOf } from '../studio/stage.js';
+import { infoGroups, infoText, lbShow, openLb, renderHistory, useParamsOf } from '../studio/stage.js';
 import { CMP_MAX, initGalleryCompare, openCompare } from './gallery-compare.js';
 import { setMode } from './sozai.js';
 
@@ -414,22 +414,9 @@ export function initGallery() {
       if(!ok) return;
       try{
         const r = await (await postJSON('/api/gallery/temp/clear', {})).json();
-        const removedTemp = appState.history.filter(h => h.temp || isTempUrl(h.url));
-        if(removedTemp.length){
-          const curRemoved = appState.shown && isTempUrl(appState.shown.src);
-          appState.history = appState.history.filter(h => !(h.temp || isTempUrl(h.url)));
-          renderHistory();
-          if(curRemoved){
-            if(appState.history.length){ showImage(appState.history[0].url, appState.history[0].params); renderHistory(); }
-            else {
-              appState.shown = null;
-              $('view').hidden = true; $('bGrid').hidden = true; $('bBar').hidden = true; $('stageEmpty').hidden = false;
-              $('hudSummary').innerHTML = ''; $('infoText').textContent = ''; $('infoSheet').hidden = true;
-              $('toggleInfo').classList.remove('on'); $('toggleInfo').disabled = true;
-              syncStageTempUI();
-            }
-          }
-        }
+        // 一時画像を履歴・表示・入力・候補から外す（入力が一時画像なら「入力なし」。履歴に無い古い一時画像の入力も含む）
+        const tempUrls = new Set(appState.history.filter(h => h.temp).map(h => h.url));
+        removeStageUrls(u => tempUrls.has(u) || isTempUrl(u));
         gl.day = gl.model = gl.lora = '';
         gl.picks = [];
         await glLoad();

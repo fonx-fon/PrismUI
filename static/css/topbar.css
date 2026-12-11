@@ -195,6 +195,7 @@ body.mode-sozai .seg-group, body.mode-gallery .seg-group { display: none; }
 .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--line-strong); flex: none; }
 .dot.ok { background: var(--ok); box-shadow: 0 0 8px rgb(76 201 148 / .55); }
 .dot.ng { background: var(--err); box-shadow: 0 0 8px rgb(242 109 125 / .55); }
+.dot.wait { background: var(--warn); box-shadow: 0 0 8px rgb(240 179 90 / .55); }   /* PrismUI がエンジンを起動中 */
 
 .sys-wrap { position: relative; display: flex; align-items: center; }
 
@@ -264,6 +265,7 @@ body.mode-sozai .seg-group, body.mode-gallery .seg-group { display: none; }
 }
 .q-pop li.run { border-left-color: var(--acc); background: rgb(101 132 255 / .12); }
 .q-pop li.wait { border-left-color: var(--warn); background: rgb(240 179 90 / .12); }
+.q-pop .q-thumb { width: 34px; height: 34px; border-radius: 6px; object-fit: cover; flex: none; border: 1px solid var(--line); background: var(--canvas); display: block; }
 .q-pop li > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .q-pop .qt { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .q-pop .qw { font-size: 11px; color: var(--warn); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -372,7 +374,11 @@ body.mode-sozai .seg-group, body.mode-gallery .seg-group { display: none; }
 }
 .sys-card.active { border-color: var(--acc-ring); }
 .sys-card-h { display: flex; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 600; color: var(--ink); }
-.sys-card-h button { margin-left: auto; min-height: 24px; font-size: 11px; padding: 0 9px; }
+.sys-card-acts { margin-left: auto; display: flex; align-items: center; gap: 5px; flex: none; }
+.sys-card-h button { min-height: 24px; font-size: 11px; padding: 0 9px; }
+.sys-eng-btn.start { background: var(--acc-soft); border-color: color-mix(in srgb, var(--acc) 45%, transparent); color: var(--acc); font-weight: 600; }
+.sys-eng-btn.start:hover { border-color: var(--acc); filter: brightness(1.06); }
+.sys-eng-btn.stop:hover { color: var(--err); border-color: var(--err); background: rgb(242 109 125 / .12); }
 .sys-card code { font: 11.5px var(--mono); color: var(--ink-2); overflow-wrap: anywhere; }
 
 /* モデルの推奨設定（パラメータプリセットの紐づけ） */

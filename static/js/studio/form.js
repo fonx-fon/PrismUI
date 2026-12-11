@@ -5,41 +5,51 @@ import { syncPromptHl } from '../prompt/highlight.js';
 import { collectAd } from './adetailer.js';
 import { collectHires, syncHiresSizePreview } from './hires.js';
 import { collectSpectrum } from './spectrum.js';
-import { collectI2I, effectiveGenMode, genMode } from './i2i-canvas.js';
+import { collectI2I, effectiveGenMode, genMode, syncI2iSizePreview } from './i2i-canvas.js';
+import { collectOutpaint } from './outpaint.js';
 import { renderChips } from './models.js';
 import { collectXy, isXyActive, syncXySummaryUI } from './xyplot.js';
 
 // ---------- 入力の保存・復元 ----------
-export function collect(){
-  const effMode = effectiveGenMode();
+export function collect(modeOverride = null, {includeXy = true} = {}){
+  const effMode = modeOverride || effectiveGenMode();
+  const tabMode = effMode === 'inpaint' ? 'img2img' : effMode;
   const base = {
     positive:$('pos').value, negative:$('neg').value, width:+$('w').value, height:+$('h').value,
     steps:+$('steps').value, cfg:+$('cfg').value, seed:+$('seed').value,
     sampler_name:$('sampler').value, scheduler:$('scheduler').value, batch_size:+$('bsize').value||1,
     checkpoint:$('ckpt').value, save_mode:saveMode, mode: effMode,
   };
-  if(genMode === 'img2img' || genMode === 'adetailer' || genMode === 'upscale'){
+  if(tabMode === 'img2img' || tabMode === 'adetailer' || tabMode === 'upscale'){
     base.i2i = collectI2I();
+    if(effMode !== 'inpaint') base.i2i.mask_id = null;
+  } else if(tabMode === 'outpaint'){
+    base.i2i = {...collectI2I(), ...collectOutpaint()};
+    base.i2i.mask_id = null;
   }
-  if(genMode === 'upscale'){
+  if(tabMode === 'upscale'){
     base.batch_size = 1;
     base.hires = collectHires(true);
     const adPayload = collectAd(false);
     if(adPayload) base.adetailer = adPayload;
-  } else if(genMode === 'adetailer'){
+  } else if(tabMode === 'adetailer'){
     base.batch_size = 1;
     const adPayload = collectAd(true);
     if(adPayload) base.adetailer = adPayload;
   } else {
-    const hrPayload = collectHires(false);
-    if(hrPayload) base.hires = hrPayload;
+    if(effMode === 'txt2img' || effMode === 'img2img'){
+      const hrPayload = collectHires(false);
+      if(hrPayload) base.hires = hrPayload;
+    }
     const spPayload = collectSpectrum();
     if(spPayload) base.spectrum = spPayload;
     const adPayload = collectAd(false);
     if(adPayload) base.adetailer = adPayload;
   }
-  const xyPayload = collectXy();
-  if(xyPayload) base.xyplot = xyPayload;
+  if(includeXy){
+    const xyPayload = collectXy();
+    if(xyPayload) base.xyplot = xyPayload;
+  }
   return base;
 }
 export function save(){ store.set('form', Object.fromEntries(FIELDS.map(f=>[f, $(f).value]))); }
@@ -61,6 +71,7 @@ export function updCanvasUI(){
     b.classList.toggle('on', +b.dataset.w === w && +b.dataset.h === h);
   }
   syncHiresSizePreview();
+  syncI2iSizePreview();
   if(isXyActive()){
     syncXySummaryUI();
   } else {

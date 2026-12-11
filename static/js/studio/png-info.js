@@ -134,12 +134,12 @@ async function extract(buf){
   let meta = {};
   if(u[0]===0x89 && u[1]===0x50) meta = await pngText(buf);
   else meta = exifText(buf);
-  if(meta.parameters) return {src:t('studio.pngInfo.a1111Style'), raw:meta, ...parseA1111(meta.parameters)};
-  if(meta.prompt || meta.workflow) return {src:'ComfyUI', raw:meta, ...parseComfy(meta.prompt, meta.workflow)};
+  if(meta.parameters) return {kind: 'a1111', src:t('studio.pngInfo.a1111Style'), raw:meta, ...parseA1111(meta.parameters)};
+  if(meta.prompt || meta.workflow) return {kind: 'comfy', src:'ComfyUI', raw:meta, ...parseComfy(meta.prompt, meta.workflow)};
   if(meta.Comment){
-    try{ const c = JSON.parse(meta.Comment); return {src:'NovelAI', pos:c.prompt||meta.Description||'', neg:c.uc||'', settings:['steps','scale','seed','sampler'].filter(k=>c[k]!==undefined).map(k=>k+': '+c[k]).join(', ')}; }catch(e){}
+    try{ const c = JSON.parse(meta.Comment); return {kind: 'novelai', src:'NovelAI', pos:c.prompt||meta.Description||'', neg:c.uc||'', settings:['steps','scale','seed','sampler'].filter(k=>c[k]!==undefined).map(k=>k+': '+c[k]).join(', ')}; }catch(e){}
   }
-  return {src:null, keys:Object.keys(meta)};
+  return {kind: null, src:null, keys:Object.keys(meta)};
 }
 function parseSettings(line){
   const out = {};
@@ -165,6 +165,32 @@ function comfySettings(promptJson){
   if(ck) out.Model = stemOf(ck.inputs.ckpt_name || ck.inputs.unet_name);
   return Object.fromEntries(Object.entries(out).filter(([, v]) => v !== undefined && v !== null));
 }
+// バッファから applyMeta 互換のメタデータを抽出（プロンプト自動反映はせず呼び出し側で任意に使う）
+export async function parseImageMeta(buf){
+  try{
+    const r = await extract(buf);
+    if(!r.kind) return null;
+    if(r.kind === 'a1111'){
+      const meta = {prompt: r.pos, negativePrompt: r.neg, ...parseSettings(r.settings)};
+      if(meta['CFG scale']) meta.cfgScale = meta['CFG scale'];
+      if(meta.Steps) meta.steps = meta.Steps;
+      if(meta.Seed) meta.seed = meta.Seed;
+      if(meta.Sampler) meta.sampler = meta.Sampler;
+      if(meta.prompt || meta.negativePrompt || meta.Template) return {src: r.src, meta, rawText: r.raw.parameters.trim()};
+      return null;
+    }
+    if(r.kind === 'comfy'){
+      const meta = {prompt: r.pos || (r.extra || [])[0] || '', negativePrompt: r.neg || '', ...comfySettings(r.raw.prompt)};
+      if(meta.prompt || meta.negativePrompt) return {src: r.src, meta, rawText: ''};
+      return null;
+    }
+    if(r.pos || r.neg){
+      return {src: r.src, meta: {prompt: r.pos, negativePrompt: r.neg}, rawText: ''};
+    }
+  }catch{}
+  return null;
+}
+
 let piMeta = null;
 async function readInfo(file){
   if(!file) return;
@@ -175,16 +201,16 @@ async function readInfo(file){
   for(const id of ['piUse', 'piAll', 'piCopy']) $(id).disabled = true; $('piTpl').hidden = true;
   try{
     const r = await extract(await file.arrayBuffer());
-    if(!r.src){ $('piSrc').textContent = t('studio.pngInfo.noInfo');
+    if(!r.kind){ $('piSrc').textContent = t('studio.pngInfo.noInfo');
       $('piText').textContent = t('studio.pngInfo.noPromptInformationFound') + (r.keys?.length ? t('studio.pngInfo.keysFound', {keys: r.keys.join(', ')}) : t('studio.pngInfo.metadataMayHaveBeenStripped')); return; }
     $('piSrc').textContent = r.src;
-    if(r.src === t('studio.pngInfo.a1111Style')){
+    if(r.kind === 'a1111'){
       piMeta = {prompt: r.pos, negativePrompt: r.neg, ...parseSettings(r.settings)};
       if(piMeta['CFG scale']) piMeta.cfgScale = piMeta['CFG scale']; if(piMeta.Steps) piMeta.steps = piMeta.Steps;
       if(piMeta.Seed) piMeta.seed = piMeta.Seed; if(piMeta.Sampler) piMeta.sampler = piMeta.Sampler;
       $('piTpl').hidden = !piMeta.Template;
       $('piText').textContent = r.raw.parameters.trim();
-    } else if(r.src === 'ComfyUI'){
+    } else if(r.kind === 'comfy'){
       piMeta = {prompt: r.pos || (r.extra || [])[0] || '', negativePrompt: r.neg || '', ...comfySettings(r.raw.prompt)};
       $('piText').textContent = [piMeta.prompt, piMeta.negativePrompt && 'Negative prompt: ' + piMeta.negativePrompt,
         [['Steps', piMeta.steps], ['Sampler', A1111_SAMPLER[piMeta.sampler] || piMeta.sampler], ['Schedule type', A1111_SCHED[piMeta['Schedule type']] || piMeta['Schedule type']],
@@ -199,6 +225,11 @@ async function readInfo(file){
 }
 const isFileDrag = e => [...(e.dataTransfer?.types || [])].includes('Files');
 
+function isStudioVisible(){
+  const cl = document.body.classList;
+  return !cl.contains('mode-sozai') && !cl.contains('mode-gallery') && !cl.contains('mode-models') && !cl.contains('mode-llm');
+}
+
 export function initPngInfo() {
   $('piUse').onclick = () => piMeta && applyMeta(piMeta, false);
   $('piAll').onclick = () => piMeta && applyMeta(piMeta, true);
@@ -208,14 +239,37 @@ export function initPngInfo() {
   $('piOther').onclick = () => $('piFile').click();
   $('piImg').onclick = () => $('piFile').click();
   $('piFile').onchange = () => { readInfo($('piFile').files[0]); $('piFile').value = ''; };
-  document.addEventListener('dragover', e => { if(!isFileDrag(e)) return; e.preventDefault(); $('piDrop').classList.add('over'); $('piImg').classList.add('over'); $('i2iCard')?.classList.add('over'); });
-  document.addEventListener('dragleave', e => { if(!e.relatedTarget){ $('piDrop').classList.remove('over'); $('piImg').classList.remove('over'); $('i2iCard')?.classList.remove('over'); } });
-  document.addEventListener('drop', e => { if(!isFileDrag(e)) return; e.preventDefault(); $('piDrop').classList.remove('over'); $('piImg').classList.remove('over'); $('i2iCard')?.classList.remove('over');
+  const setDragOver = on => {
+    $('piDrop').classList.toggle('over', on);
+    $('piImg').classList.toggle('over', on);
+    $('i2iCard')?.classList.toggle('over', on);
+    const i2iActive = on && genMode !== 'txt2img' && !$('pane-info').classList.contains('on') && isStudioVisible();
+    $('stage')?.classList.toggle('i2i-over', i2iActive);
+  };
+  document.addEventListener('dragover', e => { if(!isFileDrag(e)) return; e.preventDefault(); setDragOver(true); });
+  document.addEventListener('dragleave', e => { if(!e.relatedTarget) setDragOver(false); });
+  document.addEventListener('drop', e => { if(!isFileDrag(e)) return; e.preventDefault(); setDragOver(false);
     const f = [...e.dataTransfer.files].find(f => f.type.startsWith('image/')); if(!f) return;
-    const onI2iTarget = e.target?.closest?.('#i2iCard, #inpStage') || (genMode !== 'txt2img' && !$('pane-info').classList.contains('on') && $('gallery').hidden && $('sozai').hidden && $('dlv').hidden);
+    const onI2iTarget = e.target?.closest?.('#i2iCard, #inpStage, #opStage, #i2iStageBar, #i2iTargetChip') || (genMode !== 'txt2img' && !$('pane-info').classList.contains('on') && isStudioVisible());
     if(onI2iTarget && typeof uploadInputFile === 'function'){ uploadInputFile(f); return; }
     readInfo(f); });
   document.addEventListener('paste', e => {
-    if(!$('pane-info').classList.contains('on')) return;
-    const f = [...(e.clipboardData?.items || [])].find(i => i.kind === 'file')?.getAsFile(); if(f){ e.preventDefault(); readInfo(f); } });
+    if(!isStudioVisible() || document.querySelector('dialog[open]')) return;
+    const items = [...(e.clipboardData?.items || [])];
+    const imgItem = items.find(i => i.kind === 'file' && (!i.type || i.type.startsWith('image/')));
+    const f = imgItem?.getAsFile();
+    if($('pane-info').classList.contains('on')){
+      if(f && (!f.type || f.type.startsWith('image/'))){ e.preventDefault(); readInfo(f); }
+      return;
+    }
+    if(genMode === 'txt2img') return;
+    if(!f || (f.type && !f.type.startsWith('image/'))) return;
+    // テキスト入力欄にフォーカスがあり、クリップボードにテキストが含まれるときは通常の貼付を妨げない
+    const ae = document.activeElement;
+    const isEditable = !!(ae && (['INPUT', 'TEXTAREA'].includes(ae.tagName) || ae.isContentEditable));
+    const hasText = items.some(i => i.kind === 'string' && i.type === 'text/plain');
+    if(isEditable && hasText) return;
+    e.preventDefault();
+    uploadInputFile(f);
+  });
 }

@@ -11,6 +11,7 @@ import { loadUpscalers, syncHiresOptionLists } from './hires.js';
 import { setSpectrumAvailability, syncSpectrumUI } from './spectrum.js';
 import { onModelPicked, updPpUI } from './param-presets.js';
 import { poll } from './queue.js';
+import { isOutpaintActive, refreshOutpaintMethod } from './outpaint.js';
 
 export let loras = [];
 // ---------- チェックポイント / LoRA の一覧 ----------
@@ -99,7 +100,14 @@ export function initGenByProfile(){
 }
 
 export function renderBackendProfileUI(){
-  for(const b of $('backendSw').querySelectorAll('button')) b.classList.toggle('on', b.dataset.backend === appState.curBackend);
+  if(isOutpaintActive()) refreshOutpaintMethod();
+  const en = appState.backendsEnabled || {};
+  for(const b of $('backendSw').querySelectorAll('button')){
+    b.classList.toggle('on', b.dataset.backend === appState.curBackend);
+    b.hidden = en[b.dataset.backend] === false;
+  }
+  // 使うバックエンドが 1 つだけなら切り替えは出さない
+  $('backendSw').hidden = Object.values(en).filter(v => v !== false).length < 2 && Object.keys(en).length > 0;
   const sw = $('profileSw'); sw.innerHTML = '';
   for(const p of appState.profList){
     const b = el('button', p.id === appState.curProfile ? 'on' : '', p.label || p.id);
@@ -233,9 +241,15 @@ function openCompPicker(kind){
   rb.onmousedown = async e => { e.preventDefault(); closePop(); await loadComponents(); openCompPicker(kind); };
   src.append(rb); pop.append(src);
 }
+let optSeq = 0; // loadOptions の呼び出し番号（後から返ってきた古い応答で上書きしないため）
 export async function loadOptions(){
+  const seq = ++optSeq;
   try{
-    const o = await (await fetch('/api/options')).json();
+    const r = await fetch('/api/options');
+    const o = await r.json();
+    if(seq !== optSeq) return;
+    // 取れなかった（502 など）ときは一覧を触らず、Spectrum だけ「確かめられなかった」にする
+    if(!r.ok) throw new Error(o?.detail || r.statusText);
     for(const [id, list] of [['sampler', o.samplers], ['scheduler', o.schedulers]]){
       if(!list?.length) continue;
       const sel = $(id), cur = sel.value; sel.innerHTML = '';
@@ -243,8 +257,12 @@ export async function loadOptions(){
       ensureOpt(sel, cur); sel.value = cur;
     }
     syncHiresOptionLists(o.samplers, o.schedulers);
-    setSpectrumAvailability(o.spectrum, appState.curBackend);
-  }catch{}
+    setSpectrumAvailability(o.spectrum, appState.curBackend, loadOptions);
+  }catch{
+    if(seq !== optSeq) return;
+    // 一覧が取れなかった・サーバーにも届かなかったときは「確かめられなかった」にする（再取得ボタンを出す）
+    setSpectrumAvailability(null, appState.curBackend, loadOptions);
+  }
 }
 
 // ---------- LoRA ----------
@@ -346,6 +364,20 @@ export function toggleLora(name){
 export function initModels() {
   GEN_KEYS.forEach(k => { $(k).addEventListener('change', rememberGen); $(k).addEventListener('input', rememberGen); });
   for(const b of $('backendSw').querySelectorAll('button')) b.onclick = () => switchBackend(b.dataset.backend);
+  // 設定で今のバックエンドを「使わない」にすると、サーバーがもう片方へ切り替える。そのときは一覧も読み直す
+  window.addEventListener('hub:backends-changed', async e => {
+    const bid = e.detail?.backend;
+    if(!bid || bid === appState.curBackend){ poll(); return; }
+    appState.curBackend = bid;
+    renderBackendProfileUI();
+    await Promise.all([loadCheckpoints(), loadOptions(), loadUpscalers(), poll()]);
+  });
+  // 今のバックエンドのエンジンが起動し終わったら、起動中に取れなかった選択肢・一覧・照合を読み直す（engine-install.md 14 章）
+  window.addEventListener('hub:engine-ready', async e => {
+    if(e.detail?.backend !== appState.curBackend) return;
+    renderBackendProfileUI();   // Outpaint の方式も確かめ直す
+    await Promise.all([loadCheckpoints(), loadOptions(), loadUpscalers()]);
+  });
   Object.assign(browsers, {
     ckpt: makeBrowser('ckpt', {empty:t('studio.models.noCheckpointsFoundCheckFolders'),
       bad: it => ckptInfo.backend_ok && !it.backend_name,
@@ -360,7 +392,10 @@ export function initModels() {
   for(const b of $('subtabs').querySelectorAll('button')) b.onclick = () => setSubPane(curPane === b.dataset.pane ? 'gen' : b.dataset.pane);
   $('paneBack').onclick = () => setSubPane('gen');
   $('ckpt').addEventListener('change', () => { markCkpt(); rememberCkpt(); browsers.ckpt.mark(); onModelPicked(); });
-  $('rescan').onclick = () => { loadCheckpoints(); loadComponents(); loadLoras().then(() => toast(t('studio.models.foldersRescanned'))); };
+  $('rescan').onclick = () => {
+    loadCheckpoints(); loadComponents(); loadLoras().then(() => toast(t('studio.models.foldersRescanned')));
+    refreshOutpaintMethod({refresh: true});   // Outpaint の LoRA を置いた・消したときも合うように
+  };
   $('cmpVae').onclick = () => openCompPicker('vae');
   $('cmpTe').onclick = () => openCompPicker('text_encoder');
   FIELDS.forEach(f => { $(f).addEventListener('input', save); $(f).addEventListener('change', save); });

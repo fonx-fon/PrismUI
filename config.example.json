@@ -4,7 +4,15 @@
   "ollama": "http://127.0.0.1:11434",
   "host": "127.0.0.1",
   "port": 7870,
+  "open_browser": true,
   "backend": "comfy",
+  "backends_enabled": { "comfy": true, "forge": true },
+  "engines": {
+    "comfy": { "managed": false, "port": 8188, "args": [] },
+    "forge": { "managed": false, "port": 7860, "args": [] }
+  },
+  "engines_autostart": true,
+  "engine_install": false,
   "profile": "sdxl",
   "output_dir": "",
   "temp_dir": "",

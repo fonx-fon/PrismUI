@@ -101,6 +101,12 @@ export function syncHiresOptionLists(samplers, schedulers) {
   fillOpt($('hrScheduler'), schedulers, hiresState.scheduler, t('studio.hires.sameAsBase'));
 }
 
+function fmtScaleRatio(r) {
+  const n = Math.round(r * 100) / 100;
+  if (Math.abs(n - Math.round(n * 10) / 10) < 0.005) return n.toFixed(1);
+  return n.toFixed(2);
+}
+
 export function syncHiresSizePreview() {
   // 1) パラメータパネル内 Hires.fix の解像度プレビュー
   const w0 = parseInt($('w')?.value, 10) || 1024;
@@ -112,13 +118,22 @@ export function syncHiresSizePreview() {
     pv.textContent = `→ ${tw}×${th}${scTxt}`;
     pv.classList.toggle('on', !!hiresState.enabled);
   }
-  // 2) 単体 Upscale カードの解像度プレビュー
+  // 2) 単体 Upscale カードの解像度プレビュー（最終サイズ＋実効倍率を並べて表示）
   const dim = inputDimGetter();
   const upPv = $('upPreview');
   if (upPv) {
     if (dim.width > 0 && dim.height > 0) {
       const [uw, uh] = calcTargetSize(dim.width, dim.height, hiresState.upSizeMode, hiresState.upScale, hiresState.upWidth, hiresState.upHeight);
-      upPv.textContent = `${dim.width}×${dim.height} → ${uw}×${uh}`;
+      let scTxt = '';
+      if (hiresState.upSizeMode === 'scale') {
+        scTxt = ` (×${fmtScaleRatio(hiresState.upScale)})`;
+      } else {
+        const rx = uw / dim.width, ry = uh / dim.height;
+        scTxt = Math.abs(rx - ry) < 0.02
+          ? ` (×${fmtScaleRatio(rx)})`
+          : ` (×${fmtScaleRatio(rx)} / ×${fmtScaleRatio(ry)})`;
+      }
+      upPv.textContent = `${dim.width}×${dim.height} → ${uw}×${uh}${scTxt}`;
       upPv.hidden = false;
     } else {
       upPv.hidden = true;

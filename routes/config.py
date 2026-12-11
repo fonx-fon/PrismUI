@@ -1,14 +1,14 @@
 """設定画面の読み書き"""
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
 import savename
 import tagdb
 from gallery import is_safe_temp_dir
-from services import gallery, hub, invalidate_ckpt_map, purge_trash
+from services import autostart_backend, gallery, hub, invalidate_ckpt_map, purge_trash
 from settings import (
     CFG,
     OLD_OUTPUT_DIR,
@@ -16,6 +16,7 @@ from settings import (
     PROFILE_DEFS,
     active_profile_id,
     adetailer_dirs,
+    backend_enabled,
     civitai_api_key,
     clamp_int,
     output_root,
@@ -76,6 +77,7 @@ class ConfigReq(BaseModel):
     auto_vram: bool | None = None
     llm_enabled: bool | None = None
     update_check: bool | None = None
+    open_browser: bool | None = None
     auto_vram_ollama: bool | None = None
     llm_keep_alive: str | None = None
     auto_vram_margin_gb: float | None = None
@@ -86,7 +88,8 @@ class ConfigReq(BaseModel):
 
 
 @router.put("/api/config")
-async def put_config(req: ConfigReq):
+async def put_config(req: ConfigReq, request: Request):
+    prev_backend = CFG.get("backend")
     out_candidate = Path(req.output_dir.strip() or OLD_OUTPUT_DIR)
     temp_str = req.temp_dir.strip()
     if temp_str:
@@ -96,16 +99,22 @@ async def put_config(req: ConfigReq):
                 tr("server.config.temporaryFolderCanTImage"),
             )
 
-    comfy_changed = CFG.get("comfy", "") != req.comfy.strip()
-    CFG["comfy"] = req.comfy.strip()
-    CFG["forge"] = req.forge.strip()
+    # PrismUI が起動を管理しているエンジンの URL はポートから決まるので、ここでは変えない（エンジンの欄で変える）
+    managed = {eid for eid, ec in (CFG.get("engines") or {}).items() if ec.get("managed")}
+    comfy_changed = "comfy" not in managed and CFG.get("comfy", "") != req.comfy.strip()
+    if "comfy" not in managed:
+        CFG["comfy"] = req.comfy.strip()
+    if "forge" not in managed:
+        CFG["forge"] = req.forge.strip()
     CFG["ollama"] = req.ollama.strip()
-    if req.backend in hub.backends:
+    if req.backend in hub.backends and backend_enabled(req.backend):
         CFG["backend"] = req.backend
     if req.llm_enabled is not None:
         CFG["llm_enabled"] = bool(req.llm_enabled)
     if req.update_check is not None:
         CFG["update_check"] = bool(req.update_check)
+    if req.open_browser is not None:
+        CFG["open_browser"] = bool(req.open_browser)
     if req.auto_vram is not None:
         CFG["auto_vram"] = bool(req.auto_vram)
     if req.auto_vram_ollama is not None:
@@ -187,6 +196,8 @@ async def put_config(req: ConfigReq):
 
     if comfy_changed:
         await hub.reconnect("comfy")
+    if CFG.get("backend") != prev_backend:
+        await autostart_backend(request)
     return {"ok": True, "warnings": warn, "purged": purged}
 
 

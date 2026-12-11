@@ -16,7 +16,7 @@ from PIL import Image, ImageChops
 from cropstitch import bbox_to_mask
 from i18n import tr
 
-# ultralytics の設定キャッシュを hub/.cache/ultralytics に閉じて AppData 干渉を防ぐ
+# ultralytics の設定キャッシュを .cache/ultralytics（リポジトリ直下）に閉じて AppData 干渉を防ぐ
 _YOLO_CFG_DIR = Path(__file__).parent / ".cache" / "ultralytics"
 _YOLO_CFG_DIR.mkdir(parents=True, exist_ok=True)
 os.environ.setdefault("YOLO_CONFIG_DIR", str(_YOLO_CFG_DIR))
@@ -37,6 +37,8 @@ _model_cache: OrderedDict[str, object] = OrderedDict()
 _sam_cache: OrderedDict[str, object] = OrderedDict()
 _cache_lock = threading.Lock()
 _sam_infer_lock = threading.Lock()
+# 同じ YOLO インスタンスの predict() は同時に呼べない（predictor を書き換えて使う）。検出プレビューの連続実行と生成が重なっても安全なように直列にする
+_yolo_infer_lock = threading.Lock()
 
 
 @dataclass
@@ -205,12 +207,13 @@ def resolve_sam_target(sam_model: str, sam_dirs: list[Path]) -> Path:
     return (SAM_CACHE_DIR / raw).resolve()
 
 
-def find_model_path(model_name: str, dirs: list[Path]) -> Path | None:
-    """モデル名（相対パスまたはファイル名）から実ファイルパスを解決する"""
+def find_model_path(model_name: str, dirs: list[Path], models: list[dict] | None = None) -> Path | None:
+    """モデル名（相対パスまたはファイル名）から実ファイルパスを解決する（models: 走査済みの一覧を使い回すとき）"""
     target = (model_name or "").replace("\\", "/").strip().lower()
     if not target:
         return None
-    models = list_models(dirs)
+    if models is None:
+        models = list_models(dirs)
     for m in models:
         if m["name"].lower() == target:
             return Path(m["path"])
@@ -268,12 +271,13 @@ def detect(
     img_area = max(1, w * h)
     yolo = _get_yolo(model_path)
 
-    results = yolo.predict(
-        source=rgb,
-        conf=max(0.01, min(0.99, float(confidence))),
-        device="cpu",
-        verbose=False,
-    )
+    with _yolo_infer_lock:
+        results = yolo.predict(
+            source=rgb,
+            conf=max(0.01, min(0.99, float(confidence))),
+            device="cpu",
+            verbose=False,
+        )
     if not results:
         return []
 

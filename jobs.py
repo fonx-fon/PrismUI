@@ -230,6 +230,7 @@ class Hub:
         self.adetailer_dirs_fn = None
         self.sam_dirs_fn = None
         self.estimate_bytes_fn = None
+        self.engine_state_fn = None   # (backend_id) -> エンジンの状態（engines.py。起動が終わるまで待たせる）
         self.prompt_store_fn = None
         self._pipeline_cancels: dict[str, asyncio.Event] = {}
         # バックエンドごとの直近ロード済みモデル構成
@@ -311,10 +312,25 @@ class Hub:
         return [j for j in self.jobs.values() if j.get("backend") == backend_id and not j.get("managed")]
 
     # ---------- 画面への配信 ----------
+    @staticmethod
+    def _input_thumb(meta: dict | None) -> str | None:
+        if not meta:
+            return None
+        src = str(meta.get("source_url") or "")
+        if src.startswith("/api/out/"):
+            return "/api/othumb/" + src[len("/api/out/"):]
+        if src.startswith("/api/temp/"):
+            return "/api/tthumb/" + src[len("/api/temp/"):]
+        if src.startswith("/api/inputs/"):
+            return src if src.endswith("/thumb") else src.rstrip("/") + "/thumb"
+        img_id = meta.get("image_id")
+        return f"/api/inputs/{img_id}/thumb" if img_id else None
+
     def summary(self):
         out = []
         for j in sorted(self.jobs.values(), key=lambda x: (x.get("created", 0), x.get("number", 0))):
             p = j["params"]
+            meta = j.get("meta") or {}
             out.append({
                 "id": j["id"],
                 "backend": j.get("backend", "comfy"),
@@ -328,7 +344,8 @@ class Hub:
                 "height": p.get("height"),
                 "seed": p.get("seed"),
                 "batch_size": p.get("batch_size"),
-                "save_mode": (j.get("meta") or {}).get("save_mode") or "save",
+                "save_mode": meta.get("save_mode") or "save",
+                "input_thumb": self._input_thumb(meta),
                 "elapsed": _elapsed(j),
                 "params": p,
             })
@@ -409,6 +426,7 @@ class Hub:
         available_models=None,
         available_loras=None,
         available_modules=None,
+        wait_engines: list[str] | None = None,
     ) -> str:
         """共通キューに未投入ジョブを積む（VRAM自動管理ON時）"""
         temp_id = "hub-" + uuid.uuid4().hex[:12]
@@ -441,6 +459,7 @@ class Hub:
             "available_models": available_models,
             "available_loras": available_loras,
             "available_modules": available_modules,
+            "wait_engines": list(wait_engines or []),
             "created": created,
             "number": self._seq,
         })
@@ -461,6 +480,7 @@ class Hub:
         available_models=None,
         available_loras=None,
         available_modules=None,
+        wait_engines: list[str] | None = None,
     ) -> str:
         """I2I / Inpaint / After Detailer 用のパイプラインジョブをキューに積む"""
         job_id = "pipe-" + uuid.uuid4().hex[:12]
@@ -473,6 +493,7 @@ class Hub:
             "model_bytes": int(model_bytes or 0),
             "save_mode": smode,
             "image_id": i2i.get("image_id"),
+            "source_url": i2i.get("source_url") or "",
             "mask_id": i2i.get("mask_id"),
         }
         self.jobs[job_id] = {
@@ -505,6 +526,7 @@ class Hub:
             "available_models": available_models,
             "available_loras": available_loras,
             "available_modules": available_modules,
+            "wait_engines": list(wait_engines or []),
             "created": created,
             "number": self._seq,
         })
@@ -755,6 +777,24 @@ class Hub:
 
         return not self._is_cancelled(temp_id)
 
+    async def _wait_engines(self, temp_id: str, item: dict) -> bool:
+        """起動が終わる前に積んだ生成は、エンジンが使えるようになるまで待つ（docs/engine-install.md 14 章）。
+        起動に失敗した・止められたら、この生成はエラーにする（自動で起動し直さない）。キャンセル・エラーなら False"""
+        for bid in item.get("wait_engines") or []:
+            b = self.backends.get(bid)
+            label = b.label if b else bid
+            while True:
+                st = self.engine_state_fn(bid) if self.engine_state_fn else "ready"
+                if st == "ready":
+                    break
+                if st != "starting":
+                    await self.on_job_done(temp_id, "error", tr("server.jobs.engineNotStarted", label=label))
+                    return False
+                await self._set_wait(temp_id, tr("server.jobs.engineStarting", label=label))
+                if await self._sleep_cancelable(temp_id, 1.0):
+                    return False
+        return True
+
     async def _dispatch_one(self, item: dict):
         temp_id = item["temp_id"]
         if self._is_cancelled(temp_id):
@@ -765,6 +805,8 @@ class Hub:
         try:
             # すでに他で実行中・投入済みのジョブが終わるのを待つ
             if not await self._wait_for_submitted_clear(temp_id):
+                return
+            if not await self._wait_engines(temp_id, item):
                 return
 
             vram_cfg = self._vram_cfg()
@@ -1107,7 +1149,7 @@ class Hub:
         for b in self.backends.values():
             await b.stop()
 
-    async def reconnect(self, backend_id: str | None = None):
+    async def reconnect(self, backend_id: str | None = None, wait: float = 0):
         targets = [self.backends[backend_id]] if backend_id and backend_id in self.backends else list(self.backends.values())
         for b in targets:
-            await b.reconnect()
+            await b.reconnect(wait)

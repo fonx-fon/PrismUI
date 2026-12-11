@@ -78,7 +78,7 @@ function renderChips(){
   }
 }
 export function cvEnsureBrowse(){
-  if(!cv.model && !cvSearch.loaded && !cvSearch.loading) cvRunSearch(true);
+  if(!cv.model && !cv.busy && !cvSearch.loaded && !cvSearch.loading) cvRunSearch(true);   // モデルを開いている途中なら一覧は後で
 }
 function cvBackToList(){
   cv.model = null;
@@ -171,6 +171,11 @@ function cvSubmitInput(){
   cv.model = null;
   cvSearch.q = val;
   cvRunSearch(true);
+}
+// 外から Civitai のモデルを開く（URL か ID）。モデル管理のダウンロード画面を表示してから呼ぶ
+export function cvOpen(ref){
+  $('cvUrl').value = String(ref);
+  return cvFetch(String(ref));
 }
 async function cvFetch(ref){
   const fromArg = ref !== undefined;

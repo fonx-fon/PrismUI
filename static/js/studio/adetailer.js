@@ -40,6 +40,8 @@ export const adState = (() => {
 })();
 function saveAdState(){
   store.set('adetailer', {enabled: adState.enabled, keep_before: adState.keep_before, units: adState.units});
+  // 検出プレビューを出している間は、検出に関わる設定が変わったら検出し直す（ad-preview.js）
+  document.dispatchEvent(new Event('prism:ad-changed'));
 }
 
 export function collectAd(forceEnable = false){

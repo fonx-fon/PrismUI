@@ -1,0 +1,158 @@
+# ディレクトリ構成とモジュール責務
+
+> いつ読むか: ファイルの置き場所や責務を知りたいとき、ファイルを追加・移動・削除するとき。
+> 設計原則と開発ルールは `AGENTS.md` を参照。
+
+```text
+app/
+├── AGENTS.md               # AI エージェント向けのプロジェクト全体像・開発方針（Claude Code / Antigravity 共通）
+├── CLAUDE.md               # Claude Code に AGENTS.md を確実に読ませるための1行（@AGENTS.md）
+├── docs/                   # AGENTS.md から参照する詳細ドキュメント（構成・i18n・ロードマップ・ブランチ・レビューの決まり・開発環境の準備等）
+├── README.md               # ユーザー向け機能説明（英語版は README.en.md）
+├── LICENSE
+├── .gitattributes          # 改行コード（LF / .bat は CRLF）・配布 zip に入れないもの（export-ignore）
+├── .python-version         # uv が使う Python のバージョン
+├── pyproject.toml          # uv 依存管理（torch/torchvision は pytorch-cpu 指定）
+├── uv.lock                 # 依存ロックファイル
+├── start.bat               # Windows 起動スクリプト（.tools\uv の uv で uv run server.py。PC の uv・Python・uv の設定は使わない）
+├── engines.json            # 入れる道具・エンジンの版の固定（uv・MinGit・Python・torch・ComfyUI・Forge Neo の版と URL・sha256。設計は docs/engine-install.md）
+├── config.example.json     # 設定テンプレート（Git 管理対象）
+│
+├── server.py               # FastAPI エントリポイント（lifespan・ルーター登録・LLM ルーター・静的ファイル配信のみ）
+├── i18n.py                 # サーバーの文言の翻訳 tr()（static/i18n/<言語>.json を使う。言語は ui_state.json の lang）
+├── settings.py             # 設定（config.json 読込/正規化/保存）・PROFILE_DEFS・パス定数・プロファイル/フォルダ解決・プリセット保存（土台。下記どれにも依存しない）
+├── modelscan.py            # プロファイルのモデルフォルダ走査（scan_items・model_path・必要容量見積もり）
+├── services.py             # 共有シングルトン（http・hub・各バックエンド・input_store・gallery・model_registry・downloader）と横断処理（起動時掃除・ボツ箱期限削除・ckpt 対応表）
+├── routes/                 # API ルート（機能ごとの APIRouter。依存方向: settings → modelscan → services → routes → server）
+│   ├── system.py           # 状態・バックエンド/プロファイル切替（使わないバックエンドは除く）・/api/view・中断・VRAM 解放・/ws
+│   ├── models.py           # チェックポイント/LoRA/VAE/TE 一覧・モデル詳細・プレビューサムネ
+│   ├── downloads.py        # Civitai（サンプル・ギャラリー・モデル情報）とダウンロードキュー
+│   ├── models_manage.py    # モデル管理タブ（台帳・同期・編集・削除・情報補完）
+│   ├── inputs_ad.py        # 入力画像/マスクと After Detailer（検出モデル・マスク下書き・実行前の検出プレビュー）
+│   ├── generate.py         # 生成リクエスト・キュー操作
+│   ├── sozai.py            # 辞書・ワイルドカード・プリセット・展開プレビュー
+│   ├── images.py           # ギャラリー（保存/一時/ボツ箱）と画像・サムネ配信
+│   ├── tags.py             # Danbooru タグ補完（語彙・更新・日本語別名）
+│   ├── config.py           # 設定画面の読み書き
+│   ├── setup.py            # かんたん設定（ウィザード）と接続の確認
+│   ├── engines.py          # PrismUI で入れるエンジンの導入・起動・停止・ログ・アンインストール（この PC の画面からだけ）
+│   ├── param_presets.py    # パラメータプリセット（モデル・サンプラー・ステップ・CFG・サイズ等。プロファイルごと）
+│   └── ui_state.py         # 画面の状態（入力中プロンプト・生成設定・テーマ等）の保存 → userdata/ui_state.json
+├── jobs.py                 # 共通生成キュー（Hub）・画像保存（A1111 parameters 埋め込み）・WS 配信・VRAM 自動管理制御
+├── pipeline.py             # 2段階生成パイプライン（1段目: txt2img/img2img/inpaint/outpaint → 2段目: After Detailer）および X/Y/Z Plot 実行
+├── xyplot.py               # X/Y/Z Plot（軸パース・実行順最適化・パラメータ適用・ラベル付きグリッド画像合成）
+├── detector.py             # CPU YOLO / SAM 物体検出エンジン（ADetailer モデル自動探索・キャッシュ）
+├── cropstitch.py           # マスク前処理・パディング付きクロップ＆リサイズ・境界フェザリング合成（Inpaint / AD 共通）
+├── outpaint.py             # Outpaint の下ごしらえ（広げる幅の正規化・余白の埋め方・描き直す範囲のマスク）
+├── inputs.py               # I2I / Inpaint / AD 用の入力画像・マスク一時ストア（.cache/inputs/<id>.png）
+├── vram.py                 # ローカル GPU の物理 VRAM ＆ プロセス別専用 VRAM 計測（NVML / DXGI+PDH）・GPU 名と compute capability・ドライバの版
+├── workflow.py             # ComfyUI ワークフロー雛形への値注入・LoRA 鎖状挿入・VAE 差し替え
+├── promptexpand.py         # プロンプト展開（辞書 $name・ワイルドカード __name__・{a|b}・コメント除去）
+├── gallery.py              # 出力画像（output_dir）・一時画像（temp_dir）・ボツ箱（_trash）の索引と PNG Info 読取
+├── modelinfo.py            # サイドカー（.cm-info.json 等）および safetensors ヘッダの学習タグ情報読取
+├── modelmgr.py             # モデル管理台帳（ModelRegistry・差分同期・初回ヘッダ判定・参照チェック・削除・Civitai/CivArchive情報補完）
+├── civdl.py                # Civitai ダウンロードキュー（Range 4分割並列・SHA256検証・.cm-info.json/preview 保存）
+├── organize.py             # Civitai ベースモデル・タグからの保存先フォルダ推測ルール（RULES）
+├── civitai.py              # Civitai API 呼び出し共通（APIキー付与・エラーの日本語化。CivitaiError）
+├── llm.py                  # LLM 機能（Ollama：タグ→自然文・説明文から作る・プロンプト整理。APIRouter）
+├── tagdb.py                # Danbooru タグ補完の語彙（同梱版 / Hugging Face から更新・日本語別名）
+├── util.py                 # 共通処理（safe_join/safe_image パス検証・atomic_write_json 安全保存・reveal_in_explorer・serve_thumb）
+├── savename.py             # 保存する画像のフォルダ名・ファイル名を設定の書き方（[seed] 等の語）から作る
+├── spectrum.py             # Spectrum（ステップの一部を予測で省く高速化）の設定を両バックエンド向けに変換
+├── setupwiz.py             # かんたん設定：StabilityMatrix のデータフォルダからモデルフォルダ・接続先を推測
+├── engines.py              # ComfyUI / Forge Neo を PrismUI フォルダの中に入れ、起動・停止を管理（ジョブオブジェクト・子プロセスの環境変数・導入の進み具合・PrismUI と一緒に起動・この PC からの操作かの確かめ）
+├── applog.py               # ログをファイルに残す（logs/。PrismUI 自身・エンジン・導入。種類ごとに直近 5 回分）
+├── folderpick.py           # OS 標準のフォルダ選択画面（サーバーから別プロセスで起動）
+├── updatecheck.py          # 新しい版の確認（GitHub の最新リリースと比較。1日1回まで・知らせるだけ）
+│
+├── backends/               # 画像生成バックエンド抽象化層
+│   ├── __init__.py
+│   ├── base.py             # 抽象基底クラス Backend・BackendError・StepInterrupted
+│   ├── comfy.py            # ComfyUI アダプタ（/prompt 投入、/ws 監視、/queue・/history 補完）
+│   ├── forge.py            # Forge Neo アダプタ（/sdapi/v1 順次実行、/progress ポーリング）
+│   └── mapping.py          # サンプラー・スケジューラー・モデル名・LoRA 記法の双方向正規化
+│
+├── workflows/              # ComfyUI 用 API 形式ワークフロー雛形（ノードタイトル駆動）
+│   ├── txt2img.json        # SDXL 用
+│   └── anima.json          # Anima 用
+│
+├── data/                   # 同梱データ（tags_ac.json.gz: タグ補完の同梱版。出典は NOTICE.md）
+├── scripts/
+│   ├── install-uv.ps1      # .tools\uv が無いとき start.bat から呼び、確認してから engines.json の版を入れる（sha256 を照合）
+│   └── uv-isolated.toml    # start.bat が UV_CONFIG_FILE に渡す空の設定（PC 側の uv の設定を読ませない）
+├── tests/                  # pytest（mapping・workflow・promptexpand・outpaint・savename・spectrum 等）
+├── .github/                # リリース用 Actions（release.yml・配布 zip の起動確認 smoke-test.ps1）と README 用画像
+│
+└── static/                 # フロントエンド（ビルド不要）
+    ├── index.html          # 単一ページ HTML（スタジオ / プロンプト管理 / ギャラリー / モデル管理 / ダイアログ群）
+    ├── i18n/               # 言語辞書（階層ネスト JSON・ID キー方式。ja.json / en.json）
+    ├── css/
+    │   ├── base.css            # テーマ変数（dark/light）・リセット・共通部品
+    │   ├── topbar.css          # 上部バー・タブ・バックエンド/プロファイル切替・モデル選択
+    │   ├── studio.css          # スタジオ 3ペイン構成（左:履歴 / 中央:ステージ / 右:作業台）
+    │   ├── params-models.css   # 生成パラメータ・モデル/LoRA カード
+    │   ├── i2i-ad.css          # I2I / Inpaint キャンバス・マスクツール・After Detailer UI
+    │   ├── xyplot.css          # X/Y/Z Plot 設定パネル・ライブマトリクス表
+    │   ├── sozai.css           # プロンプト管理（辞書・ワイルドカード・プリセット）
+    │   ├── gallery-dl.css      # ギャラリー・ダウンロードサブビュー
+    │   ├── models-mgr.css      # モデル管理タブ（3ペイン一覧・詳細インスペクタ・一括補完・削除）
+    │   ├── llm.css             # LLM（スタジオの ✦ LLM ボタン・メニュー・結果欄）
+    │   └── dialogs.css         # モーダル（モデル詳細・PNG Info・設定・拡大ライトボックス・確認）
+    └── js/
+        ├── main.js             # エントリポイント（各モジュールの init 呼び出しと初回データ読込）
+        ├── core/
+        │   ├── i18n.js         # 表示言語（ja/en）・t()・index.html の固定文言の自動翻訳（最初に読み込む）
+        │   ├── state.js        # 共有定数（DEF, FIELDS, A1111変換表）と appState
+        │   ├── dom.js          # DOM ヘルパー（$, el, store, toast, postJSON, confirm 等）
+        │   ├── layout-ui.js    # テーマ・パネル開閉・タブ切替・レイアウト制御
+        │   ├── menus.js        # コンテキストメニュー・ポップオーバー・共通ピッカー
+        │   └── folders.js      # エクスプローラーでフォルダを開く（サーバーが決めたフォルダだけ）
+        ├── prompt/
+        │   ├── highlight.js    # プロンプト構文ハイライト・コメント切替・重み調整（Ctrl+↑↓）
+        │   ├── assist.js       # 補完ポップアップ（$辞書 / __ワイルドカード__ / LoRA）・展開プレビュー
+        │   ├── presets.js      # プロンプトプリセット管理（presets.json）
+        │   ├── sozai-core.js   # 素材データ読込・共通状態
+        │   ├── tagindex.js     # Danbooru タグ補完（一覧の読み込み・検索・確定時の書き方・日本語補完の設定）
+        │   └── llm-assist.js   # LLM 補助（スタジオの ✦ LLM メニュー・右クリック・結果欄）
+        ├── studio/
+        │   ├── form.js         # 生成フォーム状態・ローカル保存・キャンバスモード UI
+        │   ├── models.js       # チェックポイント・LoRA・VAE・TE 一覧・プロファイル別設定記憶
+        │   ├── stage.js        # 中央ステージ表示・履歴フィルムストリップ・拡大ライトボックス・比較
+        │   ├── queue.js        # WebSocket 接続・生成キュー操作・進捗/プレビュー反映・ステータスバー
+        │   ├── i2i-canvas.js   # I2I / Inpaint 入力管理・マスク描画キャンバス・マスクスタイル
+        │   ├── gallery-picker.js # スタジオ内ギャラリーピッカー（保存済み／一時保存から検索して対象選択）
+        │   ├── outpaint.js     # Outpaint の枠（辺のドラッグ・数値入力・クイックボタンで広げる幅を決める）
+        │   ├── hires.js        # Hires.fix（折りたたみパネル）＆ 単体アップスケール（Upscale モード）管理
+        │   ├── adetailer.js    # After Detailer ユニット設定
+        │   ├── ad-preview.js   # After Detailer の検出プレビュー（中央の画像に検出枠・マスク・描き直す範囲を重ねる）
+        │   ├── xyplot.js       # X/Y/Z Plot 設定UI・枚数見積もり・中央ステージライブマトリクス表
+        │   ├── detail.js       # モデル詳細モーダル（.cm-info.json / safetensors タグ / Civitai サンプル）
+        │   ├── png-info.js     # D&D / 貼付による PNG Info 解析（A1111 / ComfyUI / NovelAI 対応）
+        │   ├── param-presets.js # パラメータプリセット（プロファイルごと。保存した項目だけを適用時に切り替える）
+        │   ├── spectrum.js     # Spectrum 高速化の設定 UI（プロファイルごと。範囲は spectrum.py と揃える）
+        │   └── compare-zoom.js # 元画像と生成後の比較で同じ場所をズーム（img2img / ADetailer / Upscale）
+        └── views/
+            ├── sozai.js        # プロンプト管理ビュー（辞書・ワイルドカード編集・参照ジャンプ・循環チェック）
+            ├── gallery.js      # ギャラリービュー（検索/絞り込み・キーボード操作・ボツ箱・一時画像昇格）
+            ├── models-mgr.js   # モデル管理ビュー（一覧・フィルタ・容量集計・削除・Civitai/CivArchive情報補完・DLサブビュー統合）
+            ├── downloads.js    # Civitai ダウンロードサブビュー（URL解析・保存先推測・進捗管理）
+            ├── settings.js     # 設定モーダル（基本・画像の保存・モデル/フォルダ・タグ補完・各バックエンド・VRAM/自動起動）
+            ├── gallery-compare.js # ギャラリーで選んだ画像を並べて比較（同期ズーム・設定やタグの違いを表示）
+            ├── llm.js          # LLM タブ（機能ごとのプリセット編集・試し実行・履歴）
+            ├── setup.js        # かんたん設定（ウィザード）画面（場所 → 見つかった内容 → 接続の確認。「PrismUI で入れる」へも進める）
+            ├── engines.js      # エンジンの導入（選ぶ・確かめる・進み具合）と設定モーダル内のエンジン管理（起動・停止・接続先の表示・引数・ログ・アンインストール）
+            ├── keys.js         # ショートカット一覧（? キー）とマスク編集画面の操作ヒント
+            └── update.js       # 新しい版の知らせ（ステータスバー）
+```
+
+### Git 管理外のローカルファイル（`.gitignore` 対象）
+- `userdata/`: ユーザー個人データ・設定一式（無ければ起動時に自動作成・バックアップ対象）
+  - `config.json`: 環境依存パス・URL・APIキー・プロファイル選択
+  - `models_registry.json`: モデル管理台帳（ベースモデル確定値・手動分類・メモ・計算済みSHA256・付随ファイル情報）
+  - `presets.json`, `prompt_dict.json`, `gallery_marks.json`: プロンプト資産・ギャラリー個人データ
+  - `ui_state.json`: 画面の状態（入力中のプロンプト・プロファイル別の生成設定/モデル・ADetailer・テーマ等。`static/js/core/dom.js` の `SYNC_KEYS`）
+- `.cache/`: 再生成可能な一時キャッシュ（`thumbs/`, `thumbs_temp/`, `gallery.json`, `downloads.json`, `inputs/`, ultralytics / SAM キャッシュ, `engines/install.json`: エンジン導入の進み具合）
+- `logs/`: ログ（`prismui-*.log`・`comfy-*.log`・`forge-*.log`・`install-*.log`。起動ごとに新しいファイル、種類ごとに直近 5 回分）
+- `.tools/`: PrismUI 専用の道具（uv・MinGit・uv が入れる Python・uv のキャッシュ）
+- `engines/`: PrismUI で入れたエンジン（`ComfyUI/`・`Forge-Neo/` に本体と venv、`cache/` に HF_HOME・pip・一時ファイルなど）。`<エンジン>/.prismui-installed.json` が導入完了の印
+- `models/`: PrismUI で入れたエンジンと共有するモデル置き場（フォルダ分けは StabilityMatrix と同じ。設定には `models\...` の相対パスで保存し、PrismUI フォルダを動かしても付いてくる）

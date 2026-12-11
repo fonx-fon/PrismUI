@@ -1,0 +1,51 @@
+{
+  "uv": {
+    "version": "0.13.13",
+    "files": {
+      "x86_64": {
+        "url": "https://github.com/astral-sh/uv/releases/download/0.13.13/uv-x86_64-pc-windows-msvc.zip",
+        "sha256": "b656d0fee47bfac6d2656743c74131b248aaadcfa7359fa0b0c05b07d8ed576a"
+      },
+      "aarch64": {
+        "url": "https://github.com/astral-sh/uv/releases/download/0.13.13/uv-aarch64-pc-windows-msvc.zip",
+        "sha256": "c01879cbb34ff21add63abe9a3ff44ce164eebf630b559b9a0fc3776604a86b9"
+      },
+      "i686": {
+        "url": "https://github.com/astral-sh/uv/releases/download/0.13.13/uv-i686-pc-windows-msvc.zip",
+        "sha256": "f8be9a4d1ed5bd928eada85dbffe75a8b4acbc080716a8f0e1f492d9e0607c39"
+      }
+    }
+  },
+  "git": {
+    "version": "2.56.1.2",
+    "url": "https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/MinGit-2.56.1.2-64-bit.zip",
+    "sha256": "e9a9cad9be796c049d2bf709aadb728d85615011675b8e0c67548bda66f30d28"
+  },
+  "python": "3.13",
+  "torch": {
+    "packages": [
+      "torch==2.14.0+cu130",
+      "torchvision==0.29.0+cu130"
+    ],
+    "index": "https://download.pytorch.org/whl/cu130",
+    "min_cc": [
+      7,
+      5
+    ],
+    "min_driver": 580
+  },
+  "comfy": {
+    "repo": "https://github.com/Comfy-Org/ComfyUI",
+    "ref": "v0.47.0"
+  },
+  "forge": {
+    "repo": "https://github.com/Haoming02/sd-webui-forge-classic",
+    "branch": "neo",
+    "ref": "3e6168c3ccf13c5dd66efd31570ee3f4313f2eb4",
+    "pre_requirements": [
+      "packaging==26.3",
+      "gradio==4.40.0",
+      "gradio_rangeslider==0.0.8"
+    ]
+  }
+}

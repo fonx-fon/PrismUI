@@ -1,0 +1,7 @@
+# start.bat が UV_CONFIG_FILE に渡す、中身のない uv の設定ファイル。
+# これを渡すと、PC 側の uv の設定（%APPDATA%\uv\uv.toml など）を読まなくなる。
+# pyproject.toml の [tool.uv.sources]・[[tool.uv.index]] と .python-version・uv.lock はそのまま読まれる。
+# ただし pyproject.toml の [tool.uv] に書く一般の設定（index-url・required-version など）は、これを渡すと読まれない。
+# そうした設定が要るときは、このファイルに書く。
+# （UV_NO_CONFIG=1 は .python-version まで無視するので使わない）
+# このファイルを uv.toml という名前で PrismUI のフォルダ直下に置かないこと（プロジェクトの設定として読まれてしまう）。

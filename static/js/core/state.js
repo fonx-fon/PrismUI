@@ -20,7 +20,9 @@ export const A1111_SCHED_REV = Object.fromEntries(Object.entries(A1111_SCHED).ma
 export const appState = {
   history: [],
   shown: null,
+  input: null,   // I2I 系の入力（ユーザーが選んだ画像。shown と同じ形）。生成結果の表示では変わらない
   curBackend: 'comfy',
+  backendsEnabled: {},   // バックエンドを使うか（/api/status の backends_enabled）
   curProfile: 'sdxl',
   profList: [],
   tagCategories: null,   // タグ補完で表示するカテゴリ（null = すべて）

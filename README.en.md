@@ -28,7 +28,7 @@ The UI is available in English and Japanese. It follows your browser's language,
 
 - **Windows 10 / 11**
 - [uv](https://docs.astral.sh/uv/) (uv takes care of Python and the rest)
-  - If it is not installed, `start.bat` asks first and then installs it inside the PrismUI folder (`.tools`). Nothing system-wide is changed
+  - `start.bat` asks first and then installs it inside the PrismUI folder (`.tools`). A uv already on your PC is not used. Nothing system-wide is changed
 - Generation engine: [ComfyUI](https://github.com/comfyanonymous/ComfyUI) or [Stable Diffusion WebUI Forge Neo](https://github.com/Haoming02/sd-webui-forge-classic/tree/neo) (either one is enough)
 - Optional: [Ollama](https://ollama.com/) (for the LLM features)
 
@@ -62,7 +62,7 @@ cd PrismUI
 
 The first launch downloads what it needs, so it takes a little while.
 
-If uv is not on your PC, `start.bat` asks whether to install it. Answer Y and it puts the official uv release inside the PrismUI folder (`.tools`), together with Python and the caches. Nothing system-wide is changed, so deleting the PrismUI folder removes it all. If uv is already installed, that one is used.
+On the first start, `start.bat` asks whether to install uv. Answer Y and it puts the official uv release (the version PrismUI was tested with) inside the PrismUI folder (`.tools`), together with Python and the caches. A uv or Python already on your PC is not used. Nothing system-wide is changed, so deleting the PrismUI folder removes it all.
 
 ## First-time setup
 
@@ -75,8 +75,8 @@ Folders such as VAE are found automatically near those folders if left empty.
 
 **ComfyUI / Forge Neo must be able to see the same folders** (StabilityMatrix's shared model folder works as is).
 
-The ComfyUI / Forge Neo addresses are in the "ComfyUI" and "Forge Neo" tabs.
-The image output folder, the Ollama address, the Civitai API key and Auto VRAM are in the "General & folders" tab.
+The ComfyUI / Forge Neo addresses are in the "ComfyUI" and "Forge Neo" tabs, and the Ollama address is in the "LLM (Ollama)" tab.
+The image output folder is in "Image saving", the Civitai API key is in "General", and Auto VRAM is in the "VRAM" tab.
 
 ## Usage
 
@@ -111,7 +111,7 @@ The image output folder, the Ollama address, the Civitai API key and Auto VRAM a
 Put a txt (or yaml) file with one option per line in the wildcards folder and use it as `__filename__`. Files in a subfolder are `__folder/filename__`.
 
 - The default folder is `userdata/wildcards` inside PrismUI
-- If you already have a `wildcards` folder for an A1111 / Forge extension (such as sd-dynamic-prompts) or ComfyUI's Impact Pack, set that folder in "Settings" → "General & folders" and it works as is (files are not moved)
+- If you already have a `wildcards` folder for an A1111 / Forge extension (such as sd-dynamic-prompts) or ComfyUI's Impact Pack, set that folder in "Settings" → "Models & folders" and it works as is (files are not moved)
 - The current folder is shown above the wildcards list in "Prompts". "Open folder" opens it in Explorer
 
 ### img2img / inpaint / ADetailer
@@ -154,7 +154,7 @@ A list of your saved images. Switch between "Saved", "Temp" and "Rejects".
 - **List**: shows your local models by type; check sizes, add notes, organize
 - **Fetch info**: fetches model info and preview images from Civitai
 - **Download**: paste a Civitai model URL and it is saved to the right folder.
-  Models that require login need a Civitai API key ("Settings" → "General & folders")
+  Models that require login need a Civitai API key ("Settings" → "General")
 
 ### LLM (Ollama)
 
@@ -168,16 +168,16 @@ The "LLM" tab at the top lets you adjust the model and the instructions.
 
 ### Auto VRAM
 
-For when you use both ComfyUI and Forge Neo ("Settings" → "General & folders", or "Auto VRAM" in the status bar at the bottom).
+For when you use both ComfyUI and Forge Neo ("Settings" → "VRAM", or "Auto VRAM" in the status bar at the bottom).
 When on, it frees memory from the backend not in use only when VRAM runs short, then generates.
 
 ## Saving images
 
-PrismUI saves the images (by default to `outputs` next to the PrismUI folder; change it in "Settings" → "General & folders"). They are saved even if the browser is closed.
+PrismUI saves the images (by default to `outputs` next to the PrismUI folder; change it in "Settings" → "Image saving"). They are saved even if the browser is closed.
 The current folder is shown at the bottom left of the Gallery, and "Open folder" opens it in Explorer.
 The prompt and settings are recorded in the image, so A1111's PNG Info and Civitai can read them as is.
 
-You can change the folder and file names under "File naming" in "Settings" → "General & folders". The syntax is the same as A1111 / Forge.
+You can change the folder and file names under "File naming" in "Settings" → "Image saving". The syntax is the same as A1111 / Forge.
 
 | Field | Default | Example |
 |---|---|---|
@@ -197,6 +197,8 @@ Tokens: `[number]` (sequence), `[seed]`, `[date]`, `[datetime]`, `[time]`, `[mod
 | `.cache/` | Thumbnails, etc. | Safe to delete |
 | `userdata/wildcards/` | Wildcards (can be changed in Settings) | |
 | `../outputs/` | Generated images (can be changed in Settings) | |
+| `logs/` | PrismUI logs (last 5 runs) | Safe to delete |
+| `.tools/` | uv and Python installed by PrismUI | Deleting them means installing again |
 
 Up to v1.1.2, the default wildcards folder was `wildcards` next to the PrismUI folder. If there are files there, PrismUI keeps using that folder after the update.
 
@@ -205,6 +207,8 @@ Up to v1.1.2, the default wildcards folder was `wildcards` next to the PrismUI f
 Your settings and history (`userdata/`) and the installed uv (`.tools/`) are not in the zip, so overwriting does not remove them. To be safe, back up `userdata/` before updating.
 
 PrismUI checks for new releases once a day and shows a notice in the status bar at the bottom when one is out.
+
+If you started v1.4.0 or earlier with a uv installed on your PC, the first start after updating asks whether to install uv and sets up Python and packages again in `.tools` (this takes a while, once). The Python and caches that uv left on your PC (`%APPDATA%\uv\python`, `%LOCALAPPDATA%\uv\cache`) are no longer used by PrismUI. If nothing else uses uv, you can delete them.
 
 - **Installed from the zip**: extract the new zip where your current `PrismUI` folder is, and choose "Replace the files"
   - Example: if you use `D:\AI\PrismUI`, extract to `D:\AI`. Windows "Extract All" suggests a folder named after the zip (`PrismUI-x.y.z`), so remove that part and use `D:\AI`

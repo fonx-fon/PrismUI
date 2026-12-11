@@ -5,7 +5,7 @@ import { appState } from '../core/state.js';
 // ======================================================================
 // Spectrum（モデルの出力を予測して一部のステップの計算を省く高速化）
 // 設定はプロファイルごとに持つ（SDXL と Anima などで向く warmup が違うため）
-// サーバー側の形と範囲は hub/spectrum.py と揃えている
+// サーバー側の形と範囲は spectrum.py と揃えている
 // ======================================================================
 const DEFAULTS = {w: 0.3, m: 3, lam: 0.1, window_size: 2, flex_window: 0.25, warmup_steps: 6, stop: 0.9};
 // DiT 系（Anima など）は最初のステップが大事なので warmup を多めにする
@@ -43,7 +43,11 @@ const MULTI_EVAL = /^(heun|heunpp2|dpm_2|dpm_2_ancestral|dpmpp_2s_ancestral.*|dp
 
 const saved = store.get('spectrum', null);
 const spState = {open: false, advOpen: false, profiles: {}, ...(saved && typeof saved === 'object' ? saved : {})};
-let avail = {available: null, backend: ''};
+// available: true＝使える / false＝入っていない / null＝確かめられなかった（バックエンドの応答なしなど）
+// loaded: /api/options の結果を一度でも受け取ったか（受け取る前は使える扱いで表示する）
+let avail = {available: null, backend: '', loaded: false};
+let recheckFn = null; // 「再取得」ボタンで呼ぶ（models.js の loadOptions）
+let rechecking = false; // 再取得の途中か（ボタンは syncSpectrumUI のたびに作り直すので、ここで持つ）
 let liveProg = null; // 生成中の 1 段目進捗 {value, max}（未実行時は null）
 
 function save(){ store.set('spectrum', spState); }
@@ -93,6 +97,14 @@ function clampVal(key, v){
   return INT_KEYS.has(key) ? n : Math.round(n * 100) / 100;
 }
 
+// 使えると分かっているか。入っていない・確かめられなかったときは使えない扱いにする
+function isUsable(){
+  return !avail.loaded || avail.available === true;
+}
+function isUnknown(){
+  return avail.loaded && avail.available === null;
+}
+
 function isComfyBackend(){
   return (avail.backend || appState.curBackend) === 'comfy';
 }
@@ -105,7 +117,7 @@ function simulateSteps(s, steps){
   const comfy = isComfyBackend();
   const minSteps = comfy ? Math.max(10, s.warmup_steps + 3) : s.warmup_steps + 3;
   if(steps < minSteps) return {skipped: true, list: Array(steps).fill('real'), real: steps};
-  // 区切り：Forge は切り捨て、ComfyUI は四捨五入（上限 100。hub/spectrum.py と揃える）
+  // 区切り：Forge は切り捨て、ComfyUI は四捨五入（上限 100。spectrum.py と揃える）
   const stopStep = comfy ? Math.max(1, Math.min(100, Math.round(steps * s.stop))) : Math.trunc(steps * s.stop);
   const list = [];
   let lastReal = -1;
@@ -196,7 +208,8 @@ function syncWarn(){
 export function syncSpectrumUI(){
   const pid = appState.curProfile || '_';
   const s = cur();
-  const usable = avail.available !== false;
+  const usable = isUsable();
+  const unknown = isUnknown();
   const preset = s.preset === 'custom' ? null : (s.preset || matchPreset(s, pid));
   if($('spEnabled')){ $('spEnabled').checked = !!s.enabled; $('spEnabled').disabled = !usable; }
   if($('spSec')) $('spSec').classList.toggle('enabled', !!s.enabled && usable);
@@ -222,13 +235,26 @@ export function syncSpectrumUI(){
   if($('spReset')) $('spReset').hidden = locked;
   const pv = $('spPreview');
   if(pv){
-    pv.textContent = usable ? t(preset ? PRESET_I18N[preset] : 'studio.spectrum.presetCustom') : t('studio.spectrum.unavailableShort');
+    pv.textContent = usable ? t(preset ? PRESET_I18N[preset] : 'studio.spectrum.presetCustom')
+      : t(unknown ? 'studio.spectrum.uncheckedShort' : 'studio.spectrum.unavailableShort');
     pv.classList.toggle('on', !!s.enabled && usable);
   }
   const note = $('spNote');
   if(note){
     note.innerHTML = '';
-    if(!usable){
+    if(unknown){
+      // 入っているかどうか確かめられなかった。F5 と同じく選択肢を読み直せるようにする
+      note.append(t('studio.spectrum.checkFailed') + ' ');
+      const b = el('button', 'sp-recheck', t('studio.spectrum.recheck'));
+      b.type = 'button';
+      b.disabled = rechecking;
+      b.addEventListener('click', async () => {
+        if(!recheckFn || rechecking) return;
+        rechecking = true; syncSpectrumUI();
+        try{ await recheckFn(); }finally{ rechecking = false; syncSpectrumUI(); }
+      });
+      note.append(b);
+    }else if(!usable){
       if(avail.backend === 'forge') note.textContent = t('studio.spectrum.forgeMissing');
       else {
         note.append(t('studio.spectrum.comfyMissing') + ' ');
@@ -242,15 +268,19 @@ export function syncSpectrumUI(){
   syncWarn();
 }
 
-// /api/options の spectrum（{available, install_url}）を受け取る
-export function setSpectrumAvailability(spec, backend){
-  avail = {available: spec ? !!spec.available : false, install_url: spec?.install_url || '', backend: backend || ''};
+// /api/options の spectrum（{available, install_url}）を受け取る。
+// available が null（サーバーが確かめられなかった）や、options 自体が取れなかった（spec なし）ときは「確かめられなかった」にする
+// recheck は「再取得」ボタンで呼ぶ関数
+export function setSpectrumAvailability(spec, backend, recheck){
+  const a = spec && typeof spec.available === 'boolean' ? spec.available : null;
+  avail = {available: a, install_url: spec?.install_url || '', backend: backend || '', loaded: true};
+  if(recheck) recheckFn = recheck;
   syncSpectrumUI();
 }
 
 export function collectSpectrum(){
   const s = cur();
-  if(!s.enabled || avail.available === false) return null;
+  if(!s.enabled || !isUsable()) return null;
   const out = {enabled: true};
   for(const [k] of FIELDS) out[k] = s[k];
   return out;
