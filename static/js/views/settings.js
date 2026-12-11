@@ -296,6 +296,7 @@ export function initSettings() {
       syncAutoVramUI();
       $('c_llm').checked = c.llm_enabled !== false;
       $('c_updCheck').checked = c.update_check !== false;
+      $('c_openBrowser').checked = c.open_browser !== false;
       $('c_updState').textContent = '';
       checkUpdate().then(j => { if(j){ $('c_ver').textContent = 'v' + j.current; $('c_updState').textContent = describeUpdate(j); } });
       syncLlmUI();
@@ -395,6 +396,7 @@ export function initSettings() {
         auto_vram: $('c_autoVram').checked,
         llm_enabled: $('c_llm').checked,
         update_check: $('c_updCheck').checked,
+        open_browser: $('c_openBrowser').checked,
         temp_on_start: $('c_tempOnStart').value,
         trash_keep_days: Math.max(0, parseInt($('c_trashDays').value, 10) || 0),
         auto_vram_ollama: $('c_autoVramOllama').checked,

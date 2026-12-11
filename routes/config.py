@@ -77,6 +77,7 @@ class ConfigReq(BaseModel):
     auto_vram: bool | None = None
     llm_enabled: bool | None = None
     update_check: bool | None = None
+    open_browser: bool | None = None
     auto_vram_ollama: bool | None = None
     llm_keep_alive: str | None = None
     auto_vram_margin_gb: float | None = None
@@ -112,6 +113,8 @@ async def put_config(req: ConfigReq, request: Request):
         CFG["llm_enabled"] = bool(req.llm_enabled)
     if req.update_check is not None:
         CFG["update_check"] = bool(req.update_check)
+    if req.open_browser is not None:
+        CFG["open_browser"] = bool(req.open_browser)
     if req.auto_vram is not None:
         CFG["auto_vram"] = bool(req.auto_vram)
     if req.auto_vram_ollama is not None:

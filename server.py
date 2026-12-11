@@ -6,6 +6,7 @@
 import asyncio
 import logging
 import mimetypes
+import webbrowser
 from contextlib import asynccontextmanager
 
 import applog
@@ -61,6 +62,27 @@ def quiet_connection_reset(loop, context):
     loop.default_exception_handler(context)
 
 
+async def open_browser_when_ready():
+    """設定がオンなら、サーバーがつながるようになってから既定のブラウザで画面を開く"""
+    if not CFG.get("open_browser", True):
+        return
+    host, port = CFG.get("host", "127.0.0.1"), CFG.get("port", 7870)
+    # lifespan の起動処理は待ち受けを始める前に走るので、つながるまで待ってから開く
+    probe = "127.0.0.1" if host in ("", "0.0.0.0", "::", "localhost") else host
+    for _ in range(120):   # 最長 30 秒
+        try:
+            _r, w = await asyncio.open_connection(probe, port)
+            w.close()
+            break
+        except OSError:
+            await asyncio.sleep(0.25)
+    else:
+        return
+    # 127.0.0.1 は localhost へ転送されるので、最初から localhost で開く
+    url_host = "localhost" if probe in ("127.0.0.1", "::1") else host
+    await asyncio.to_thread(webbrowser.open, f"http://{url_host}:{port}/")
+
+
 @asynccontextmanager
 async def lifespan(_app):
     asyncio.get_running_loop().set_exception_handler(quiet_connection_reset)
@@ -72,7 +94,9 @@ async def lifespan(_app):
     # 今のバックエンドが PrismUI で管理しているエンジンなら、それだけを起動する（docs/engine-install.md 14 章）
     autostart_task = asyncio.create_task(autostart_backend())
     purge_task = asyncio.create_task(trash_purge_loop())
+    browser_task = asyncio.create_task(open_browser_when_ready())
     yield
+    browser_task.cancel()
     purge_task.cancel()
     autostart_task.cancel()
     await downloader.stop()

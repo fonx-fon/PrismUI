@@ -1114,6 +1114,7 @@
     "paneDescForgeBasic": "使うかどうか・接続先",
     "paneDescVramBasic": "バックエンド間の VRAM 制御",
     "cardDisplay": "表示と言語",
+    "openBrowserOnStart": "起動したらブラウザで画面を開く",
     "cardExternal": "外部サービス",
     "civitaiAPIKeyNote": "ログインが必要なモデルのダウンロードや情報取得に使います",
     "cardSaveDest": "保存先とファイル名",
