@@ -15,12 +15,16 @@ if exist "%UV%" goto run
 rem When start.bat is opened from PowerShell 7, PSModulePath still lists PowerShell 7's module folders,
 rem and Windows PowerShell 5.1 then loads modules it cannot run (Get-FileHash, Expand-Archive ... fail).
 rem Without PSModulePath, Windows PowerShell 5.1 uses only its own default module folders.
+rem The inner setlocal keeps this to the install step, so the server below always gets the original PSModulePath.
+setlocal
 set "PSModulePath="
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\install-uv.ps1" -Dest "%TOOLS%\uv" -Manifest "%~dp0engines.json"
 if errorlevel 1 (
+  endlocal
   pause
   exit /b 1
 )
+endlocal
 
 :run
 rem Drop uv settings that come from this PC's environment (UV_NO_CONFIG, UV_PROJECT_ENVIRONMENT,
