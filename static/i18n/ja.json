@@ -977,6 +977,7 @@
       "badOrigin": "ほかのサイトからの操作は受け付けません",
       "noneSelected": "入れるものを選んでください",
       "preflightFailed": "この PC では入れられません。確認の項目を見てください",
+      "installDisabled": "この PrismUI では、エンジンを入れる機能は使えません",
       "needOneBackend": "バックエンドは少なくとも 1 つ使う必要があります",
       "badPort": "ポートは 1024〜65535 の番号にしてください",
       "portTaken": "ポート {port} はもう片方のエンジンが使っています"
@@ -1108,6 +1109,10 @@
     "paneDescForge": "使うかどうか・接続先・PrismUI からの起動管理",
     "paneDescLlm": "プロンプトの自然文変換・整理などに使う Ollama との連携設定",
     "paneDescVram": "バックエンド間の VRAM 制御と、PrismUI 管理エンジンの自動起動",
+    "tabVramOnly": "VRAM",
+    "paneDescComfyBasic": "使うかどうか・接続先・使うワークフロー",
+    "paneDescForgeBasic": "使うかどうか・接続先",
+    "paneDescVramBasic": "バックエンド間の VRAM 制御",
     "cardDisplay": "表示と言語",
     "cardExternal": "外部サービス",
     "civitaiAPIKeyNote": "ログインが必要なモデルのダウンロードや情報取得に使います",
@@ -2187,6 +2192,7 @@
     "autostartUnused": "ComfyUI や Forge Neo を PrismUI で入れると、ここで自動起動を設定できます。",
     "argsNoteSave": "PrismUI が付ける引数（ポート・モデルのフォルダなど）は、ここに書かなくても付きます。変更は下部の「保存」で反映されます。",
     "localOnly": "この操作は PrismUI を動かしている PC の画面からだけ行えます。",
-    "externalInstallHint": "別の環境で動かしているエンジンへ URL で接続します。右上の「PrismUI で入れる」から、起動・停止の管理ごと任せることもできます。"
+    "externalInstallHint": "別の環境で動かしているエンジンへ URL で接続します。右上の「PrismUI で入れる」から、起動・停止の管理ごと任せることもできます。",
+    "externalHint": "別の環境で動かしているエンジンへ URL で接続します。"
   }
 }
