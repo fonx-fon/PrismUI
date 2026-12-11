@@ -131,6 +131,7 @@ export async function runAdPreview({quiet = false, reuse = false} = {}){
     inflight = null;
     // 失敗したら古い結果も消す（設定と合わない表示を残さない。残すと設定のずれを見て検出し直し続ける）
     prev = null;
+    hiddenUnits.clear();
     toast(t('studio.ad.preview.error', {msg: e.message}), 5000);
   }finally{
     if(seq === reqSeq || !inflight) render();
