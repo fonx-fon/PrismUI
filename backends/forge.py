@@ -240,14 +240,15 @@ class ForgeBackend(Backend):
     async def supports_reference(self, profile: dict) -> bool:
         return await self._reference_key(profile) is not None
 
-    async def spectrum_available(self) -> bool:
-        """組み込みスクリプト「Spectrum Integrated」があるか（Forge Neo の版による）"""
+    async def spectrum_available(self) -> bool | None:
+        """組み込みスクリプト「Spectrum Integrated」があるか（Forge Neo の版による）。
+        Forge に問い合わせられなかったとき（起動中・忙しくて時間切れなど）は None（分からない）を返す"""
         try:
             r = await self.http.get(f"{self.url()}/sdapi/v1/scripts", timeout=10)
             r.raise_for_status()
             names = r.json().get("txt2img") or []
         except Exception:
-            return False
+            return None
         return spectrum_mod.FORGE_SCRIPT.lower() in [str(n).lower() for n in names]
 
     async def list_models(self, profile: dict):
@@ -486,7 +487,8 @@ class ForgeBackend(Backend):
             payload["scheduler"] = scheduler
 
         if params.get("spectrum"):
-            if not await self.spectrum_available():
+            # 確かめられなかったとき（None）は止めない。本当に無ければ Forge がスクリプト名で断る
+            if await self.spectrum_available() is False:
                 raise BackendError(tr("server.forge.spectrumScriptMissing"), 400)
             sp_args = spectrum_mod.forge_args(params["spectrum"], payload["steps"])
             if sp_args:

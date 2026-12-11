@@ -368,6 +368,11 @@ export function initModels() {
     renderBackendProfileUI();   // Outpaint の方式も確かめ直す
     await Promise.all([loadCheckpoints(), loadOptions(), loadUpscalers()]);
   });
+  // PrismUI の外で起動したバックエンドにつながったとき、または Spectrum が使えるかまだ分からないとき（queue.js の状態確認から）
+  window.addEventListener('hub:backend-up', async e => {
+    if(e.detail?.backend !== appState.curBackend) return;
+    await loadOptions();
+  });
   Object.assign(browsers, {
     ckpt: makeBrowser('ckpt', {empty:t('studio.models.noCheckpointsFoundCheckFolders'),
       bad: it => ckptInfo.backend_ok && !it.backend_name,

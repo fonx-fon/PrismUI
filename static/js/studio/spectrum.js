@@ -44,6 +44,7 @@ const MULTI_EVAL = /^(heun|heunpp2|dpm_2|dpm_2_ancestral|dpmpp_2s_ancestral.*|dp
 const saved = store.get('spectrum', null);
 const spState = {open: false, advOpen: false, profiles: {}, ...(saved && typeof saved === 'object' ? saved : {})};
 let avail = {available: null, backend: ''};
+let availLoaded = false; // /api/options を一度でも受け取ったか（起動直後の読み込みと重ねないため）
 let liveProg = null; // 生成中の 1 段目進捗 {value, max}（未実行時は null）
 
 function save(){ store.set('spectrum', spState); }
@@ -242,10 +243,19 @@ export function syncSpectrumUI(){
   syncWarn();
 }
 
-// /api/options の spectrum（{available, install_url}）を受け取る
+// /api/options の spectrum（{available, install_url}）を受け取る。
+// available が null（バックエンドに問い合わせられなかった）や、options 自体が取れなかったときは「分からない」（null）にする。
+// 「使えない」にすると、F5 するまでチェックを外したまま Spectrum なしで生成してしまうため
 export function setSpectrumAvailability(spec, backend){
-  avail = {available: spec ? !!spec.available : false, install_url: spec?.install_url || '', backend: backend || ''};
+  const a = spec && typeof spec.available === 'boolean' ? spec.available : null;
+  avail = {available: a, install_url: spec?.install_url || '', backend: backend || ''};
+  availLoaded = true;
   syncSpectrumUI();
+}
+
+// 使えるかまだ確かめられていないか（バックエンドにつながったら options を読み直す目印）
+export function spectrumAvailabilityUnknown(){
+  return availLoaded && avail.available === null;
 }
 
 export function collectSpectrum(){
