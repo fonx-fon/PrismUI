@@ -49,14 +49,16 @@ function makeBrowser(kind, opts){
     };
     walk(root, 0);
   }
-  function render(toTop){
-    if(toTop === true) cards.scrollTop = 0;   // 開き直したときは、先頭に並べた使用中のものが見えるように
+  // 使用中かどうかの判定。prepare があれば 1 回の描画につき 1 回だけ準備して state に渡す（件数ぶんプロンプトを解析しないため）
+  const stateFn = () => { const p = opts.prepare?.(); return name => opts.state(name, p); };
+  function render(){
     const f = st.folder, word = q.value.trim().toLowerCase();
     const hay = it => (it._hay ??= [it.name, it.info?.model_name, it.info?.version_name, it.info?.base_model,
       ...(it.info?.tags || []), ...(it.info?.trained_words || [])].filter(Boolean).join('\n').toLowerCase());
-    const hit = items.filter(it => (!f || it.name.startsWith(f + '/')) && (!word || hay(it).includes(word)));
-    // 使用中のものを先頭へ（元の並びは保つ）。クリックのたびには並べ直さず、一覧を描き直すときだけ
-    if(opts.pinOn){ const on = hit.filter(it => opts.state(it.name)); if(on.length){ const s = new Set(on); hit.splice(0, hit.length, ...on, ...hit.filter(it => !s.has(it))); } }
+    let hit = items.filter(it => (!f || it.name.startsWith(f + '/')) && (!word || hay(it).includes(word)));
+    const ord = new Map(hit.map((it, i) => [it, i]));   // 使用中を先頭に寄せる前の並び（resort で使う）
+    // 使用中のものを先頭へ（元の並びは保つ）。クリックのたびには並べ直さず、一覧を描き直すとき・タブを開き直したときだけ
+    if(opts.pinOn){ const state = stateFn(), on = [], off = []; for(const it of hit) (state(it.name) ? on : off).push(it); hit = on.concat(off); }
     cnt.textContent = t('studio.models.text', {n: hit.length});
     cards.innerHTML = '';
     if(!hit.length){ cards.innerHTML = `<div class="none">${items.length ? t('studio.models.noMatches') : opts.empty}</div>`; return; }
@@ -71,15 +73,26 @@ function makeBrowser(kind, opts){
       const ib = document.createElement('button'); ib.type = 'button'; ib.className = 'ib'; ib.textContent = 'i'; ib.title = t('studio.models.detailsSamples');
       ib.onclick = e => { e.stopPropagation(); openDetail(kind, it); }; c.append(ib);
       c.onclick = () => opts.click(it);
+      c._i = ord.get(it);
       cards.append(c);
     }
     mark();
   }
-  function mark(){ for(const c of cards.querySelectorAll('.card')){ const r = opts.state(c.dataset.name); c.classList.toggle('on', !!r);
+  function mark(){ const state = stateFn(); for(const c of cards.querySelectorAll('.card')){ const r = state(c.dataset.name); c.classList.toggle('on', !!r);
     let w = c.querySelector('.wt'); if(typeof r === 'string'){ if(!w){ w = document.createElement('span'); w.className = 'wt'; c.append(w); } w.textContent = r; } else w?.remove(); } }
+  // タブを開き直したとき: 描画済みのカードを作り直さず、使用中のものを先頭へ並べ替えて一覧の先頭を見せる
+  function resort(){
+    mark();
+    if(opts.pinOn){
+      const cs = [...cards.querySelectorAll('.card')];
+      const want = [...cs].sort((a, b) => (b.classList.contains('on') - a.classList.contains('on')) || (a._i - b._i));
+      if(want.some((c, i) => c !== cs[i])) cards.append(...want);
+    }
+    cards.scrollTop = 0;
+  }
   q.addEventListener('input', render);
   pane.querySelector('.mbtool button').onclick = () => opts.reload().then(() => toast(t('studio.models.foldersRescanned'), 1500));
-  return { items: () => items, click: it => opts.click(it), set(list){ items = list; if(st.folder && !items.some(i => i.name.startsWith(st.folder + '/'))) st.folder = ''; buildTree(); render(); }, mark, render };
+  return { items: () => items, click: it => opts.click(it), set(list){ items = list; if(st.folder && !items.some(i => i.name.startsWith(st.folder + '/'))) st.folder = ''; buildTree(); render(); }, mark, resort };
 }
 const ckptByProf = () => store.get('ckptByProfile', {});
 export function rememberCkpt(){ const m = ckptByProf(); if(appState.curProfile && $('ckpt').value){ m[appState.curProfile] = $('ckpt').value; store.set('ckptByProfile', m); } }
@@ -168,7 +181,7 @@ export function setSubPane(pane){
   $('paneTitle').hidden = browsing;
   $('paneBack').hidden = !browsing;
   // LoRA タブを開き直したら、プロンプトで使用中の LoRA が先頭に来るよう並べ直す
-  if(curPane === 'lora') browsers.lora?.render(true);
+  if(curPane === 'lora') browsers.lora?.resort();
 }
 
 export async function loadCheckpoints(){
@@ -390,7 +403,8 @@ export function initModels() {
       click: it => { const changed = $('ckpt').value !== it.name; $('ckpt').value = it.name; markCkpt(); rememberCkpt(); save(); browsers.ckpt.mark(); toast(t('studio.models.checkpoint') + stemOf(it.name), 1500); if(changed) onModelPicked(); },
       reload: () => loadCheckpoints()}),
     lora: makeBrowser('lora', {empty:t('studio.models.noLoRAsFoundCheckFolders'), pinOn: true,
-      state: name => loraTags()[stemOf(name).toLowerCase()],
+      prepare: () => loraTags(),
+      state: (name, tags) => tags[stemOf(name).toLowerCase()],
       click: it => toggleLora(it.name),
       reload: () => loadLoras()}),
   });
