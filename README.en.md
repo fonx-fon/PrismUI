@@ -30,7 +30,6 @@ The UI is available in English and Japanese. It follows your browser's language,
 - [uv](https://docs.astral.sh/uv/) (uv takes care of Python and the rest)
   - `start.bat` asks first and then installs it inside the PrismUI folder (`.tools`). A uv already on your PC is not used. Nothing system-wide is changed
 - Generation engine: [ComfyUI](https://github.com/comfyanonymous/ComfyUI) or [Stable Diffusion WebUI Forge Neo](https://github.com/Haoming02/sd-webui-forge-classic/tree/neo) (either one is enough)
-  - If you don't have one yet, "Install with PrismUI" in Quick setup installs it inside the PrismUI folder (needs an NVIDIA GPU — GTX 16 / RTX 20 series or newer — and driver 580 or later)
 - Optional: [Ollama](https://ollama.com/) (for the LLM features)
 
 PrismUI itself does not use the GPU, so it does not take VRAM away from generation.
@@ -69,12 +68,6 @@ On the first start, `start.bat` asks whether to install uv. Answer Y and it puts
 
 "Quick setup" opens the first time. Point it at your StabilityMatrix folder and it fills in the model folders and the ComfyUI / Forge Neo addresses, and checks for missing launch arguments (such as `--api`) and whether they can be reached. You also choose the image output folder and the wildcards folder there (wildcards folders used by StabilityMatrix extensions are offered if found). You can open it again later from "Settings" → "Quick setup" / "Connection check".
 
-If you don't have ComfyUI / Forge Neo yet, choose "Install with PrismUI" in Quick setup. PrismUI installs them inside its own folder (`engines`) and starts and stops them for you (about 10–30 minutes the first time). Nothing system-wide is changed.
-
-- Models go in `models` inside the PrismUI folder (same layout as StabilityMatrix). Downloads from the model manager go there too
-- The engines run without a window. Start, stop and logs are in "Settings" → "ComfyUI" / "Forge Neo" (start and stop are also available in the popup from the status bar at the bottom). Quitting PrismUI stops them too
-- **Deleting the PrismUI folder also deletes the models in `models`.** Your images (by default in `outputs`, outside the PrismUI folder) are kept
-
 If you don't use StabilityMatrix, set things up by hand:
 
 In "Settings" (top right) → "Models & folders", set the checkpoint and LoRA folders for each profile.
@@ -83,7 +76,7 @@ Folders such as VAE are found automatically near those folders if left empty.
 **ComfyUI / Forge Neo must be able to see the same folders** (StabilityMatrix's shared model folder works as is).
 
 The ComfyUI / Forge Neo addresses are in the "ComfyUI" and "Forge Neo" tabs, and the Ollama address is in the "LLM (Ollama)" tab.
-The image output folder is in "Image saving", the Civitai API key is in "General", and Auto VRAM is in the "VRAM & Startup" tab.
+The image output folder is in "Image saving", the Civitai API key is in "General", and Auto VRAM is in the "VRAM" tab.
 
 ## Usage
 
@@ -175,7 +168,7 @@ The "LLM" tab at the top lets you adjust the model and the instructions.
 
 ### Auto VRAM
 
-For when you use both ComfyUI and Forge Neo ("Settings" → "VRAM & Startup", or "Auto VRAM" in the status bar at the bottom).
+For when you use both ComfyUI and Forge Neo ("Settings" → "VRAM", or "Auto VRAM" in the status bar at the bottom).
 When on, it frees memory from the backend not in use only when VRAM runs short, then generates.
 
 ## Saving images
@@ -204,9 +197,8 @@ Tokens: `[number]` (sequence), `[seed]`, `[date]`, `[datetime]`, `[time]`, `[mod
 | `.cache/` | Thumbnails, etc. | Safe to delete |
 | `userdata/wildcards/` | Wildcards (can be changed in Settings) | |
 | `../outputs/` | Generated images (can be changed in Settings) | |
-| `logs/` | Logs of PrismUI and of the engines it installed (last 5 runs) | Safe to delete |
-| `engines/`, `.tools/` | Engines and tools (uv, git, Python) installed by PrismUI | Deleting them means installing again |
-| `models/` | Models used by the engines PrismUI installed | Deleted together with the PrismUI folder |
+| `logs/` | PrismUI logs (last 5 runs) | Safe to delete |
+| `.tools/` | uv and Python installed by PrismUI | Deleting them means installing again |
 
 Up to v1.1.2, the default wildcards folder was `wildcards` next to the PrismUI folder. If there are files there, PrismUI keeps using that folder after the update.
 

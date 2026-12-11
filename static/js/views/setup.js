@@ -30,8 +30,15 @@ function setStep(n){
 // ---------- i. PrismUI で入れる ----------
 let stopInstall = null;
 async function openInstall(engine = null){
-  // 入れる入口は実験的機能のフラグ（config.json の engine_install）で閉じている
-  if(!(engineSnap() || await loadEngines())?.install_enabled){ setStep(1); return; }
+  // 入れる入口は実験的機能のフラグ（config.json の engine_install）で閉じている。
+  // エンジンの状態をまだ読んでいなければ、読み終わるまで最初の段を出しておく（前回開いていた段を見せない）
+  let snap = engineSnap();
+  if(!snap){
+    setStep(1);
+    snap = await loadEngines();
+    if(!$('setupDlg').open) return;   // 待っている間に閉じられた
+  }
+  if(!snap?.install_enabled){ setStep(1); loadCandidates(); return; }
   setStep('i');
   stopInstall?.();
   $('suInstGo').hidden = false; $('suInstGo').disabled = true; $('suInstNext').hidden = true;
@@ -321,10 +328,12 @@ async function runCheck(){
 export function openSetup(step = 1, engine = null){
   $('cfgDlg').open && $('cfgDlg').close();
   syncInstallEntry();
-  if(!engineSnap()) loadEngines();   // まだ読んでいなければ読む（読めたら onEngines から入口を出し直す）
   $('suFindMsg').textContent = '';
-  if(step === 'i') openInstall(engine);
-  else setStep(step);
+  if(step === 'i') openInstall(engine);   // エンジンの状態は openInstall が読む
+  else{
+    setStep(step);
+    if(!engineSnap()) loadEngines();   // まだ読んでいなければ読む（読めたら onEngines から入口を出し直す）
+  }
   if(step === 1) loadCandidates();
   else if(step === 3) runCheck();
   if(!$('setupDlg').open) $('setupDlg').showModal();

@@ -336,6 +336,8 @@ P1-3（実装）のあとに確かめること:
   - 設定の ComfyUI / Forge Neo 欄の「PrismUI で入れる」「入れ直す」ボタンを出さず、案内は外部連携の 1 文（`engines.externalHint`）だけにする。
   - PrismUI で入れたエンジンが 1 つもなければ、「エンジンの自動起動」の欄を隠し、タブ名と説明から PrismUI 管理の話を外す（`data-eng-alt` の文言に差し替える）。
   - `POST /api/engines/install` は 403（`server.engines.installDisabled`）で断る。画面を通さずに呼ばれても入れない。
+  - 導入が途中のエンジン（`partial`）は「入れ直す」を案内せず、アンインストールで消せることだけを出す（`engines.partialNoteNoInstall`）。
+  - 利用者向けの `README.md`・`README.en.md` からも「PrismUI で入れる」とその置き場所（`engines/`・`models/`）の説明を外し、タブ名は「VRAM」にしている。入口を開けて出すときは、README にも戻す。
 - オフでも、すでに入れたエンジンの起動・停止・一緒に起動・アンインストールは今までどおり使える（オンの間に入れた人を困らせないため）。
 - 更新（P2）は、PrismUI が保証する版（`engines.json` の版）へ上げるものだけにする。利用者が自分でエンジンの版を上げた場合は保証しない。保証外の版を選ぶ欄は作らない（保証している機能に見えるため）。保証の内と外をどう見分けるかは未決。
 
