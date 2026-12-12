@@ -38,13 +38,25 @@ def _read_list() -> dict[str, set[str]]:
     return out
 
 
+def _inside(path: Path, root: Path) -> bool:
+    """path（resolve 済み）が root（resolve 済み）の中か。root 自身は含めない"""
+    return root in path.parents
+
+
 def _target(rel: str) -> Path | None:
-    """一覧のパスを PrismUI フォルダの中の実際のパスにする。外を指すもの・一覧自身は None"""
+    """一覧のパスを PrismUI フォルダの中の実際のパスにする。外を指すもの・一覧自身・おかしな名前は None
+
+    一覧は / 区切り。Windows で区切りになる \\ や、ドライブの : ・ヌル文字を含むものは受け付けない。
+    リンクやジャンクションで外に出るものも、resolve したあとで PrismUI フォルダの中かを確かめて弾く。
+    """
+    if not rel or any(c in rel for c in ("\\", ":", "\x00")):
+        return None
     p = PurePosixPath(rel)
-    if p.is_absolute() or not p.parts or ".." in p.parts or ":" in p.parts[0]:
+    if p.is_absolute() or not p.parts or ".." in p.parts:
         return None
     path = ROOT.joinpath(*p.parts)
-    if path.resolve() == LIST_PATH.resolve():
+    resolved = path.resolve()
+    if not _inside(resolved, ROOT.resolve()) or resolved == LIST_PATH.resolve():
         return None
     return path
 
@@ -57,13 +69,17 @@ def _sha256(path: Path) -> str:
     return h.hexdigest()
 
 
-def _prune_store():
-    """古い版の退避から消し、直近 KEEP 回分だけ残す"""
+def _prune_store(current: Path):
+    """古い版の退避から消し、今回の分（current）を含めて直近 KEEP 回分だけ残す
+
+    今回の分は、前からあるフォルダの奥にだけ移したときは更新時刻が変わらないので、時刻ではなく名前で守る
+    """
     try:
-        dirs = sorted((d for d in STORE.iterdir() if d.is_dir()), key=lambda d: d.stat().st_mtime, reverse=True)
+        others = sorted((d for d in STORE.iterdir() if d.is_dir() and d.name != current.name),
+                        key=lambda d: d.stat().st_mtime, reverse=True)
     except OSError:
         return
-    for d in dirs[KEEP:]:
+    for d in others[KEEP - 1:]:
         shutil.rmtree(d, ignore_errors=True)
 
 
@@ -73,20 +89,20 @@ def _tidy_dirs(moved: list[Path]):
         shutil.rmtree(d / "__pycache__", ignore_errors=True)
     root = ROOT.resolve()
     for d in sorted({p.parent for p in moved}, key=lambda d: len(d.parts), reverse=True):
-        while d.resolve() != root and d.is_dir():
-            try:
-                d.rmdir()   # 空のときだけ消える
-            except OSError:
-                break
-            d = d.parent
+        try:
+            while _inside(d.resolve(), root) and d.is_dir():
+                d.rmdir()   # 空のときだけ消える（空でなければ OSError で止まる）
+                d = d.parent
+        except OSError:
+            pass
 
 
 def cleanup(log=print) -> dict:
     """片付ける。一覧がない（開発中・git で入れた）ときは何もしない。失敗しても起動は止めない"""
     result = {"moved": [], "kept": []}
-    if not LIST_PATH.is_file():
-        return result
     try:
+        if not LIST_PATH.is_file():
+            return result
         entries = _read_list()
     except Exception as e:
         log(f"[PrismUI] Could not read {LIST_PATH.name}: {e}")
@@ -94,10 +110,10 @@ def cleanup(log=print) -> dict:
     dest_root = STORE / _version()
     moved: list[Path] = []
     for rel, digests in sorted(entries.items()):
-        path = _target(rel)
-        if path is None or not path.is_file():
-            continue
         try:
+            path = _target(rel)
+            if path is None or not path.is_file():
+                continue
             if _sha256(path) not in digests:
                 result["kept"].append(rel)
                 continue
@@ -108,11 +124,14 @@ def cleanup(log=print) -> dict:
             shutil.move(str(path), str(dest))
             moved.append(path)
             result["moved"].append(rel)
-        except OSError as e:
-            log(f"[PrismUI] Could not move an old file {rel}: {e}")
+        except (OSError, ValueError, RuntimeError) as e:
+            log(f"[PrismUI] Could not move an old file {rel!r}: {e}")
     if moved:
-        _tidy_dirs(moved)
-        _prune_store()
+        try:
+            _tidy_dirs(moved)
+            _prune_store(dest_root)
+        except Exception as e:
+            log(f"[PrismUI] Could not tidy up after moving old files: {e}")
         log(f"[PrismUI] Moved {len(moved)} files left from an older version to {dest_root}")
     if result["kept"]:
         log(f"[PrismUI] Kept files from an older version that were changed: {', '.join(result['kept'])}")

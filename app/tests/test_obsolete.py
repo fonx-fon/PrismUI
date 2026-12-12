@@ -1,5 +1,7 @@
 """版から消えたファイルの片付け（obsolete.py）と、ワークフロー雛形の置き場の合わせ方"""
 import hashlib
+import os
+import time
 from pathlib import Path
 
 import pytest
@@ -85,15 +87,52 @@ def test_ignores_outside_paths_and_list_itself(root, tmp_path_factory):
     assert outside.exists() and lst.exists()
 
 
-def test_keeps_only_recent_stores(root, monkeypatch):
+def test_keeps_only_recent_stores(root):
     store = root / ".cache" / "obsolete"
-    for i in range(5):
-        (store / f"0.0.{i}").mkdir(parents=True)
+    now = time.time()
+    for i in range(5):   # 0.0.0 が一番古い。時刻ははっきりずらす（Windows のフォルダの時刻は粗いため）
+        d = store / f"0.0.{i}"
+        d.mkdir(parents=True)
+        os.utime(d, (now - 1000 + i * 100, now - 1000 + i * 100))
     _write(root, "server.py", b"s")
     _list(root, [("server.py", b"s")])
     obsolete.cleanup(log=lambda m: None)
-    assert len([d for d in store.iterdir() if d.is_dir()]) == obsolete.KEEP
-    assert (store / "9.9.9").is_dir()
+    assert sorted(d.name for d in store.iterdir()) == ["0.0.3", "0.0.4", "9.9.9"]
+
+
+def test_prune_keeps_current_even_if_old(root):
+    """今の版の退避が前からあって、奥にだけ移したとき（フォルダの時刻が古いまま）でも消さない"""
+    store = root / ".cache" / "obsolete"
+    (store / "9.9.9" / "routes").mkdir(parents=True)
+    old = time.time() - 5000
+    os.utime(store / "9.9.9", (old, old))
+    for i in range(4):
+        (store / f"1.0.{i}").mkdir(parents=True)
+    _write(root, "routes/x.py", b"x")
+    _list(root, [("routes/x.py", b"x")])
+    obsolete.cleanup(log=lambda m: None)
+    assert (store / "9.9.9" / "routes" / "x.py").exists()
+    assert len(list(store.iterdir())) == obsolete.KEEP
+
+
+@pytest.mark.parametrize("rel", ["..\\outside_secret.txt", "\\outside_secret.txt", "C:/outside_secret.txt",
+                                 "../outside_secret.txt", "/outside_secret.txt"])
+def test_rejects_paths_leaving_root(root, rel):
+    out = root.parent / "outside_secret.txt"
+    out.write_bytes(b"s")
+    try:
+        (root / "app" / "obsolete-files.txt").write_text(f"{_sha(b's')}\t{rel}\n", encoding="utf-8")
+        assert obsolete.cleanup(log=lambda m: None)["moved"] == []
+        assert out.exists()
+    finally:
+        out.unlink(missing_ok=True)
+
+
+def test_bad_names_do_not_stop_startup(root):
+    _write(root, "server.py", b"s")
+    lines = f"abc\tbad\x00name.py\nabc\tbad*name?.py\n{_sha(b's')}\tserver.py\n"
+    (root / "app" / "obsolete-files.txt").write_text(lines, encoding="utf-8")
+    assert obsolete.cleanup(log=lambda m: None)["moved"] == ["server.py"]
 
 
 def test_workflow_user_dir_wins(tmp_path):

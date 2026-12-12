@@ -24,8 +24,8 @@ python .github/scripts/build-zip.py $zip HEAD
 if ($LASTEXITCODE -ne 0) { throw 'build-zip.py failed' }
 $app = Join-Path $Work 'PrismUI'
 
-# 分ける前の版（直下に server.py がある最新の v* タグ）
-$oldTag = git tag --list 'v*' --sort=-v:refname | Where-Object { git ls-tree --name-only $_ server.py } | Select-Object -First 1
+# 分ける前の版（直下に server.py がある最新の v* タグ。build-zip.py と同じく HEAD から辿れるものだけ）
+$oldTag = git tag --list 'v*' --merged HEAD --sort=-v:refname | Where-Object { git ls-tree --name-only $_ server.py } | Select-Object -First 1
 if ($oldTag) {
     $oldZip = Join-Path $Work 'old.zip'
     git archive --format=zip --prefix=PrismUI/ -o $oldZip $oldTag
