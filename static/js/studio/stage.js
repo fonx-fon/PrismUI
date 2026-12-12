@@ -455,7 +455,8 @@ export function renderHistory(){
     wrap.onmouseenter = () => showHistPeek(wrap, h);
     wrap.onmouseleave = hideHistPeek;
     wrap.addEventListener('contextmenu', hideHistPeek);   // メニューと重ならないように
-    im.oncontextmenu = e => { e.preventDefault(); openStageCtx(e.clientX, e.clientY, h); };
+    // 履歴から開いた拡大表示は、中央と同じ画像でも履歴を移る
+    im.oncontextmenu = e => { e.preventDefault(); openStageCtx(e.clientX, e.clientY, h, () => openLightboxOf(h)); };
     im.onerror = () => {
       if(!h.imported){ wrap.remove(); return; }
       if(h._recoverTried) return;

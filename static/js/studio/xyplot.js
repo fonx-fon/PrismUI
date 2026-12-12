@@ -584,6 +584,11 @@ export function syncXyActiveUrl(src) {
   updateXyNav();
 }
 
+// id が今の XYZ（最後に回した XYZ）のジョブか
+export function isXyJobId(id) {
+  return !!liveSession && id != null && liveSession.jobId === id;
+}
+
 // url が今の XYZ（最後に回した XYZ）のセルか全体画像か
 export function isXySessionUrl(url) {
   const s = liveSession;
