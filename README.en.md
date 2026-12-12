@@ -234,6 +234,8 @@ You don't need LoRA nodes or a save-image node (PrismUI handles those).
 
 ## Development
 
+The program itself is in `app/` (your data, such as settings and logs, stays outside `app/`, directly in the `PrismUI` folder).
+
 ```text
 server.py      startup and route registration
 settings.py    settings and profiles
@@ -245,8 +247,8 @@ pipeline.py    img2img / inpaint / ADetailer
 static/        the UI (plain HTML / CSS / JS, no build step)
 ```
 
-- Add or remove dependencies with `uv add` / `uv remove`
-- After changing Python code, check with `uv run ruff check --select F .`
+- Add or remove dependencies by running `uv add` / `uv remove` in `app/`
+- After changing Python code, run `uv run ruff check --select F .` in `app/` to check it
 - Access logs are off by default. To turn them on, add `"access_log": true` to `userdata/config.json` and restart
 
 ## License

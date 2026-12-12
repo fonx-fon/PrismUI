@@ -193,7 +193,7 @@ zip を作る処理はスクリプト（例 `.github/scripts/build-zip.py`）に
 
 ## 10. 段階
 
-1. **P1**: `paths.py` を作り、パスを `APP_DIR` / `ROOT` に分ける。リポジトリを `app/` の並びにし、開発フォルダを `repo` に改名する。あわせて直すもの:
+1. **P1**（`feature/split-app-dir` で実装。利用者の `workflows/` との合わせ方は P2）: `paths.py` を作り、パスを `APP_DIR` / `ROOT` に分ける。リポジトリを `app/` の並びにし、開発フォルダを `repo` に改名する。あわせて直すもの:
    - `start.bat`（7 章）、`release.yml`（`fetch-depth: 0`、版の確認を `app/pyproject.toml` に、zip の作り方を共通スクリプトに）、スモークテスト
    - `.gitattributes`（`export-ignore` を `app/tests` に）、`.gitignore`（`/app/obsolete-files.txt`）
    - `README`、`AGENTS.md`、`docs/architecture.md`、`docs/review-protocol.md`・`docs/dev-environment.md`（`git -C app` や「作業フォルダが `app/`」の前提）、外側の `CLAUDE.md`、メモリに書いたパス

@@ -7,11 +7,10 @@
 """
 import json
 import re
-from pathlib import Path
+from paths import APP_DIR, ROOT
 
-BASE = Path(__file__).parent
-_UI_STATE = BASE / "userdata" / "ui_state.json"
-_DIR = BASE / "static" / "i18n"
+_UI_STATE = ROOT / "userdata" / "ui_state.json"
+_DIR = APP_DIR / "static" / "i18n"
 _LANG_RE = re.compile(r"^[a-z]{2}$")
 _PH_RE = re.compile(r"\{(\w+)\}")
 

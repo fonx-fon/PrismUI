@@ -232,6 +232,8 @@ LoRA のノードや画像保存のノードは置かなくて構いません（
 
 ## 開発
 
+プログラム本体は `app/` にあります（設定やログなどの利用者のデータは `app/` の外、`PrismUI` フォルダの直下）。
+
 ```text
 server.py      起動・ルートの登録
 settings.py    設定とプロファイル
@@ -243,8 +245,8 @@ pipeline.py    img2img / inpaint / ADetailer
 static/        画面（ビルド不要の HTML / CSS / JS）
 ```
 
-- 依存ライブラリの追加・削除は `uv add` / `uv remove` で行います
-- Python を変更したら `uv run ruff check --select F .` で確認してください
+- 依存ライブラリの追加・削除は `app/` で `uv add` / `uv remove` を実行します
+- Python を変更したら `app/` で `uv run ruff check --select F .` を実行して確認してください
 - アクセスログは標準では出しません。出したいときは `userdata/config.json` に `"access_log": true` を書いて再起動してください
 
 ## ライセンス

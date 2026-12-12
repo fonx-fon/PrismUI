@@ -21,8 +21,8 @@ from gallery import Gallery
 from inputs import InputStore
 from jobs import MIN_SELF_VRAM, Hub
 from modelscan import estimate_model_bytes, scan_items
+from paths import APP_DIR, ROOT
 from settings import (
-    BASE,
     CFG,
     MODEL_REG_PATH,
     PROFILE_DEFS,
@@ -44,11 +44,11 @@ from i18n import tr
 pexp.ensure_starter(pstore())
 
 http = httpx.AsyncClient(timeout=60)
-hub = Hub(output_root, BASE / ".cache" / "jobs.json", temp_root)
+hub = Hub(output_root, ROOT / ".cache" / "jobs.json", temp_root)
 hub.save_patterns = lambda: (CFG.get("save_dir_pattern", "[date]"), CFG.get("save_name_pattern") or "[number]-[seed]")
 hub.gen_time_in_png = lambda: bool(CFG.get("gen_time_in_png"))
 hub.profile_label = lambda pid: (PROFILE_DEFS.get(pid) or {}).get("label") or pid or ""
-comfy_backend = ComfyBackend(http, comfy_url, hub, BASE / "workflows")
+comfy_backend = ComfyBackend(http, comfy_url, hub, APP_DIR / "workflows")
 forge_backend = ForgeBackend(http, forge_url, hub)
 hub.register_backend(comfy_backend)
 hub.register_backend(forge_backend)
@@ -141,7 +141,7 @@ hub.vram_cfg_fn = lambda: {
 }
 hub.free_ollama_fn = lambda: unload_ollama_models(wait=5.0)
 
-input_store = InputStore(BASE / ".cache" / "inputs")
+input_store = InputStore(ROOT / ".cache" / "inputs")
 
 
 hub.input_store = input_store
@@ -150,7 +150,7 @@ hub.sam_dirs_fn = sam_dirs
 hub.estimate_bytes_fn = estimate_model_bytes
 hub.prompt_store_fn = pstore
 
-gallery = Gallery(output_root, temp_root, BASE / ".cache" / "gallery.json")
+gallery = Gallery(output_root, temp_root, ROOT / ".cache" / "gallery.json")
 hub.on_saved = gallery.invalidate
 
 
@@ -340,4 +340,4 @@ async def engine_pending(b, request) -> bool:
     return await m.ensure_started(b.id)
 
 downloader = civdl.Downloader(hub.broadcast, lambda: civitai_api_key() or None,
-                              BASE / ".cache" / "downloads.json", on_done=_on_download_done)
+                              ROOT / ".cache" / "downloads.json", on_done=_on_download_done)

@@ -9,7 +9,9 @@ import threading
 import time
 from pathlib import Path
 
-LOG_DIR = Path(__file__).parent / "logs"
+from paths import ROOT
+
+LOG_DIR = ROOT / "logs"
 KEEP = 5   # 種類ごとに残す数
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")   # 色付けの制御文字（uv などが出す）
 
