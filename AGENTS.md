@@ -46,6 +46,7 @@
 - `docs/roadmap.md` — 予定している機能・検討事項。次に何を作るか考えるとき、機能を作り終えて項目の状態を更新するときに読む。
 - `docs/i2i-stage-input.md` — I2I 系入力画像 UX 刷新（ステップ 1a〜3。3 は ADetailer の検出プレビュー）の設計方針・実装メモ。I2I の入力・候補・履歴まわりや検出プレビューを直すときに読む。
 - `docs/engine-install.md` — ComfyUI / Forge Neo を PrismUI から入れて起動を管理する機能（`feature/engine-install`）の設計・決定事項・段階の計画。この機能を実装・レビューするときに読む。
+- `docs/lora-sheet.md` — LoRA キャラシート（LoRA ごとのトリガー・特徴・衣装の整理と、生成画面での選択）の設計・決定事項・段階の計画。この機能を実装・レビューするときに読む。
 - `docs/branching.md` — ブランチの種類・切る元とマージ先・レビューの要否。ブランチを切る・マージする・リリースするときに読む。
 - `docs/review-protocol.md` — Claude Code と Antigravity の相互レビューの進め方（`.review/` のファイルで受け渡す。実装側がもう片方の CLI を画面なしで起動してレビューを頼む）。レビューに出す・レビューする・指摘に答えるときに読む。
 - `docs/dev-environment.md` — PC ごとの開発環境の準備（Antigravity CLI・Claude Code CLI の許可やログインなど）。新しい PC で開発を始めるとき、開発に使う道具が思ったとおりに動かないときに読む。
