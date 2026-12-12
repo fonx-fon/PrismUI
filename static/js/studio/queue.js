@@ -92,7 +92,8 @@ function onBinary(buf){
   if(!runningId) return;
   if(!$('xyStage')?.hidden) return;  // XYZ ライブ表を表示中はプレビューで上書きしない
   // XYZ のセル・全体画像を中央で見ている間も上書きしない（前の XYZ を見返しているときは結果が来ても切り替えないため、プレビューのまま残ってしまう）
-  if(isXySessionUrl(appState.shown?.src)) return;
+  // I2I 系は除く（XYZ のセルを入力にしていることがあり、今の入力のジョブの結果は必ず切り替わる）
+  if(!isI2iFamilyMode() && isXySessionUrl(appState.shown?.src)) return;
   if(hasUnsentStageEdit()) return;  // 次のジョブ用にマスクや枠を編集中なら上書きしない
   if(isI2iFamilyMode() && !isCurrentInputJob(runningId)) return;  // 別の入力から出ているジョブの途中経過は出さない
   if(isI2iFamilyMode() && bGridOn) return;  // 候補を並べて見ている間は並べ表示のまま（届いた結果を並びに足す）
@@ -189,7 +190,7 @@ function onSaved(d){
   if(!$('gallery').hidden) glSoon();
   // バッチは届いた順に並べて表示（全部そろうまで残りは「生成中…」）
   // XYZ ライブ表を表示中、または次のジョブ向けにマスク・枠を編集中は画面を切り替えない
-  if((followed || (bGridOn && !isI2iFamilyMode())) && !(xyOpen && xyImg) &&!hasUnsentStageEdit()){
+  if((followed || (bGridOn && !isI2iFamilyMode())) && !(xyOpen && xyImg) && !hasUnsentStageEdit()){
     if(isI2iFamilyMode() && bGridOn) showBatchGrid();   // 候補を並べて見ているなら並べ表示のまま足す
     else (d.params?.batch_size > 1 && !d.is_before && !isI2iFamilyMode() ? showBatchGrid(d.url) : showImage(d.url, d.params, {fromGeneration: true, rel, temp}));
   } else if(isI2iFamilyMode()) updBatchBar();   // 表示は変えなくても候補の並びには足す
