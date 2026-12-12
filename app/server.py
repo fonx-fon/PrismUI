@@ -35,6 +35,7 @@ from routes import (
     generate,
     images,
     inputs_ad,
+    llm as llm_routes,
     models,
     models_manage,
     param_presets,
@@ -158,7 +159,7 @@ app.add_middleware(RedirectLoopbackIp)
 
 # API ルート（パスの重なりはないので順不同。静的ファイルの mount より前に登録すること）
 for r in (system, models, downloads, models_manage, inputs_ad, generate, sozai, param_presets, images, tags, config, ui_state, setup,
-          engines_routes):
+          engines_routes, llm_routes):
     app.include_router(r.router)
 
 
@@ -166,7 +167,6 @@ for r in (system, models, downloads, models_manage, inputs_ad, generate, sozai, 
 llm.setup(http=http, ollama_url=ollama, userdata=USERDATA_DIR,
           profile_kind=lambda pid: "anima" if (pid or active_profile_id()) == "anima" else "sdxl",
           keep_alive=lambda: str(CFG.get("llm_keep_alive", "") or ""), before_run=prepare_vram_for_llm)
-app.include_router(llm.router)
 
 
 # Windows 環境の一部で .js が text/plain と判定され ES Modules がブロックされるのを防ぐ
