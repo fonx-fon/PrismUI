@@ -67,7 +67,7 @@ PrismUI/
 リポジトリの直下を配布の直下と同じにする（直下に `start.bat`・`README`・`LICENSE`・`app/`）。
 
 - 良いところ: zip は今までどおり `git archive --prefix=PrismUI/` で作れる。git で入れた人も、clone したフォルダがそのまま PrismUI フォルダになる。並びが 1 通りで済む。
-- 開発フォルダ: 今は `D:\hobby\PrismUI\app` がリポジトリなので、本体が `app\app` になって取り違えやすい。`[ユーザー判断]` 分ける作業（P1）のときに外側を `D:\hobby\PrismUI\repo` に改名し、本体は `repo\app` にする。外側の `CLAUDE.md`、`AGENTS.md` のコマンドの書き方（`git -C app` → `git -C repo`、`uv --directory app` → `uv --directory repo/app` など）、メモリに書いたパスも直す。
+- 開発フォルダ: 分ける前は `D:\hobby\PrismUI\app` がリポジトリだったので、そのままでは本体が `app\app` になって取り違えやすかった。`[ユーザー判断]` 分ける作業（P1）で外側を `D:\hobby\PrismUI\repo` に改名し、本体は `repo\app` にした（P1 で実施済み）。外側の `CLAUDE.md`、`AGENTS.md` のコマンドの書き方（`git -C app` → `git -C repo`、`uv --directory app` → `uv --directory repo/app` など）、メモリに書いたパスも直す。
 - 中の名前は利用者に見えるので、分かりやすさを優先して `app` にする。
 - 直下に置くもの: `AGENTS.md`・`CLAUDE.md`・`docs/`・`.github/`・`.gitattributes`・`.gitignore`。`[ユーザー判断]` 開発用の文書（`docs/`・`AGENTS.md`・`CLAUDE.md`）は配布の zip から外す（`export-ignore`）。前の版で配ったものは片付けの一覧に載り、起動時に `.cache/` へ移る。
 - `tests/` は本体と一緒に `app/tests/` に置き、`export-ignore` を `app/tests` に直す。こうすると `pyproject.toml` の pytest の設定（`testpaths = ["tests"]`・`pythonpath = ["."]`）も、テストの中のワークフローのパス（`Path(__file__).parent.parent / "workflows"`）も今のままで合う。

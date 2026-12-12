@@ -14,7 +14,7 @@ PrismUI/                    # リポジトリの直下 = 配布 zip の直下（
 ├── start.bat               # Windows 起動スクリプト（.tools\uv の uv で app\server.py を起動。環境は直下の .venv。PC の uv・Python・uv の設定は使わない）
 ├── .github/                # リリース用 Actions（release.yml・配布 zip を作る build-zip.py・起動と移行の確認 smoke-test.ps1）と README 用画像
 │
-└── app/                    # 本体（アプリ内アップデートで丸ごと入れ替える予定）
+└── app/                    # 本体（アプリ内アップデートで丸ごと入れ替える。selfupdate.py・scripts/apply.ps1）
     ├── .python-version         # uv が使う Python のバージョン
     ├── pyproject.toml          # uv 依存管理（torch/torchvision は pytorch-cpu 指定）
     ├── uv.lock                 # 依存ロックファイル
