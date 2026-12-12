@@ -206,6 +206,8 @@ Up to v1.1.2, the default wildcards folder was `wildcards` next to the PrismUI f
 
 Your settings and history (`userdata/`) and the installed uv (`.tools/`) are not in the zip, so overwriting does not remove them. To be safe, back up `userdata/` before updating.
 
+Files that were in the old version but are gone in the new one are moved to `.cache/obsolete/` on the first start after updating (not deleted). Files you edited yourself are left as they are, because their contents differ from what was shipped.
+
 PrismUI checks for new releases once a day and shows a notice in the status bar at the bottom when one is out.
 
 If you started v1.3.1 or earlier with a uv installed on your PC, the first start after updating asks whether to install uv and sets up Python and packages again in `.tools` (this takes a while, once). The Python and caches that uv left on your PC (`%APPDATA%\uv\python`, `%LOCALAPPDATA%\uv\cache`) are no longer used by PrismUI. If nothing else uses uv, you can delete them.
