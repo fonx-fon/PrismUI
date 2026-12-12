@@ -28,7 +28,7 @@ import threading
 import time
 import unicodedata
 from pathlib import Path
-from i18n import tr
+from core.i18n import tr
 from paths import APP_DIR
 
 SCHEMA_VERSION = 3  # 3: 元データを Parquet/CSV（または同梱版）に変更

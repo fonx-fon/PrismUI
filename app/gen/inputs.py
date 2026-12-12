@@ -10,7 +10,7 @@ import uuid
 from pathlib import Path
 
 from PIL import Image, ImageOps
-from i18n import tr
+from core.i18n import tr
 
 ID_RE = re.compile(r"^[a-zA-Z0-9_-]{4,64}$")
 

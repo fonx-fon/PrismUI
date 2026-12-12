@@ -25,9 +25,9 @@ from fastapi import FastAPI, Request
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-import engines
-import llm
-import selfupdate
+from system import engines
+from prompt import llm
+from system import selfupdate
 from routes import (
     config,
     downloads,
@@ -56,7 +56,7 @@ from services import (
     trash_purge_loop,
 )
 from paths import APP_DIR
-from settings import CFG, USERDATA_DIR, active_profile_id, ollama
+from core.settings import CFG, USERDATA_DIR, active_profile_id, ollama
 
 
 def quiet_connection_reset(loop, context):

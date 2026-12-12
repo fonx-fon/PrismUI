@@ -17,8 +17,8 @@ import random
 import re
 from pathlib import Path
 
-from util import atomic_write_json
-from i18n import tr
+from core.util import atomic_write_json
+from core.i18n import tr
 
 NAME_CH = r"\w\-぀-ヿ㐀-鿿＀-￯"
 DICT_RE = re.compile(rf"(?<![\$\w])\$([{NAME_CH}]+)")

@@ -24,11 +24,11 @@ from pathlib import Path
 import httpx
 
 import applog
-import vram
-from i18n import tr
+from system import vram
+from core.i18n import tr
 from paths import APP_DIR, ROOT
-from settings import CFG, DEFAULT_ENGINE_PORT, DIR_KEYS, ENGINE_IDS, MODELS_DIR, PROFILE_DEFS, backend_enabled, save_cfg
-from util import atomic_write_json
+from core.settings import CFG, DEFAULT_ENGINE_PORT, DIR_KEYS, ENGINE_IDS, MODELS_DIR, PROFILE_DEFS, backend_enabled, save_cfg
+from core.util import atomic_write_json
 
 SUPPORTED = sys.platform == "win32"
 

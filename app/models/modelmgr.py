@@ -21,11 +21,11 @@ from typing import Any
 
 import httpx
 
-import civdl
-import civitai
-import modelinfo
-from util import atomic_write_json
-from i18n import tr
+from models import civdl
+from models import civitai
+from models import modelinfo
+from core.util import atomic_write_json
+from core.i18n import tr
 
 MODEL_EXTS_BY_KIND: dict[str, tuple[str, ...]] = {
     "ckpt": (".safetensors", ".ckpt", ".pt"),

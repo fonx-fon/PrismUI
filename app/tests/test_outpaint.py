@@ -1,7 +1,7 @@
 from PIL import Image
 
-import outpaint as op
-from cropstitch import plan_crop, stitch_crop
+from gen import outpaint as op
+from gen.cropstitch import plan_crop, stitch_crop
 
 
 def test_normalize_rounds_to_step_and_clamps():

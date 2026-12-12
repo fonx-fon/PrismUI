@@ -6,19 +6,19 @@ from fastapi.concurrency import run_in_threadpool
 from PIL import Image
 from pydantic import BaseModel
 
-import detector
-import outpaint as outpaint_mod
-import pipeline as pipe_mod
-import promptexpand as pexp
-import selfupdate
-import spectrum as spectrum_mod
-import xyplot as xy_mod
+from gen import detector
+from gen import outpaint as outpaint_mod
+from gen import pipeline as pipe_mod
+from prompt import promptexpand as pexp
+from system import selfupdate
+from gen import spectrum as spectrum_mod
+from gen import xyplot as xy_mod
 from backends import BackendError
-from jobs import model_sig
-from modelscan import estimate_model_bytes
+from gen.jobs import model_sig
+from models.modelscan import estimate_model_bytes
 from services import engine_pending, get_backend, hub, input_store
-from settings import CFG, adetailer_dirs, backend_enabled, get_profile, pstore, sam_dirs
-from i18n import tr
+from core.settings import CFG, adetailer_dirs, backend_enabled, get_profile, pstore, sam_dirs
+from core.i18n import tr
 
 router = APIRouter()
 

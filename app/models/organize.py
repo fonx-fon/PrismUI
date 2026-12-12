@@ -9,7 +9,7 @@ base に合うプロファイルを選び、パターンの {base_model} の階�
 フォルダ名は今あるものの綴りに寄せる（Character → Characters など）。
 """
 import re
-from i18n import tr
+from core.i18n import tr
 
 RULES = {
     "path_template": {

@@ -3,8 +3,8 @@ from pathlib import Path
 
 import pytest
 
-import spectrum
-import workflow as wfm
+from gen import spectrum
+from gen import workflow as wfm
 
 TEMPLATE = json.loads((Path(__file__).parent.parent / "workflows" / "txt2img.json").read_text(encoding="utf-8"))
 

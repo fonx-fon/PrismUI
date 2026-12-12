@@ -6,10 +6,10 @@ from pathlib import Path
 
 from fastapi import HTTPException
 
-import promptexpand as pexp
-import tagdb
-from util import atomic_write_json
-from i18n import tr
+from prompt import promptexpand as pexp
+from prompt import tagdb
+from core.util import atomic_write_json
+from core.i18n import tr
 from paths import APP_DIR, ROOT
 
 USERDATA_DIR = ROOT / "userdata"

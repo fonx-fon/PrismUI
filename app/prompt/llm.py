@@ -18,10 +18,10 @@ from typing import Awaitable, Callable
 import httpx
 from fastapi import HTTPException
 
-import promptexpand as pexp
-from util import atomic_write_json
-import i18n
-from i18n import tr
+from prompt import promptexpand as pexp
+from core.util import atomic_write_json
+from core import i18n
+from core.i18n import tr
 
 _ctx: dict = {}
 

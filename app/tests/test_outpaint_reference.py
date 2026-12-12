@@ -4,8 +4,8 @@ import io
 import pytest
 from PIL import Image
 
-import outpaint as op
-import pipeline
+from gen import outpaint as op
+from gen import pipeline
 from backends.base import StepInterrupted
 
 

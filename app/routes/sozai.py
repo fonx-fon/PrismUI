@@ -4,10 +4,10 @@ import re
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-import promptexpand as pexp
-from settings import load_presets, pstore, save_presets, wildcard_root
-from util import atomic_write_text
-from i18n import tr
+from prompt import promptexpand as pexp
+from core.settings import load_presets, pstore, save_presets, wildcard_root
+from core.util import atomic_write_text
+from core.i18n import tr
 
 router = APIRouter()
 

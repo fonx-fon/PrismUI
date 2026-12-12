@@ -1,6 +1,6 @@
 import pytest
 
-import llm
+from prompt import llm
 
 
 def test_render_strips_comments_from_system_prompt():

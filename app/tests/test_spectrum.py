@@ -1,4 +1,4 @@
-import spectrum
+from gen import spectrum
 
 
 def spec(**kw):

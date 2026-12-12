@@ -13,9 +13,9 @@ import time
 import zlib
 from pathlib import Path
 
-import spectrum as spectrum_mod
+from gen import spectrum as spectrum_mod
 from backends.mapping import A1111_SAMPLER, A1111_SCHED
-from i18n import tr
+from core.i18n import tr
 
 TRASH = "_trash"
 DAY_RE = re.compile(r"\d{4}-\d{2}-\d{2}$")

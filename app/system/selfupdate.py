@@ -24,8 +24,8 @@ from pathlib import Path, PurePosixPath
 import httpx
 from fastapi import HTTPException
 
-import updatecheck
-from i18n import tr
+from system import updatecheck
+from core.i18n import tr
 from paths import ROOT
 
 EXIT_CODE = 42                       # start.bat に「更新を当てて起動し直す」を伝える終了コード（uvicorn の 3 と分ける）

@@ -2,7 +2,7 @@
 import os
 
 import httpx
-from i18n import tr
+from core.i18n import tr
 
 API_BASE = os.environ.get("HUB_CIVITAI_API", "https://civitai.com/api/v1")
 

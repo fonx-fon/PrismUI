@@ -3,7 +3,7 @@ import random
 
 import pytest
 
-import promptexpand as pe
+from prompt import promptexpand as pe
 
 
 @pytest.fixture

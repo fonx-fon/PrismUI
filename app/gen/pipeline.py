@@ -11,12 +11,12 @@ import asyncio
 import math
 from pathlib import Path
 
-import detector
-import outpaint as outpaint_mod
-import promptexpand as pexp
-import xyplot as xy_mod
+from gen import detector
+from gen import outpaint as outpaint_mod
+from prompt import promptexpand as pexp
+from gen import xyplot as xy_mod
 from backends.base import BackendError, StepInterrupted
-from cropstitch import (
+from gen.cropstitch import (
     bytes_to_image,
     compute_target_size,
     image_to_png_bytes,
@@ -25,7 +25,7 @@ from cropstitch import (
     stitch_crop,
 )
 from PIL import Image, ImageChops
-from i18n import tr
+from core.i18n import tr
 
 
 def _short_model(name: str) -> str:

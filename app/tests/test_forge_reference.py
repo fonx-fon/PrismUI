@@ -103,21 +103,21 @@ def _lora_backend(lists):
 
 
 def test_find_lora_does_not_refresh_unless_asked():
-    import outpaint
+    from gen import outpaint
     b, posted = _lora_backend([[{"name": "other"}]])
     assert asyncio.run(b.find_lora(outpaint.is_extend_lora)) is None
     assert posted == []  # 画面の表示や生成のたびに Forge の一覧を読み直さない
 
 
 def test_find_lora_refresh_reads_list_again():
-    import outpaint
+    from gen import outpaint
     b, posted = _lora_backend([[{"name": "Extend Image (Anima Edit) v1", "alias": "x"}]])
     assert asyncio.run(b.find_lora(outpaint.is_extend_lora, refresh=True)) == "Extend Image (Anima Edit) v1"
     assert posted == ["http://forge/sdapi/v1/refresh-loras"]
 
 
 def test_find_lora_looks_at_folder_and_alias_only_items():
-    import outpaint
+    from gen import outpaint
     # name にフォルダは入らない。path のフォルダ名（Anima）で見つける
     b, _ = _lora_backend([[{"name": "extend-image", "alias": "Extend BG",
                             "path": r"C:\Forge\models\Lora\Anima\extend-image.safetensors"}]])

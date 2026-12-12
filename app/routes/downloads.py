@@ -8,16 +8,16 @@ from fastapi import APIRouter, HTTPException
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
-import civdl
-import civitai
-import modelinfo
-import organize
-import selfupdate
-from modelscan import scan_items
+from models import civdl
+from models import civitai
+from models import modelinfo
+from models import organize
+from system import selfupdate
+from models.modelscan import scan_items
 from services import downloader, http
-from settings import CFG, KIND_DIR, KIND_LABEL, civitai_api_key, get_profile
-from util import reveal_in_explorer, safe_join
-from i18n import tr
+from core.settings import CFG, KIND_DIR, KIND_LABEL, civitai_api_key, get_profile
+from core.util import reveal_in_explorer, safe_join
+from core.i18n import tr
 
 router = APIRouter()
 

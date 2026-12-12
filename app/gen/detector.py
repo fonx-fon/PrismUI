@@ -13,8 +13,8 @@ import threading
 
 from PIL import Image, ImageChops
 
-from cropstitch import bbox_to_mask
-from i18n import tr
+from gen.cropstitch import bbox_to_mask
+from core.i18n import tr
 from paths import ROOT
 
 # ultralytics の設定キャッシュを .cache/ultralytics（PrismUI フォルダ直下）に閉じて AppData 干渉を防ぐ

@@ -1,6 +1,6 @@
 import datetime
 
-import savename
+from gen import savename
 
 NOW = datetime.datetime(2026, 12, 7, 9, 5, 3)
 PARAMS = {

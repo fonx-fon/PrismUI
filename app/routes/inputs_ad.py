@@ -8,12 +8,12 @@ from fastapi.responses import FileResponse
 from PIL import ImageChops
 from pydantic import BaseModel
 
-import detector
-from cropstitch import crop_region, prepare_mask
+from gen import detector
+from gen.cropstitch import crop_region, prepare_mask
 from services import hub, input_store
-from settings import CFG, TEMP_THUMB_DIR, adetailer_dirs, output_root, sam_dirs, temp_root
-from util import safe_join, serve_thumb
-from i18n import tr
+from core.settings import CFG, TEMP_THUMB_DIR, adetailer_dirs, output_root, sam_dirs, temp_root
+from core.util import safe_join, serve_thumb
+from core.i18n import tr
 
 router = APIRouter()
 

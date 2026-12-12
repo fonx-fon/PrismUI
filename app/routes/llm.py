@@ -2,7 +2,7 @@
 from fastapi import APIRouter, Request
 from pydantic import BaseModel
 
-import llm
+from prompt import llm
 
 router = APIRouter()
 
