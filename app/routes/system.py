@@ -24,8 +24,8 @@ from services import (
     ollama_loaded,
     unload_ollama_models,
 )
+from paths import APP_DIR
 from settings import (
-    BASE,
     CFG,
     PROFILE_DEFS,
     active_profile_id,
@@ -150,7 +150,7 @@ async def switch_profile(req: ProfileSwitchReq):
 
 @router.get("/api/workflows")
 async def list_workflows():
-    wf_dir = BASE / "workflows"
+    wf_dir = APP_DIR / "workflows"
     names = sorted(p.stem for p in wf_dir.glob("*.json") if p.is_file()) if wf_dir.is_dir() else []
     return {"workflows": names}
 
@@ -278,7 +278,7 @@ async def pick_folder(req: PickFolderReq, request: Request):
     async with _pick_lock:
         flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
         proc = await asyncio.create_subprocess_exec(
-            sys.executable, str(BASE / "folderpick.py"), req.initial, req.title,
+            sys.executable, str(APP_DIR / "folderpick.py"), req.initial, req.title,
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, creationflags=flags,
         )
         out, err = await proc.communicate()

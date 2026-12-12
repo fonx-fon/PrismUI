@@ -11,22 +11,22 @@ import promptexpand as pexp
 import tagdb
 from util import atomic_write_json
 from i18n import tr
+from paths import APP_DIR, ROOT
 
-BASE = Path(__file__).parent
-USERDATA_DIR = BASE / "userdata"
+USERDATA_DIR = ROOT / "userdata"
 USERDATA_DIR.mkdir(parents=True, exist_ok=True)
 CFG_PATH = USERDATA_DIR / "config.json"
-CFG_EXAMPLE_PATH = BASE / "config.example.json"
+CFG_EXAMPLE_PATH = APP_DIR / "config.example.json"
 DICT_PATH = USERDATA_DIR / "prompt_dict.json"
 PRESET_PATH = USERDATA_DIR / "presets.json"
 MODEL_REG_PATH = USERDATA_DIR / "models_registry.json"
 UI_STATE_PATH = USERDATA_DIR / "ui_state.json"  # 画面の状態（入力中のプロンプト・生成設定・テーマなど）
 MODEL_EXT = (".safetensors", ".ckpt", ".pt")
 KIND_DIR = {"ckpt": "checkpoint_dir", "lora": "lora_dir", "vae": "vae_dir", "te": "text_encoder_dir"}
-THUMB_DIR = BASE / ".cache" / "thumbs"
-TEMP_THUMB_DIR = BASE / ".cache" / "thumbs_temp"
+THUMB_DIR = ROOT / ".cache" / "thumbs"
+TEMP_THUMB_DIR = ROOT / ".cache" / "thumbs_temp"
 DEFAULT_FORGE = "http://127.0.0.1:7860"
-MODELS_DIR = BASE / "models"   # PrismUI で入れたエンジンと共有するモデル置き場（docs/engine-install.md 7 章）
+MODELS_DIR = ROOT / "models"   # PrismUI で入れたエンジンと共有するモデル置き場（docs/engine-install.md 7 章）
 ENGINE_IDS = ("comfy", "forge")
 DEFAULT_ENGINE_PORT = {"comfy": 8188, "forge": 7860}
 DIR_KEYS = ("checkpoint_dir", "lora_dir", "vae_dir", "text_encoder_dir")
@@ -199,7 +199,7 @@ def _abs_path(v):
     s = str(v or "").strip()
     if not s or Path(s).is_absolute():
         return v
-    return str((BASE / s).resolve())
+    return str((ROOT / s).resolve())
 
 
 def _rel_path(v):
@@ -229,8 +229,8 @@ def _map_dirs(cfg: dict, fn):
     return cfg
 
 
-OLD_OUTPUT_DIR = BASE.parent / "outputs"
-OLD_WILDCARDS_DIR = BASE.parent / "wildcards"
+OLD_OUTPUT_DIR = ROOT.parent / "outputs"
+OLD_WILDCARDS_DIR = ROOT.parent / "wildcards"
 DEFAULT_WILDCARDS_DIR = USERDATA_DIR / "wildcards"
 WILDCARD_EXTS = (".txt", ".yaml", ".yml")
 

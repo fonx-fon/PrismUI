@@ -26,17 +26,18 @@ import httpx
 import applog
 import vram
 from i18n import tr
-from settings import BASE, CFG, DEFAULT_ENGINE_PORT, DIR_KEYS, ENGINE_IDS, MODELS_DIR, PROFILE_DEFS, backend_enabled, save_cfg
+from paths import APP_DIR, ROOT
+from settings import CFG, DEFAULT_ENGINE_PORT, DIR_KEYS, ENGINE_IDS, MODELS_DIR, PROFILE_DEFS, backend_enabled, save_cfg
 from util import atomic_write_json
 
 SUPPORTED = sys.platform == "win32"
 
-TOOLS = BASE / ".tools"
-ENGINES_DIR = BASE / "engines"
+TOOLS = ROOT / ".tools"
+ENGINES_DIR = ROOT / "engines"
 CACHE = ENGINES_DIR / "cache"
-MANIFEST_PATH = BASE / "engines.json"
-UV_CONFIG = BASE / "scripts" / "uv-isolated.toml"
-STATE_PATH = BASE / ".cache" / "engines" / "install.json"
+MANIFEST_PATH = APP_DIR / "engines.json"
+UV_CONFIG = APP_DIR / "scripts" / "uv-isolated.toml"
+STATE_PATH = ROOT / ".cache" / "engines" / "install.json"
 GIT_EXE = TOOLS / "git" / "cmd" / "git.exe"
 UV_EXE = TOOLS / "uv" / "uv.exe"
 MARKER = ".prismui-installed.json"
@@ -111,7 +112,7 @@ def need_gb(selected: list[str]) -> int:
 
 def preflight(selected: list[str]) -> dict:
     """入れられるかを確かめる。checks の ok は True（よい）/ False（入れられない）"""
-    base = str(BASE.resolve())
+    base = str(ROOT.resolve())
     checks = []
     if not SUPPORTED:
         checks.append({"id": "platform", "ok": False})
@@ -136,7 +137,7 @@ def preflight(selected: list[str]) -> dict:
     checks.append({"id": "path_len", "ok": len(base) <= MAX_BASE_PATH, "detail": {"path": base, "len": len(base), "max": MAX_BASE_PATH}})
     need = need_gb(selected)
     try:
-        free = shutil.disk_usage(BASE).free / 1024 ** 3
+        free = shutil.disk_usage(ROOT).free / 1024 ** 3
     except OSError:
         free = 0.0
     checks.append({"id": "disk", "ok": free >= need, "detail": {"free": round(free, 1), "need": need}})

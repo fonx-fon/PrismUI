@@ -11,19 +11,20 @@ import tomllib
 
 import httpx
 
-from settings import BASE, CFG
+from paths import APP_DIR, ROOT
+from settings import CFG
 
 REPO = "fonx-fon/PrismUI"
 API_URL = f"https://api.github.com/repos/{REPO}/releases/latest"
 RELEASES_URL = f"https://github.com/{REPO}/releases/latest"
-CACHE = BASE / ".cache" / "update.json"
+CACHE = ROOT / ".cache" / "update.json"
 INTERVAL = 24 * 3600
 RETRY_AFTER_ERROR = 3600  # つながらなかったときは1時間後にもう一度
 
 
 def _read_version() -> str:
     try:
-        return tomllib.loads((BASE / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+        return tomllib.loads((APP_DIR / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
     except Exception:
         return "0"
 

@@ -7,14 +7,15 @@ from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 
 import tagdb
-from settings import BASE, CFG, USERDATA_DIR
+from paths import ROOT
+from settings import CFG, USERDATA_DIR
 from util import atomic_write_json
 from i18n import tr
 
 router = APIRouter()
 
 # ---------- Danbooru タグ補完 ----------
-tag_vocab = tagdb.TagVocab(BASE / ".cache")
+tag_vocab = tagdb.TagVocab(ROOT / ".cache")
 tag_updater = tagdb.TagUpdater(tag_vocab)
 
 

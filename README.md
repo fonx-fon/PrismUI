@@ -232,6 +232,8 @@ LoRA のノードや画像保存のノードは置かなくて構いません（
 
 ## 開発
 
+プログラム本体は `app/` にあります（設定やログなどの利用者のデータは `app/` の外、`PrismUI` フォルダの直下）。
+
 ```text
 server.py      起動・ルートの登録
 settings.py    設定とプロファイル
@@ -243,8 +245,9 @@ pipeline.py    img2img / inpaint / ADetailer
 static/        画面（ビルド不要の HTML / CSS / JS）
 ```
 
-- 依存ライブラリの追加・削除は `uv add` / `uv remove` で行います
-- Python を変更したら `uv run ruff check --select F .` で確認してください
+- 依存ライブラリの追加・削除は `app/` で `uv add` / `uv remove` を実行します
+- Python を変更したら `app/` で `uv run ruff check --select F .` を実行して確認してください
+- `app/` で uv を動かすときは、環境変数 `UV_PROJECT_ENVIRONMENT` を `PrismUI` フォルダ直下の `.venv`（絶対パス）に向けてください。向けないと、`start.bat` が使う `.venv` とは別に `app/.venv` ができます
 - アクセスログは標準では出しません。出したいときは `userdata/config.json` に `"access_log": true` を書いて再起動してください
 
 ## ライセンス
@@ -257,6 +260,6 @@ ADetailer の検出で使っている [Ultralytics](https://github.com/ultralyti
 
 ### 同梱データ・外部データ
 
-- `data/tags_ac.json.gz`（タグ補完の同梱版）は [qdlabs/danbooru-tags](https://huggingface.co/datasets/qdlabs/danbooru-tags)（Apache License 2.0）から作成しています。出典と変更点は `data/NOTICE.md`、ライセンス全文は `data/LICENSE-Apache-2.0.txt` にあります。
+- `app/data/tags_ac.json.gz`（タグ補完の同梱版）は [qdlabs/danbooru-tags](https://huggingface.co/datasets/qdlabs/danbooru-tags)（Apache License 2.0）から作成しています。出典と変更点は `app/data/NOTICE.md`、ライセンス全文は `app/data/LICENSE-Apache-2.0.txt` にあります。
 - 設定の「タグ一覧を更新」で取得するデータ（qdlabs/danbooru-tags、[newtextdoc1111/danbooru-tag-csv](https://huggingface.co/datasets/newtextdoc1111/danbooru-tag-csv)）は同梱していません。各自の PC が Hugging Face から直接ダウンロードするもので、それぞれのデータセットのライセンスに従います。
-- 依存ライブラリ（`pyproject.toml`）は、それぞれのライセンスに従います。
+- 依存ライブラリ（`app/pyproject.toml`）は、それぞれのライセンスに従います。

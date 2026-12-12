@@ -20,7 +20,7 @@ git archive --format=zip --prefix=PrismUI/ -o $zip HEAD
 if ($LASTEXITCODE -ne 0) { throw 'git archive failed' }
 Expand-Archive -Path $zip -DestinationPath $Work
 $app = Join-Path $Work 'PrismUI'
-foreach ($f in 'start.bat', 'scripts\install-uv.ps1', 'scripts\uv-isolated.toml', 'engines.json', 'server.py', 'pyproject.toml', 'uv.lock', '.python-version', 'static\index.html') {
+foreach ($f in 'start.bat', 'app\scripts\install-uv.ps1', 'app\scripts\uv-isolated.toml', 'app\engines.json', 'app\server.py', 'app\pyproject.toml', 'app\uv.lock', 'app\.python-version', 'app\static\index.html') {
     if (-not (Test-Path (Join-Path $app $f))) { throw "zip に $f がありません" }
 }
 $bat = [IO.File]::ReadAllBytes((Join-Path $app 'start.bat'))
@@ -73,9 +73,11 @@ try {
     if (Test-Path $fakeMark) { throw 'PC の uv（PATH の uv）が使われました' }
     $uvExe = Join-Path $app '.tools\uv\uv.exe'
     if (-not (Test-Path $uvExe)) { throw '.tools\uv\uv.exe がありません' }
-    $want = (Get-Content -Raw -Encoding UTF8 (Join-Path $app 'engines.json') | ConvertFrom-Json).uv.version
+    $want = (Get-Content -Raw -Encoding UTF8 (Join-Path $app 'app\engines.json') | ConvertFrom-Json).uv.version
     $got = ((& $uvExe --version) -split ' ')[1]
     if ($got -ne $want) { throw "uv の版が engines.json と違います: $got（engines.json は $want）" }
+    # 環境は app\ の外（PrismUI フォルダ直下の .venv）にできること（docs/self-update.md 3.2）
+    if (Test-Path (Join-Path $app 'app\.venv')) { throw 'app\.venv ができています（直下の .venv を使うはず）' }
     $venvCfg = Join-Path $app '.venv\pyvenv.cfg'
     $pyver = (Select-String -Path $venvCfg -Pattern '^version_info = (.+)$').Matches[0].Groups[1].Value
     # uv の版によって 3.12 だけのことも 3.12.x のこともある

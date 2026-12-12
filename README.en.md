@@ -234,6 +234,8 @@ You don't need LoRA nodes or a save-image node (PrismUI handles those).
 
 ## Development
 
+The program itself is in `app/` (your data, such as settings and logs, stays outside `app/`, directly in the `PrismUI` folder).
+
 ```text
 server.py      startup and route registration
 settings.py    settings and profiles
@@ -245,8 +247,9 @@ pipeline.py    img2img / inpaint / ADetailer
 static/        the UI (plain HTML / CSS / JS, no build step)
 ```
 
-- Add or remove dependencies with `uv add` / `uv remove`
-- After changing Python code, check with `uv run ruff check --select F .`
+- Add or remove dependencies by running `uv add` / `uv remove` in `app/`
+- After changing Python code, run `uv run ruff check --select F .` in `app/` to check it
+- When you run uv in `app/`, set the environment variable `UV_PROJECT_ENVIRONMENT` to the `.venv` directly in the `PrismUI` folder (as an absolute path). Otherwise uv creates a separate `app/.venv` instead of using the `.venv` that `start.bat` uses
 - Access logs are off by default. To turn them on, add `"access_log": true` to `userdata/config.json` and restart
 
 ## License
@@ -259,6 +262,6 @@ It follows the license of [Ultralytics](https://github.com/ultralytics/ultralyti
 
 ### Bundled and external data
 
-- `data/tags_ac.json.gz` (the bundled tag completion data) is built from [qdlabs/danbooru-tags](https://huggingface.co/datasets/qdlabs/danbooru-tags) (Apache License 2.0). The source and changes are in `data/NOTICE.md`, and the full license text is in `data/LICENSE-Apache-2.0.txt`.
+- `app/data/tags_ac.json.gz` (the bundled tag completion data) is built from [qdlabs/danbooru-tags](https://huggingface.co/datasets/qdlabs/danbooru-tags) (Apache License 2.0). The source and changes are in `app/data/NOTICE.md`, and the full license text is in `app/data/LICENSE-Apache-2.0.txt`.
 - The data fetched with "Update tag list" in Settings (qdlabs/danbooru-tags, [newtextdoc1111/danbooru-tag-csv](https://huggingface.co/datasets/newtextdoc1111/danbooru-tag-csv)) is not bundled. Each user's PC downloads it directly from Hugging Face, and it is subject to each dataset's license.
-- Dependencies (`pyproject.toml`) are subject to their own licenses.
+- Dependencies (`app/pyproject.toml`) are subject to their own licenses.

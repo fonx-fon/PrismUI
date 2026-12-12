@@ -33,7 +33,7 @@
 ## 3. フォルダ構成
 
 ```
-PrismUI/                        ← 配布 zip を展開したフォルダ（= app/）
+PrismUI/                        ← 配布 zip を展開したフォルダ（開発中は repo/。本体は app/ に入る。docs/self-update.md）
 ├── .tools/                     ← 既存。Git 管理外・zip に入らない
 │   ├── uv/                     ← uv 本体
 │   ├── git/                    ← MinGit（新規）＋ PrismUI 専用の gitconfig

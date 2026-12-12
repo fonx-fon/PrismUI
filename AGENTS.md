@@ -7,7 +7,8 @@
 **PrismUI** は、ComfyUI / Stable Diffusion WebUI Forge Neo（画像生成）と Ollama（LLM）をバックエンドに統合して扱う自作 Web UI（デザインコンセプト: **Atelier Slate** — 左に履歴、中央にキャンバス、右に作業台）。
 
 - **動作環境**: Windows / Python 3.12（`uv` で環境・依存管理。バージョンは `.python-version` で固定）
-- **起動方法**: `start.bat` または `uv run server.py` → `http://127.0.0.1:7870`
+- **フォルダの並び**: リポジトリの直下（= 配布 zip の直下）に `start.bat`・文書、本体は `app/`。設定・ログ・`.venv` などの利用者のデータは `app/` の外（直下）に置く。コードでは `paths.py` の `APP_DIR`（本体）/ `ROOT`（直下）からパスを組み立てる（設計は `docs/self-update.md`）
+- **起動方法**: `start.bat`（`app\` を作業フォルダにして `uv run server.py`。環境は直下の `.venv`）→ `http://127.0.0.1:7870`
 - **初回起動挙動**: `uv` が `.venv` を構築し、`userdata/` を自動作成して `userdata/config.json` がなければ `config.example.json` から自動生成する
 
 ---
@@ -83,7 +84,7 @@
 
 ## 5. 開発ルール・コーディング規約
 
-- **パッケージ管理**: Python 依存の追加・更新は必ず `uv add` / `uv remove` を使用する。`torch` / `torchvision` は VRAM を消費しないよう `pytorch-cpu` インデックスを維持すること。
+- **パッケージ管理**: Python 依存の追加・更新は必ず `app/` で `uv add` / `uv remove` を使用する。`torch` / `torchvision` は VRAM を消費しないよう `pytorch-cpu` インデックスを維持すること。
 - **設定スキーマ変更**: 新しい設定項目を追加する場合は `config.example.json` と `settings.py` の `_normalize_cfg()` の両方を更新し、既存 `config.json` との後方互換性を保つ。
 - **フロントエンド構成**: ビルド工程・外部フレームワークは導入せず、Vanilla ES Modules + Plain CSS の責務分割（`core/` / `prompt/` / `studio/` / `views/` と対応 CSS）を維持する。
 - **責務の境界**:
@@ -94,9 +95,10 @@
   - `userdata/` 配下や利用者の資産（ワイルドカード等）の保存は `atomic_write_json` / `atomic_write_text` を使う（書き込み途中で落ちても元ファイルを壊さない）。
   - Civitai API は `civitai.get_json` を使い、`CivitaiError` を各層の例外（`HTTPException` 等）に変換する。
 - **API ルートの追加**: 新しいエンドポイントは該当する `routes/*.py` の `router` に追加する（新機能なら `routes/` にファイルを足し、`server.py` の登録タプルに加える）。共有オブジェクトは `services.py`、設定は `settings.py` から import し、`routes` 同士では import し合わない。
-- **静的チェック**: Python を変更したら `uv run ruff check --select F .` で未使用 import・未定義名がないことを確認する（ruff は dev 依存）。
+- **静的チェック**: Python を変更したら `app/` で `uv run ruff check --select F .` を実行し、未使用 import・未定義名がないことを確認する（ruff は dev 依存）。
+- **開発中の uv**: `app/` で uv を動かすときは、環境変数 `UV_PROJECT_ENVIRONMENT` を直下の `.venv`（絶対パス）に向ける。向けないと `app/.venv` が別にできる（`start.bat` は自分で向けている）。
 - **UI・コメント言語**: コードコメントは日本語。UI・サーバー文言は ID キー方式で `static/i18n/<言語>.json` に置き、JS は `t()`、サーバーは `tr()` を通す（日本語を直接書かない・文をつなぎ合わせて作らない）。詳細は `docs/i18n.md`。
 - **JS の構文チェック**: `node --check file.js` は `import` を含む `.js` だと構文エラーでも通ってしまう。`.mjs` に写してから `node --check` する。
 - **本ファイルの維持**: 新規ファイルの作成・移動・削除、または設計方針の変更を行った場合は、作業完了時に必ず `AGENTS.md` と `docs/` 配下の該当ファイル（構成なら `docs/architecture.md`、文言ルールなら `docs/i18n.md`、機能の予定・完了なら `docs/roadmap.md`）を最新状態に更新すること。`CLAUDE.md` は Claude Code に `AGENTS.md` を確実に読ませるための `@AGENTS.md` の1行だけなので、内容は書き足さない。
-- **走査禁止**: `.venv/`, `.cache/` 配下はトークン浪費防止のため検索・ファイル一覧取得の対象外とすること。
+- **走査禁止**: `.venv/`, `.cache/`, `.tools/` 配下はトークン浪費防止のため検索・ファイル一覧取得の対象外とすること。
 - **取り消せない操作への確認徹底（UX 原則）**: アプリ機能の開発・改修時は、データやファイルの完全削除・上書き・一括クリア・設定リセットなど元に戻せない操作を実行する前に、必ず確認ダイアログ（`core/dom.js` の `askConfirm`）を挟むこと。

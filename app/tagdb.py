@@ -29,14 +29,14 @@ import time
 import unicodedata
 from pathlib import Path
 from i18n import tr
+from paths import APP_DIR
 
 SCHEMA_VERSION = 3  # 3: 元データを Parquet/CSV（または同梱版）に変更
 # 0=general, 3=copyright, 4=character, 5=meta（1=artist は元データにほぼ無いので対象外）
 CATEGORIES = (0, 3, 4, 5)
 DEFAULT_MIN_COUNT = 50
 
-HERE = Path(__file__).resolve().parent
-BUNDLE_PATH = HERE / "data" / "tags_ac.json.gz"
+BUNDLE_PATH = APP_DIR / "data" / "tags_ac.json.gz"
 
 # Hugging Face から取ってくる元データ（key: (表示名, ダウンロードURL, データセットAPI, 保存名)）
 SOURCES = {

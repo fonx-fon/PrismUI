@@ -49,7 +49,8 @@ from services import (
     startup_cleanup,
     trash_purge_loop,
 )
-from settings import BASE, CFG, USERDATA_DIR, active_profile_id, ollama
+from paths import APP_DIR
+from settings import CFG, USERDATA_DIR, active_profile_id, ollama
 
 
 def quiet_connection_reset(loop, context):
@@ -173,7 +174,7 @@ class NoCacheStaticFiles(StaticFiles):
         return res
 
 
-app.mount("/", NoCacheStaticFiles(directory=BASE / "static", html=True), name="static")
+app.mount("/", NoCacheStaticFiles(directory=APP_DIR / "static", html=True), name="static")
 
 def _quiet_ws_log(record: logging.LogRecord) -> bool:
     """WebSocket の接続・切断の知らせ（画面を開く・更新するたびに出る）を捨てる"""
