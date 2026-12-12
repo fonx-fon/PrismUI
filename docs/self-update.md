@@ -135,7 +135,9 @@ zip を作る処理はスクリプト（例 `.github/scripts/build-zip.py`）に
   3. 直下の配布ファイル（`start.bat`・`README.md`・`README.en.md`・`LICENSE`）の古いものを `<退避先>/` の直下に移し、`new/` の直下の新しいものを置く。
   4. `.cache/update/new/` と `ready.json` を消す。`<退避先>` のパスを `.cache/update/last-backup.txt` に書く（7 章の失敗時の案内で使う）。
 - フォルダの移動に失敗したら（ウイルス対策ソフトやエクスプローラーが開いているなど）何度か待ってやり直す。だめなら移したものを元に戻し、`new/` と `ready.json` を消して、古い版のまま起動する（次の起動で同じ更新をやり直そうとしない）。
-- 退避した旧版は直近 2 回分を残し、古いものから消す。
+- 退避した旧版は直近 2 回分を残し、古いものから消す（名前の日時の順。今回の分は必ず残す）。
+- 成功・失敗どちらでも、ダウンロードした zip（`.cache/update/dl/`）は消す。
+- 更新のあとの起動に失敗したときの案内（7 章）も `apply.ps1` が出す（`-Explain`。`start.bat` は ASCII だけなので、日本語の文はこちらに置く）。
 
 ### 6.3 出さない・使えないとき
 
@@ -198,7 +200,9 @@ zip を作る処理はスクリプト（例 `.github/scripts/build-zip.py`）に
    - `.gitattributes`（`export-ignore` を `app/tests` に、開発用の文書 `docs/`・`AGENTS.md`・`CLAUDE.md` を足す）
    - `README`、`AGENTS.md`、`docs/architecture.md`、`docs/review-protocol.md`・`docs/dev-environment.md`（`git -C app` や「作業フォルダが `app/`」の前提）、外側の `CLAUDE.md`、メモリに書いたパス
 2. **P2**（`feature/obsolete-cleanup` で実装）: 片付けの一覧（workflow。`fetch-depth: 0`、zip の作り方を共通スクリプトに、`.gitignore` に `/app/obsolete-files.txt`）と起動時の片付け。利用者の `workflows/` との合わせ方。移行のスモークテスト。
-3. **P3**: アプリ内アップデート（ロック・ダウンロード・照合・展開・`apply.ps1`・`start.bat` の起動ループ・画面）。
+3. **P3**（`feature/self-update` で実装）: アプリ内アップデート（ロック・ダウンロード・照合・展開・`apply.ps1`・`start.bat` の起動ループ・画面）。`release.yml` で `PrismUI-<版>.zip.sha256` も載せる。
+   - サーバー側は `selfupdate.py`（`/api/update` の中身と `POST /api/update/apply`）。配布 zip の URL・SHA256 は `updatecheck.py` がリリースのアセットから覚える。
+   - 開発中の確かめ用に、環境変数 `PRISMUI_UPDATE_ZIP` に手元の zip を指定すると、GitHub の代わりにそれを使う（照合の値は隣の `<zip>.sha256`）。
 4. P1〜P3 をまとめて 1 つの版で出す。
 5. そのあと別の版で Python のフォルダ整理（`app/` の中だけ）。
 

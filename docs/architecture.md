@@ -67,7 +67,8 @@ PrismUI/                    # リポジトリの直下 = 配布 zip の直下（
     ├── engines.py              # ComfyUI / Forge Neo を PrismUI フォルダの中に入れ、起動・停止を管理（ジョブオブジェクト・子プロセスの環境変数・導入の進み具合・PrismUI と一緒に起動・この PC からの操作かの確かめ）
     ├── applog.py               # ログをファイルに残す（logs/。PrismUI 自身・エンジン・導入。種類ごとに直近 5 回分）
     ├── folderpick.py           # OS 標準のフォルダ選択画面（サーバーから別プロセスで起動）
-    ├── updatecheck.py          # 新しい版の確認（GitHub の最新リリースと比較。1日1回まで・知らせるだけ）
+    ├── updatecheck.py          # 新しい版の確認（GitHub の最新リリースと比較。1日1回まで。配布 zip の URL・SHA256 も覚える）
+    ├── selfupdate.py           # アプリ内アップデート（ロック・ダウンロード・照合・.cache/update/new への展開。終了コード 42 で start.bat に入れ替えを頼む）
     ├── obsolete.py             # 版から消えたファイルの片付け（obsolete-files.txt と中身が一致するものを .cache/obsolete へ移す。server.py の先頭で、ほかの本体モジュールより先に動く）
     │
     ├── backends/               # 画像生成バックエンド抽象化層
@@ -84,6 +85,7 @@ PrismUI/                    # リポジトリの直下 = 配布 zip の直下（
     ├── data/                   # 同梱データ（tags_ac.json.gz: タグ補完の同梱版。出典は NOTICE.md）
     ├── scripts/
     │   ├── install-uv.ps1      # .tools\uv が無いとき start.bat から呼び、確認してから engines.json の版を入れる（sha256 を照合）
+    │   ├── apply.ps1           # アプリ内アップデートで app/ と直下の配布ファイルを入れ替える（新しい版のものを .cache/update に写して start.bat が動かす）
     │   └── uv-isolated.toml    # start.bat が UV_CONFIG_FILE に渡す空の設定（PC 側の uv の設定を読ませない）
     ├── tests/                  # pytest（mapping・workflow・promptexpand・llm_render・outpaint・savename・spectrum 等）
     │

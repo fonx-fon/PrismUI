@@ -3,6 +3,7 @@
 #   start.bat がそれを見て、サーバーが止まってからこのファイルを動かす（app\ の中のスクリプトを動かしたままでは app\ を移せないため）
 # - 古い版は .cache\update\backup-<旧版>-<日時>\ に、PrismUI フォルダと同じ並びで退避する（直近 2 回分を残す）
 # - 途中で失敗したら、移したものを元に戻して古い版のまま起動させる。new\ と ready.json は消す（次の起動で同じ更新をやり直さない）
+# - 成功・失敗どちらでも、ダウンロードした zip（.cache\update\dl\）は消す
 # - -Explain: 更新のあとの起動に失敗したときに start.bat が呼ぶ。退避先と戻し方を表示するだけ
 # - 終了コード 0 = 入れ替えた / 1 = 入れ替えなかった（どちらでも start.bat は起動し直す）
 param(
@@ -38,6 +39,7 @@ if ($Explain) {
 
 function Clear-Pending {
     Remove-Item -LiteralPath $new -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath (Join-Path $work 'dl') -Recurse -Force -ErrorAction SilentlyContinue   # ダウンロードした zip
     Remove-Item -LiteralPath $ready -Force -ErrorAction SilentlyContinue
 }
 
