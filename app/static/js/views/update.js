@@ -37,13 +37,15 @@ function render(){
     cfgBtn.disabled = busy;
   }
   const cfgState = $('c_updState');
-  if(cfgState && busy) cfgState.textContent = progressText(p) || t('update.phaseRestart');
+  // 送っているあいだ（サーバーはまだ idle）は「準備しています」、起動し直しを待つあいだは「起動し直しています」
+  const label = progressText(p) || (waiting ? t('update.phaseRestart') : t('update.phasePrepare'));
+  if(cfgState && busy) cfgState.textContent = label;
   const show = busy || !!(last?.enabled && last.newer && store.get('updDismissed', '') !== last.latest);
   b.hidden = !show;
   if(!show) return;
   const a = $('updLink');
   a.href = last?.url || '#';
-  a.textContent = busy ? (progressText(p) || t('update.phaseRestart')) : t('update.badge', {v: last.latest});
+  a.textContent = busy ? label : t('update.badge', {v: last.latest});
   a.title = busy ? '' : t('update.badgeTitle', {cur: last.current, v: last.latest});
   const btn = $('updApply');
   btn.hidden = busy || !last?.can_apply;
@@ -61,6 +63,7 @@ export async function checkUpdate(force = false){
 // 設定画面の「バージョン」欄
 export function describeUpdate(j){
   if(!j) return t('update.cantCheck');
+  if(BUSY.includes(j.progress?.phase)) return progressText(j.progress);   // 更新中は進み具合のまま
   if(!j.enabled) return t('update.off');
   if(j.newer){
     if(j.can_apply) return t('update.availableApply', {v: j.latest});
@@ -151,9 +154,11 @@ export function initUpdate(){
   window.addEventListener('hub:update', e => { wsSeen = true; onProgress(e.detail || {}); });
   const target = sessionStorage.getItem(DONE_KEY);
   checkUpdate().then(j => {
-    if(target && j){
+    // 更新の途中で読み込み直したときは、結果はまだ分からないので覚えたまま待つ
+    if(target && j && !BUSY.includes(j.progress?.phase)){
       sessionStorage.removeItem(DONE_KEY);
       if(j.current === target) toast(t('update.done', {v: target}), 5000);
+      else if(j.progress?.phase === 'error') showFailure(j.progress.error);   // ダウンロード・照合などで失敗した
       else showFailure(t('update.notApplied', {v: target}));   // 入れ替えに失敗して前の版のまま起動し直した
     }
     if(j?.progress?.phase === 'restart') waitForRestart();
