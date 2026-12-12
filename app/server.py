@@ -112,6 +112,7 @@ async def lifespan(_app):
     asyncio.get_running_loop().set_exception_handler(quiet_connection_reset)
     # 起動時に前回の一時保存画像と一時サムネイルキャッシュ・古い入力画像を掃除する
     startup_cleanup()
+    selfupdate.clear_leftovers()   # 前回の更新で使わずに残った準備（start.bat が当てたあとの起動なので、残っていれば古い）
     input_store.cleanup(keep_ids=hub.active_input_ids())
     hub.start()
     downloader.start()
@@ -202,7 +203,9 @@ if __name__ == "__main__":
     if not access_log:
         logging.getLogger("uvicorn.error").addFilter(_quiet_ws_log)
     # uvicorn.run と同じ流れ。待ち受けを始めてからブラウザで開くため、サーバーは PrismServer にする
-    server = PrismServer(uvicorn.Config(app, host=host, port=port, access_log=access_log))
+    # timeout_graceful_shutdown: 終わるときに接続が閉じ切るのを待つ上限（秒）。既定の無制限だと、閉じ切らない接続が
+    # 1 つ残っただけで終わらなくなる（アプリ内アップデートの終了コード 42 が start.bat に届かなかった）
+    server = PrismServer(uvicorn.Config(app, host=host, port=port, access_log=access_log, timeout_graceful_shutdown=5))
     # アプリ内アップデートの準備ができたら、普段どおり終える（エンジンも止まる）
     selfupdate.set_stopper(lambda: setattr(server, "should_exit", True))
     try:

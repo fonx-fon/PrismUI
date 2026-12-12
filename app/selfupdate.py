@@ -68,6 +68,14 @@ def unavailable_reason() -> str | None:
     return None
 
 
+def clear_leftovers():
+    """起動時に呼ぶ。サーバーが 42 で終われなかった・入れ替えを使わなかったなどで残った準備を消す。
+    start.bat は起動の前に apply.ps1 を動かすので、起動した時点で残っているものはもう使わない"""
+    shutil.rmtree(NEW, ignore_errors=True)
+    shutil.rmtree(WORK / "dl", ignore_errors=True)
+    READY.unlink(missing_ok=True)
+
+
 # ---------- 更新の情報 ----------
 def _zip_version(zip_path: Path) -> str:
     with zipfile.ZipFile(zip_path) as z:

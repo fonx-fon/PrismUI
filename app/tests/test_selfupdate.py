@@ -199,3 +199,16 @@ def test_second_start_refused_while_preparing(monkeypatch):
     _start_env(monkeypatch, GOOD, during=second)
     _run_start(_busy_env())
     assert errors == [409]
+
+
+def test_clear_leftovers(tmp_path, monkeypatch):
+    work = tmp_path / ".cache" / "update"
+    for name in ("new/app", "dl", "backup-1.0.0-20260101-000000/app"):
+        (work / name).mkdir(parents=True)
+    (work / "ready.json").write_text("{}")
+    (work / "last-backup.txt").write_text("x")
+    monkeypatch.setattr(selfupdate, "WORK", work)
+    monkeypatch.setattr(selfupdate, "NEW", work / "new")
+    monkeypatch.setattr(selfupdate, "READY", work / "ready.json")
+    selfupdate.clear_leftovers()
+    assert sorted(p.name for p in work.iterdir()) == ["backup-1.0.0-20260101-000000", "last-backup.txt"]
