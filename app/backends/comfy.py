@@ -66,9 +66,9 @@ class ComfyBackend(Backend):
     id = "comfy"
     label = "ComfyUI"
 
-    def __init__(self, http, url_fn, hub, workflows_dir: Path):
+    def __init__(self, http, url_fn, hub, workflows_dirs: tuple[Path, ...] = ()):
         super().__init__(http, url_fn, hub)
-        self.workflows_dir = workflows_dir
+        self.workflows_dirs = tuple(workflows_dirs)   # 先にあるフォルダの同じ名前を優先する
         self.client_id = "hub-" + uuid.uuid4().hex[:12]
         self.upstream = None
         self._wake = asyncio.Event()       # つなぎ直しの待ちを今すぐ終わらせる（reconnect から）
@@ -84,10 +84,11 @@ class ComfyBackend(Backend):
     def _load_workflow(self, name: str) -> dict:
         if not re.fullmatch(r"[\w\-]+", name or ""):
             raise BackendError(tr("server.comfy.invalidWorkflowName"), 400)
-        path = self.workflows_dir / f"{name}.json"
-        if not path.exists():
-            raise BackendError(tr("server.comfy.workflowsJsonDoesNotExist", name=name), 404)
-        return json.loads(path.read_text(encoding="utf-8"))
+        for d in self.workflows_dirs:
+            path = d / f"{name}.json"
+            if path.is_file():
+                return json.loads(path.read_text(encoding="utf-8"))
+        raise BackendError(tr("server.comfy.workflowsJsonDoesNotExist", name=name), 404)
 
     async def _node_inputs(self, cls: str) -> dict:
         r = await self.http.get(f"{self.url()}/object_info/{cls}", timeout=10)

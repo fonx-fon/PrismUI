@@ -30,6 +30,7 @@ from settings import (
     PROFILE_DEFS,
     active_profile_id,
     backend_enabled,
+    workflow_names,
     comfy_url,
     forge_url,
     llm_enabled,
@@ -150,9 +151,7 @@ async def switch_profile(req: ProfileSwitchReq):
 
 @router.get("/api/workflows")
 async def list_workflows():
-    wf_dir = APP_DIR / "workflows"
-    names = sorted(p.stem for p in wf_dir.glob("*.json") if p.is_file()) if wf_dir.is_dir() else []
-    return {"workflows": names}
+    return {"workflows": workflow_names()}
 
 
 @router.get("/api/backend/modules")

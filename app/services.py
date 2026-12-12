@@ -21,12 +21,13 @@ from gallery import Gallery
 from inputs import InputStore
 from jobs import MIN_SELF_VRAM, Hub
 from modelscan import estimate_model_bytes, scan_items
-from paths import APP_DIR, ROOT
+from paths import ROOT
 from settings import (
     CFG,
     MODEL_REG_PATH,
     PROFILE_DEFS,
     TEMP_THUMB_DIR,
+    WORKFLOW_DIRS,
     active_profile_id,
     adetailer_dirs,
     civitai_api_key,
@@ -48,7 +49,7 @@ hub = Hub(output_root, ROOT / ".cache" / "jobs.json", temp_root)
 hub.save_patterns = lambda: (CFG.get("save_dir_pattern", "[date]"), CFG.get("save_name_pattern") or "[number]-[seed]")
 hub.gen_time_in_png = lambda: bool(CFG.get("gen_time_in_png"))
 hub.profile_label = lambda pid: (PROFILE_DEFS.get(pid) or {}).get("label") or pid or ""
-comfy_backend = ComfyBackend(http, comfy_url, hub, APP_DIR / "workflows")
+comfy_backend = ComfyBackend(http, comfy_url, hub, WORKFLOW_DIRS)
 forge_backend = ForgeBackend(http, forge_url, hub)
 hub.register_backend(comfy_backend)
 hub.register_backend(forge_backend)
