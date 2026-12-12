@@ -1,7 +1,7 @@
 """PrismUI — ComfyUI / Forge Neo と Ollama をまとめて扱う自作画面のサーバー
 
 アプリの組み立て（起動・終了処理、ルートの登録、静的ファイル配信）だけを持つ。
-設定は settings.py、共有オブジェクトは services.py、API は routes/ 以下。
+設定は core/settings.py、共有オブジェクトは services.py、API は routes/ 以下。
 """
 import asyncio
 import logging

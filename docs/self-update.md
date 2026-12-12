@@ -19,7 +19,7 @@
 | 更新の方法（手） | 今までどおり zip を上書き展開。版から消えたファイルは起動時に片付ける（5 章） |
 | 更新の方法（アプリ内） | zip をダウンロードして `app/` を丸ごと入れ替え、直下の配布ファイル（`start.bat`・`README`・`LICENSE`）も新しくする（6 章） |
 | 片付け | 「過去の版で配ったのに今の版にないファイル」の一覧を、過去の版での中身（SHA256）付きで zip に入れる。起動時に、残っていて中身も一致するものだけ `.cache/` へ移す。消さない。上書きで重複した場合も、1.5 以下から版を飛ばした場合も、この 1 つで片付く |
-| 取り込む順 | 分離・片付け・アプリ内アップデートを**同じ版**で出す（アプリ内アップデートが `app/` の入れ替えを前提にするため）。Python のフォルダ整理（`app/` の中だけ）も同じ版に入れる（2026-12-13 に変更。1.5 以下には `app/` がないので、`app/` の中に古い `.py` が残ることはなく、`app/` の並びが変わるのも 1 回で済む）。`server.py`・`services.py`・`paths.py`・`applog.py`・`obsolete.py` は片付けより先に読むので `app/` の直下に残す |
+| 取り込む順 | 分離・片付け・アプリ内アップデートを**同じ版**で出す（アプリ内アップデートが `app/` の入れ替えを前提にするため）。Python のフォルダ整理（`app/` の中だけ）も同じ版に入れる（2026-12-13 に変更。1.5 以下には `app/` がないので、`app/` の中に古い `.py` が残ることはなく、`app/` の並びが変わるのも 1 回で済む）。`app/` の直下に残すのは、片付けより先に動く `paths.py`・`applog.py`・`obsolete.py` と、起動の入口の `server.py`、各パッケージをまとめる `services.py`（`services.py` は片付けのあとに読まれる） |
 | git で入れた人 | アプリ内アップデートは出さず、`git pull` を案内する（git が消えたファイルも片付けるので片付けの一覧は要らない） |
 | 配布の作り方 | タグの push で Actions が `git archive` で zip を作り、片付けの一覧を足す（5.1）。リポジトリの直下を配布の直下にそろえる（4 章） |
 | 開発フォルダ | `[ユーザー判断]` 外側の開発フォルダ `D:\hobby\PrismUI\app` を `D:\hobby\PrismUI\repo` に改名する（4 章） |
@@ -31,7 +31,7 @@ PrismUI/
 ├── start.bat          ← 起動するだけ。更新を当てて起動し直す役も持つ（7 章）。ほぼ変えない
 ├── README.md, README.en.md, LICENSE
 ├── app/               ← 本体。アプリ内アップデートではここを丸ごと入れ替える
-│   ├── server.py, paths.py, *.py, backends/, routes/, static/, workflows/（同梱分）, data/, scripts/
+│   ├── server.py, services.py, paths.py, applog.py, obsolete.py, core/, gen/, prompt/, modellib/, system/, backends/, routes/, static/, workflows/（同梱分）, data/, scripts/
 │   ├── pyproject.toml, uv.lock, .python-version, engines.json, config.example.json
 │   └── obsolete-files.txt   ← リリース時に作る片付けの一覧（5 章）
 │

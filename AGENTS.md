@@ -96,7 +96,7 @@
   - `userdata/` 配下や利用者の資産（ワイルドカード等）の保存は `atomic_write_json` / `atomic_write_text` を使う（書き込み途中で落ちても元ファイルを壊さない）。
   - Civitai API は `civitai.get_json` を使い、`CivitaiError` を各層の例外（`HTTPException` 等）に変換する。
 - **API ルートの追加**: 新しいエンドポイントは該当する `routes/*.py` の `router` に追加する（新機能なら `routes/` にファイルを足し、`server.py` の登録タプルに加える）。共有オブジェクトは `services.py`、設定は `core/settings.py` から import し、`routes` 同士では import し合わない。
-- **Python の置き場所**: 本体のモジュールは `core/`（土台）・`gen/`（画像生成）・`prompt/`・`modellib/`・`system/` のどれかに置き、`from core.settings import CFG` / `from gen import jobs` のように書く（構成は `docs/architecture.md`）。`app/` の直下に置くのは、起動の最初に読む `server.py`・`services.py`・`paths.py`・`applog.py`・`obsolete.py` だけ。ファイルを移したり消したりしても、上書き展開で残る古いファイルは起動時に片付く（`docs/self-update.md` 5 章）。
+- **Python の置き場所**: 本体のモジュールは `core/`（土台）・`gen/`（画像生成）・`prompt/`・`modellib/`・`system/` のどれかに置き、`from core.settings import CFG` / `from gen import jobs` のように書く（構成は `docs/architecture.md`）。`app/` の直下に置くのは、片付けより先に動く `paths.py`・`applog.py`・`obsolete.py` と、起動の入口の `server.py`、各パッケージをまとめる `services.py` だけ。ファイルを移したり消したりしても、上書き展開で残る古いファイルは起動時に片付く（`docs/self-update.md` 5 章）。
 - **静的チェック**: Python を変更したら `app/` で `uv run ruff check --select F .` を実行し、未使用 import・未定義名がないことを確認する（ruff は dev 依存）。
 - **開発中の uv**: `app/` で uv を動かすときは、環境変数 `UV_PROJECT_ENVIRONMENT` を直下の `.venv`（絶対パス）に向ける。向けないと `app/.venv` が別にできる（`start.bat` は自分で向けている）。
 - **UI・コメント言語**: コードコメントは日本語。UI・サーバー文言は ID キー方式で `static/i18n/<言語>.json` に置き、JS は `t()`、サーバーは `tr()` を通す（日本語を直接書かない・文をつなぎ合わせて作らない）。詳細は `docs/i18n.md`。

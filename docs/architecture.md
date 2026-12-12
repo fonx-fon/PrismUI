@@ -21,7 +21,7 @@ PrismUI/                    # リポジトリの直下 = 配布 zip の直下（
     ├── engines.json            # 入れる道具・エンジンの版の固定（uv・MinGit・Python・torch・ComfyUI・Forge Neo の版と URL・sha256。設計は docs/engine-install.md）
     ├── config.example.json     # 設定テンプレート（Git 管理対象）
     │
-    │   # 直下に残すもの: 起動の最初に読む・片付け（obsolete.py）より先に動くため（docs/self-update.md）
+    │   # 直下に残すもの: 片付け（obsolete.py）より先に動く paths・applog・obsolete と、起動の入口 server、各パッケージをまとめる services（docs/self-update.md）
     ├── server.py               # FastAPI エントリポイント（lifespan・ルーター登録・静的ファイル配信のみ）
     ├── paths.py                # フォルダの場所 APP_DIR（本体 = app/）・ROOT（PrismUI フォルダ = 利用者のデータ）。ほかの本体モジュールを import しない
     ├── applog.py               # ログをファイルに残す（logs/。PrismUI 自身・エンジン・導入。種類ごとに直近 5 回分）
@@ -90,7 +90,7 @@ PrismUI/                    # リポジトリの直下 = 配布 zip の直下（
     │   ├── forge.py            # Forge Neo アダプタ（/sdapi/v1 順次実行、/progress ポーリング）
     │   └── mapping.py          # サンプラー・スケジューラー・モデル名・LoRA 記法の双方向正規化
     │
-    ├── workflows/              # ComfyUI 用 API 形式ワークフロー雛形（ノードタイトル駆動）。利用者の分は直下の workflows/ に置き、同じ名前なら利用者の方を使う（settings.WORKFLOW_DIRS）
+    ├── workflows/              # ComfyUI 用 API 形式ワークフロー雛形（ノードタイトル駆動）。利用者の分は直下の workflows/ に置き、同じ名前なら利用者の方を使う（core/settings.py の WORKFLOW_DIRS）
     │   ├── txt2img.json        # SDXL 用
     │   └── anima.json          # Anima 用
     │
@@ -148,7 +148,7 @@ PrismUI/                    # リポジトリの直下 = 配布 zip の直下（
             │   ├── detail.js       # モデル詳細モーダル（.cm-info.json / safetensors タグ / Civitai サンプル）
             │   ├── png-info.js     # D&D / 貼付による PNG Info 解析（A1111 / ComfyUI / NovelAI 対応）
             │   ├── param-presets.js # パラメータプリセット（プロファイルごと。保存した項目だけを適用時に切り替える）
-            │   ├── spectrum.js     # Spectrum 高速化の設定 UI（プロファイルごと。範囲は spectrum.py と揃える）
+            │   ├── spectrum.js     # Spectrum 高速化の設定 UI（プロファイルごと。範囲は gen/spectrum.py と揃える）
             │   └── compare-zoom.js # 元画像と生成後の比較で同じ場所をズーム（img2img / ADetailer / Upscale）
             └── views/
                 ├── sozai.js        # プロンプト管理ビュー（辞書・ワイルドカード編集・参照ジャンプ・循環チェック）
