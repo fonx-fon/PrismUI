@@ -685,8 +685,14 @@ export function openXyStage() {
 export function remapXyUrl(oldUrl, newUrl) {
   const s = liveSession;
   if (!s) return;
-  for (const c of s.cells.values()) if (c.url === oldUrl) c.url = newUrl;
-  for (const g of s.grids.values()) if (g.url === oldUrl) g.url = newUrl;
+  let hit = false;
+  for (const c of [...s.cells.values(), ...s.grids.values()]) {
+    if (c.url !== oldUrl) continue;
+    c.url = newUrl;
+    c.temp = false;   // 保存したので一時画像ではない（右クリックのメニュー・拡大表示の印に使う）
+    hit = true;
+  }
+  if (hit && s.open) renderXyStage();   // 開いている表の画像も新しい URL にする
 }
 
 export function onXyStart(d) {

@@ -10,6 +10,7 @@ import { hiresState, registerHiresHooks, syncHiresSizePreview } from './hires.js
 import { setSubPane } from './models.js';
 import { clearOutpaintEditDirty, getOutpaintDraft, hasOutpaintPads, hasUnsentOutpaintEdit, isOutpaintEditing, resetOutpaintView, restoreOutpaintDraft, syncOutpaintUI } from './outpaint.js';
 import { parseImageMeta } from './png-info.js';
+import { hideXyStage } from './xyplot.js';
 import { generate, migrateJobOriginKey } from './queue.js';
 import { adoptInputAsShown, bGridOn, clearProgressErr, closeBatchGrid, openLb, openLightbox, renderHistory, showImage, showInputView, updBatchBar, useParamsOf } from './stage.js';
 import { HIST_MAX } from '../views/gallery.js';
@@ -624,6 +625,7 @@ export function syncInpaintStageUI(){
     closeBatchGrid();   // 並べ表示の印だけ残ると、編集を抜けたときに中央が空になる
     $('stageEmpty').hidden = true;
     $('baBar').hidden = true;
+    hideXyStage(false);   // マスク編集は XYZ と関係ない画面なので、表も「← XYZ表」も出さない
     adoptInputAsShown();   // どの経路で編集に入っても、下の情報欄・保存ボタンを入力のものにする
     const hasImg = hasActiveTarget();
     $('inpEmptyNote').hidden = hasImg;

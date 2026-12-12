@@ -264,7 +264,7 @@ export function showBatchGrid(src){
     else { const ph = el('div', 'bp', t('studio.stage.generating')); ph.style.setProperty('--ar', ar); cell.append(ph); }
     G.append(cell);
   }
-  $('view').hidden = true; $('viewMaskOv').hidden = true; $('cmpView').hidden = true; if($('xyStage') && !$('xyStage').hidden) hideXyStage(true); G.hidden = false; bGridOn = true;
+  $('view').hidden = true; $('viewMaskOv').hidden = true; $('cmpView').hidden = true; if($('xyStage') && !$('xyStage').hidden) hideXyStage(false); G.hidden = false; bGridOn = true;
   if(grp[0].params){
     const last = grp[grp.length - 1];
     appState.shown = {
