@@ -1,7 +1,7 @@
 # 本体を app/ に分ける・アプリ内アップデート 設計
 
 > いつ読むか: 本体の `app/` への分離、古いファイルの片付け、アプリ内アップデートを実装・レビューするとき。
-> 2026-12-13 に人と Claude Code で方針を決めた（まだレビュー前）。完了・`dev` マージ後は要点を `docs/architecture.md` と `AGENTS.md` に移し、このファイルはアーカイブまたは削除する。
+> 2026-12-13 に人と Claude Code で方針を決め、Antigravity のレビュー（`.review/2026-12-13_fix-self-update-design/`）を反映した。完了・`dev` マージ後は要点を `docs/architecture.md` と `AGENTS.md` に移し、このファイルはアーカイブまたは削除する。
 
 ---
 
@@ -17,20 +17,21 @@
 |---|---|
 | フォルダの並び | PrismUI フォルダ直下に起動用の `start.bat` と本体の `app/`、あとは利用者のフォルダ（`userdata/` など）。3 章 |
 | 更新の方法（手） | 今までどおり zip を上書き展開。版から消えたファイルは起動時に片付ける（5 章） |
-| 更新の方法（アプリ内） | zip をダウンロードして `app/` を丸ごと入れ替える（6 章） |
-| 片付け | 「過去の版で配ったのに今の版にないファイル」の一覧を zip に入れ、起動時に残っていたら `.cache/` へ移す。消さない。上書きで重複した場合も、1.5 以下から版を飛ばした場合も、この 1 つで片付く |
+| 更新の方法（アプリ内） | zip をダウンロードして `app/` を丸ごと入れ替え、直下の配布ファイル（`start.bat`・`README`・`LICENSE`）も新しくする（6 章） |
+| 片付け | 「過去の版で配ったのに今の版にないファイル」の一覧を、過去の版での中身（SHA256）付きで zip に入れる。起動時に、残っていて中身も一致するものだけ `.cache/` へ移す。消さない。上書きで重複した場合も、1.5 以下から版を飛ばした場合も、この 1 つで片付く |
 | 取り込む順 | 分離・片付け・アプリ内アップデートを**同じ版**で出す（アプリ内アップデートが `app/` の入れ替えを前提にするため）。Python のフォルダ整理はそのあとの版で `app/` の中だけで行う |
 | git で入れた人 | アプリ内アップデートは出さず、`git pull` を案内する（git が消えたファイルも片付けるので片付けの一覧は要らない） |
-| 配布の作り方 | 今までどおり、タグの push で Actions が `git archive` で zip を作る。リポジトリの直下を配布の直下にそろえる（4 章） |
+| 配布の作り方 | タグの push で Actions が `git archive` で zip を作り、片付けの一覧を足す（5.1）。リポジトリの直下を配布の直下にそろえる（4 章） |
+| 開発フォルダ | `[ユーザー判断]` 外側の開発フォルダ `D:\hobby\PrismUI\app` を `D:\hobby\PrismUI\repo` に改名する（4 章） |
 
 ## 3. フォルダの並び
 
 ```
 PrismUI/
 ├── start.bat          ← 起動するだけ。更新を当てて起動し直す役も持つ（7 章）。ほぼ変えない
-├── README.md など
+├── README.md, README.en.md, LICENSE
 ├── app/               ← 本体。アプリ内アップデートではここを丸ごと入れ替える
-│   ├── server.py, *.py, backends/, routes/, static/, workflows/（同梱分）, data/, scripts/
+│   ├── server.py, paths.py, *.py, backends/, routes/, static/, workflows/（同梱分）, data/, scripts/
 │   ├── pyproject.toml, uv.lock, .python-version, engines.json, config.example.json
 │   └── obsolete-files.txt   ← リリース時に作る片付けの一覧（5 章）
 │
@@ -50,44 +51,49 @@ PrismUI/
 | `APP_DIR` | `PrismUI/app` | `static/`、同梱の `workflows/`、`data/`、`scripts/`、`engines.json`、`config.example.json`、`pyproject.toml`、`folderpick.py` |
 | `ROOT` | `PrismUI`（`APP_DIR` の 1 つ上） | `userdata/`、`.cache/`、`logs/`、`.tools/`、`engines/`、`models/`、利用者の `workflows/`、`config.json` の `models\...` の相対パスの基準 |
 
-- `settings.py` に両方を置き、ほかのモジュールはそこから import する。`Path(__file__).parent` を自前で使っている所（`applog.py`・`detector.py`・`i18n.py`・`tagdb.py`）もそろえる。
+- 両方を、ほかのモジュールを何も import しない小さな `paths.py` に置く。`settings.py` はトップで `detector`・`tagdb`・`i18n` を import しているので、`settings.py` に置くと、それらから import したときに循環する。また `server.py` は最初に `applog` を読み込んでログを始めるので、`applog.py` が `settings` を読むと設定の読み込みがログの開始より先に走ってしまう。
+- `settings.py`・`applog.py`・`detector.py`・`i18n.py`・`tagdb.py`、その他 `BASE` を使う所はすべて `paths.py` から import する（`settings.py` から `BASE` を import している所も含めて置き換え、`BASE` という名前はなくす）。
 - 既定の画像保存先 `OLD_OUTPUT_DIR`（`BASE.parent / "outputs"`）と古いワイルドカードの置き場 `OLD_WILDCARDS_DIR` は `ROOT.parent / ...` になる。意味（PrismUI フォルダの隣）は変わらない。
-- `ROOT` を決めるのは `APP_DIR.parent` 固定でよい。リポジトリの並び（4 章）も配布と同じなので、並びが 2 通りになることはない。
+- `ROOT` は `APP_DIR.parent` 固定でよい。リポジトリの並び（4 章）も配布と同じなので、並びが 2 通りになることはない。
+- パスはカレントフォルダに頼らず、必ず `APP_DIR` / `ROOT` から組み立てる（7 章で uv の作業フォルダが `app/` になるため）。
 
 ### 3.2 `.venv` を app/ の外に置く
 
 `pyproject.toml` が `app/` に入ると、uv は `app/.venv` を作ろうとする。それだと入れ替えのたびに環境が消えて作り直しになる。
 `start.bat` で `UV_PROJECT_ENVIRONMENT=%~dp0.venv` を指定して、今までどおり直下の `.venv` を使う。移行した人の今の `.venv` もそのまま使える（足りない部品は `uv run` がそろえる）。
 
-## 4. リポジトリの並び（app\app 問題）
+## 4. リポジトリの並び
 
-リポジトリの直下を配布の直下と同じにする（直下に `start.bat`・`README`・`app/`）。
+リポジトリの直下を配布の直下と同じにする（直下に `start.bat`・`README`・`LICENSE`・`app/`）。
 
 - 良いところ: zip は今までどおり `git archive --prefix=PrismUI/` で作れる。git で入れた人も、clone したフォルダがそのまま PrismUI フォルダになる。並びが 1 通りで済む。
-- 困るところ: 開発フォルダは `D:\hobby\PrismUI\app` がリポジトリなので、本体は `D:\hobby\PrismUI\app\app` になる。
-  - 開発者の手元の clone のフォルダ名は自由なので、気になるなら外側を改名すればよい（例: `D:\hobby\PrismUI\repo`）。その場合は外側の `CLAUDE.md` の `app/` の書き方を直す。
-  - 中の名前を `app` 以外（`core` など）にする手もあるが、利用者に見える名前なので分かりやすさを優先して `app` にする。
-- `AGENTS.md`・`CLAUDE.md`・`docs/`・`tests/`・`.github/` はリポジトリの直下に置く（`tests/` は今までどおり `export-ignore`）。
-- ruff・テスト・uv のコマンドの書き方（`uv --directory app run ...` など）は、移したときに `AGENTS.md` と外側の `CLAUDE.md` を直す。
-
-> 未決: 外側の開発フォルダを改名するかどうか。
+- 開発フォルダ: 今は `D:\hobby\PrismUI\app` がリポジトリなので、本体が `app\app` になって取り違えやすい。`[ユーザー判断]` 分ける作業（P1）のときに外側を `D:\hobby\PrismUI\repo` に改名し、本体は `repo\app` にする。外側の `CLAUDE.md`、`AGENTS.md` のコマンドの書き方（`git -C app` → `git -C repo`、`uv --directory app` → `uv --directory repo/app` など）、メモリに書いたパスも直す。
+- 中の名前は利用者に見えるので、分かりやすさを優先して `app` にする。
+- 直下に置くもの: `AGENTS.md`・`CLAUDE.md`・`docs/`・`.github/`・`.gitattributes`・`.gitignore`。`docs/` は開発用なので `export-ignore` にするかは P1 で決める（今は zip に入っている）。
+- `tests/` は本体と一緒に `app/tests/` に置き、`export-ignore` を `app/tests` に直す。こうすると `pyproject.toml` の pytest の設定（`testpaths = ["tests"]`・`pythonpath = ["."]`）も、テストの中のワークフローのパス（`Path(__file__).parent.parent / "workflows"`）も今のままで合う。
 
 ## 5. 古いファイルの片付け
 
 ### 5.1 一覧の作り方（リリースの workflow）
 
-1. 今の版の zip を `git archive` で作り、中のファイル一覧を取る。
-2. 過去のすべての `v*` タグについて `git archive <tag>` の中のファイル一覧を取り、合わせる（`export-ignore` も版ごとに反映される）。
-3. 「過去にあって今にない」ファイルを `app/obsolete-files.txt` に書き、zip に足す（`git archive` のあとで zip に追加する。リポジトリにはコミットしない）。
-4. パスは PrismUI フォルダからの相対パス。分離後は、1.5 以下の直下の `server.py`・`static/...`・`workflows/txt2img.json` なども載る。
+zip を作る処理はスクリプト（例 `.github/scripts/build-zip.py`）にまとめ、`smoke`（Windows）と `release`（Ubuntu）の両方で同じものを使う。スモークテストも配布と同じ zip で行うため。
+
+1. checkout は `fetch-depth: 0`（タグも取る）にする。今の `release.yml` は指定がなく、過去のタグが取れない。
+2. 今の版を `git archive --prefix=PrismUI/` で zip にし、中のファイル一覧を取る。
+3. 過去のすべての `v*` タグについて `git archive <tag>` を作り、中のファイルごとにパスと中身の SHA256 を取る（`git archive` の結果を使うので、改行の変換と `export-ignore` は版ごとに配ったとおりになる）。
+4. 「過去にあって今にない」パスを、過去の版での SHA256（複数あれば全部）と一緒に `app/obsolete-files.txt` に書き、zip に足す。リポジトリにはコミットしない（`.gitignore` に `/app/obsolete-files.txt` を足す）。
+5. 「今にない」の判定は**大文字・小文字を区別しない**。Windows は区別しないので、`app/Foo.py` → `app/foo.py` のように大文字・小文字だけ変えたとき、古い方を一覧に載せると今のファイルを移してしまう。
+6. パスは PrismUI フォルダからの相対パス。分離後は、1.5 以下の直下の `server.py`・`static/...`・`workflows/txt2img.json` なども載る。
 
 ### 5.2 起動時の処理
 
 - `server.py` の起動の最初に行う（古いファイルは `sys.path` に入らないので、読み込まれる前に片付ける必要はない。ただし画面を出す前に済ませる）。
-- 一覧のパスにファイルが残っていたら `.cache/obsolete/<今の版>/` に同じ並びで移す。消さない（取り消せない操作をしない。何かあったら戻せる）。
-- 移したあと空になったフォルダと、その中の `__pycache__/` は消す。
+- 一覧の各パスについて、`safe_join(ROOT, パス)` で PrismUI フォルダの外を指していないことを確かめる。`app/` の中と `app/obsolete-files.txt` 自身は対象にしない。
+- ファイルが残っていて、**中身の SHA256 が一覧のどれかと一致したら** `.cache/obsolete/<今の版>/` に同じ並びで移す。消さない（取り消せない操作をしない。何かあったら戻せる）。
+- 中身が一致しないものは利用者が書き換えたか、同じ名前で置いたものなので触らない。ログに「残した」と出す。
+- `.py` を 1 つ以上移したフォルダ（`ROOT` 自身を含む）の直下の `__pycache__/` を消し、そのあと空になった子フォルダを消す（1.5 以下で直下にできた `PrismUI/__pycache__/` もこれで片付く）。
 - 一覧がない（開発中・git で入れた人）ときは何もしない。
-- 移したものがあればログに出す。`.cache/obsolete/` は古い版のものから消してよい（直近 3 回分を残すなど。仮）。
+- 移したものがあればログに出す。`.cache/obsolete/` は直近 3 回分を残し、古いものから消す。
 
 ### 5.3 利用者が本体の中に置いていたもの
 
@@ -95,58 +101,78 @@ PrismUI/
 
 | 場所 | 扱い |
 |---|---|
-| `workflows/`（自作の ComfyUI ワークフロー） | 直下の `workflows/` をそのまま利用者用にする。同梱分は `app/workflows/` に移る。同梱分は片付けの一覧に載るので移され、自作分は載らないので残る。**引っ越しは要らない**。一覧は両方を合わせて出し、同じ名前なら利用者の方を使う |
-| `config.json`（ごく古い版の直下の設定） | 今も `.gitignore` だけで扱いは変わらない。要確認 |
-| 直下の `presets.json` などの古い個人データ | 今の移行処理（`userdata/` へ移す）の基準を `ROOT` にするだけ |
+| `workflows/`（自作の ComfyUI ワークフロー） | `[ユーザー判断]` 直下の `workflows/` をそのまま利用者用にする。同梱分は `app/workflows/` に移る。直下に残った同梱の `txt2img.json`・`anima.json` は、中身が過去の版と一致すれば片付けで移され、書き換えていれば残る。自作分は一覧に載らないので残る。**引っ越しは要らない**。一覧（`/api/workflows`）と ComfyUI バックエンドの読み込みは両方を合わせ、同じ名前なら利用者の方を使う |
+| 直下の `presets.json` などの古い個人データ | どの版の zip にも入っていないので、片付けの一覧に載らず触らない（`.gitignore` に名前が残っているだけで、今のコードに `userdata/` へ移す処理はない） |
+| 直下の `config.json`（ごく古い版） | 同じく zip に入っていないので触らない |
 
-> 未決: ほかに利用者が本体の中に置くものがないか、実装前にもう一度洗い出す。
+ほかに利用者が置くもの（`userdata/`・`.venv/`・`.tools/`・`.cache/`・`logs/`・`engines/`・`models/`）は、もともと zip に入っていないので片付けの対象にならない。
 
 ## 6. アプリ内アップデート
 
 ### 6.1 流れ
 
 1. ステータスバーの新しい版の知らせ（`views/update.js`）と設定の「バージョン」欄に「更新する」を出す。
-2. 押すと `askConfirm`（変更点へのリンク付き）。生成キューが動いている・エンジン導入中・モデルのダウンロード中は押せない。
-3. サーバーがリリースの zip（`PrismUI-x.y.z.zip`）をダウンロードし、SHA256 を照合する。照合値は GitHub API のアセットの `digest` を使う（なければ workflow で `.sha256` も出しておく）。進み具合は WebSocket で画面に出す。
-4. zip の `PrismUI/app/` だけを `.cache/update/new/app/` に展開する。中に `pyproject.toml` と `server.py` があり、版がタグと合っているか確かめる。直下の `start.bat` が変わっていれば `.cache/update/new/start.bat` に置く。
-5. サーバーを普段どおり終了する（PrismUI が起動したエンジンも止める）。終了コード 3 で終わる。
-6. `start.bat` が終了コード 3 を見て `.cache/update/apply.ps1` を実行する（7 章）。
-7. 新しい版が起動すると、5 章の片付けが走る。画面は起動し直しを待って自動で読み込み直す。
+2. 押すと `askConfirm`（変更点へのリンク付き）。
+3. サーバーは更新を始めるときに**更新中のロック**を取る。生成キューが動いている・エンジン導入中・モデルのダウンロード中・すでに更新中なら断る。ロック中は、生成の受け付け・エンジン導入・ダウンロード・2 回目の更新を断る（ダウンロードと展開に時間がかかるので、押した時点の確認だけでは足りない）。
+4. リリースの zip（`PrismUI-x.y.z.zip`）をダウンロードし、SHA256 を照合する。照合値は GitHub API のアセットの `digest` を使い、なければ workflow で出す `.sha256` を使う。**どちらも取れなければ中止する**（照合なしでは進めない）。進み具合は WebSocket で画面に出す。
+5. zip を `.cache/update/new/` に展開する。中のパスが展開先の外を指すもの（`../` など）があれば中止する（`engines.py` の `_extract` と同じ確かめ方）。展開するのは `PrismUI/app/` と、直下の配布ファイル（`start.bat`・`README.md`・`README.en.md`・`LICENSE`）。展開したら `app/pyproject.toml` と `app/server.py` があり、版がタグと合っているか確かめる。
+6. 全部そろったら、印のファイル `.cache/update/ready.json`（新しい版・旧版・日時）を書く。
+7. サーバーを普段どおり終了する（PrismUI が起動したエンジンも止める）。終了コードは **42**（更新専用。uvicorn が待ち受けに失敗したときの 3 と分ける）。
+8. `start.bat` が終了コード 42 を見て `apply.ps1` を実行する（6.2・7 章）。
+9. 新しい版が起動すると、5 章の片付けが走る。画面は起動し直しを待って自動で読み込み直す（新しいブラウザのタブは開かない。7 章）。
 
 ### 6.2 入れ替え（apply.ps1）
 
+- `apply.ps1` は `app/scripts/` にあり、サーバーが写した `.cache/update/apply.ps1` を動かす（`app/` の中のスクリプトを動かしたまま `app/` は移せない）。カレントフォルダは PrismUI フォルダにする。
 - 実行するのはサーバーが止まってから。`app/` の中のファイルが開かれていない状態で入れ替える。
-- 手順: `app/` を `.cache/update/app-<旧版>/` に移す → `.cache/update/new/app/` を `app/` に移す → `start.bat` の新しいものがあれば置き換える。
-- フォルダの移動に失敗したら（ウイルス対策ソフトやエクスプローラーが開いているなど）何度か待ってやり直し、だめなら元に戻して古い版のまま起動する。
-- `apply.ps1` は本体から `.cache/update/` に写してから動かす（`app/` の中のスクリプトを動かしたまま `app/` は移せない）。カレントフォルダも PrismUI フォルダにしておく。
+- 最初に `ready.json` があり、`.cache/update/new/app/server.py` と `new/app/pyproject.toml` があることを自分でも確かめる。そろっていなければ何もせずに終わる（`app/` だけ移して起動できなくなるのを防ぐ）。
+- 手順:
+  1. `app/` を `.cache/update/app-<旧版>-<日時>/` に移す（日時を付けて、前に退避したものと名前がぶつからないようにする）。
+  2. `.cache/update/new/app/` を `app/` に移す。
+  3. 直下の配布ファイル（`start.bat`・`README.md`・`README.en.md`・`LICENSE`）を新しいものに置き換える。古いものは退避先に一緒に入れる。
+  4. `.cache/update/new/` と `ready.json` を消す。
+- フォルダの移動に失敗したら（ウイルス対策ソフトやエクスプローラーが開いているなど）何度か待ってやり直す。だめなら移したものを元に戻し、`new/` と `ready.json` を消して、古い版のまま起動する（次の起動で同じ更新をやり直そうとしない）。
+- 退避した旧版は直近 2 回分を残し、古いものから消す。
 
 ### 6.3 出さない・使えないとき
 
+- 更新の API は、PrismUI を動かしている PC からだけ受け付ける。LAN に公開していても、ほかの PC や別のサイトからのリクエストでは動かない（`engines.py` の `local_problem` と同じ確かめ方。Origin / `Sec-Fetch-Site` も見る）。
 - PrismUI フォルダに `.git` がある: `git pull` を案内する。
-- `start.bat` から起動していない（`uv run server.py` を直接動かした開発中など）: 終了コード 3 を受け取る人がいないので出さない。`start.bat` が環境変数（例 `PRISMUI_LAUNCHER=1`）を渡し、それがあるときだけ出す。
+- `start.bat` から起動していない（`uv run server.py` を直接動かした開発中など）: 終了コード 42 を受け取る人がいないので出さない。`start.bat` が環境変数（例 `PRISMUI_LAUNCHER=1`）を渡し、それがあるときだけ出す。
 - 更新の確認（`update_check`）を切っている: 今までどおり出さない。
 
 ### 6.4 元に戻す
 
-- 直前の版は `.cache/update/app-<旧版>/` に残る（直近 1 つ。仮）。
-- 新しい版が起動できなかったときの戻し方を README に書く（`app/` と入れ替える）。自動で戻すかどうかは後で考える。
+- 直前の版は `.cache/update/app-<旧版>-<日時>/` に残る。
+- 新しい版が起動できなかったときの戻し方を README に書く（`app/` と入れ替える）。
+- 自動では戻さない。部品のそろえ直しに数分かかる正常な起動と見分けにくく、誤って戻す方が原因を調べにくくするため。起動に失敗したときは窓を閉じずに、退避先のパスと戻し方を表示する。
 
 ## 7. start.bat
 
 更新を当てて起動し直す役を持つが、それ以外は本体（`app/`）に寄せない。cmd は実行中のバッチを少しずつ読み直すので、実行中に中身が変わると続きがおかしくなる。
 
-- 起動ループ: `uv run`（`--project app`、`UV_PROJECT_ENVIRONMENT` は 3.2）→ 終了コードが 3 なら `apply.ps1` を実行して最初からやり直す。
-- 「`apply.ps1` を実行 → 自分を呼び直す」は 1 つの括弧の中に書く。cmd は括弧の中を先に全部読むので、`apply.ps1` が `start.bat` を置き換えても続きを読み違えない。`call` を付けずに `"%~f0"` を呼ぶと、新しい `start.bat` を最初から実行して、古い方には戻らない。
-- 今の `start.bat` の中身（`.tools\uv` の確認と導入、uv の環境変数の掃除と設定）はそのまま残す。`install-uv.ps1` などの場所は `app\scripts\` に変わる。
+- uv の呼び方: `"%UV%" --directory "%~dp0app" run server.py`。
+  - 作業フォルダを `app/` にするので、1.5 以下から上書きした直後に直下に残った古い `server.py` を動かすことはない。
+  - uv は作業フォルダから `.python-version` を探すので、直下に残った古い `.python-version` を拾わない（将来 Python の版を上げた版へ 1.5 以下から飛んだときに、片付けの前に起動に失敗するのを防ぐ）。この探し方は実装のときに実機で確かめる。
+  - `--directory` が変えるのは uv の作業フォルダだけで、`start.bat`（cmd）のカレントフォルダは PrismUI フォルダのまま。uv が終われば `app/` を開いているものはない。
+- uv の環境変数: `UV_PROJECT_ENVIRONMENT=%~dp0.venv` を足す（3.2）。`UV_CONFIG_FILE` は `%~dp0app\scripts\uv-isolated.toml` に変わる。どちらも今の `UV_*` の掃除の**あと**に設定する。
+- `install-uv.ps1` は `app\scripts\`、`engines.json` は `app\` に変わる。
+- 起動ループ: uv の終了コードが **42 と完全に一致し**、かつ `.cache\update\ready.json` があるときだけ `apply.ps1` を実行して起動し直す。`if errorlevel 42` は「42 以上」に一致するので使わず、`if "%ERRORLEVEL%"=="42"` で比べる。42 以外ならこれまでどおり `pause` して終わる。
+- `apply.ps1` は `install-uv.ps1` と同じく、内側の `setlocal` で `set "PSModulePath="` を空にしてから Windows PowerShell 5.1 で呼ぶ（PowerShell 7 から `start.bat` を開いたときにモジュールの読み込みで失敗しないように）。
+- 起動し直し: 「`apply.ps1` を実行 → 自分を呼び直す」は 1 つの括弧の中に書く。cmd は括弧の中を先に全部読むので、`apply.ps1` が `start.bat` を置き換えても続きを読み違えない。
+  - 呼び直す前に `endlocal` して、冒頭の `setlocal` を閉じる（閉じないと環境変数が引き継がれ、`setlocal` の入れ子も増える）。`%~f0` は括弧を読んだ時点で展開されるので、`endlocal` のあとでも使える。
+  - `call` を付けずに `"%~f0"` を呼ぶと、新しい `start.bat` を最初から実行して、古い方には戻らない。
+  - 更新のあとの起動だと分かるように環境変数（例 `PRISMUI_AFTER_UPDATE=1`）を付けて呼ぶ。サーバーはこれがあるとき、ブラウザを開かない（画面は 6.1 の 9 で自分で読み込み直す）。`start.bat` はこれを受け取ったら、次の起動に持ち越さないよう自分の中で消す。
+- 今の `start.bat` の中身（`.tools\uv` の確認と導入、uv の環境変数の掃除）はそのまま残す。
 - ASCII だけで書くこと（今と同じ。スモークテストで確かめている）。
 
 ## 8. 移行（1.5 以下 → 分離した版）
 
 1.5 以下にはアプリ内アップデートがないので、利用者がこの版の zip を一度手で上書き展開する（今までどおりの手順）。
 
-1. 上書き直後: 新しい `start.bat` と `app/`、直下に古い本体の残り（`server.py`・`routes/`・`static/` など）、利用者のフォルダはそのまま。
-2. 新しい `start.bat` は `app\` の中を起動する。直下の古い `.py` は読み込まれない。
-3. 起動の最初に、5 章の片付けで直下の古い本体を `.cache/obsolete/` に移す。自作の `workflows/` は残る（5.3）。
+1. 上書き直後: 新しい `start.bat` と `app/`、直下に古い本体の残り（`server.py`・`routes/`・`static/`・`pyproject.toml`・`.python-version` など）、利用者のフォルダはそのまま。
+2. 新しい `start.bat` は `app\` を作業フォルダにして起動する（7 章）。直下の古い `.py` や `.python-version` は使われない。
+3. 起動の最初に、5 章の片付けで直下の古い本体を `.cache/obsolete/` に移す。自作の `workflows/` と、書き換えた同梱ワークフローは残る（5.3）。
 4. `.venv` は直下のものをそのまま使う（3.2）。
 
 版を飛ばしても同じ。1.5 以下から、分離のあとにフォルダ整理をした版へいきなり上書きしても、一覧は過去のすべての版を見ているので片付く。
@@ -155,21 +181,22 @@ PrismUI/
 
 ## 9. 確かめること
 
-- スモークテスト（`.github/scripts/smoke-test.ps1`）を `app/` の並びに合わせて直す。
-- スモークテストに移行の確認を足す: `v1.5.0` の zip を展開 → 新しい zip を上書き → 起動できること、直下の古い `server.py` などが `.cache/obsolete/` に移っていること、自作のワークフロー（テスト用に置く）が残っていること。
-- アプリ内アップデートは、手元で古い版と新しい版の zip を用意して実機で確かめる（GitHub のリリースを指す URL を差し替えられるようにしておく）。
+- スモークテスト（`.github/scripts/smoke-test.ps1`）を `app/` の並びに合わせ、zip は 5.1 の共通スクリプトで作る（片付けの一覧も入った、配布と同じ zip で確かめる）。
+- スモークテストに移行の確認を足す: `v1.5.0` の zip を展開 → 自作のワークフロー（テスト用）と書き換えた `workflows/txt2img.json` を置く → 新しい zip を上書き → 起動できること、直下の古い `server.py` などが `.cache/obsolete/` に移っていること、自作と書き換えたワークフローが残っていること。
+- アプリ内アップデートは、手元で古い版と新しい版の zip を用意して実機で確かめる（GitHub のリリースを指す URL を差し替えられるようにしておく）。途中で失敗させたとき（移動の失敗、`new/` の欠け）に古い版のまま起動できることも確かめる。
+- ポートが使えず起動に失敗したとき（終了コード 3）に、更新を当てようとせず止まることを確かめる。
 
 ## 10. 段階
 
-1. **P1**: パスを `APP_DIR` / `ROOT` に分け、リポジトリを `app/` の並びにする。`start.bat`・スモークテスト・README・`AGENTS.md`・`docs/architecture.md` を直す。
-2. **P2**: 片付けの一覧（workflow）と起動時の片付け。移行のスモークテスト。
-3. **P3**: アプリ内アップデート（ダウンロード・照合・`apply.ps1`・`start.bat` の起動ループ・画面）。
+1. **P1**: `paths.py` を作り、パスを `APP_DIR` / `ROOT` に分ける。リポジトリを `app/` の並びにし、開発フォルダを `repo` に改名する。あわせて直すもの:
+   - `start.bat`（7 章）、`release.yml`（`fetch-depth: 0`、版の確認を `app/pyproject.toml` に、zip の作り方を共通スクリプトに）、スモークテスト
+   - `.gitattributes`（`export-ignore` を `app/tests` に）、`.gitignore`（`/app/obsolete-files.txt`）
+   - `README`、`AGENTS.md`、`docs/architecture.md`、外側の `CLAUDE.md`、メモリに書いたパス
+2. **P2**: 片付けの一覧（workflow）と起動時の片付け。利用者の `workflows/` との合わせ方。移行のスモークテスト。
+3. **P3**: アプリ内アップデート（ロック・ダウンロード・照合・展開・`apply.ps1`・`start.bat` の起動ループ・画面）。
 4. P1〜P3 をまとめて 1 つの版で出す。
 5. そのあと別の版で Python のフォルダ整理（`app/` の中だけ）。
 
 ## 11. 未決
 
-- 外側の開発フォルダを改名するか（4 章）。
-- 利用者が本体の中に置くものの洗い出し（5.3）。
-- `.cache/obsolete/` と `.cache/update/app-<旧版>/` を何回分残すか。
-- 新しい版が起動できなかったときに自動で戻すか（6.4）。
+- `docs/` を配布の zip に入れ続けるか（4 章。P1 で決める）。
