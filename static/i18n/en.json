@@ -618,6 +618,34 @@
       "pose": "Pose",
       "quality": "Quality",
       "style": "Style"
+    },
+    "syntax": {
+      "title": "Prompt syntax",
+      "sec": {
+        "weight": "Emphasis",
+        "lora": "LoRA",
+        "dict": "Dictionary",
+        "wildcard": "Wildcards",
+        "choice": "Random choice",
+        "comment": "Comments"
+      },
+      "row": {
+        "weightTag": "Change emphasis (1 is normal)",
+        "weightEscape": "Literal parentheses (e.g. yuuki \\(sao\\))",
+        "loraBasic": "Use a LoRA at weight 0.8",
+        "loraTe": "The second value is the text encoder weight",
+        "dictName": "Replace with the dictionary entry's content",
+        "wildName": "Pick one line from a wildcard file",
+        "wildFolder": "Pick from a folder (* and ? allowed)",
+        "choiceOne": "Pick one",
+        "choiceN": "Pick two",
+        "choiceRange": "Pick one to three",
+        "choiceSep": "Join the picks with \" and \"",
+        "choiceWeight": "Set how often each option appears",
+        "commentLine": "Ignore the rest of the line",
+        "commentBlock": "Ignore the enclosed text (can span lines)"
+      },
+      "note": "Dictionary entries, wildcards and choices can be nested inside each other."
     }
   },
   "server": {

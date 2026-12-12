@@ -112,6 +112,7 @@ app/
         │   ├── assist.js       # 補完ポップアップ（$辞書 / __ワイルドカード__ / LoRA）・展開プレビュー
         │   ├── presets.js      # プロンプトプリセット管理（presets.json）
         │   ├── sozai-core.js   # 素材データ読込・共通状態
+        │   ├── syntax-help.js  # プロンプト記法の早見表（ポジティブ見出しの「?」から開く小窓）
         │   ├── tagindex.js     # Danbooru タグ補完（一覧の読み込み・検索・確定時の書き方・日本語補完の設定）
         │   └── llm-assist.js   # LLM 補助（スタジオの ✦ LLM メニュー・右クリック・結果欄）
         ├── studio/
