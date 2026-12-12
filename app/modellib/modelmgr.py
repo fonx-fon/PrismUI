@@ -21,9 +21,9 @@ from typing import Any
 
 import httpx
 
-from models import civdl
-from models import civitai
-from models import modelinfo
+from modellib import civdl
+from modellib import civitai
+from modellib import modelinfo
 from core.util import atomic_write_json
 from core.i18n import tr
 

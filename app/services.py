@@ -10,17 +10,17 @@ import httpx
 from fastapi import HTTPException
 from fastapi.concurrency import run_in_threadpool
 
-from models import civdl
+from modellib import civdl
 from system import engines
 from prompt import llm
-from models import modelmgr
+from modellib import modelmgr
 from prompt import promptexpand as pexp
 from system import vram
 from backends import ComfyBackend, ForgeBackend
 from gen.gallery import Gallery
 from gen.inputs import InputStore
 from gen.jobs import MIN_SELF_VRAM, Hub
-from models.modelscan import estimate_model_bytes, scan_items
+from modellib.modelscan import estimate_model_bytes, scan_items
 from paths import ROOT
 from core.settings import (
     CFG,

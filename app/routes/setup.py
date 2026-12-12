@@ -6,7 +6,7 @@ from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
 from system import setupwiz
-from models.modelscan import scan_items
+from modellib.modelscan import scan_items
 from routes.system import _ollama_status
 from services import autostart_backend, gallery, http, hub, invalidate_ckpt_map
 from core.settings import (

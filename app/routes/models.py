@@ -6,10 +6,10 @@ from fastapi import APIRouter, HTTPException
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
-from models import modelinfo
-from models import modelmgr
+from modellib import modelinfo
+from modellib import modelmgr
 from backends import BackendError
-from models.modelscan import model_path, scan_items
+from modellib.modelscan import model_path, scan_items
 from services import comfy_backend, forge_backend, get_backend
 from core.settings import (
     KIND_DIR,

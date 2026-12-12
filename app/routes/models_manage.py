@@ -5,8 +5,8 @@ from fastapi import APIRouter, HTTPException
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
-from models import modelinfo
-from models import modelmgr
+from modellib import modelinfo
+from modellib import modelmgr
 from services import configured_model_roots, http, invalidate_ckpt_map, model_registry
 from core.settings import (
     CFG,

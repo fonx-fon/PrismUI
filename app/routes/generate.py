@@ -15,7 +15,7 @@ from gen import spectrum as spectrum_mod
 from gen import xyplot as xy_mod
 from backends import BackendError
 from gen.jobs import model_sig
-from models.modelscan import estimate_model_bytes
+from modellib.modelscan import estimate_model_bytes
 from services import engine_pending, get_backend, hub, input_store
 from core.settings import CFG, adetailer_dirs, backend_enabled, get_profile, pstore, sam_dirs
 from core.i18n import tr
