@@ -514,8 +514,11 @@ body.resizing .stage img { pointer-events: none; }
 }
 /* モデル/LoRA などのタブは一覧を残りの高さに収めて中でスクロールさせる。
    上（プロンプト・LLM の結果など）が長くて残りが足りないときは、一覧に最低限の高さを確保し、
-   右パネル全体のスクロールで一覧までたどり着けるようにする（全体を止めると一覧が潰れて操作できなくなる） */
-.left.browse .pane.on { min-height: min(440px, 70vh); }
+   右パネル全体のスクロールで一覧までたどり着けるようにする（全体を止めると一覧が潰れて操作できなくなる）。
+   上限は画面ではなく右パネルの表示高さ（100%）にして、低い画面でもタブ全体がパネルに収まるようにする */
+.left.browse .pane.on { min-height: min(440px, 100%); }
+/* PNG Info は画像を読むまで中身が 1 行だけなので、高さを確保すると下が空白になる */
+.left.browse #pane-info:has(#piOut[hidden]) { flex: none; min-height: 0; }
 
 /* プロンプト・コンポーザー */
 .prompts { display: flex; flex-direction: column; gap: 8px; flex: none; }
