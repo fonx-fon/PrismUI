@@ -8,6 +8,7 @@
 
 - **動作環境**: Windows / Python 3.12（`uv` で環境・依存管理。バージョンは `.python-version` で固定）
 - **フォルダの並び**: リポジトリの直下（= 配布 zip の直下）に `start.bat`・文書、本体は `app/`。設定・ログ・`.venv` などの利用者のデータは `app/` の外（直下）に置く。コードでは `paths.py` の `APP_DIR`（本体）/ `ROOT`（直下）からパスを組み立てる（設計は `docs/self-update.md`）
+- **文書の中のパスの書き方**: このファイルと `docs/` では、本体のファイル（`server.py`・`routes/*.py`・`static/...`・`scripts/...` など）は `app/` を省いて `app/` からの相対で書く。利用者のデータ（`userdata/`・`.cache/`・`.venv/`・`.tools/`・`logs/`・`workflows/` など）と直下の配布ファイル（`start.bat` など）は直下からの相対。どちらか紛らわしいときは `app/` を付けて書く
 - **起動方法**: `start.bat`（`app\` を作業フォルダにして `uv run server.py`。環境は直下の `.venv`）→ `http://127.0.0.1:7870`
 - **初回起動挙動**: `uv` が `.venv` を構築し、`userdata/` を自動作成して `userdata/config.json` がなければ `config.example.json` から自動生成する
 
