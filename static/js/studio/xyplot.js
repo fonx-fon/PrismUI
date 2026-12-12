@@ -589,14 +589,6 @@ export function isXyJobId(id) {
   return !!liveSession && id != null && liveSession.jobId === id;
 }
 
-// url が今の XYZ（最後に回した XYZ）のセルか全体画像か
-export function isXySessionUrl(url) {
-  const s = liveSession;
-  if (!s || !url) return false;
-  for (const c of s.cells.values()) if (c.url === url) return true;
-  for (const g of s.grids.values()) if (g.url === url) return true;
-  return false;
-}
 
 // 中央に出しているセルの拡大表示
 export function getXyLbContext() {

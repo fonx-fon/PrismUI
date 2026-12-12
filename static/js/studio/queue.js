@@ -4,8 +4,8 @@ import { appState, applyLlmEnabled } from '../core/state.js';
 import { collect } from './form.js';
 import { currentInputKey, ensureActiveInputId, ensureUploadedMask, getActiveTarget, getActiveTargetStatus, hasImportedBytes, hasUnsentStageEdit, invalidateInputCache, isI2iFamilyMode, markStageEditSent, snapshotCurrentMaskBlob, syncUploadedMaskId, uploadMaskBlob } from './i2i-canvas.js';
 import { LORA_RE, known, renderBackendProfileUI } from './models.js';
-import { bGridOn, fmtSec, renderHistory, renderInfo, setProgress, showBatchGrid, showImage, updBatchBar } from './stage.js';
-import { isXyActive, isXyJobId, isXySessionUrl, onXyCell, onXyGrid, onXyStart, syncXyBackends, xyTotalCount } from './xyplot.js';
+import { batchOf, bGridOn, fmtSec, renderHistory, renderInfo, setProgress, showBatchGrid, showImage, updBatchBar } from './stage.js';
+import { isXyActive, isXyJobId, onXyCell, onXyGrid, onXyStart, syncXyBackends, xyTotalCount } from './xyplot.js';
 import { setSpectrumProgress } from './spectrum.js';
 import { dl, dlRender, dlUpdate } from '../views/downloads.js';
 import { startEngine, stopEngine } from '../views/engines.js';
@@ -90,10 +90,7 @@ export function connect(){
 }
 function onBinary(buf){
   if(!runningId) return;
-  if(!$('xyStage')?.hidden) return;  // XYZ ライブ表を表示中はプレビューで上書きしない
-  // XYZ のセル・全体画像を中央で見ている間も上書きしない（前の XYZ を見返しているときは結果が来ても切り替えないため、プレビューのまま残ってしまう）
-  // I2I 系は除く（XYZ のセルを入力にしていることがあり、今の入力のジョブの結果は必ず切り替わる）
-  if(!isI2iFamilyMode() && isXySessionUrl(appState.shown?.src)) return;
+  if(isXyJobId(runningId)) return;  // XYZ の途中経過は出さない（結果は表に並ぶ）
   if(hasUnsentStageEdit()) return;  // 次のジョブ用にマスクや枠を編集中なら上書きしない
   if(isI2iFamilyMode() && !isCurrentInputJob(runningId)) return;  // 別の入力から出ているジョブの途中経過は出さない
   if(isI2iFamilyMode() && bGridOn) return;  // 候補を並べて見ている間は並べ表示のまま（届いた結果を並びに足す）
@@ -156,21 +153,13 @@ function onQueue(list){
 }
 function onSaved(d){
   if(appState.history.some(h => h.url === d.url)) return;
-  const xyOpen = !$('xyStage')?.hidden;
-  // XYZ の表、または XYZ のセル・全体画像を見ているか。表を開いている間 appState.shown は表に入る前の画像のままなので、別に判定する
-  const onXy = xyOpen || isXySessionUrl(appState.shown?.src);
-  // 履歴の先頭（バッチなら同じジョブの先に届いた分は除く）。XYZ を見ているとき、それが最新の結果かどうかをこれで決める
-  const head = appState.history.find(h => !(d.params?.batch_size > 1 && h.g === 'job:' + d.id));
   // XYZ 自身の画像か。ADetailer の処理前画像には xy_cell が付かないので、ジョブの ID でも見る
   const xyImg = !!(d.xy_grid || d.xy_cell || isXyJobId(d.id));
+  // 生成したら、何を見ていても新しい結果を出す。XYZ の画像は表に並ぶので 1 枚ずつは出さない。
   // I2I 系では、今の入力から出た結果（候補）だけ表示を切り替える。入力は変わらない
   const followed = isI2iFamilyMode()
-    ? (!d.is_before && !d.xy_grid && !d.xy_cell && isCurrentInputJob(d.id))
-    : onXy
-      // XYZ を見ているときは、それが最新の結果（履歴の先頭が今の XYZ の画像）なら通常生成の結果に切り替える。
-      // 前に回した XYZ を「← XYZ表」で見返しているときや、XYZ 自身の画像が届いたときは切り替えない
-      ? (!xyImg && isXySessionUrl(head?.url))
-      : (!appState.shown || appState.shown.src === head?.url || $('view').src.startsWith('blob:'));
+    ? (!d.is_before && !xyImg && isCurrentInputJob(d.id))
+    : !xyImg;
   const temp = !!d.temp || isTempUrl(d.url);
   const rel = d.rel || relFromUrl(d.url);
   // XYZ の画像（表全体・各セル）は候補にしない。XYZ は表で見比べ、気に入った 1 枚を「編集」して次の入力にする
@@ -189,10 +178,10 @@ function onSaved(d){
   appState.history = appState.history.slice(0, HIST_MAX);
   if(!$('gallery').hidden) glSoon();
   // バッチは届いた順に並べて表示（全部そろうまで残りは「生成中…」）
-  // XYZ ライブ表を表示中、または次のジョブ向けにマスク・枠を編集中は画面を切り替えない
-  if((followed || (bGridOn && !isI2iFamilyMode())) && !(xyOpen && xyImg) && !hasUnsentStageEdit()){
+  // 1 枚目はまだ並べられないので 1 枚で出す。次のジョブ向けにマスク・枠を編集中は画面を切り替えない
+  if((followed || (bGridOn && !isI2iFamilyMode() && !xyImg)) && !hasUnsentStageEdit()){
     if(isI2iFamilyMode() && bGridOn) showBatchGrid();   // 候補を並べて見ているなら並べ表示のまま足す
-    else (d.params?.batch_size > 1 && !d.is_before && !isI2iFamilyMode() ? showBatchGrid(d.url) : showImage(d.url, d.params, {fromGeneration: true, rel, temp}));
+    else (d.params?.batch_size > 1 && !d.is_before && !isI2iFamilyMode() && batchOf(d.url).length >= 2 ? showBatchGrid(d.url) : showImage(d.url, d.params, {fromGeneration: true, rel, temp}));
   } else if(isI2iFamilyMode()) updBatchBar();   // 表示は変えなくても候補の並びには足す
   renderHistory();
 }
