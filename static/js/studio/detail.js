@@ -122,15 +122,113 @@ function showOne(im){
   const side = el('div', 'meta');
   const back = el('button', null, t('studio.detail.backList')); back.type = 'button';
   back.onclick = () => { det.next = null; G.innerHTML = ''; loadGallery(); };
+  side.append(back);
+  if(!Object.keys(m).length){ side.append(el('div', 'hint', t('studio.detail.imageHasNoGenerationParameters'))); G.append(big, side); return; }
   const btns = el('div', 'btns');
-  if(Object.keys(m).length){
-    const pr = el('button', 'go', t('studio.detail.usePrompt')); pr.type = 'button'; pr.onclick = () => applyMeta(m, false, detCtx());
-    const all = el('button', null, t('studio.detail.useAllSettings')); all.type = 'button'; all.title = t('studio.detail.alsoApplyStepsCFGSeed'); all.onclick = () => applyMeta(m, true, detCtx());
-    const cp = el('button', null, t('common.copy')); cp.type = 'button'; cp.onclick = () => navigator.clipboard.writeText(metaText(m)).then(() => toast(t('studio.detail.copied'), 1200));
-    btns.append(pr, all, cp);
-  }
-  side.append(back, btns, el('pre', null, Object.keys(m).length ? metaText(m) : t('studio.detail.imageHasNoGenerationParameters')));
+  const pr = el('button', 'go', t('studio.detail.usePrompt')); pr.type = 'button'; pr.onclick = () => applyMeta(m, false, detCtx());
+  const all = el('button', null, t('studio.detail.useAllSettings')); all.type = 'button'; all.title = t('studio.detail.alsoApplyStepsCFGSeed'); all.onclick = () => applyMeta(m, true, detCtx());
+  const cp = el('button', null, t('common.copy')); cp.type = 'button'; cp.onclick = () => navigator.clipboard.writeText(metaText(m)).then(() => toast(t('studio.detail.copied'), 1200));
+  btns.append(pr, all, cp);
+  side.append(btns, metaView(m, detCtx()));
   G.append(big, side);
+}
+// 生成情報を「ポジティブ / ネガティブ / パラメータ表 / その他」に分けて見せる
+function metaView(m, ctx){
+  const box = el('div', 'mv');
+  const promptBlock = (label, text, emptyKey) => {
+    const s = el('section', 'mv-p');
+    s.append(el('h4', null, label));
+    s.append(text?.trim() ? el('pre', null, text) : el('div', 'mv-none', t(emptyKey)));
+    return s;
+  };
+  box.append(promptBlock(t('studio.detail.meta.positive'), m.prompt, 'studio.detail.meta.noPositive'),
+             promptBlock(t('studio.detail.meta.negative'), m.negativePrompt, 'studio.detail.meta.noNegative'));
+  const plan = planMeta(m, ctx);
+  if(plan.rows.length){
+    const s = el('section', 'mv-p');
+    s.append(el('h4', null, t('studio.detail.meta.params')), el('div', 'hint', t('studio.detail.meta.legend')));
+    const tb = el('table', 'mv-t');
+    for(const r of plan.rows){
+      const tr = el('tr', r.ok ? 'ok' : 'no');
+      const mark = el('td', 'mk', r.ok ? '✓' : '–'); mark.title = r.ok ? t('studio.detail.meta.applied') : t('studio.detail.meta.notApplied');
+      const val = el('td', 'v', String(r.v));
+      if(!r.ok && r.why) val.append(el('small', null, r.why));
+      tr.append(mark, el('th', null, r.label), val); tb.append(tr);
+    }
+    s.append(tb); box.append(s);
+  }
+  if(plan.rest.length){
+    const d = el('details', 'mv-rest');
+    d.append(el('summary', null, t('studio.detail.meta.others', {n: plan.rest.length})));
+    const tb = el('table', 'mv-t');
+    for(const [k, v] of plan.rest){ const tr = el('tr'); tr.append(el('td', 'mk'), el('th', null, k), el('td', 'v', String(v))); tb.append(tr); }
+    d.append(tb); box.append(d);
+  }
+  return box;
+}
+// Civitai のサイト上で生成した画像の形（width / height / scheduler / clipSkip）を A1111 の形にそろえる
+function normMeta(m0){
+  const m = {...m0};
+  if(m.Size == null && m.width && m.height){ m.Size = `${m.width}x${m.height}`; delete m.width; delete m.height; }
+  if(m['Schedule type'] == null && m.scheduler){ m['Schedule type'] = m.scheduler; delete m.scheduler; }
+  if(m['Clip skip'] == null && m.clipSkip != null){ m['Clip skip'] = m.clipSkip; delete m.clipSkip; }
+  return m;
+}
+const META_SKIP = ['prompt', 'negativePrompt', 'resources', 'hashes', 'civitaiResources', 'comfy', 'workflow', 'additionalResources', 'TI hashes', 'Lora hashes', 'Template', 'Negative Template'];
+const SPEC_KEYS = {w:'spec_w', m:'spec_m', lam:'spec_lam', window_size:'spec_window_size', flex_window:'spec_flex_window', warmup_steps:'spec_warmup_steps', stop:'spec_stop_caching_step'};
+// 「設定もすべて合わせる」で何をどう反映するかを決める。表示（rows / rest）と反映（f / hr / sp / notes）の両方に使う
+function planMeta(m0, ctx = {}){
+  const m = normMeta(m0), f = {}, rows = [], notes = [], used = new Set(META_SKIP);
+  const L = k => t('studio.detail.meta.' + k);
+  const row = (key, label, ok, why) => { used.add(key); const v = m[key]; if(v == null || v === '') return; rows.push({label, v, ok, why}); };
+  if(m.Size != null){ const sz = String(m.Size).match(/(\d+)\s*x\s*(\d+)/); if(sz){ f.w = sz[1]; f.h = sz[2]; } row('Size', L('size'), !!sz); }
+  if(m.seed != null) f.seed = m.seed; row('seed', L('seed'), true);
+  if(m.steps) f.steps = m.steps; row('steps', L('steps'), !!m.steps);
+  if(m.cfgScale) f.cfg = m.cfgScale; row('cfgScale', L('cfg'), !!m.cfgScale);
+  // サンプラー名に付いたスケジューラ（例: DPM++ 2M Karras）は切り離す
+  let smp = String(m.sampler || '').trim(), sch = String(m['Schedule type'] || '').trim();
+  if(A1111_SAMPLER[smp]) smp = A1111_SAMPLER[smp];
+  if(A1111_SCHED[sch]) sch = A1111_SCHED[sch];
+  let schFromSampler = false;
+  if(smp && !A1111_SAMPLER_REV[smp.toLowerCase()]){
+    for(const suf of ['Karras', 'Exponential', 'SGM Uniform', 'Simple', 'Normal', 'Beta']) if(smp.endsWith(' ' + suf)){ if(!sch){ sch = suf; schFromSampler = true; } smp = smp.slice(0, -suf.length - 1); break; }
+  }
+  const smpV = smp && A1111_SAMPLER_REV[smp.toLowerCase()];
+  if(smpV) f.sampler = smpV; else if(smp) notes.push(t('studio.detail.samplerCanTUsedAs', {smp}));
+  row('sampler', L('sampler'), !!smpV, L('whyCannotUse'));
+  let schOk = true;
+  if(sch && sch.toLowerCase() !== 'automatic'){ const v = A1111_SCHED_REV[sch.toLowerCase()]; if(v) f.scheduler = v; else schOk = false; }
+  else if(smp) f.scheduler = 'normal';
+  if(schFromSampler){ if(schOk) rows.push({label: L('scheduler'), v: sch, ok: true}); }
+  else row('Schedule type', L('scheduler'), schOk, L('whyCannotUse'));
+  if(ctx.ckpt){ f.ckpt = ctx.ckpt; row('Model', L('model'), true); }
+  else if(m.Model){
+    const want = String(m.Model).toLowerCase();
+    const hit = [...$('ckpt').options].find(o => stemOf(o.value).toLowerCase() === want) || [...$('ckpt').options].find(o => o.value && stemOf(o.value).toLowerCase().includes(want));
+    if(hit) f.ckpt = hit.value; else notes.push(t('studio.detail.modelIsnTAvailableLocally', {Model: m.Model}));
+    row('Model', L('model'), !!hit, L('whyNotLocal'));
+  }
+  row('VAE', L('vae'), false, L('whyNotTarget'));
+  row('Clip skip', L('clipSkip'), false, L('whyNoSetting'));
+  let hr = null;
+  if(m['Hires upscaler'] || m['Hires upscale'] != null){
+    hr = {upscaler: m['Hires upscaler'] || 'Lanczos', scale: m['Hires upscale'], steps: m['Hires steps'],
+          denoise: m['Hires denoising strength'] ?? m['Denoising strength'], cfg: m['Hires CFG Scale']};
+    const hs = m['Hires sampler'] && A1111_SAMPLER_REV[String(m['Hires sampler']).trim().toLowerCase()];
+    if(hs) hr.sampler_name = hs;
+    const hsch = m['Hires schedule type'] && A1111_SCHED_REV[String(m['Hires schedule type']).trim().toLowerCase()];
+    if(hsch) hr.scheduler = hsch;
+    row('Hires upscaler', L('hrUpscaler'), true); row('Hires upscale', L('hrScale'), true); row('Hires steps', L('hrSteps'), true);
+    if(m['Hires denoising strength'] != null) row('Hires denoising strength', L('hrDenoise'), true);
+    else row('Denoising strength', L('hrDenoise'), true);
+    row('Hires CFG Scale', L('hrCfg'), true);
+    row('Hires sampler', L('hrSampler'), !!hs, L('whyCannotUse')); row('Hires schedule type', L('hrSched'), !!hsch, L('whyCannotUse'));
+  }
+  // Spectrum（Forge の Spectrum Integrated と同じキー）。無い画像なら OFF に戻す
+  const sp = Object.values(SPEC_KEYS).some(k => m[k] != null) ? Object.fromEntries(Object.entries(SPEC_KEYS).map(([k, n]) => [k, m[n]])) : null;
+  if(sp){ for(const n of Object.values(SPEC_KEYS)) used.add(n); rows.push({label: 'Spectrum', v: 'ON', ok: true}); }
+  const rest = Object.entries(m).filter(([k, v]) => k && !used.has(k) && v != null && v !== '' && typeof v !== 'object');
+  return {f, hr, sp, notes, rows, rest};
 }
 export function applyMeta(m, all, ctx = {}){
   const fx = fixLoraNames(m.prompt || '');
@@ -139,45 +237,10 @@ export function applyMeta(m, all, ctx = {}){
     if(!has) f.pos = f.pos.replace(/\s+$/, '') + (f.pos.trim() ? ', ' : '') + `<lora:${stem}:1>`; }
   const notes = [];
   if(all){
-    if(m.steps) f.steps = m.steps; if(m.cfgScale) f.cfg = m.cfgScale; if(m.seed != null) f.seed = m.seed;
-    const szMatch = String(m.Size || '').match(/(\d+)\s*x\s*(\d+)/); if(szMatch){ f.w = szMatch[1]; f.h = szMatch[2]; }
-    let smp = String(m.sampler || '').trim(), sch = String(m['Schedule type'] || '').trim();
-    if(A1111_SAMPLER[smp]) smp = A1111_SAMPLER[smp];
-    if(A1111_SCHED[sch]) sch = A1111_SCHED[sch];
-    if(smp && !A1111_SAMPLER_REV[smp.toLowerCase()]){
-      for(const suf of ['Karras', 'Exponential', 'SGM Uniform', 'Simple', 'Normal', 'Beta']) if(smp.endsWith(' ' + suf)){ sch ||= suf; smp = smp.slice(0, -suf.length - 1); break; }
-    }
-    if(smp){ const v = A1111_SAMPLER_REV[smp.toLowerCase()]; v ? f.sampler = v : notes.push(t('studio.detail.samplerCanTUsedAs', {smp})); }
-    if(sch && sch.toLowerCase() !== 'automatic'){ const v = A1111_SCHED_REV[sch.toLowerCase()]; if(v) f.scheduler = v; }
-    else if(smp) f.scheduler = 'normal';
-    if(ctx.ckpt) f.ckpt = ctx.ckpt;
-    else if(m.Model){
-      const want = String(m.Model).toLowerCase();
-      const hit = [...$('ckpt').options].find(o => stemOf(o.value).toLowerCase() === want) || [...$('ckpt').options].find(o => o.value && stemOf(o.value).toLowerCase().includes(want));
-      if(hit){ f.ckpt = hit.value; } else notes.push(t('studio.detail.modelIsnTAvailableLocally', {Model: m.Model}));
-    }
-    if(m['Hires upscaler'] || m['Hires upscale'] != null){
-      const hrObj = {
-        upscaler: m['Hires upscaler'] || 'Lanczos',
-        scale: m['Hires upscale'],
-        steps: m['Hires steps'],
-        denoise: m['Hires denoising strength'] ?? m['Denoising strength'],
-        cfg: m['Hires CFG Scale'],
-      };
-      if(m['Hires sampler']){
-        const hs = A1111_SAMPLER_REV[String(m['Hires sampler']).trim().toLowerCase()];
-        if(hs) hrObj.sampler_name = hs;
-      }
-      if(m['Hires schedule type']){
-        const hsch = A1111_SCHED_REV[String(m['Hires schedule type']).trim().toLowerCase()];
-        if(hsch) hrObj.scheduler = hsch;
-      }
-      restoreHiresParams(hrObj);
-    }
-    // Spectrum（Forge の Spectrum Integrated と同じキー）。無い画像なら OFF に戻す
-    const spKeys = {w:'spec_w', m:'spec_m', lam:'spec_lam', window_size:'spec_window_size', flex_window:'spec_flex_window', warmup_steps:'spec_warmup_steps', stop:'spec_stop_caching_step'};
-    const sp = Object.values(spKeys).some(k => m[k] != null) ? Object.fromEntries(Object.entries(spKeys).map(([k, n]) => [k, m[n]])) : null;
-    if(restoreSpectrumParams(sp)) notes.push(t('studio.stage.spectrumRestoredToo'));
+    const p = planMeta(m, ctx);
+    Object.assign(f, p.f); notes.push(...p.notes);
+    if(p.hr) restoreHiresParams(p.hr);
+    if(restoreSpectrumParams(p.sp)) notes.push(t('studio.stage.spectrumRestoredToo'));
   }
   applyForm(f); save(); markCkpt(); browsers.ckpt.mark(); browsers.lora.mark();
   if($('det').open) $('det').close();
