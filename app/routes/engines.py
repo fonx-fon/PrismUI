@@ -5,6 +5,7 @@ from pydantic import BaseModel
 
 import applog
 import engines
+import selfupdate
 from engines import manager
 from i18n import tr
 from services import autostart_backend, hub
@@ -44,6 +45,7 @@ class InstallReq(BaseModel):
 @router.post("/api/engines/install")
 async def engines_install(req: InstallReq, request: Request):
     _require_local(request)
+    selfupdate.ensure_not_updating()
     # 入れる入口は実験的機能のフラグ（config.json の engine_install）で閉じている。画面を通さずに呼ばれても入れない
     if not CFG.get("engine_install", False):
         raise HTTPException(403, tr("server.engines.installDisabled"))
@@ -54,6 +56,7 @@ async def engines_install(req: InstallReq, request: Request):
     pf = await run_in_threadpool(engines.preflight, selected)
     if not pf["ok"]:
         raise HTTPException(400, tr("server.engines.preflightFailed"))
+    selfupdate.ensure_not_updating()   # 事前の確かめのあいだに更新が始まっていないか
     try:
         return manager.start_install(selected)
     except RuntimeError as e:

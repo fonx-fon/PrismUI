@@ -6,6 +6,7 @@
 import asyncio
 import logging
 import mimetypes
+import os
 import sys
 import webbrowser
 from contextlib import asynccontextmanager
@@ -26,6 +27,7 @@ from fastapi.staticfiles import StaticFiles
 
 import engines
 import llm
+import selfupdate
 from routes import (
     config,
     downloads,
@@ -97,7 +99,9 @@ class PrismServer(uvicorn.Server):
 
     async def startup(self, sockets=None):
         await super().startup(sockets=sockets)
-        if self.started and not self.should_exit and CFG.get("open_browser", True):
+        # 更新のあとの起動（start.bat --after-update / --no-browser）は、開いている画面が自分で読み込み直すので開かない
+        no_browser = os.environ.get("PRISMUI_NO_BROWSER") == "1"
+        if self.started and not self.should_exit and CFG.get("open_browser", True) and not no_browser:
             # ブラウザの起動を待たずに先へ進む（タスクは消えないよう持っておく）
             self._browser_task = asyncio.create_task(
                 asyncio.to_thread(open_browser, page_url(self.config.host, self.config.port)))
@@ -108,6 +112,7 @@ async def lifespan(_app):
     asyncio.get_running_loop().set_exception_handler(quiet_connection_reset)
     # 起動時に前回の一時保存画像と一時サムネイルキャッシュ・古い入力画像を掃除する
     startup_cleanup()
+    selfupdate.clear_leftovers()   # 前回の更新で使わずに残った準備（start.bat が当てたあとの起動なので、残っていれば古い）
     input_store.cleanup(keep_ids=hub.active_input_ids())
     hub.start()
     downloader.start()
@@ -198,10 +203,16 @@ if __name__ == "__main__":
     if not access_log:
         logging.getLogger("uvicorn.error").addFilter(_quiet_ws_log)
     # uvicorn.run と同じ流れ。待ち受けを始めてからブラウザで開くため、サーバーは PrismServer にする
-    server = PrismServer(uvicorn.Config(app, host=host, port=port, access_log=access_log))
+    # timeout_graceful_shutdown: 終わるときに接続が閉じ切るのを待つ上限（秒）。既定の無制限だと、閉じ切らない接続が
+    # 1 つ残っただけで終わらなくなる（アプリ内アップデートの終了コード 42 が start.bat に届かなかった）
+    server = PrismServer(uvicorn.Config(app, host=host, port=port, access_log=access_log, timeout_graceful_shutdown=5))
+    # アプリ内アップデートの準備ができたら、普段どおり終える（エンジンも止まる）
+    selfupdate.set_stopper(lambda: setattr(server, "should_exit", True))
     try:
         server.run()
     except KeyboardInterrupt:
         pass
     if not server.started:
         sys.exit(3)   # 待ち受けられなかった（uvicorn の STARTUP_FAILURE と同じ値）
+    if selfupdate.restart_requested:
+        sys.exit(selfupdate.EXIT_CODE)   # start.bat が更新を当てて起動し直す（docs/self-update.md 7 章）

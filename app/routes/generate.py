@@ -10,6 +10,7 @@ import detector
 import outpaint as outpaint_mod
 import pipeline as pipe_mod
 import promptexpand as pexp
+import selfupdate
 import spectrum as spectrum_mod
 import xyplot as xy_mod
 from backends import BackendError
@@ -71,6 +72,7 @@ def _require_enabled(b) -> None:
 
 @router.post("/api/generate")
 async def generate(req: GenReq, request: Request):
+    selfupdate.ensure_not_updating()
     b = get_backend(req.backend)
     _require_enabled(b)
     pid, prof = get_profile(req.profile)
@@ -293,6 +295,7 @@ async def generate(req: GenReq, request: Request):
             "backend_resources": backend_resources,
         }
         first_res = backend_resources.get(first_bid) or {}
+        selfupdate.ensure_not_updating()   # 入口のあとの await のあいだに更新が始まっていないか（積む直前にもう一度）
         jid = hub.enqueue_pipeline(
             first_bid,
             pid,
@@ -420,6 +423,7 @@ async def generate(req: GenReq, request: Request):
                 "hires": dict(hires_req) if hires_active else {"enabled": False},
                 "adetailer": ad_for_job or {"enabled": False, "units": []},
             }
+            selfupdate.ensure_not_updating()
             jid = hub.enqueue_pipeline(
                 b.id,
                 pid,
@@ -439,6 +443,7 @@ async def generate(req: GenReq, request: Request):
 
         if managed:
             saved_params = _build_saved(p)
+            selfupdate.ensure_not_updating()
             jid = hub.enqueue_managed(
                 b.id,
                 pid,
@@ -463,6 +468,7 @@ async def generate(req: GenReq, request: Request):
             merged_meta["save_mode"] = save_mode
             hub.add(job_id, b.id, pid, number, _build_saved(saved_p), merged_meta)
 
+        selfupdate.ensure_not_updating()
         try:
             res = await b.submit(
                 p,

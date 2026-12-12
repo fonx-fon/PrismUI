@@ -114,6 +114,7 @@ function onMsg(m){
   else if(m.type==='xy_start') onXyStart(d);
   else if(m.type==='xy_cell') onXyCell(d);
   else if(m.type==='xy_grid') onXyGrid(d);
+  else if(m.type==='update') window.dispatchEvent(new CustomEvent('hub:update', {detail: d}));
   else if(m.type==='dl') dlUpdate(d);
   else if(m.type==='dl_removed'){ dl.tasks = dl.tasks.filter(tx => tx.id !== d.id); dlRender(); }
   else if(m.type==='dl_list'){ dl.tasks = m.data || []; dlRender(); }

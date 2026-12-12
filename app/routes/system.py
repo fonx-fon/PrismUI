@@ -9,13 +9,14 @@ from fastapi.responses import Response
 from pydantic import BaseModel
 
 import engines
+import selfupdate
 import tagdb
-import updatecheck
 import vram
 from services import (
     active_backend_id,
     autostart_backend,
     comfy_backend,
+    downloader,
     forge_backend,
     get_backend,
     http,
@@ -224,8 +225,17 @@ async def ws_clients(ws: WebSocket):
 
 # ---------- 新しい版の確認（1日1回まで GitHub に問い合わせ、結果は覚えておく） ----------
 @router.get("/api/update")
-async def update_status(force: bool = False):
-    return await updatecheck.status(http, force=force)
+async def update_status(request: Request, force: bool = False):
+    return await selfupdate.info(http, force=force, local_block=engines.local_problem(request))
+
+
+# ---------- アプリ内アップデート（docs/self-update.md 6 章）。この PC の画面からだけ ----------
+@router.post("/api/update/apply")
+async def update_apply(request: Request):
+    key = engines.local_problem(request)
+    if key:
+        raise HTTPException(403, tr(key))
+    return await selfupdate.start(http, hub.broadcast, hub, downloader, engines.manager)
 
 
 # ---------- フォルダを開く（決まったフォルダだけ。パスは受け取らない） ----------

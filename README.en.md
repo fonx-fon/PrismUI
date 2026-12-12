@@ -210,6 +210,12 @@ Files that were in the old version but are gone in the new one are moved to `.ca
 
 PrismUI checks for new releases once a day and shows a notice in the status bar at the bottom when one is out.
 
+**Updating from the UI**: click "Update" in the notice (also in the "Version" card in Settings). PrismUI downloads and checks the new version, replaces its program files and restarts; the page reloads by itself. You cannot update while images are being generated, an engine is being installed or models are downloading. This works only when PrismUI was started with `start.bat` (if you installed with git, use `git pull` below).
+
+The previous version is kept in `.cache/update/backup-<old version>-<date>/` with the same layout as the PrismUI folder (the `app` folder, `start.bat` and so on; the last 2 updates). If the new version does not start, delete the `app` folder in the PrismUI folder and move the contents of that backup folder back into the PrismUI folder.
+
+You can also update by extracting the zip over the old one.
+
 If you started v1.3.1 or earlier with a uv installed on your PC, the first start after updating asks whether to install uv and sets up Python and packages again in `.tools` (this takes a while, once). The Python and caches that uv left on your PC (`%APPDATA%\uv\python`, `%LOCALAPPDATA%\uv\cache`) are no longer used by PrismUI. If nothing else uses uv, you can delete them.
 
 - **Installed from the zip**: extract the new zip where your current `PrismUI` folder is, and choose "Replace the files"

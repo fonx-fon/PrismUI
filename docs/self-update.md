@@ -114,12 +114,12 @@ zip を作る処理はスクリプト（例 `.github/scripts/build-zip.py`）に
 
 1. ステータスバーの新しい版の知らせ（`views/update.js`）と設定の「バージョン」欄に「更新する」を出す。
 2. 押すと `askConfirm`（変更点へのリンク付き）。
-3. サーバーは更新を始めるときに**更新中のロック**を取る。生成キューが動いている・エンジン導入中・モデルのダウンロード中・すでに更新中なら断る。ロック中は、生成の受け付け・エンジン導入・ダウンロード・2 回目の更新を断る（ダウンロードと展開に時間がかかるので、押した時点の確認だけでは足りない）。
+3. サーバーは更新を始めるときに**更新中のロック**を取る（配布 zip の情報を問い合わせる前に取り、問い合わせのあとでもう一度忙しさを確かめる。生成・導入・ダウンロードの側も、入口と、実際に積む直前の両方で確かめる）。生成キューが動いている・エンジン導入中・モデルのダウンロード中・すでに更新中なら断る。ロック中は、生成の受け付け・エンジン導入・ダウンロード・2 回目の更新を断る（ダウンロードと展開に時間がかかるので、押した時点の確認だけでは足りない）。
 4. リリースの zip（`PrismUI-x.y.z.zip`）をダウンロードし、SHA256 を照合する。照合値は GitHub API のアセットの `digest` を使い、なければ workflow で出す `.sha256` を使う。**どちらも取れなければ中止する**（照合なしでは進めない）。進み具合は WebSocket で画面に出す。
 5. zip を `.cache/update/new/` に展開する（`new/app/` と、直下の配布ファイルは `new/` の直下）。中のパスが展開先の外を指すもの（`../` など）があれば中止する（`engines.py` の `_extract` と同じ確かめ方）。展開するのは `PrismUI/app/` と、直下の配布ファイル（`start.bat`・`README.md`・`README.en.md`・`LICENSE`）。展開したら `app/pyproject.toml` と `app/server.py` があり、版がタグと合っているか確かめる。
 6. **新しい版の** `apply.ps1`（`new/app/scripts/apply.ps1`）を `.cache/update/apply.ps1` に写す。新しい版の並びや手順を知っているのは新しい版の方なので、そちらを使う。
 7. 全部そろったら、印のファイル `.cache/update/ready.json`（新しい版・旧版・日時）を書く。
-8. サーバーを普段どおり終了する（PrismUI が起動したエンジンも止める）。終了コードは **42**（更新専用。uvicorn が待ち受けに失敗したときの 3 と分ける）。
+8. サーバーを普段どおり終了する（PrismUI が起動したエンジンも止める）。終了コードは **42**（更新専用。uvicorn が待ち受けに失敗したときの 3 と分ける）。終わるときに接続が閉じ切るのを待つ時間には上限（`timeout_graceful_shutdown` = 5 秒）を付ける。無制限だと、閉じ切らない接続が 1 つ残っただけで終わらず、42 が `start.bat` に届かない（実際に起きた）。
 9. `start.bat` が終了コード 42 を見て `apply.ps1` を実行する（6.2・7 章）。
 10. 新しい版が起動すると、5 章の片付けが走る。画面は起動し直しを待って自動で読み込み直す（新しいブラウザのタブは開かない。7 章）。
 
@@ -134,8 +134,12 @@ zip を作る処理はスクリプト（例 `.github/scripts/build-zip.py`）に
   2. `.cache/update/new/app/` を `app/` に移す。
   3. 直下の配布ファイル（`start.bat`・`README.md`・`README.en.md`・`LICENSE`）の古いものを `<退避先>/` の直下に移し、`new/` の直下の新しいものを置く。
   4. `.cache/update/new/` と `ready.json` を消す。`<退避先>` のパスを `.cache/update/last-backup.txt` に書く（7 章の失敗時の案内で使う）。
+- 移動には .NET の `Directory.Move` / `File.Move` を使う（同じドライブの中では名前の付け替えだけで、途中まで動くことがない）。Windows PowerShell 5.1 の `Move-Item` は、フォルダを丸ごと移せないと中身を 1 つずつ移し始めるので使わない（途中で失敗して半分だけ移った）。
 - フォルダの移動に失敗したら（ウイルス対策ソフトやエクスプローラーが開いているなど）何度か待ってやり直す。だめなら移したものを元に戻し、`new/` と `ready.json` を消して、古い版のまま起動する（次の起動で同じ更新をやり直そうとしない）。
-- 退避した旧版は直近 2 回分を残し、古いものから消す。
+- 戻し切れなかったときは、退避先と `new/` を消さずに残し、退避先のパスを表示する（`ready.json` だけ消す）。戻し切れたときも、退避先は空のときだけ消す。
+- 退避した旧版は直近 2 回分を残し、古いものから消す（名前の日時の順。今回の分は必ず残す）。
+- 成功・失敗どちらでも、ダウンロードした zip（`.cache/update/dl/`）は消す。
+- 更新のあとの起動に失敗したときの案内（7 章）も `apply.ps1` が出す（`-Explain`。`start.bat` は ASCII だけなので、日本語の文はこちらに置く）。
 
 ### 6.3 出さない・使えないとき
 
@@ -166,7 +170,9 @@ zip を作る処理はスクリプト（例 `.github/scripts/build-zip.py`）に
   - 呼び直す前に `endlocal` して、冒頭の `setlocal` を閉じる（閉じないと環境変数が引き継がれ、`setlocal` の入れ子も増える）。`%~f0` は括弧を読んだ時点で展開されるので、`endlocal` のあとでも使える。
   - `call` を付けずに `"%~f0"` を呼ぶと、新しい `start.bat` を最初から実行して、古い方には戻らない。
   - 更新のあとの起動だと分かるように、環境変数ではなく**引数**を付けて呼ぶ（`"%~f0" --after-update`）。`endlocal` のあとに環境変数を設定すると、`start.bat` を開いた親の cmd の環境に残り、次に手で開いたときまで持ち越してしまうため。
-  - 新しい `start.bat` は冒頭の `setlocal` の内側で、まず `set "PRISMUI_AFTER_UPDATE="` で消してから、`if "%~1"=="--after-update" set "PRISMUI_AFTER_UPDATE=1"` とする。サーバーはこれがあるとき、ブラウザを開かない（画面は 6.1 の 10 で自分で読み込み直す）。`setlocal` の内側なので親の環境は汚さない。
+  - 新しい `start.bat` は冒頭の `setlocal` の内側で、まず `set "PRISMUI_AFTER_UPDATE="` で消してから、`if "%~1"=="--after-update" set "PRISMUI_AFTER_UPDATE=1"` とする。`setlocal` の内側なので親の環境は汚さない。
+  - `apply.ps1` が入れ替えなかった（終了コード 1）ときは、`--after-update` ではなく `--no-browser` で呼び直す（前の版のまま起動するので、7 章の失敗時の案内は出さない）。どちらの引数でも `PRISMUI_NO_BROWSER=1` にし、サーバーはこれがあるときブラウザを開かない（画面は 6.1 の 10 で自分で読み込み直す）。
+  - サーバーは起動時に、使われずに残った準備（`new/`・`ready.json`・ダウンロードした zip）を消す（`start.bat` は起動の前に `apply.ps1` を動かすので、起動した時点で残っているものはもう使わない）。
 - 更新のあとの起動（`--after-update`）で、uv の終了コードが 0 でも 42 でもないとき（部品のそろえ直しの失敗や、起動前のエラーで Python に届かなかったときも含む）は、`.cache\update\last-backup.txt` の退避先のパスと戻し方を表示してから `pause` する（6.4）。`start.bat` は ASCII だけなので、案内は英語の短い文にするか、案内用の `.ps1` を呼んで日本語で出す。
 - 今の `start.bat` の中身（`.tools\uv` の確認と導入、uv の環境変数の掃除）はそのまま残す。
 - ASCII だけで書くこと（今と同じ。スモークテストで確かめている）。
@@ -198,7 +204,9 @@ zip を作る処理はスクリプト（例 `.github/scripts/build-zip.py`）に
    - `.gitattributes`（`export-ignore` を `app/tests` に、開発用の文書 `docs/`・`AGENTS.md`・`CLAUDE.md` を足す）
    - `README`、`AGENTS.md`、`docs/architecture.md`、`docs/review-protocol.md`・`docs/dev-environment.md`（`git -C app` や「作業フォルダが `app/`」の前提）、外側の `CLAUDE.md`、メモリに書いたパス
 2. **P2**（`feature/obsolete-cleanup` で実装）: 片付けの一覧（workflow。`fetch-depth: 0`、zip の作り方を共通スクリプトに、`.gitignore` に `/app/obsolete-files.txt`）と起動時の片付け。利用者の `workflows/` との合わせ方。移行のスモークテスト。
-3. **P3**: アプリ内アップデート（ロック・ダウンロード・照合・展開・`apply.ps1`・`start.bat` の起動ループ・画面）。
+3. **P3**（`feature/self-update` で実装）: アプリ内アップデート（ロック・ダウンロード・照合・展開・`apply.ps1`・`start.bat` の起動ループ・画面）。`release.yml` で `PrismUI-<版>.zip.sha256` も載せる。
+   - サーバー側は `selfupdate.py`（`/api/update` の中身と `POST /api/update/apply`）。配布 zip の URL・SHA256 は `updatecheck.py` がリリースのアセットから覚える。
+   - 開発中の確かめ用に、環境変数 `PRISMUI_UPDATE_ZIP` に手元の zip を指定すると、GitHub の代わりにそれを使う（照合の値は隣の `<zip>.sha256`）。
 4. P1〜P3 をまとめて 1 つの版で出す。
 5. そのあと別の版で Python のフォルダ整理（`app/` の中だけ）。
 

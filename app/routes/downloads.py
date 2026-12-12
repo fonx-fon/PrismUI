@@ -12,6 +12,7 @@ import civdl
 import civitai
 import modelinfo
 import organize
+import selfupdate
 from modelscan import scan_items
 from services import downloader, http
 from settings import CFG, KIND_DIR, KIND_LABEL, civitai_api_key, get_profile
@@ -317,6 +318,7 @@ class DownloadReq(BaseModel):
 
 @router.post("/api/downloads")
 async def add_download(req: DownloadReq):
+    selfupdate.ensure_not_updating()
     pid, prof = get_profile(req.profile)
     key = KIND_DIR.get(req.kind)
     if req.kind not in KIND_LABEL or not key:
@@ -359,6 +361,7 @@ async def add_download(req: DownloadReq):
         raise HTTPException(409, tr("server.downloads.fileAlreadyDownloading"))
 
     img = next((i for i in v.get("images") or [] if (i.get("type") or "image") == "image"), None)
+    selfupdate.ensure_not_updating()   # Civitai に問い合わせているあいだに更新が始まっていないか
     task = await downloader.add(url=url, dest=dest, model=m, version=v, file=f,
                                 preview_url=_civ_thumb(img["url"], 450) if img else None, profile=pid, kind=req.kind,
                                 host=req.host)
@@ -380,6 +383,7 @@ async def cancel_download(tid: str):
 
 @router.post("/api/downloads/{tid}/retry")
 async def retry_download(tid: str):
+    selfupdate.ensure_not_updating()
     if not await downloader.retry(tid):
         raise HTTPException(400, tr("server.downloads.cannotRetry"))
     return {"ok": True}
