@@ -153,6 +153,7 @@ function metaView(m, ctx){
       const mark = el('td', 'mk', r.ok ? '✓' : '–'); mark.title = r.ok ? t('studio.detail.meta.applied') : t('studio.detail.meta.notApplied');
       const val = el('td', 'v', String(r.v));
       if(!r.ok && r.why) val.append(el('small', null, r.why));
+      if(r.note) val.append(el('small', null, r.note));
       tr.append(mark, el('th', null, r.label), val); tb.append(tr);
     }
     s.append(tb); box.append(s);
@@ -196,12 +197,16 @@ function planMeta(m0, ctx = {}){
   const smpV = smp && A1111_SAMPLER_REV[smp.toLowerCase()];
   if(smpV) f.sampler = smpV; else if(smp) notes.push(t('studio.detail.samplerCanTUsedAs', {smp}));
   row('sampler', L('sampler'), !!smpV, L('whyCannotUse'));
-  let schOk = true;
-  if(sch && sch.toLowerCase() !== 'automatic'){ const v = A1111_SCHED_REV[sch.toLowerCase()]; if(v) f.scheduler = v; else schOk = false; }
-  else if(smp) f.scheduler = 'normal';
-  if(schFromSampler){ if(schOk) rows.push({label: L('scheduler'), v: sch, ok: true}); }
-  else row('Schedule type', L('scheduler'), schOk, L('whyCannotUse'));
-  if(ctx.ckpt){ f.ckpt = ctx.ckpt; row('Model', L('model'), true); }
+  // スケジューラ: 名前があれば変換、Automatic・記載なしはサンプラーがあるときだけ normal にする
+  const isAuto = sch.toLowerCase() === 'automatic';
+  let schWhy = L('whyNotTarget'), schNote = null;
+  if(sch && !isAuto){ const v = A1111_SCHED_REV[sch.toLowerCase()]; if(v) f.scheduler = v; else schWhy = L('whyCannotUse'); }
+  else if(smp){ f.scheduler = 'normal'; schNote = sch ? L('schedAuto') : L('schedMissing'); }
+  if(schFromSampler){ if(f.scheduler) rows.push({label: L('scheduler'), v: sch, ok: true}); }
+  else if(sch){ used.add('Schedule type'); rows.push({label: L('scheduler'), v: sch, ok: !!f.scheduler, why: schWhy, note: schNote}); }
+  else if(f.scheduler) rows.push({label: L('scheduler'), v: 'Normal', ok: true, note: schNote});
+  // チェックポイントの詳細では、画像に書かれたモデルではなく開いているモデルにする（画像のモデル名は「その他」に出す）
+  if(ctx.ckpt){ f.ckpt = ctx.ckpt; rows.push({label: L('model'), v: stemOf(ctx.ckpt), ok: true}); }
   else if(m.Model){
     const want = String(m.Model).toLowerCase();
     const hit = [...$('ckpt').options].find(o => stemOf(o.value).toLowerCase() === want) || [...$('ckpt').options].find(o => o.value && stemOf(o.value).toLowerCase().includes(want));

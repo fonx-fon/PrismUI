@@ -243,12 +243,13 @@ dialog#det {
 #det .mv-t th, #det .mv-t td { padding: 4px 6px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
 #det .mv-t th { font-weight: 500; color: var(--mute); white-space: nowrap; width: 1%; }
 #det .mv-t td.v { font-family: var(--mono); overflow-wrap: anywhere; }
-#det .mv-t td.v small { display: block; font-family: inherit; font-size: 11px; color: var(--mute); }
+#det .mv-t td.v small { display: block; font-family: var(--sans); font-size: 11px; color: var(--mute); }
 #det .mv-t td.mk { width: 1.2em; text-align: center; padding-right: 0; }
 #det .mv-t tr.ok td.mk { color: var(--acc); font-weight: 700; }
 #det .mv-t tr.no td.mk, #det .mv-t tr.no td.v { color: var(--mute); }
 #det .mv-rest summary { cursor: pointer; font-size: 12px; color: var(--mute); }
-#det .mv-rest .mv-t { margin-top: 6px; }
+#det .mv-rest .mv-t { margin-top: 6px; table-layout: fixed; }
+#det .mv-rest .mv-t th { white-space: normal; overflow-wrap: anywhere; width: 45%; }
 #det .one .btns .go { min-height: 36px; font-size: 13px; }
 .regp { border: 1.5px solid var(--acc); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; background: var(--acc-soft); }
 .regp .rh { display: flex; align-items: center; }

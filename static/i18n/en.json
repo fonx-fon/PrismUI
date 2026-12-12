@@ -1351,7 +1351,9 @@
         "whyCannotUse": "This name can't be used as is",
         "whyNotLocal": "Not available locally; keeping the current checkpoint",
         "whyNotTarget": "Keeps the current selection",
-        "whyNoSetting": "PrismUI has no setting for this"
+        "whyNoSetting": "PrismUI has no setting for this",
+        "schedAuto": "Automatic is applied as Normal",
+        "schedMissing": "Not in the image; set to Normal"
       },
       "modelIsnTAvailableLocally": "Model \"{Model}\" isn't available locally, keeping the current checkpoint",
       "name": "$name",

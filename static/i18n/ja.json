@@ -1351,7 +1351,9 @@
         "whyCannotUse": "このままでは使えない名前です",
         "whyNotLocal": "手元にないため、今のチェックポイントのまま",
         "whyNotTarget": "今の選択のままにします",
-        "whyNoSetting": "PrismUI には設定する項目がありません"
+        "whyNoSetting": "PrismUI には設定する項目がありません",
+        "schedAuto": "Automatic は Normal として反映します",
+        "schedMissing": "画像に記載がないため Normal にします"
       },
       "modelIsnTAvailableLocally": "モデル「{Model}」は手元にないので、今のチェックポイントのまま",
       "name": "$名前",
