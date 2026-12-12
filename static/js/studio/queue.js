@@ -90,7 +90,7 @@ export function connect(){
 }
 function onBinary(buf){
   if(!runningId) return;
-  if(isXyJobId(runningId)) return;  // XYZ の途中経過は出さない（結果は表に並ぶ）
+  if(isXyJob(runningId)) return;  // XYZ の途中経過は出さない（結果は表に並ぶ）
   if(hasUnsentStageEdit()) return;  // 次のジョブ用にマスクや枠を編集中なら上書きしない
   if(isI2iFamilyMode() && !isCurrentInputJob(runningId)) return;  // 別の入力から出ているジョブの途中経過は出さない
   if(isI2iFamilyMode() && bGridOn) return;  // 候補を並べて見ている間は並べ表示のまま（届いた結果を並びに足す）
@@ -124,9 +124,13 @@ function onMsg(m){
     else setSpectrumProgress(null);
   }
 }
+// XYZ のジョブの ID（キューの params.xy_plot で覚える）。表を「×」で閉じた後やリロードの後も XYZ のジョブと分かるように
+const xyJobIds = new Set();
+function isXyJob(id){ return id != null && (xyJobIds.has(id) || isXyJobId(id)); }
 function onQueue(list){
   const hadJobs = jobs.length > 0;
   jobs = list;
+  for(const j of jobs) if(j.params?.xy_plot) xyJobIds.add(j.id);
   const run = jobs.find(j => j.status === 'running');
   const wait = jobs.find(j => j.status === 'waiting');
   if(run && run.id !== runningId){
@@ -154,7 +158,7 @@ function onQueue(list){
 function onSaved(d){
   if(appState.history.some(h => h.url === d.url)) return;
   // XYZ 自身の画像か。ADetailer の処理前画像には xy_cell が付かないので、ジョブの ID でも見る
-  const xyImg = !!(d.xy_grid || d.xy_cell || isXyJobId(d.id));
+  const xyImg = !!(d.xy_grid || d.xy_cell || isXyJob(d.id));
   // 生成したら、何を見ていても新しい結果を出す。XYZ の画像は表に並ぶので 1 枚ずつは出さない。
   // I2I 系では、今の入力から出た結果（候補）だけ表示を切り替える。入力は変わらない
   const followed = isI2iFamilyMode()
@@ -179,7 +183,7 @@ function onSaved(d){
   if(!$('gallery').hidden) glSoon();
   // バッチは届いた順に並べて表示（全部そろうまで残りは「生成中…」）
   // 1 枚目はまだ並べられないので 1 枚で出す。次のジョブ向けにマスク・枠を編集中は画面を切り替えない
-  if((followed || (bGridOn && !isI2iFamilyMode() && !xyImg)) && !hasUnsentStageEdit()){
+  if(followed && !hasUnsentStageEdit()){
     if(isI2iFamilyMode() && bGridOn) showBatchGrid();   // 候補を並べて見ているなら並べ表示のまま足す
     else (d.params?.batch_size > 1 && !d.is_before && !isI2iFamilyMode() && batchOf(d.url).length >= 2 ? showBatchGrid(d.url) : showImage(d.url, d.params, {fromGeneration: true, rel, temp}));
   } else if(isI2iFamilyMode()) updBatchBar();   // 表示は変えなくても候補の並びには足す
