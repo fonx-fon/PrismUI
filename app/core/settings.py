@@ -6,11 +6,10 @@ from pathlib import Path
 
 from fastapi import HTTPException
 
-import detector
-import promptexpand as pexp
-import tagdb
-from util import atomic_write_json
-from i18n import tr
+from prompt import promptexpand as pexp
+from prompt import tagdb
+from core.util import atomic_write_json
+from core.i18n import tr
 from paths import APP_DIR, ROOT
 
 USERDATA_DIR = ROOT / "userdata"
@@ -354,14 +353,43 @@ def pstore():
     return pexp.Store(DICT_PATH, wildcard_root())
 
 
+def _guess_model_subdirs(subs: tuple[str, ...]) -> list[Path]:
+    """各プロファイルのチェックポイントフォルダから、同じ Models の下にある subs のフォルダを推測する（あるものだけ・重複なし）"""
+    found: list[Path] = []
+    seen: set[str] = set()
+    for prof in CFG.get("profiles", {}).values():
+        for sub in subs:
+            s = _models_sibling(prof.get("checkpoint_dir", ""), sub)
+            cand = Path(s) if s else None
+            if cand is None or not cand.is_dir():
+                continue
+            key = str(cand.resolve()).lower()
+            if key not in seen:
+                seen.add(key)
+                found.append(cand)
+    return found
+
+
 def adetailer_dirs() -> list[Path]:
-    ck_dirs = [p.get("checkpoint_dir", "") for p in CFG.get("profiles", {}).values() if p.get("checkpoint_dir")]
-    return detector.resolve_dirs(CFG.get("adetailer_dir", ""), ck_dirs)
+    """検出モデルを探すフォルダ（明示設定優先、空欄なら Models 配下を推測）"""
+    explicit = (CFG.get("adetailer_dir") or "").strip()
+    if explicit:
+        p = Path(explicit)
+        return [p] if p.is_dir() else []
+    return _guess_model_subdirs(("AfterDetailer", "afterdetailer", "Adetailer", "adetailer", "Ultralytics", "ultralytics"))
 
 
 def sam_dirs() -> list[Path]:
-    ck_dirs = [p.get("checkpoint_dir", "") for p in CFG.get("profiles", {}).values() if p.get("checkpoint_dir")]
-    return detector.resolve_sam_dirs(CFG.get("adetailer_dir", ""), ck_dirs)
+    """SAM モデルを探す利用者のフォルダ（ADetailer の明示設定 + Models 配下の推測）。ダウンロード先の .cache/sam は gen/detector.py の list_sam_models が足す"""
+    dirs: list[Path] = []
+    explicit = (CFG.get("adetailer_dir") or "").strip()
+    if explicit and Path(explicit).is_dir():
+        dirs.append(Path(explicit))
+    seen = {str(d.resolve()).lower() for d in dirs}
+    for d in _guess_model_subdirs(("SAM", "sams", "Sam", "AfterDetailer", "Adetailer", "Ultralytics")):
+        if str(d.resolve()).lower() not in seen:
+            dirs.append(d)
+    return dirs
 
 
 # ---------- プリセット（プロンプト全体を名前で保存。呼び出すと置き換え） ----------

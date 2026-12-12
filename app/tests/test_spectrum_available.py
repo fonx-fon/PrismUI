@@ -2,7 +2,7 @@ import asyncio
 
 import httpx
 
-import spectrum
+from gen import spectrum
 from backends.comfy import ComfyBackend
 from backends.forge import ForgeBackend
 

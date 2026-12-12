@@ -246,12 +246,14 @@ The program itself is in `app/` (your data, such as settings and logs, stays out
 
 ```text
 server.py      startup and route registration
-settings.py    settings and profiles
 services.py    shared pieces: queue, backends, gallery, etc.
 routes/        API (per feature)
+core/          display language, shared helpers, settings and profiles
+gen/           generation queue, image saving, img2img / inpaint / ADetailer, X/Y/Z Plot
+prompt/        prompt expansion, LLM, tag autocomplete
+modellib/      model lists, registry, Civitai downloads
+system/        VRAM measurement, ComfyUI / Forge Neo management, updates
 backends/      connections to ComfyUI / Forge Neo
-jobs.py        generation queue, image saving, Auto VRAM
-pipeline.py    img2img / inpaint / ADetailer
 static/        the UI (plain HTML / CSS / JS, no build step)
 ```
 

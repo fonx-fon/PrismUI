@@ -13,7 +13,7 @@ import tomllib
 import httpx
 
 from paths import APP_DIR, ROOT
-from settings import CFG
+from core.settings import CFG
 
 REPO = "fonx-fon/PrismUI"
 API_URL = f"https://api.github.com/repos/{REPO}/releases/latest"

@@ -13,18 +13,15 @@ import re
 import time
 import uuid
 from pathlib import Path
-from typing import Callable
+from typing import Awaitable, Callable
 
 import httpx
-from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel
+from fastapi import HTTPException
 
-import promptexpand as pexp
-from util import atomic_write_json
-import i18n
-from i18n import tr
-
-router = APIRouter()
+from prompt import promptexpand as pexp
+from core.util import atomic_write_json
+from core import i18n
+from core.i18n import tr
 
 _ctx: dict = {}
 
@@ -462,37 +459,18 @@ def _render(tpl: str, **kw) -> str:
     return re.sub(r"\{\{\s*(\w+)\s*\}\}", lambda m: str(kw.get(m.group(1), m.group(0))), tpl)
 
 
-# ---------- API ----------
-class LlmCfgReq(BaseModel):
-    funcs: dict
-    categories: list[str]
-
-
-class RunReq(BaseModel):
-    func: str
-    text: str
-    profile: str | None = None
-    preset_id: str | None = None
-    preset: dict | None = None    # LLM タブの「試す」：保存前の内容で実行
-    mode: str | None = None       # organize: keep / regroup
-
-
-@router.get("/api/llm/models")
-async def api_models():
-    return {"models": await list_models()}
-
-
-@router.get("/api/llm/config")
-async def api_get_cfg():
+# ---------- 画面から呼ぶ処理（ルートは routes/llm.py） ----------
+def config_view() -> dict:
+    """設定画面に出す内容（保存済みの設定・既定・分類の既定・機能名）"""
     return {**load_cfg(), "defaults": {f: _default_preset(f) for f in FUNCS},
             "default_categories": _default_cats(), "labels": {k: tr(v) for k, v in FUNC_LABEL.items()}}
 
 
-@router.put("/api/llm/config")
-async def api_put_cfg(req: LlmCfgReq):
+def update_config(funcs: dict, categories: list[str]):
+    """画面から送られた設定を整えて保存する"""
     d = _defaults()
     for f in FUNCS:
-        fr = req.funcs.get(f) or {}
+        fr = funcs.get(f) or {}
         pres = []
         for x in fr.get("presets") or []:
             if not isinstance(x, dict):
@@ -509,34 +487,29 @@ async def api_put_cfg(req: LlmCfgReq):
             d["funcs"][f]["presets"] = pres
             ids = [p["id"] for p in pres]
             d["funcs"][f]["active"] = fr.get("active") if fr.get("active") in ids else ids[0]
-    cats = [c.strip() for c in req.categories if c and c.strip()]
+    cats = [c.strip() for c in categories if c and c.strip()]
     d["categories"] = list(dict.fromkeys(cats)) or _default_cats()
     save_cfg(d)
-    return {"ok": True}
 
 
-@router.get("/api/llm/history")
-async def api_hist():
-    return {"items": _load_hist()}
+def history() -> list:
+    return _load_hist()
 
 
-@router.delete("/api/llm/history")
-async def api_hist_clear():
+def clear_history():
     _ctx["hist_path"].write_text("[]", encoding="utf-8")
-    return {"ok": True}
 
 
-@router.post("/api/llm/run")
-async def api_run(req: RunReq, request: Request):
-    """画面の「停止」（接続の切断）に気づいたら、Ollama への依頼も打ち切る"""
-    task = asyncio.create_task(_run(req))
+async def run_watching(is_disconnected: Callable[[], Awaitable[bool]], **kw) -> dict:
+    """run を実行し、画面の「停止」（接続の切断。is_disconnected で調べる）に気づいたら Ollama への依頼も打ち切る"""
+    task = asyncio.create_task(run(**kw))
     _inflight.add(task)
     try:
         while True:
             done, _ = await asyncio.wait({task}, timeout=0.5)
             if done:
                 break
-            if await request.is_disconnected():
+            if await is_disconnected():
                 task.cancel()
                 break
         try:
@@ -547,15 +520,17 @@ async def api_run(req: RunReq, request: Request):
         _inflight.discard(task)
 
 
-async def _run(req: RunReq) -> dict:
-    if req.func not in FUNCS:
+async def run(*, func: str, text: str, profile: str | None = None, preset_id: str | None = None,
+              preset: dict | None = None, mode: str | None = None) -> dict:
+    """func の処理を 1 回実行する。preset: 保存前の内容で試すとき。mode: organize の keep / regroup"""
+    if func not in FUNCS:
         raise HTTPException(400, "unknown func")
     cfg = load_cfg()
-    fc = cfg["funcs"][req.func]
-    if req.preset:
-        preset = {**_default_preset(req.func), **req.preset}
+    fc = cfg["funcs"][func]
+    if preset:
+        preset = {**_default_preset(func), **preset}
     else:
-        pid = req.preset_id or fc["active"]
+        pid = preset_id or fc["active"]
         preset = next((p for p in fc["presets"] if p["id"] == pid), fc["presets"][0])
     model = preset.get("model") or ""
     if not model:
@@ -563,17 +538,17 @@ async def _run(req: RunReq) -> dict:
         if not ms:
             raise HTTPException(400, tr("server.llm.ollamaHasNoModelsInstalled"))
         model = ms[0]["name"]
-    kind = _ctx["profile_kind"](req.profile)
+    kind = _ctx["profile_kind"](profile)
     prof_name = "Anima" if kind == "anima" else "SDXL / Illustrious"
-    text = req.text or ""
+    text = text or ""
     if not text.strip():
         raise HTTPException(400, tr("server.llm.inputEmpty"))
     common = dict(temperature=preset.get("temperature", 0.5), think=preset.get("think", False))
-    res: dict = {"func": req.func, "model": model, "preset": preset.get("name"), "warnings": []}
+    res: dict = {"func": func, "model": model, "preset": preset.get("name"), "warnings": []}
     if _ctx.get("before_run"):
         await _ctx["before_run"](model)
 
-    if req.func == "convert":
+    if func == "convert":
         body = pexp.strip_comments(text)
         loras = LORA_RE.findall(body)
         body = _tidy(LORA_RE.sub("", body))
@@ -584,7 +559,7 @@ async def _run(req: RunReq) -> dict:
         sentence = re.sub(r"\s+", " ", sentence).strip()
         res.update(sentence=sentence, keep=loras + missing, ms=r["ms"], tokens=r["tokens"])
         out_preview = sentence
-    elif req.func == "ja":
+    elif func == "ja":
         style = "tags_nat" if kind == "anima" else "tags"
         system = _render(preset["system"], profile=prof_name, format=FORMAT_RULE[style])
         r = await chat(model, system, text, **common)
@@ -649,7 +624,7 @@ async def _run(req: RunReq) -> dict:
                 if k in seen:
                     dups.append(it["text"])
                 seen.setdefault(k, it["text"])
-        mode = "regroup" if req.mode == "regroup" else "keep"
+        mode = "regroup" if mode == "regroup" else "keep"
         out, groups = build_organized(items, cats, mode, labels)
         alt, _ = build_organized(items, cats, "keep" if mode == "regroup" else "regroup", labels)
         res.update(output=out, variants={mode: out, ("keep" if mode == "regroup" else "regroup"): alt},
@@ -658,6 +633,6 @@ async def _run(req: RunReq) -> dict:
 
     if r.get("truncated"):
         res["warnings"].append(tr("server.llm.truncated"))
-    _push_hist({"t": int(time.time()), "func": req.func, "preset": preset.get("name"), "model": model,
+    _push_hist({"t": int(time.time()), "func": func, "preset": preset.get("name"), "model": model,
                 "input": text[:4000], "output": out_preview[:4000], "ms": res.get("ms")})
     return res

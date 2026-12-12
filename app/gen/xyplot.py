@@ -13,8 +13,8 @@ from typing import Any
 from PIL import Image, ImageDraw, ImageFont
 
 from backends.mapping import A1111_SAMPLER, A1111_SCHED
-from workflow import LORA_RE
-from i18n import tr
+from gen.workflow import LORA_RE
+from core.i18n import tr
 
 MAX_CELLS = 100
 

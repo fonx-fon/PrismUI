@@ -16,7 +16,7 @@ import uuid
 from pathlib import Path
 
 import httpx
-from i18n import tr
+from core.i18n import tr
 
 CIVITAI_HOSTS = ("civitai.com", "www.civitai.com", "civitai.red", "www.civitai.red", "civitai.green", "www.civitai.green")
 CHUNK = 16 * 1024 * 1024        # 1つの区切りの大きさ

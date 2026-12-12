@@ -4,13 +4,13 @@ from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
 import applog
-import engines
-import selfupdate
-from engines import manager
-from i18n import tr
+from system import engines
+from system import selfupdate
+from system.engines import manager
+from core.i18n import tr
 from services import autostart_backend, hub
-from settings import CFG, ENGINE_IDS, save_cfg
-from util import reveal_in_explorer
+from core.settings import CFG, ENGINE_IDS, save_cfg
+from core.util import reveal_in_explorer
 
 router = APIRouter()
 

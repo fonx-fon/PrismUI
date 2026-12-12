@@ -5,11 +5,11 @@ from fastapi import APIRouter, Request
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
-import setupwiz
-from modelscan import scan_items
+from system import setupwiz
+from modellib.modelscan import scan_items
 from routes.system import _ollama_status
 from services import autostart_backend, gallery, http, hub, invalidate_ckpt_map
-from settings import (
+from core.settings import (
     CFG,
     DEFAULT_WILDCARDS_DIR,
     OLD_OUTPUT_DIR,

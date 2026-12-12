@@ -7,7 +7,7 @@
 
 ## 1. 目的
 
-- **アプリ内で更新できるようにする**。今は新しい版を知らせるだけ（`updatecheck.py`）で、更新は「zip を上書き展開して」と案内している。
+- **アプリ内で更新できるようにする**。今は新しい版を知らせるだけ（`system/updatecheck.py`）で、更新は「zip を上書き展開して」と案内している。
 - **Python のフォルダ整理をしても利用者の手間が増えないようにする**。上書き展開ではファイルを足す・置き換えることしかできず、版から消えたファイルや移したファイルの古い方が残る。名前がぶつかると古い方が読み込まれて壊れることもある（例: `util.py` が残ったまま `util/` パッケージを作る）。
 - **今使っている人の更新のやり方は変えない**。これからも「zip を今の `PrismUI` フォルダに上書き展開」で更新できる。新しく入れる人のために zip での配布もなくさない。
 
@@ -19,7 +19,7 @@
 | 更新の方法（手） | 今までどおり zip を上書き展開。版から消えたファイルは起動時に片付ける（5 章） |
 | 更新の方法（アプリ内） | zip をダウンロードして `app/` を丸ごと入れ替え、直下の配布ファイル（`start.bat`・`README`・`LICENSE`）も新しくする（6 章） |
 | 片付け | 「過去の版で配ったのに今の版にないファイル」の一覧を、過去の版での中身（SHA256）付きで zip に入れる。起動時に、残っていて中身も一致するものだけ `.cache/` へ移す。消さない。上書きで重複した場合も、1.5 以下から版を飛ばした場合も、この 1 つで片付く |
-| 取り込む順 | 分離・片付け・アプリ内アップデートを**同じ版**で出す（アプリ内アップデートが `app/` の入れ替えを前提にするため）。Python のフォルダ整理はそのあとの版で `app/` の中だけで行う |
+| 取り込む順 | 分離・片付け・アプリ内アップデートを**同じ版**で出す（アプリ内アップデートが `app/` の入れ替えを前提にするため）。Python のフォルダ整理（`app/` の中だけ）も同じ版に入れる（2026-12-13 に変更。1.5 以下には `app/` がないので、`app/` の中に古い `.py` が残ることはなく、`app/` の並びが変わるのも 1 回で済む）。`app/` の直下に残すのは、片付けより先に動く `paths.py`・`applog.py`・`obsolete.py` と、起動の入口の `server.py`、各パッケージをまとめる `services.py`（`services.py` は片付けのあとに読まれる） |
 | git で入れた人 | アプリ内アップデートは出さず、`git pull` を案内する（git が消えたファイルも片付けるので片付けの一覧は要らない） |
 | 配布の作り方 | タグの push で Actions が `git archive` で zip を作り、片付けの一覧を足す（5.1）。リポジトリの直下を配布の直下にそろえる（4 章） |
 | 開発フォルダ | `[ユーザー判断]` 外側の開発フォルダ `D:\hobby\PrismUI\app` を `D:\hobby\PrismUI\repo` に改名する（4 章） |
@@ -31,7 +31,7 @@ PrismUI/
 ├── start.bat          ← 起動するだけ。更新を当てて起動し直す役も持つ（7 章）。ほぼ変えない
 ├── README.md, README.en.md, LICENSE
 ├── app/               ← 本体。アプリ内アップデートではここを丸ごと入れ替える
-│   ├── server.py, paths.py, *.py, backends/, routes/, static/, workflows/（同梱分）, data/, scripts/
+│   ├── server.py, services.py, paths.py, applog.py, obsolete.py, core/, gen/, prompt/, modellib/, system/, backends/, routes/, static/, workflows/（同梱分）, data/, scripts/
 │   ├── pyproject.toml, uv.lock, .python-version, engines.json, config.example.json
 │   └── obsolete-files.txt   ← リリース時に作る片付けの一覧（5 章）
 │
@@ -48,11 +48,11 @@ PrismUI/
 
 | 名前（仮） | 指す場所 | 使うもの |
 |---|---|---|
-| `APP_DIR` | `PrismUI/app` | `static/`、同梱の `workflows/`、`data/`、`scripts/`、`engines.json`、`config.example.json`、`pyproject.toml`、`folderpick.py` |
+| `APP_DIR` | `PrismUI/app` | `static/`、同梱の `workflows/`、`data/`、`scripts/`、`engines.json`、`config.example.json`、`pyproject.toml`、`system/folderpick.py` |
 | `ROOT` | `PrismUI`（`APP_DIR` の 1 つ上） | `userdata/`、`.cache/`、`logs/`、`.tools/`、`engines/`、`models/`、利用者の `workflows/`、`config.json` の `models\...` の相対パスの基準 |
 
-- 両方を、ほかのモジュールを何も import しない小さな `paths.py` に置く。`settings.py` はトップで `detector`・`tagdb`・`i18n` を import しているので、`settings.py` に置くと、それらから import したときに循環する。また `server.py` は最初に `applog` を読み込んでログを始めるので、`applog.py` が `settings` を読むと設定の読み込みがログの開始より先に走ってしまう。
-- `settings.py`・`applog.py`・`detector.py`・`i18n.py`・`tagdb.py`、その他 `BASE` を使う所はすべて `paths.py` から import する（`settings.py` から `BASE` を import している所も含めて置き換え、`BASE` という名前はなくす）。
+- 両方を、ほかのモジュールを何も import しない小さな `paths.py` に置く。`core/settings.py` はトップでほかの本体モジュール（`prompt/tagdb.py`・`core/i18n.py` など）を import しているので、`core/settings.py` に置くと、それらから import したときに循環する。また `server.py` は最初に `applog` を読み込んでログを始めるので、`applog.py` が `settings` を読むと設定の読み込みがログの開始より先に走ってしまう。
+- `core/settings.py`・`applog.py`・`gen/detector.py`・`core/i18n.py`・`prompt/tagdb.py`、その他 `BASE` を使う所はすべて `paths.py` から import する（`core/settings.py` から `BASE` を import している所も含めて置き換え、`BASE` という名前はなくす）。
 - 既定の画像保存先 `OLD_OUTPUT_DIR`（`BASE.parent / "outputs"`）と古いワイルドカードの置き場 `OLD_WILDCARDS_DIR` は `ROOT.parent / ...` になる。意味（PrismUI フォルダの隣）は変わらない。
 - `ROOT` は `APP_DIR.parent` 固定でよい。リポジトリの並び（4 章）も配布と同じなので、並びが 2 通りになることはない。
 - パスはカレントフォルダに頼らず、必ず `APP_DIR` / `ROOT` から組み立てる（7 章で uv の作業フォルダが `app/` になるため）。
@@ -88,7 +88,7 @@ zip を作る処理はスクリプト（例 `.github/scripts/build-zip.py`）に
 ### 5.2 起動時の処理
 
 - `server.py` の先頭で、ほかの本体モジュールを import する**前**に行う（読むのは `paths.py` と `applog.py` など最小限だけ）。1.5 以下から移ったときの直下の古いファイルは `sys.path` に入らないが、分離のあとに `app/` の中を整理した版を上書きしたときは、古い `.py` が `APP_DIR`（`sys.path` の中）に残るので、読み込まれる前に片付ける必要がある。
-- 片付けは自前の小さな処理で書く（`util.py` の `safe_join` などもまだ import しない。`util.py` 自身が整理で動くことがあるため）。
+- 片付けは自前の小さな処理で書く（`core/util.py` の `safe_join` などもまだ import しない。`util.py` 自身が整理で `core/util.py` に移ったように、片付けの前に読むモジュールは場所が変わることがあるため）。
 - 一覧の各パスについて、PrismUI フォルダの外を指していないこと（`ROOT` からの相対パスに直して `..` で外に出ないこと）を確かめる。`app/obsolete-files.txt` 自身は対象にしない。`app/` の中も対象にする（`app/` の中の整理を片付けるのが主な目的）。今の版にあるファイルは、5.1 の大文字・小文字を区別しない差し引きで一覧に載らず、さらに中身の一致でも守られる。
 - ファイルが残っていて、**中身の SHA256 が一覧のどれかと一致したら** `.cache/obsolete/<今の版>/` に同じ並びで移す。消さない（取り消せない操作をしない。何かあったら戻せる）。
 - 中身が一致しないものは利用者が書き換えたか、同じ名前で置いたものなので触らない。ログに「残した」と出す。
@@ -116,7 +116,7 @@ zip を作る処理はスクリプト（例 `.github/scripts/build-zip.py`）に
 2. 押すと `askConfirm`（変更点へのリンク付き）。
 3. サーバーは更新を始めるときに**更新中のロック**を取る（配布 zip の情報を問い合わせる前に取り、問い合わせのあとでもう一度忙しさを確かめる。生成・導入・ダウンロードの側も、入口と、実際に積む直前の両方で確かめる）。生成キューが動いている・エンジン導入中・モデルのダウンロード中・すでに更新中なら断る。ロック中は、生成の受け付け・エンジン導入・ダウンロード・2 回目の更新を断る（ダウンロードと展開に時間がかかるので、押した時点の確認だけでは足りない）。
 4. リリースの zip（`PrismUI-x.y.z.zip`）をダウンロードし、SHA256 を照合する。照合値は GitHub API のアセットの `digest` を使い、なければ workflow で出す `.sha256` を使う。**どちらも取れなければ中止する**（照合なしでは進めない）。進み具合は WebSocket で画面に出す。
-5. zip を `.cache/update/new/` に展開する（`new/app/` と、直下の配布ファイルは `new/` の直下）。中のパスが展開先の外を指すもの（`../` など）があれば中止する（`engines.py` の `_extract` と同じ確かめ方）。展開するのは `PrismUI/app/` と、直下の配布ファイル（`start.bat`・`README.md`・`README.en.md`・`LICENSE`）。展開したら `app/pyproject.toml` と `app/server.py` があり、版がタグと合っているか確かめる。
+5. zip を `.cache/update/new/` に展開する（`new/app/` と、直下の配布ファイルは `new/` の直下）。中のパスが展開先の外を指すもの（`../` など）があれば中止する（`system/engines.py` の `_extract` と同じ確かめ方）。展開するのは `PrismUI/app/` と、直下の配布ファイル（`start.bat`・`README.md`・`README.en.md`・`LICENSE`）。展開したら `app/pyproject.toml` と `app/server.py` があり、版がタグと合っているか確かめる。
 6. **新しい版の** `apply.ps1`（`new/app/scripts/apply.ps1`）を `.cache/update/apply.ps1` に写す。新しい版の並びや手順を知っているのは新しい版の方なので、そちらを使う。
 7. 全部そろったら、印のファイル `.cache/update/ready.json`（新しい版・旧版・日時）を書く。
 8. サーバーを普段どおり終了する（PrismUI が起動したエンジンも止める）。終了コードは **42**（更新専用。uvicorn が待ち受けに失敗したときの 3 と分ける）。終わるときに接続が閉じ切るのを待つ時間には上限（`timeout_graceful_shutdown` = 5 秒）を付ける。無制限だと、閉じ切らない接続が 1 つ残っただけで終わらず、42 が `start.bat` に届かない（実際に起きた）。
@@ -143,7 +143,7 @@ zip を作る処理はスクリプト（例 `.github/scripts/build-zip.py`）に
 
 ### 6.3 出さない・使えないとき
 
-- 更新の API は、PrismUI を動かしている PC からだけ受け付ける。LAN に公開していても、ほかの PC や別のサイトからのリクエストでは動かない（`engines.py` の `local_problem` と同じ確かめ方。Origin / `Sec-Fetch-Site` も見る）。
+- 更新の API は、PrismUI を動かしている PC からだけ受け付ける。LAN に公開していても、ほかの PC や別のサイトからのリクエストでは動かない（`system/engines.py` の `local_problem` と同じ確かめ方。Origin / `Sec-Fetch-Site` も見る）。
 - PrismUI フォルダに `.git` がある: `git pull` を案内する。
 - `start.bat` から起動していない（`uv run server.py` を直接動かした開発中など）: 終了コード 42 を受け取る人がいないので出さない。`start.bat` が環境変数（例 `PRISMUI_LAUNCHER=1`）を渡し、それがあるときだけ出す。
 - 更新の確認（`update_check`）を切っている: 今までどおり出さない。
@@ -186,7 +186,7 @@ zip を作る処理はスクリプト（例 `.github/scripts/build-zip.py`）に
 3. 起動の最初に、5 章の片付けで直下の古い本体を `.cache/obsolete/` に移す。自作の `workflows/` と、書き換えた同梱ワークフローは残る（5.3）。
 4. `.venv` は直下のものをそのまま使う（3.2）。
 
-版を飛ばしても同じ。1.5 以下から、分離のあとにフォルダ整理をした版へいきなり上書きしても、一覧は過去のすべての版を見ているので片付く。
+版を飛ばしても同じ。分離と同じ版で Python のフォルダ整理もしたが、1.5 以下からの上書きでは `app/` が新しく置かれるだけなので、`app/` の中に古い `.py` は残らない。これからの版で `app/` の中をまた整理しても、一覧は過去のすべての版を見ているので片付く。
 
 別の場所に展開した人は、今までどおり古いフォルダの `userdata/` を写してもらう（README の「更新」）。
 
@@ -205,10 +205,10 @@ zip を作る処理はスクリプト（例 `.github/scripts/build-zip.py`）に
    - `README`、`AGENTS.md`、`docs/architecture.md`、`docs/review-protocol.md`・`docs/dev-environment.md`（`git -C app` や「作業フォルダが `app/`」の前提）、外側の `CLAUDE.md`、メモリに書いたパス
 2. **P2**（`feature/obsolete-cleanup` で実装）: 片付けの一覧（workflow。`fetch-depth: 0`、zip の作り方を共通スクリプトに、`.gitignore` に `/app/obsolete-files.txt`）と起動時の片付け。利用者の `workflows/` との合わせ方。移行のスモークテスト。
 3. **P3**（`feature/self-update` で実装）: アプリ内アップデート（ロック・ダウンロード・照合・展開・`apply.ps1`・`start.bat` の起動ループ・画面）。`release.yml` で `PrismUI-<版>.zip.sha256` も載せる。
-   - サーバー側は `selfupdate.py`（`/api/update` の中身と `POST /api/update/apply`）。配布 zip の URL・SHA256 は `updatecheck.py` がリリースのアセットから覚える。
+   - サーバー側は `system/selfupdate.py`（`/api/update` の中身と `POST /api/update/apply`）。配布 zip の URL・SHA256 は `system/updatecheck.py` がリリースのアセットから覚える。
    - 開発中の確かめ用に、環境変数 `PRISMUI_UPDATE_ZIP` に手元の zip を指定すると、GitHub の代わりにそれを使う（照合の値は隣の `<zip>.sha256`）。
 4. P1〜P3 をまとめて 1 つの版で出す。
-5. そのあと別の版で Python のフォルダ整理（`app/` の中だけ）。
+5. Python のフォルダ整理（`fix/py-packages`。`app/` の中だけ）も 4 と同じ版に入れる（2 章「取り込む順」）。直下の `.py` を `core/`・`gen/`・`prompt/`・`modellib/`・`system/` のパッケージに分けた（`docs/architecture.md`）。
 
 ## 11. 未決
 

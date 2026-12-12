@@ -8,7 +8,7 @@ import datetime
 import re
 from pathlib import Path
 
-import promptexpand
+from prompt import promptexpand
 
 DEFAULT_DIR = "[date]"
 DEFAULT_NAME = "[number]-[seed]"

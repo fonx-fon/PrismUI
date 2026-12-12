@@ -22,10 +22,10 @@ from pathlib import Path
 
 from backends.base import BackendError, StepInterrupted
 from backends.mapping import A1111_SAMPLER, A1111_SCHED
-import pipeline as pipe_mod
-import savename
-import spectrum as spectrum_mod
-from i18n import tr
+from gen import pipeline as pipe_mod
+from gen import savename
+from gen import spectrum as spectrum_mod
+from core.i18n import tr
 
 ACTIVE = ("queued", "waiting", "running")
 PNG_SIG = b"\x89PNG\r\n\x1a\n"

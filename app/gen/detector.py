@@ -13,8 +13,8 @@ import threading
 
 from PIL import Image, ImageChops
 
-from cropstitch import bbox_to_mask
-from i18n import tr
+from gen.cropstitch import bbox_to_mask
+from core.i18n import tr
 from paths import ROOT
 
 # ultralytics の設定キャッシュを .cache/ultralytics（PrismUI フォルダ直下）に閉じて AppData 干渉を防ぐ
@@ -65,36 +65,6 @@ def runtime_status() -> dict:
         }
 
 
-def _models_root(path_str: str) -> Path | None:
-    p = Path(path_str) if path_str else None
-    while p is not None and p.name and p.name.lower() != "models":
-        p = p.parent if p.parent != p else None
-    return p if (p is not None and p.name) else None
-
-
-def resolve_dirs(explicit_dir: str, fallback_ckpt_dirs: list[str] | None = None) -> list[Path]:
-    """検出モデルを探すディレクトリ一覧を返す（明示設定優先、空欄なら Models 配下を自動推測）"""
-    explicit = (explicit_dir or "").strip()
-    if explicit:
-        p = Path(explicit)
-        return [p] if p.is_dir() else []
-
-    found: list[Path] = []
-    seen: set[str] = set()
-    for ck in fallback_ckpt_dirs or []:
-        mroot = _models_root(ck)
-        if not mroot or not mroot.is_dir():
-            continue
-        for sub in ("AfterDetailer", "afterdetailer", "Adetailer", "adetailer", "Ultralytics", "ultralytics"):
-            cand = mroot / sub
-            if cand.is_dir():
-                key = str(cand.resolve()).lower()
-                if key not in seen:
-                    seen.add(key)
-                    found.append(cand)
-    return found
-
-
 def is_sam_filename(name: str) -> bool:
     base = (name or "").replace("\\", "/").split("/")[-1]
     return bool(_SAM_NAME_RE.match(base))
@@ -131,36 +101,18 @@ def list_models(dirs: list[Path]) -> list[dict]:
     return items
 
 
-def resolve_sam_dirs(explicit_ad_dir: str = "", fallback_ckpt_dirs: list[str] | None = None) -> list[Path]:
-    """SAM モデルを探すディレクトリ一覧を返す（キャッシュ + StabilityMatrix の SAM フォルダ等）"""
-    found: list[Path] = []
-    seen: set[str] = set()
-
-    def _add(p: Path):
-        if p.is_dir():
-            key = str(p.resolve()).lower()
-            if key not in seen:
-                seen.add(key)
-                found.append(p)
-
-    _add(SAM_CACHE_DIR)
-    if (explicit_ad_dir or "").strip():
-        _add(Path(explicit_ad_dir.strip()))
-    for ck in fallback_ckpt_dirs or []:
-        mroot = _models_root(ck)
-        if not mroot or not mroot.is_dir():
-            continue
-        for sub in ("SAM", "sams", "Sam", "AfterDetailer", "Adetailer", "Ultralytics"):
-            _add(mroot / sub)
-    return found
-
-
 def list_sam_models(sam_dirs: list[Path]) -> list[dict]:
-    """利用可能な SAM モデル一覧（定番 SAM 2.1 プリセット + ローカル配置済み SAM ファイル）"""
+    """利用可能な SAM モデル一覧（定番 SAM 2.1 プリセット + ローカル配置済み SAM ファイル）。
+    sam_dirs は利用者のフォルダ（core/settings.py の sam_dirs()）。ダウンロード先の SAM_CACHE_DIR はここで先頭に足す"""
     local_by_name: dict[str, Path] = {}
-    for root in sam_dirs:
+    seen_roots: set[str] = set()
+    for root in [SAM_CACHE_DIR, *sam_dirs]:
         if not root.is_dir():
             continue
+        key = str(root.resolve()).lower()
+        if key in seen_roots:
+            continue
+        seen_roots.add(key)
         for p in sorted(root.rglob("*"), key=lambda x: x.as_posix().lower()):
             if not p.is_file() or p.suffix.lower() not in SAM_EXT:
                 continue

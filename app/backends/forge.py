@@ -13,8 +13,8 @@ import uuid
 
 import httpx
 
-import spectrum as spectrum_mod
-import vram
+from gen import spectrum as spectrum_mod
+from system import vram
 from backends.base import Backend, BackendError, StepInterrupted
 from backends.mapping import (
     match_backend_model,
@@ -26,7 +26,7 @@ from backends.mapping import (
     to_canonical_sampler,
     to_canonical_scheduler,
 )
-from i18n import tr
+from core.i18n import tr
 
 PROGRESS_POLL_SEC = 0.5
 # 入力画像を「参考」としてモデルに見せる設定（Forge Neo の Settings → Stable Diffusion）。プリセットごと

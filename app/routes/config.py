@@ -5,11 +5,11 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
-import savename
-import tagdb
-from gallery import is_safe_temp_dir
+from gen import savename
+from prompt import tagdb
+from gen.gallery import is_safe_temp_dir
 from services import autostart_backend, gallery, hub, invalidate_ckpt_map, purge_trash
-from settings import (
+from core.settings import (
     CFG,
     OLD_OUTPUT_DIR,
     DEFAULT_FORGE,
@@ -26,7 +26,7 @@ from settings import (
     ensure_wildcard_root,
     wildcards_cfg_value,
 )
-from i18n import tr
+from core.i18n import tr
 
 router = APIRouter()
 

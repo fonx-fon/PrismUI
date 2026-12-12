@@ -6,11 +6,11 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 
-import tagdb
+from prompt import tagdb
 from paths import ROOT
-from settings import CFG, USERDATA_DIR
-from util import atomic_write_json
-from i18n import tr
+from core.settings import CFG, USERDATA_DIR
+from core.util import atomic_write_json
+from core.i18n import tr
 
 router = APIRouter()
 

@@ -6,9 +6,9 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from services import cleanup_temp_all, gallery, hub, with_ckpt
-from settings import CFG, TEMP_THUMB_DIR, THUMB_DIR, output_root, temp_root
-from util import reveal_in_explorer, safe_image, safe_join, serve_thumb
-from i18n import tr
+from core.settings import CFG, TEMP_THUMB_DIR, THUMB_DIR, output_root, temp_root
+from core.util import reveal_in_explorer, safe_image, safe_join, serve_thumb
+from core.i18n import tr
 
 router = APIRouter()
 

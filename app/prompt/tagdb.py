@@ -13,7 +13,8 @@
 
 meta が今の設定・元データと食い違うときだけ作り直す。
 
-同梱版の作り方:  python tagdb.py bundle <tags.parquet> <データの日付 例 2025-09-02>
+同梱版の作り方（app/ を作業フォルダにして、モジュールとして動かす。python prompt/tagdb.py では core などを import できない）:
+    uv run python -m prompt.tagdb bundle <tags.parquet> <データの日付 例 2025-09-02>
 """
 from __future__ import annotations
 
@@ -28,7 +29,7 @@ import threading
 import time
 import unicodedata
 from pathlib import Path
-from i18n import tr
+from core.i18n import tr
 from paths import APP_DIR
 
 SCHEMA_VERSION = 3  # 3: 元データを Parquet/CSV（または同梱版）に変更

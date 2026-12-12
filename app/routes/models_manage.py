@@ -5,10 +5,10 @@ from fastapi import APIRouter, HTTPException
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
-import modelinfo
-import modelmgr
+from modellib import modelinfo
+from modellib import modelmgr
 from services import configured_model_roots, http, invalidate_ckpt_map, model_registry
-from settings import (
+from core.settings import (
     CFG,
     KIND_LABEL,
     THUMB_DIR,
@@ -17,8 +17,8 @@ from settings import (
     load_presets,
     pstore,
 )
-from util import reveal_in_explorer, safe_image, safe_join, serve_thumb
-from i18n import tr
+from core.util import reveal_in_explorer, safe_image, safe_join, serve_thumb
+from core.i18n import tr
 
 router = APIRouter()
 

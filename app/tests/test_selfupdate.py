@@ -5,8 +5,8 @@ from types import SimpleNamespace
 import pytest
 from fastapi import HTTPException
 
-import selfupdate
-import updatecheck
+from system import selfupdate
+from system import updatecheck
 
 
 def _zip(path, entries: dict[str, bytes]):

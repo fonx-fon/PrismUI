@@ -8,10 +8,10 @@ from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisco
 from fastapi.responses import Response
 from pydantic import BaseModel
 
-import engines
-import selfupdate
-import tagdb
-import vram
+from system import engines
+from system import selfupdate
+from prompt import tagdb
+from system import vram
 from services import (
     active_backend_id,
     autostart_backend,
@@ -26,7 +26,7 @@ from services import (
     unload_ollama_models,
 )
 from paths import APP_DIR
-from settings import (
+from core.settings import (
     CFG,
     PROFILE_DEFS,
     active_profile_id,
@@ -41,8 +41,8 @@ from settings import (
     temp_root,
     wildcard_root,
 )
-from i18n import tr
-from util import reveal_in_explorer
+from core.i18n import tr
+from core.util import reveal_in_explorer
 
 router = APIRouter()
 
@@ -287,7 +287,7 @@ async def pick_folder(req: PickFolderReq, request: Request):
     async with _pick_lock:
         flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
         proc = await asyncio.create_subprocess_exec(
-            sys.executable, str(APP_DIR / "folderpick.py"), req.initial, req.title,
+            sys.executable, str(APP_DIR / "system" / "folderpick.py"), req.initial, req.title,
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, creationflags=flags,
         )
         out, err = await proc.communicate()

@@ -8,9 +8,9 @@ import json
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from i18n import tr
-from settings import USERDATA_DIR
-from util import atomic_write_json
+from core.i18n import tr
+from core.settings import USERDATA_DIR
+from core.util import atomic_write_json
 
 router = APIRouter()
 

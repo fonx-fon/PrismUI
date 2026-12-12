@@ -1,10 +1,10 @@
 """プロファイルのモデルフォルダを走査する（一覧・パス解決・必要容量の見積もり）"""
 from pathlib import Path
 
-import modelinfo
-from settings import KIND_DIR, MODEL_EXT, get_profile
-from util import IMG_EXT, safe_join
-from i18n import tr
+from modellib import modelinfo
+from core.settings import KIND_DIR, MODEL_EXT, get_profile
+from core.util import IMG_EXT, safe_join
+from core.i18n import tr
 
 
 def scan_items(key: str, profile: str | None = None):

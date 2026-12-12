@@ -9,10 +9,10 @@ import re
 
 from fastapi import APIRouter, HTTPException, Request
 
-import i18n
-from settings import UI_STATE_PATH
-from util import atomic_write_json
-from i18n import tr
+from core import i18n
+from core.settings import UI_STATE_PATH
+from core.util import atomic_write_json
+from core.i18n import tr
 
 router = APIRouter()
 

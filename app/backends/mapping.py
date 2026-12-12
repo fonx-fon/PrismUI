@@ -5,7 +5,7 @@ A1111 / Forge Neo との間で相互変換する。変換表にない固有の�
 """
 import re
 
-from workflow import LORA_RE, _loose, _norm, tidy
+from gen.workflow import LORA_RE, _loose, _norm, tidy
 
 # 共通キー → A1111 / Forge Neo 表示名
 A1111_SAMPLER = {

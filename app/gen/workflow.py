@@ -13,8 +13,8 @@ LoRAは SAMPLER の model 入力と POSITIVE の clip 入力の参照元を調�
 import copy
 import random
 import re
-import spectrum as spectrum_mod
-from i18n import tr
+from gen import spectrum as spectrum_mod
+from core.i18n import tr
 
 LORA_RE = re.compile(r"<lora:([^:>]+)(?::\s*([-\d.]+))?(?::\s*([-\d.]+))?\s*>", re.I)
 LORA_PREFIX = "hub_lora_"
