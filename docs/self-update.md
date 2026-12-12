@@ -69,7 +69,7 @@ PrismUI/
 - 良いところ: zip は今までどおり `git archive --prefix=PrismUI/` で作れる。git で入れた人も、clone したフォルダがそのまま PrismUI フォルダになる。並びが 1 通りで済む。
 - 開発フォルダ: 今は `D:\hobby\PrismUI\app` がリポジトリなので、本体が `app\app` になって取り違えやすい。`[ユーザー判断]` 分ける作業（P1）のときに外側を `D:\hobby\PrismUI\repo` に改名し、本体は `repo\app` にする。外側の `CLAUDE.md`、`AGENTS.md` のコマンドの書き方（`git -C app` → `git -C repo`、`uv --directory app` → `uv --directory repo/app` など）、メモリに書いたパスも直す。
 - 中の名前は利用者に見えるので、分かりやすさを優先して `app` にする。
-- 直下に置くもの: `AGENTS.md`・`CLAUDE.md`・`docs/`・`.github/`・`.gitattributes`・`.gitignore`。`docs/` は開発用なので `export-ignore` にするかは P1 で決める（今は zip に入っている）。
+- 直下に置くもの: `AGENTS.md`・`CLAUDE.md`・`docs/`・`.github/`・`.gitattributes`・`.gitignore`。`[ユーザー判断]` 開発用の文書（`docs/`・`AGENTS.md`・`CLAUDE.md`）は配布の zip から外す（`export-ignore`）。前の版で配ったものは片付けの一覧に載り、起動時に `.cache/` へ移る。
 - `tests/` は本体と一緒に `app/tests/` に置き、`export-ignore` を `app/tests` に直す。こうすると `pyproject.toml` の pytest の設定（`testpaths = ["tests"]`・`pythonpath = ["."]`）も、テストの中のワークフローのパス（`Path(__file__).parent.parent / "workflows"`）も今のままで合う。
 
 ## 5. 古いファイルの片付け
@@ -194,14 +194,14 @@ zip を作る処理はスクリプト（例 `.github/scripts/build-zip.py`）に
 ## 10. 段階
 
 1. **P1**（`feature/split-app-dir` で実装。利用者の `workflows/` との合わせ方は P2）: `paths.py` を作り、パスを `APP_DIR` / `ROOT` に分ける。リポジトリを `app/` の並びにし、開発フォルダを `repo` に改名する。あわせて直すもの:
-   - `start.bat`（7 章）、`release.yml`（`fetch-depth: 0`、版の確認を `app/pyproject.toml` に、zip の作り方を共通スクリプトに）、スモークテスト
-   - `.gitattributes`（`export-ignore` を `app/tests` に）、`.gitignore`（`/app/obsolete-files.txt`）
+   - `start.bat`（7 章のうち、`app\` を作業フォルダにする・`.venv` の置き場・パス。起動ループは P3）、`release.yml`（版の確認を `app/pyproject.toml` に）、スモークテスト（`app/` の並び）
+   - `.gitattributes`（`export-ignore` を `app/tests` に、開発用の文書 `docs/`・`AGENTS.md`・`CLAUDE.md` を足す）
    - `README`、`AGENTS.md`、`docs/architecture.md`、`docs/review-protocol.md`・`docs/dev-environment.md`（`git -C app` や「作業フォルダが `app/`」の前提）、外側の `CLAUDE.md`、メモリに書いたパス
-2. **P2**: 片付けの一覧（workflow）と起動時の片付け。利用者の `workflows/` との合わせ方。移行のスモークテスト。
+2. **P2**: 片付けの一覧（workflow。`fetch-depth: 0`、zip の作り方を共通スクリプトに、`.gitignore` に `/app/obsolete-files.txt`）と起動時の片付け。利用者の `workflows/` との合わせ方。移行のスモークテスト。
 3. **P3**: アプリ内アップデート（ロック・ダウンロード・照合・展開・`apply.ps1`・`start.bat` の起動ループ・画面）。
 4. P1〜P3 をまとめて 1 つの版で出す。
 5. そのあと別の版で Python のフォルダ整理（`app/` の中だけ）。
 
 ## 11. 未決
 
-- `docs/` を配布の zip に入れ続けるか（4 章。P1 で決める）。
+なし。

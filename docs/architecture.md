@@ -10,7 +10,7 @@ PrismUI/                    # リポジトリの直下 = 配布 zip の直下（
 ├── docs/                   # AGENTS.md から参照する詳細ドキュメント（構成・i18n・ロードマップ・ブランチ・レビューの決まり・開発環境の準備等）
 ├── README.md               # ユーザー向け機能説明（英語版は README.en.md）
 ├── LICENSE
-├── .gitattributes          # 改行コード（LF / .bat は CRLF）・配布 zip に入れないもの（export-ignore）
+├── .gitattributes          # 改行コード（LF / .bat は CRLF）・配布 zip に入れないもの（export-ignore。tests・.github・開発用の文書）
 ├── start.bat               # Windows 起動スクリプト（.tools\uv の uv で app\server.py を起動。環境は直下の .venv。PC の uv・Python・uv の設定は使わない）
 ├── .github/                # リリース用 Actions（release.yml・配布 zip の起動確認 smoke-test.ps1）と README 用画像
 │
