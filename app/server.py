@@ -6,6 +6,7 @@
 import asyncio
 import logging
 import mimetypes
+import os
 import sys
 import webbrowser
 from contextlib import asynccontextmanager
@@ -26,6 +27,7 @@ from fastapi.staticfiles import StaticFiles
 
 import engines
 import llm
+import selfupdate
 from routes import (
     config,
     downloads,
@@ -97,7 +99,9 @@ class PrismServer(uvicorn.Server):
 
     async def startup(self, sockets=None):
         await super().startup(sockets=sockets)
-        if self.started and not self.should_exit and CFG.get("open_browser", True):
+        # 更新のあとの起動（start.bat --after-update）は、開いている画面が自分で読み込み直すので開かない
+        after_update = os.environ.get("PRISMUI_AFTER_UPDATE") == "1"
+        if self.started and not self.should_exit and CFG.get("open_browser", True) and not after_update:
             # ブラウザの起動を待たずに先へ進む（タスクは消えないよう持っておく）
             self._browser_task = asyncio.create_task(
                 asyncio.to_thread(open_browser, page_url(self.config.host, self.config.port)))
@@ -199,9 +203,13 @@ if __name__ == "__main__":
         logging.getLogger("uvicorn.error").addFilter(_quiet_ws_log)
     # uvicorn.run と同じ流れ。待ち受けを始めてからブラウザで開くため、サーバーは PrismServer にする
     server = PrismServer(uvicorn.Config(app, host=host, port=port, access_log=access_log))
+    # アプリ内アップデートの準備ができたら、普段どおり終える（エンジンも止まる）
+    selfupdate.set_stopper(lambda: setattr(server, "should_exit", True))
     try:
         server.run()
     except KeyboardInterrupt:
         pass
     if not server.started:
         sys.exit(3)   # 待ち受けられなかった（uvicorn の STARTUP_FAILURE と同じ値）
+    if selfupdate.restart_requested:
+        sys.exit(selfupdate.EXIT_CODE)   # start.bat が更新を当てて起動し直す（docs/self-update.md 7 章）

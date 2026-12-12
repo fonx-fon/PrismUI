@@ -1010,6 +1010,20 @@
       "needOneBackend": "バックエンドは少なくとも 1 つ使う必要があります",
       "badPort": "ポートは 1024〜65535 の番号にしてください",
       "portTaken": "ポート {port} はもう片方のエンジンが使っています"
+    },
+    "update": {
+      "updating": "PrismUI を更新しています。終わるまで待ってください",
+      "alreadyRunning": "すでに更新しています",
+      "noLauncher": "start.bat から起動したときだけ、画面から更新できます",
+      "gitInstall": "git で入れた PrismUI は、PrismUI フォルダで git pull を実行して更新してください",
+      "busyQueue": "生成のキューが空になってから更新してください",
+      "busyInstall": "エンジンの導入が終わってから更新してください",
+      "busyDownload": "モデルのダウンロードが終わってから更新してください",
+      "notAvailable": "更新できる新しい版が見つかりませんでした",
+      "noDigest": "照合に使う値（SHA256）が取れなかったので、更新をやめました",
+      "digestMismatch": "ダウンロードしたファイルが壊れているか、別のものでした（SHA256 が合いません）。更新をやめました",
+      "badZip": "ダウンロードしたファイルの中身が想定と違うので、更新をやめました",
+      "versionMismatch": "ダウンロードしたファイルの版が違います（{got}。{want} のはず）。更新をやめました"
     }
   },
   "settings": {
@@ -2043,7 +2057,20 @@
     "available": "新しい版 v{v} があります。画面下の知らせから開けます",
     "upToDate": "最新の版です",
     "cardTitle": "新しい版の確認",
-    "lead": "新しい版が出たら、画面の下で知らせます。自動では更新しません。"
+    "lead": "新しい版が出たら、画面の下で知らせます。自動では更新しません。",
+    "apply": "更新する",
+    "applyTitle": "v{v} をダウンロードして入れ替え、PrismUI を起動し直します",
+    "confirmTitle": "v{v} に更新",
+    "confirm": "v{v} をダウンロードして PrismUI を入れ替え、起動し直します。数分かかることがあります。設定・画像・モデルはそのまま残ります。前の版は .cache/update に退避します。",
+    "phaseDownload": "更新: ダウンロード中 {p}",
+    "phaseVerify": "更新: 確かめています…",
+    "phaseExtract": "更新: 展開しています…",
+    "phaseRestart": "更新: 起動し直しています…",
+    "failed": "更新できませんでした: {e}",
+    "done": "v{v} に更新しました",
+    "availableApply": "新しい版 v{v} があります。画面下の知らせの「更新する」で入れ替えられます",
+    "availableNoApply": "新しい版 v{v} があります（{why}）",
+    "notes": "リリースノート"
   },
   "keys": {
     "title": "ショートカット",

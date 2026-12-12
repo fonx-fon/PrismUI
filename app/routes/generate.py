@@ -10,6 +10,7 @@ import detector
 import outpaint as outpaint_mod
 import pipeline as pipe_mod
 import promptexpand as pexp
+import selfupdate
 import spectrum as spectrum_mod
 import xyplot as xy_mod
 from backends import BackendError
@@ -71,6 +72,7 @@ def _require_enabled(b) -> None:
 
 @router.post("/api/generate")
 async def generate(req: GenReq, request: Request):
+    selfupdate.ensure_not_updating()
     b = get_backend(req.backend)
     _require_enabled(b)
     pid, prof = get_profile(req.profile)

@@ -1010,6 +1010,20 @@
       "needOneBackend": "At least one backend must be in use",
       "badPort": "Use a port number from 1024 to 65535",
       "portTaken": "Port {port} is used by the other engine"
+    },
+    "update": {
+      "updating": "PrismUI is updating. Please wait until it finishes",
+      "alreadyRunning": "An update is already running",
+      "noLauncher": "You can update from the UI only when PrismUI was started with start.bat",
+      "gitInstall": "PrismUI installed with git: run git pull in the PrismUI folder to update",
+      "busyQueue": "Update after the generation queue is empty",
+      "busyInstall": "Update after the engine installation finishes",
+      "busyDownload": "Update after the model downloads finish",
+      "notAvailable": "No newer version to update to was found",
+      "noDigest": "Could not get the value (SHA256) to check the download, so the update was stopped",
+      "digestMismatch": "The downloaded file is broken or not the expected one (SHA256 does not match). The update was stopped",
+      "badZip": "The downloaded file does not contain what was expected, so the update was stopped",
+      "versionMismatch": "The downloaded file has a different version ({got}, expected {want}). The update was stopped"
     }
   },
   "settings": {
@@ -2043,7 +2057,20 @@
     "available": "Version v{v} is available. Open it from the notice at the bottom",
     "upToDate": "You're up to date",
     "cardTitle": "Update check",
-    "lead": "When a new version comes out, you'll see a notice at the bottom. Nothing updates automatically."
+    "lead": "When a new version comes out, you'll see a notice at the bottom. Nothing updates automatically.",
+    "apply": "Update",
+    "applyTitle": "Download v{v}, replace PrismUI and restart",
+    "confirmTitle": "Update to v{v}",
+    "confirm": "PrismUI will download v{v}, replace its program files and restart. This can take a few minutes. Your settings, images and models stay as they are. The old version is kept in .cache/update.",
+    "phaseDownload": "Update: downloading {p}",
+    "phaseVerify": "Update: checking…",
+    "phaseExtract": "Update: extracting…",
+    "phaseRestart": "Update: restarting…",
+    "failed": "Could not update: {e}",
+    "done": "Updated to v{v}",
+    "availableApply": "v{v} is available. Use \"Update\" in the notice at the bottom to install it",
+    "availableNoApply": "v{v} is available ({why})",
+    "notes": "Release notes"
   },
   "keys": {
     "title": "Shortcuts",

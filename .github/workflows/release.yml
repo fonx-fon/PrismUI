@@ -3,6 +3,8 @@
 # - zip は .github/scripts/build-zip.py で作る。中身はそのタグでリポジトリに入っているファイル（.gitattributes の export-ignore は除く）と、
 #   版から消えたファイルの一覧 app/obsolete-files.txt（起動時の片付けに使う。docs/self-update.md 5 章）
 # - 展開すると PrismUI フォルダが1つでき、中に start.bat と本体の app/ がある
+# - zip の SHA256 を PrismUI-<版>.zip.sha256 として一緒に載せる（アプリ内アップデートの照合用。
+#   GitHub のアセットの digest が取れないときに使う。docs/self-update.md 6.1）
 # - タグと app/pyproject.toml の version が違っていたら止める
 name: Release
 
@@ -48,7 +50,9 @@ jobs:
           echo "version=$ver" >> "$GITHUB_OUTPUT"
 
       - name: Build zip
-        run: python3 .github/scripts/build-zip.py "PrismUI-${{ steps.ver.outputs.version }}.zip" "$GITHUB_REF_NAME"
+        run: |
+          python3 .github/scripts/build-zip.py "PrismUI-${{ steps.ver.outputs.version }}.zip" "$GITHUB_REF_NAME"
+          sha256sum "PrismUI-${{ steps.ver.outputs.version }}.zip" > "PrismUI-${{ steps.ver.outputs.version }}.zip.sha256"
 
       - name: Create release
         env:
@@ -64,7 +68,7 @@ jobs:
           Extract **PrismUI-${VER}.zip** and run \`start.bat\` inside.
 
           NOTES
-          gh release create "$GITHUB_REF_NAME" "PrismUI-${VER}.zip" \
+          gh release create "$GITHUB_REF_NAME" "PrismUI-${VER}.zip" "PrismUI-${VER}.zip.sha256" \
             --title "PrismUI ${VER}" \
             --notes-file notes.md \
             --generate-notes
