@@ -345,6 +345,7 @@
     "stopped": "中止しました",
     "studioUsesPreset": "スタジオではこのプリセットを使います",
     "systemPrompt": "システムプロンプト",
+    "systemPromptComments": "// と /* */ はコメント（LLM には送りません）",
     "tagsSentence": "タグ＋自然文",
     "temperature": "温度",
     "thinking": "考えさせる",

@@ -456,6 +456,9 @@ async def chat(model: str, system: str, user: str, *, temperature: float, think:
 
 
 def _render(tpl: str, **kw) -> str:
+    # システムプロンプト内の // と /* */ はメモ・一時的な無効化として扱い、LLM には送らない。
+    # 差し込む値（タグなど）の中身には触れないよう、差し込む前に取り除く
+    tpl = pexp.strip_comments(tpl)
     return re.sub(r"\{\{\s*(\w+)\s*\}\}", lambda m: str(kw.get(m.group(1), m.group(0))), tpl)
 
 

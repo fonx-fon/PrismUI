@@ -80,7 +80,7 @@ app/
 ├── scripts/
 │   ├── install-uv.ps1      # .tools\uv が無いとき start.bat から呼び、確認してから engines.json の版を入れる（sha256 を照合）
 │   └── uv-isolated.toml    # start.bat が UV_CONFIG_FILE に渡す空の設定（PC 側の uv の設定を読ませない）
-├── tests/                  # pytest（mapping・workflow・promptexpand・outpaint・savename・spectrum 等）
+├── tests/                  # pytest（mapping・workflow・promptexpand・llm_render・outpaint・savename・spectrum 等）
 ├── .github/                # リリース用 Actions（release.yml・配布 zip の起動確認 smoke-test.ps1）と README 用画像
 │
 └── static/                 # フロントエンド（ビルド不要）

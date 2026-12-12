@@ -345,6 +345,7 @@
     "stopped": "Stopped",
     "studioUsesPreset": "The studio uses this preset",
     "systemPrompt": "System prompt",
+    "systemPromptComments": "// and /* */ are comments (not sent to the LLM)",
     "tagsSentence": "Tags + sentence",
     "temperature": "Temperature",
     "thinking": "Thinking",
