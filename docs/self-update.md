@@ -87,8 +87,9 @@ zip を作る処理はスクリプト（例 `.github/scripts/build-zip.py`）に
 
 ### 5.2 起動時の処理
 
-- `server.py` の起動の最初に行う（古いファイルは `sys.path` に入らないので、読み込まれる前に片付ける必要はない。ただし画面を出す前に済ませる）。
-- 一覧の各パスについて、`safe_join(ROOT, パス)` で PrismUI フォルダの外を指していないことを確かめる。`app/` の中と `app/obsolete-files.txt` 自身は対象にしない。
+- `server.py` の先頭で、ほかの本体モジュールを import する**前**に行う（読むのは `paths.py` と `applog.py` など最小限だけ）。1.5 以下から移ったときの直下の古いファイルは `sys.path` に入らないが、分離のあとに `app/` の中を整理した版を上書きしたときは、古い `.py` が `APP_DIR`（`sys.path` の中）に残るので、読み込まれる前に片付ける必要がある。
+- 片付けは自前の小さな処理で書く（`util.py` の `safe_join` などもまだ import しない。`util.py` 自身が整理で動くことがあるため）。
+- 一覧の各パスについて、PrismUI フォルダの外を指していないこと（`ROOT` からの相対パスに直して `..` で外に出ないこと）を確かめる。`app/obsolete-files.txt` 自身は対象にしない。`app/` の中も対象にする（`app/` の中の整理を片付けるのが主な目的）。今の版にあるファイルは、5.1 の大文字・小文字を区別しない差し引きで一覧に載らず、さらに中身の一致でも守られる。
 - ファイルが残っていて、**中身の SHA256 が一覧のどれかと一致したら** `.cache/obsolete/<今の版>/` に同じ並びで移す。消さない（取り消せない操作をしない。何かあったら戻せる）。
 - 中身が一致しないものは利用者が書き換えたか、同じ名前で置いたものなので触らない。ログに「残した」と出す。
 - `.py` を 1 つ以上移したフォルダ（`ROOT` 自身を含む）の直下の `__pycache__/` を消し、そのあと空になった子フォルダを消す（1.5 以下で直下にできた `PrismUI/__pycache__/` もこれで片付く）。
@@ -115,22 +116,24 @@ zip を作る処理はスクリプト（例 `.github/scripts/build-zip.py`）に
 2. 押すと `askConfirm`（変更点へのリンク付き）。
 3. サーバーは更新を始めるときに**更新中のロック**を取る。生成キューが動いている・エンジン導入中・モデルのダウンロード中・すでに更新中なら断る。ロック中は、生成の受け付け・エンジン導入・ダウンロード・2 回目の更新を断る（ダウンロードと展開に時間がかかるので、押した時点の確認だけでは足りない）。
 4. リリースの zip（`PrismUI-x.y.z.zip`）をダウンロードし、SHA256 を照合する。照合値は GitHub API のアセットの `digest` を使い、なければ workflow で出す `.sha256` を使う。**どちらも取れなければ中止する**（照合なしでは進めない）。進み具合は WebSocket で画面に出す。
-5. zip を `.cache/update/new/` に展開する。中のパスが展開先の外を指すもの（`../` など）があれば中止する（`engines.py` の `_extract` と同じ確かめ方）。展開するのは `PrismUI/app/` と、直下の配布ファイル（`start.bat`・`README.md`・`README.en.md`・`LICENSE`）。展開したら `app/pyproject.toml` と `app/server.py` があり、版がタグと合っているか確かめる。
-6. 全部そろったら、印のファイル `.cache/update/ready.json`（新しい版・旧版・日時）を書く。
-7. サーバーを普段どおり終了する（PrismUI が起動したエンジンも止める）。終了コードは **42**（更新専用。uvicorn が待ち受けに失敗したときの 3 と分ける）。
-8. `start.bat` が終了コード 42 を見て `apply.ps1` を実行する（6.2・7 章）。
-9. 新しい版が起動すると、5 章の片付けが走る。画面は起動し直しを待って自動で読み込み直す（新しいブラウザのタブは開かない。7 章）。
+5. zip を `.cache/update/new/` に展開する（`new/app/` と、直下の配布ファイルは `new/` の直下）。中のパスが展開先の外を指すもの（`../` など）があれば中止する（`engines.py` の `_extract` と同じ確かめ方）。展開するのは `PrismUI/app/` と、直下の配布ファイル（`start.bat`・`README.md`・`README.en.md`・`LICENSE`）。展開したら `app/pyproject.toml` と `app/server.py` があり、版がタグと合っているか確かめる。
+6. **新しい版の** `apply.ps1`（`new/app/scripts/apply.ps1`）を `.cache/update/apply.ps1` に写す。新しい版の並びや手順を知っているのは新しい版の方なので、そちらを使う。
+7. 全部そろったら、印のファイル `.cache/update/ready.json`（新しい版・旧版・日時）を書く。
+8. サーバーを普段どおり終了する（PrismUI が起動したエンジンも止める）。終了コードは **42**（更新専用。uvicorn が待ち受けに失敗したときの 3 と分ける）。
+9. `start.bat` が終了コード 42 を見て `apply.ps1` を実行する（6.2・7 章）。
+10. 新しい版が起動すると、5 章の片付けが走る。画面は起動し直しを待って自動で読み込み直す（新しいブラウザのタブは開かない。7 章）。
 
 ### 6.2 入れ替え（apply.ps1）
 
-- `apply.ps1` は `app/scripts/` にあり、サーバーが写した `.cache/update/apply.ps1` を動かす（`app/` の中のスクリプトを動かしたまま `app/` は移せない）。カレントフォルダは PrismUI フォルダにする。
+- `apply.ps1` は `app/scripts/` にあり、サーバーが写した新しい版のもの（`.cache/update/apply.ps1`。6.1 の 6）を動かす（`app/` の中のスクリプトを動かしたまま `app/` は移せない）。カレントフォルダは PrismUI フォルダにする。
 - 実行するのはサーバーが止まってから。`app/` の中のファイルが開かれていない状態で入れ替える。
 - 最初に `ready.json` があり、`.cache/update/new/app/server.py` と `new/app/pyproject.toml` があることを自分でも確かめる。そろっていなければ何もせずに終わる（`app/` だけ移して起動できなくなるのを防ぐ）。
+- 退避先は `.cache/update/backup-<旧版>-<日時>/`（日時を付けて、前に退避したものと名前がぶつからないようにする）。中は PrismUI フォルダと同じ並びに保ち、戻すときはそのまま元の位置へ戻せばよいようにする。
 - 手順:
-  1. `app/` を `.cache/update/app-<旧版>-<日時>/` に移す（日時を付けて、前に退避したものと名前がぶつからないようにする）。
+  1. `app/` を `<退避先>/app/` に移す。
   2. `.cache/update/new/app/` を `app/` に移す。
-  3. 直下の配布ファイル（`start.bat`・`README.md`・`README.en.md`・`LICENSE`）を新しいものに置き換える。古いものは退避先に一緒に入れる。
-  4. `.cache/update/new/` と `ready.json` を消す。
+  3. 直下の配布ファイル（`start.bat`・`README.md`・`README.en.md`・`LICENSE`）の古いものを `<退避先>/` の直下に移し、`new/` の直下の新しいものを置く。
+  4. `.cache/update/new/` と `ready.json` を消す。`<退避先>` のパスを `.cache/update/last-backup.txt` に書く（7 章の失敗時の案内で使う）。
 - フォルダの移動に失敗したら（ウイルス対策ソフトやエクスプローラーが開いているなど）何度か待ってやり直す。だめなら移したものを元に戻し、`new/` と `ready.json` を消して、古い版のまま起動する（次の起動で同じ更新をやり直そうとしない）。
 - 退避した旧版は直近 2 回分を残し、古いものから消す。
 
@@ -143,8 +146,8 @@ zip を作る処理はスクリプト（例 `.github/scripts/build-zip.py`）に
 
 ### 6.4 元に戻す
 
-- 直前の版は `.cache/update/app-<旧版>-<日時>/` に残る。
-- 新しい版が起動できなかったときの戻し方を README に書く（`app/` と入れ替える）。
+- 直前の版は `.cache/update/backup-<旧版>-<日時>/` に、PrismUI フォルダと同じ並び（`app/`・`start.bat`・`README` など）で残る。
+- 新しい版が起動できなかったときの戻し方を README に書く（退避先の中身を PrismUI フォルダに戻す）。
 - 自動では戻さない。部品のそろえ直しに数分かかる正常な起動と見分けにくく、誤って戻す方が原因を調べにくくするため。起動に失敗したときは窓を閉じずに、退避先のパスと戻し方を表示する。
 
 ## 7. start.bat
@@ -162,7 +165,9 @@ zip を作る処理はスクリプト（例 `.github/scripts/build-zip.py`）に
 - 起動し直し: 「`apply.ps1` を実行 → 自分を呼び直す」は 1 つの括弧の中に書く。cmd は括弧の中を先に全部読むので、`apply.ps1` が `start.bat` を置き換えても続きを読み違えない。
   - 呼び直す前に `endlocal` して、冒頭の `setlocal` を閉じる（閉じないと環境変数が引き継がれ、`setlocal` の入れ子も増える）。`%~f0` は括弧を読んだ時点で展開されるので、`endlocal` のあとでも使える。
   - `call` を付けずに `"%~f0"` を呼ぶと、新しい `start.bat` を最初から実行して、古い方には戻らない。
-  - 更新のあとの起動だと分かるように環境変数（例 `PRISMUI_AFTER_UPDATE=1`）を付けて呼ぶ。サーバーはこれがあるとき、ブラウザを開かない（画面は 6.1 の 9 で自分で読み込み直す）。`start.bat` はこれを受け取ったら、次の起動に持ち越さないよう自分の中で消す。
+  - 更新のあとの起動だと分かるように、環境変数ではなく**引数**を付けて呼ぶ（`"%~f0" --after-update`）。`endlocal` のあとに環境変数を設定すると、`start.bat` を開いた親の cmd の環境に残り、次に手で開いたときまで持ち越してしまうため。
+  - 新しい `start.bat` は冒頭の `setlocal` の内側で、まず `set "PRISMUI_AFTER_UPDATE="` で消してから、`if "%~1"=="--after-update" set "PRISMUI_AFTER_UPDATE=1"` とする。サーバーはこれがあるとき、ブラウザを開かない（画面は 6.1 の 10 で自分で読み込み直す）。`setlocal` の内側なので親の環境は汚さない。
+- 更新のあとの起動（`--after-update`）で、uv の終了コードが 0 でも 42 でもないとき（部品のそろえ直しの失敗や、起動前のエラーで Python に届かなかったときも含む）は、`.cache\update\last-backup.txt` の退避先のパスと戻し方を表示してから `pause` する（6.4）。`start.bat` は ASCII だけなので、案内は英語の短い文にするか、案内用の `.ps1` を呼んで日本語で出す。
 - 今の `start.bat` の中身（`.tools\uv` の確認と導入、uv の環境変数の掃除）はそのまま残す。
 - ASCII だけで書くこと（今と同じ。スモークテストで確かめている）。
 
@@ -191,7 +196,7 @@ zip を作る処理はスクリプト（例 `.github/scripts/build-zip.py`）に
 1. **P1**: `paths.py` を作り、パスを `APP_DIR` / `ROOT` に分ける。リポジトリを `app/` の並びにし、開発フォルダを `repo` に改名する。あわせて直すもの:
    - `start.bat`（7 章）、`release.yml`（`fetch-depth: 0`、版の確認を `app/pyproject.toml` に、zip の作り方を共通スクリプトに）、スモークテスト
    - `.gitattributes`（`export-ignore` を `app/tests` に）、`.gitignore`（`/app/obsolete-files.txt`）
-   - `README`、`AGENTS.md`、`docs/architecture.md`、外側の `CLAUDE.md`、メモリに書いたパス
+   - `README`、`AGENTS.md`、`docs/architecture.md`、`docs/review-protocol.md`・`docs/dev-environment.md`（`git -C app` や「作業フォルダが `app/`」の前提）、外側の `CLAUDE.md`、メモリに書いたパス
 2. **P2**: 片付けの一覧（workflow）と起動時の片付け。利用者の `workflows/` との合わせ方。移行のスモークテスト。
 3. **P3**: アプリ内アップデート（ロック・ダウンロード・照合・展開・`apply.ps1`・`start.bat` の起動ループ・画面）。
 4. P1〜P3 をまとめて 1 つの版で出す。
