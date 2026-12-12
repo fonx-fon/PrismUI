@@ -12,6 +12,7 @@ import { LORA_RE, browsers, stemOf } from '../studio/models.js';
 import { bGridOn, batchOf, candidatesOfInput, closeBatchGrid, infoText, openLightbox, openLightboxOf, renderHistory, renderInfo, showBatchGrid, showImage, showInputView, syncStageTempUI, updBatchBar, useParamsOf } from '../studio/stage.js';
 import { glDeleteTemp, glHasPicks, glOpen, glPickMenu, glPromote, glSoon, glTrash, glUse } from '../views/gallery.js';
 import { setMode, trySelect } from '../views/sozai.js';
+import { remapXyUrl, syncXyActiveUrl } from '../studio/xyplot.js';
 
 // ---------- 汎用ピッカー ----------
 export function closePop(){ appState.popEl?.remove(); appState.popEl = null; }
@@ -347,6 +348,7 @@ function clearStageView(){
   $('toggleInfo').classList.remove('on'); $('toggleInfo').disabled = true;
   syncStageTempUI();
   syncTargetFromStage();
+  syncXyActiveUrl(null);   // 空の画面に前の XYZ のセルの座標を残さない
 }
 export function removeFromStageHistory(url){
   removeStageUrls(u => u === url);
@@ -383,6 +385,7 @@ export function removeStageUrls(isGone){
 export function applyPromotedToHistory(oldUrl, newItem){
   if(!newItem || !newItem.url) return;
   const hh = appState.history.find(x => x.url === oldUrl);
+  remapXyUrl(oldUrl, newItem.url);   // XYZ のセルを保存しても、XYZ の画像として扱い続ける
   const oldRel = hh?.rel || relFromUrl(oldUrl);
   if(oldRel && newItem.rel){
     migrateTargetKey(`temp:${oldRel}`, `saved:${newItem.rel}`, {oldUrl, url: newItem.url, rel: newItem.rel});

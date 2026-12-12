@@ -230,7 +230,7 @@ export function syncOutpaintUI(){
     for(const id of ['view', 'viewMaskOv', 'cmpView', 'stageEmpty', 'baBar']) $(id).hidden = true;
     closeBatchGrid();   // 並べ表示の印だけ残ると、次の結果で勝手に並べ表示へ戻る
     adoptInputAsShown();   // 下の情報欄・保存ボタンを入力のものにする
-    if(!$('xyStage').hidden) hideXyStage(true);   // XYZ の表は「戻る」で開き直せるようにしておく
+    if(!$('xyStage').hidden) hideXyStage(false);   // 枠の編集は XYZ と関係ない画面なので「← XYZ表」も出さない
   }
   if(active) renderOutpaint();
 }

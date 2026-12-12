@@ -47,8 +47,8 @@ export function showImage(src, params, opts = {}){
     if(isOutpaintActive()) resetOutpaintView();
   }
   $('stageEmpty').hidden = true; $('view').hidden = false; $('view').src = src;
-  // XYZ 表を開いていたら閉じる（「← XYZ表」で戻れるように、表の状態も合わせて閉じる）
-  if($('xyStage') && !$('xyStage').hidden) hideXyStage(true);
+  // XYZ 表を開いていたら閉じる。「← XYZ表」を出すかは、最後の syncXyActiveUrl が表示する画像で決める
+  if($('xyStage') && !$('xyStage').hidden) hideXyStage(false);
   if(!isBlob){
     const histItem = appState.history.find(h => h.url === src);
     const isImported = !!(opts.imported || histItem?.imported);
@@ -396,9 +396,12 @@ let progErrTimer = null;
 const COUNTER_TOP = 14;
 function placeCounter(){
   const c = $('counter');
+  if(!c.classList.contains('on')) return;   // 隠れている間は測らない（出すときに setProgress から呼ぶ）
   const stageTop = $('stage').getBoundingClientRect().top;
   let bottom = 0;
-  for(const b of [$('xyStage').hidden ? null : $('xyStage').querySelector('.xy-stage-bar'), $('xyNav'), $('bBar')]){
+  // XYZ 表が開いている間は表が全体を覆うので、裏に残ったバー（並べるなど）は測らない
+  const bars = $('xyStage').hidden ? [$('xyNav'), $('bBar')] : [$('xyStage').querySelector('.xy-stage-bar')];
+  for(const b of bars){
     if(!b || b.hidden) continue;
     const r = b.getBoundingClientRect();
     if(r.height) bottom = Math.max(bottom, r.bottom - stageTop);
