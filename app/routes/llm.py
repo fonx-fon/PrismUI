@@ -1,4 +1,7 @@
-"""LLM 機能（Ollama）の API。中身の処理は llm.py"""
+"""LLM 機能（Ollama：タグ→自然文・説明文から作る・プロンプト整理）の API。
+
+Ollama への依頼、プリセットの設定と履歴の保存は prompt/llm.py で行い、ここでは画面とのやりとりだけを書く
+"""
 from fastapi import APIRouter, Request
 from pydantic import BaseModel
 

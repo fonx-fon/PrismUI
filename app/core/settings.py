@@ -380,7 +380,7 @@ def adetailer_dirs() -> list[Path]:
 
 
 def sam_dirs() -> list[Path]:
-    """SAM モデルを探す利用者のフォルダ（ADetailer の明示設定 + Models 配下の推測）。ダウンロード先のキャッシュは detector が足す"""
+    """SAM モデルを探す利用者のフォルダ（ADetailer の明示設定 + Models 配下の推測）。ダウンロード先の .cache/sam は gen/detector.py の list_sam_models が足す"""
     dirs: list[Path] = []
     explicit = (CFG.get("adetailer_dir") or "").strip()
     if explicit and Path(explicit).is_dir():

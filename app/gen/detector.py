@@ -103,7 +103,7 @@ def list_models(dirs: list[Path]) -> list[dict]:
 
 def list_sam_models(sam_dirs: list[Path]) -> list[dict]:
     """利用可能な SAM モデル一覧（定番 SAM 2.1 プリセット + ローカル配置済み SAM ファイル）。
-    sam_dirs は利用者のフォルダ（settings.sam_dirs）。ダウンロード先の SAM_CACHE_DIR はここで先頭に足す"""
+    sam_dirs は利用者のフォルダ（core/settings.py の sam_dirs()）。ダウンロード先の SAM_CACHE_DIR はここで先頭に足す"""
     local_by_name: dict[str, Path] = {}
     seen_roots: set[str] = set()
     for root in [SAM_CACHE_DIR, *sam_dirs]:
