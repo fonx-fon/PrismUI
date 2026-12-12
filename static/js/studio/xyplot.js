@@ -584,15 +584,12 @@ export function syncXyActiveUrl(src) {
   updateXyNav();
 }
 
-// 今見ているのが最新の XYZ（表そのもの・表から開いたセルや全体画像）か。
-// XYZ の結果は履歴の先頭に積まれるので、その後の通常生成で「最新を見ている」と判定するために使う
-export function isViewingLatestXy(src) {
+// url が今の XYZ（最後に回した XYZ）のセルか全体画像か
+export function isXySessionUrl(url) {
   const s = liveSession;
-  if (!s) return false;
-  if ($('xyStage') && !$('xyStage').hidden) return true;
-  if (!src) return false;
-  for (const c of s.cells.values()) if (c.url === src) return true;
-  for (const g of s.grids.values()) if (g.url === src) return true;
+  if (!s || !url) return false;
+  for (const c of s.cells.values()) if (c.url === url) return true;
+  for (const g of s.grids.values()) if (g.url === url) return true;
   return false;
 }
 

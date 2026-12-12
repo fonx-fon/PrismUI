@@ -570,13 +570,15 @@ export function lbShow(src){
 }
 export function openLb(src, ctx){ lbCtx = ctx; lbShow(src); lbCtx?.onOpen?.(); if(!$('lb').open) $('lb').showModal(); }
 // 中央の拡大表示の ←/→ は拡大表示の中だけで移る（後ろの画面も入力も変えない）。I2I 系では入力と候補の間、txt2img では履歴を移る
+// 拡大表示で移る履歴。キャッシュの切れた読込画像は壊れた画像になるので除く（右クリックの「拡大表示」と同じ）
+const viewableHistory = () => appState.history.filter(h => !(h.imported && h.expired));
 const histCtx = {
   list: () => {
-    if(!isI2iFamilyMode() || !appState.input) return appState.history;
+    if(!isI2iFamilyMode() || !appState.input) return viewableHistory();
     const inp = appState.history.find(h => h.url === appState.input.src) || {url: appState.input.src, params: appState.input.params};
     const list = [inp, ...candidatesOfInput()];
     // 入力でも候補でもない画像（txt2img の結果など）を見ているときは履歴を移る
-    return list.some(h => h.url === appState.shown?.src) ? list : appState.history;
+    return list.some(h => h.url === appState.shown?.src) ? list : viewableHistory();
   },
 };
 export function openLightbox(){
@@ -585,10 +587,12 @@ export function openLightbox(){
   openLb(appState.shown?.src || $('view').src, xyCtx || histCtx);
 }
 // 中央に出ていない画像（履歴など）の拡大表示。中央の画像は変えず、←/→ は履歴を移る
-const histListCtx = {list: () => appState.history};
+const histListCtx = {list: viewableHistory};
 export function openLightboxOf(h){ openLb(h.url, histListCtx); }
 function lbMove(d){
   if(lbCtx?.step){ lbCtx.step(d); return; }
+  // 一覧にない画像（履歴から押し出された XYZ のセルなど）を開いているときは移らない
+  if(lbIdx < 0) return;
   const list = lbCtx.list(), i = lbIdx + d; if(i < 0 || i >= list.length) return; lbShow(list[i].url); lbCtx.move?.(list[i], i);
 }
 

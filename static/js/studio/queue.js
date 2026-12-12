@@ -5,7 +5,7 @@ import { collect } from './form.js';
 import { currentInputKey, ensureActiveInputId, ensureUploadedMask, getActiveTarget, getActiveTargetStatus, hasImportedBytes, hasUnsentStageEdit, invalidateInputCache, isI2iFamilyMode, markStageEditSent, snapshotCurrentMaskBlob, syncUploadedMaskId, uploadMaskBlob } from './i2i-canvas.js';
 import { LORA_RE, known, renderBackendProfileUI } from './models.js';
 import { bGridOn, fmtSec, renderHistory, renderInfo, setProgress, showBatchGrid, showImage, updBatchBar } from './stage.js';
-import { isViewingLatestXy, isXyActive, onXyCell, onXyGrid, onXyStart, syncXyBackends, xyTotalCount } from './xyplot.js';
+import { isXyActive, isXySessionUrl, onXyCell, onXyGrid, onXyStart, syncXyBackends, xyTotalCount } from './xyplot.js';
 import { setSpectrumProgress } from './spectrum.js';
 import { dl, dlRender, dlUpdate } from '../views/downloads.js';
 import { startEngine, stopEngine } from '../views/engines.js';
@@ -153,12 +153,19 @@ function onQueue(list){
 }
 function onSaved(d){
   if(appState.history.some(h => h.url === d.url)) return;
+  const xyOpen = !$('xyStage')?.hidden;
+  // XYZ の表、または XYZ のセル・全体画像を見ているか。表を開いている間 appState.shown は表に入る前の画像のままなので、別に判定する
+  const onXy = xyOpen || isXySessionUrl(appState.shown?.src);
+  // 履歴の先頭（バッチなら同じジョブの先に届いた分は除く）。XYZ を見ているとき、それが最新の結果かどうかをこれで決める
+  const head = appState.history.find(h => !(d.params?.batch_size > 1 && h.g === 'job:' + d.id));
   // I2I 系では、今の入力から出た結果（候補）だけ表示を切り替える。入力は変わらない
   const followed = isI2iFamilyMode()
     ? (!d.is_before && !d.xy_grid && !d.xy_cell && isCurrentInputJob(d.id))
-    : (!appState.shown || appState.shown.src === appState.history[0]?.url || $('view').src.startsWith('blob:')
-       // XYZ の表（または表から開いた画像）を見ていた後の通常生成も、新しい画像に切り替える
-       || (!d.xy_grid && !d.xy_cell && isViewingLatestXy(appState.shown?.src)));
+    : onXy
+      // XYZ を見ているときは、それが最新の結果（履歴の先頭が今の XYZ の画像）なら通常生成の結果に切り替える。
+      // 前に回した XYZ を「← XYZ表」で見返しているときや、XYZ 自身の画像が届いたときは切り替えない
+      ? (!d.xy_grid && !d.xy_cell && isXySessionUrl(head?.url))
+      : (!appState.shown || appState.shown.src === head?.url || $('view').src.startsWith('blob:'));
   const temp = !!d.temp || isTempUrl(d.url);
   const rel = d.rel || relFromUrl(d.url);
   // XYZ の画像（表全体・各セル）は候補にしない。XYZ は表で見比べ、気に入った 1 枚を「編集」して次の入力にする
@@ -178,7 +185,6 @@ function onSaved(d){
   if(!$('gallery').hidden) glSoon();
   // バッチは届いた順に並べて表示（全部そろうまで残りは「生成中…」）
   // XYZ ライブ表を表示中、または次のジョブ向けにマスク・枠を編集中は画面を切り替えない
-  const xyOpen = !$('xyStage')?.hidden;
   if((followed || (bGridOn && !isI2iFamilyMode())) && !(xyOpen && (d.xy_cell || d.xy_grid)) && !hasUnsentStageEdit()){
     if(isI2iFamilyMode() && bGridOn) showBatchGrid();   // 候補を並べて見ているなら並べ表示のまま足す
     else (d.params?.batch_size > 1 && !d.is_before && !isI2iFamilyMode() ? showBatchGrid(d.url) : showImage(d.url, d.params, {fromGeneration: true, rel, temp}));
