@@ -581,7 +581,10 @@ export function syncXyActiveUrl(src) {
     }
   }
   s.activeCell = null;
-  updateXyNav();
+  // 結合グリッドなら「← XYZ表」だけ出す。XYZ と関係ない画像（その後の通常の生成など）では消す。
+  // XYZ のセルを履歴から開き直せば、また出る
+  if (src && [...s.grids.values()].some(g => g.url === src)) updateXyNav();
+  else if ($('xyNav')) $('xyNav').hidden = true;
 }
 
 // id が今の XYZ（最後に回した XYZ）のジョブか

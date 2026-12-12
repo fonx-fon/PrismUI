@@ -392,6 +392,19 @@ export function renderInfo(p){
   syncStageTempUI();
 }
 let progErrTimer = null;
+// 生成中・中断の表示（左上）を、ステージ上端に出るバー（XYZ 表の見出し・XYZ のセル移動・バッチの並べる）の下へずらす
+const COUNTER_TOP = 14;
+function placeCounter(){
+  const c = $('counter');
+  const stageTop = $('stage').getBoundingClientRect().top;
+  let bottom = 0;
+  for(const b of [$('xyStage').hidden ? null : $('xyStage').querySelector('.xy-stage-bar'), $('xyNav'), $('bBar')]){
+    if(!b || b.hidden) continue;
+    const r = b.getBoundingClientRect();
+    if(r.height) bottom = Math.max(bottom, r.bottom - stageTop);
+  }
+  c.style.top = bottom ? `${Math.round(bottom + 8)}px` : `${COUNTER_TOP}px`;
+}
 export function clearProgressErr(){
   if(progErrTimer){ clearTimeout(progErrTimer); progErrTimer = null; }
   const c = $('counter');
@@ -401,6 +414,7 @@ export function setProgress(frac, text, err){
   if(progErrTimer){ clearTimeout(progErrTimer); progErrTimer = null; }
   $('bar').style.width = (frac*100).toFixed(1)+'%';
   const c = $('counter'); c.textContent = text || ''; c.classList.toggle('on', !!text); c.classList.toggle('err', !!err);
+  if(text) placeCounter();
   if(err && text){ progErrTimer = setTimeout(clearProgressErr, 6000); }
 }
 function applyDraftBadges(wrap, h){
@@ -622,6 +636,10 @@ export function initStage() {
   document.addEventListener('visibilitychange', hideHistPeek);
   $('stageUseBtn').onclick = () => { const h = appState.history.find(x => x.url === appState.shown?.src); if(h) editItem(h); };
   $('counter').addEventListener('click', clearProgressErr);
+  // 上端のバーが出る・消える・折り返して高さが変わるたびに置き直す（display:none との行き来でも大きさが変わるので通知が来る）
+  const counterRo = new ResizeObserver(placeCounter), counterMo = new MutationObserver(placeCounter);
+  for(const b of [$('xyStage').querySelector('.xy-stage-bar'), $('xyNav'), $('bBar')]) counterRo.observe(b);
+  for(const b of [$('xyStage'), $('xyNav'), $('bBar')]) counterMo.observe(b, {attributes: true, attributeFilter: ['hidden']});
   window.addEventListener('i2idraftchange', syncHistoryDraftBadges);
   renderHistory();
   $('view').addEventListener('load', () => {
