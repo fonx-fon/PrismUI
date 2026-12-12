@@ -136,7 +136,7 @@ function renderCenter(){
   const ta = el('textarea', 'lv-sys'); ta.value = p.system; ta.spellcheck = false;
   ta.oninput = () => { p.system = ta.value; markDirty(); };
   const f = fld(t('llm.systemPrompt'), ta); f.classList.add('grow');
-  f.querySelector('label').append(el('span', 'lv-mute', '　' + VARS[curFunc]));
+  f.querySelector('label').append(el('span', 'lv-mute', '　' + VARS[curFunc]), el('span', 'lv-mute', '　' + t('llm.systemPromptComments')));
   c.append(f);
   return c;
 }

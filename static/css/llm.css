@@ -112,6 +112,8 @@ body.mode-llm .ckpt-bar { display: none; }
 .lv-chips button.on { border-color: var(--llm-ring); background: var(--llm-soft); color: var(--llm); font-weight: 600; }
 .lv-fld { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 .lv-fld.grow { flex: 1; min-height: 220px; }
+/* システムプロンプトのラベルは変数一覧とコメントの説明が続くので、幅が狭いときは折り返す */
+.lv-fld.grow > label { white-space: normal; }
 .lv-sys { flex: 1; resize: none; font: 12.5px/1.7 var(--mono); padding: 12px 14px; border-radius: 10px; }
 .lv-cats { width: 100%; }
 .lv-err { color: var(--err); font-size: 12px; }
