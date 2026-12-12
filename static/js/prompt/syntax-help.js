@@ -36,12 +36,14 @@ export function initSyntaxHelp(){
   const btn = $('syntaxHelp'); if(!btn) return;
   btn.onclick = () => {
     if(isOpen()){ closePop(); return; }
-    const pop = showPanel(btn, build(), 420);
+    const pop = showPanel(btn, build(), 420, 'synpop');
     pop.dataset.kind = 'syntax';
-    pop.classList.add('synpop');
   };
   document.addEventListener('keydown', e => {
-    if(e.key !== 'Escape' || !isOpen()) return;
-    e.preventDefault(); closePop();
+    if(e.key !== 'Escape' || e.defaultPrevented || !isOpen()) return;
+    // 前面のダイアログがあれば、そちらを閉じる標準の Esc に任せる
+    if(document.querySelector('dialog[open]')) return;
+    // 後ろの Esc 処理（XYZ の1枚表示を閉じる など）まで動かさない
+    e.preventDefault(); e.stopImmediatePropagation(); closePop();
   });
 }
