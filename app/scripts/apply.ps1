@@ -67,10 +67,14 @@ $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $backup = Join-Path $work "backup-$from-$stamp"
 
 # フォルダやファイルを移す。ウイルス対策ソフトやエクスプローラーがつかんでいることがあるので、何度か待ってやり直す
+# Move-Item は使わない: Windows PowerShell 5.1 の Move-Item は、フォルダを丸ごと移せないと中身を 1 つずつ移し始め、
+# 途中で失敗すると半分だけ移った状態になる。.NET の Move は同じドライブの中では名前の付け替えだけなので、
+# 移るか、何も変わらずに失敗するかのどちらか（退避先も new\ も PrismUI フォルダの中なので、いつも同じドライブ）
 function Move-WithRetry([string]$src, [string]$dst) {
     for ($i = 1; ; $i++) {
         try {
-            Move-Item -LiteralPath $src -Destination $dst
+            if ([System.IO.Directory]::Exists($src)) { [System.IO.Directory]::Move($src, $dst) }
+            else { [System.IO.File]::Move($src, $dst) }
             return
         }
         catch {
@@ -117,7 +121,10 @@ catch {
         'If the app folder of PrismUI is open in Explorer or an editor, close it and try the update again.'
     if ($restored) {
         Clear-Pending
-        Remove-Item -LiteralPath $backup -Recurse -Force -ErrorAction SilentlyContinue
+        # 念のため、空のときだけ消す（何か残っていれば、戻し切れていないかもしれないので残す）
+        if (-not (Get-ChildItem -LiteralPath $backup -Force -ErrorAction SilentlyContinue)) {
+            Remove-Item -LiteralPath $backup -Force -ErrorAction SilentlyContinue
+        }
     }
     else {
         # 戻し切れなかった: 退避も新しい版の展開も消さない（手で戻せるように）。ready.json だけ消して同じ更新をやり直さない
