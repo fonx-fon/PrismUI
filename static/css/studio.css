@@ -512,7 +512,10 @@ body.resizing .stage img { pointer-events: none; }
   gap: 10px;
   scrollbar-gutter: stable;
 }
-.left.browse .deck-scroll { overflow: hidden; }
+/* モデル/LoRA などのタブは一覧を残りの高さに収めて中でスクロールさせる。
+   上（プロンプト・LLM の結果など）が長くて残りが足りないときは、一覧に最低限の高さを確保し、
+   右パネル全体のスクロールで一覧までたどり着けるようにする（全体を止めると一覧が潰れて操作できなくなる） */
+.left.browse .pane.on { min-height: min(440px, 70vh); }
 
 /* プロンプト・コンポーザー */
 .prompts { display: flex; flex-direction: column; gap: 8px; flex: none; }
