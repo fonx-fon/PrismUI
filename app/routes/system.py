@@ -225,8 +225,8 @@ async def ws_clients(ws: WebSocket):
 
 # ---------- 新しい版の確認（1日1回まで GitHub に問い合わせ、結果は覚えておく） ----------
 @router.get("/api/update")
-async def update_status(force: bool = False):
-    return await selfupdate.info(http, force=force)
+async def update_status(request: Request, force: bool = False):
+    return await selfupdate.info(http, force=force, local_block=engines.local_problem(request))
 
 
 # ---------- アプリ内アップデート（docs/self-update.md 6 章）。この PC の画面からだけ ----------

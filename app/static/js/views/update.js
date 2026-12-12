@@ -9,6 +9,9 @@ const RECHECK_MS = 6 * 3600 * 1000;
 const DONE_KEY = 'prismUpdateTarget';   // 読み込み直したあとに「更新しました」を出すため（sessionStorage）
 let last = null;
 let waiting = false;                    // 起動し直しを待っている
+let sending = false;                    // 「更新する」を送っている（連打を止める）
+let wsSeen = false;                     // 送ったあとに WebSocket で進み具合が届いた（POST の応答で戻さないため）
+const BUSY = ['prepare', 'download', 'verify', 'extract', 'restart'];
 
 function progressText(p){
   if(!p) return '';
@@ -16,6 +19,7 @@ function progressText(p){
     const pct = p.total ? `${Math.floor(p.done * 100 / p.total)}%` : `${(p.done / 1048576).toFixed(1)} MB`;
     return t('update.phaseDownload', {p: pct});
   }
+  if(p.phase === 'prepare') return t('update.phasePrepare');
   if(p.phase === 'verify') return t('update.phaseVerify');
   if(p.phase === 'extract') return t('update.phaseExtract');
   if(p.phase === 'restart') return t('update.phaseRestart');
@@ -25,7 +29,15 @@ function progressText(p){
 function render(){
   const b = $('updBadge');
   const p = last?.progress;
-  const busy = waiting || ['download', 'verify', 'extract', 'restart'].includes(p?.phase);
+  const busy = sending || waiting || BUSY.includes(p?.phase);
+  // 設定画面の「バージョン」欄（ステータスバーの知らせを × で閉じていても出す）
+  const cfgBtn = $('c_updApply');
+  if(cfgBtn){
+    cfgBtn.hidden = !(last?.enabled && last?.can_apply) && !busy;
+    cfgBtn.disabled = busy;
+  }
+  const cfgState = $('c_updState');
+  if(cfgState && busy) cfgState.textContent = progressText(p) || t('update.phaseRestart');
   const show = busy || !!(last?.enabled && last.newer && store.get('updDismissed', '') !== last.latest);
   b.hidden = !show;
   if(!show) return;
@@ -37,11 +49,6 @@ function render(){
   btn.hidden = busy || !last?.can_apply;
   btn.title = last?.latest ? t('update.applyTitle', {v: last.latest}) : '';
   $('updX').hidden = busy;
-  const cfgBtn = $('c_updApply');
-  if(cfgBtn){
-    cfgBtn.hidden = !last?.can_apply && !busy;
-    cfgBtn.disabled = busy;
-  }
 }
 
 export async function checkUpdate(force = false){
@@ -65,7 +72,7 @@ export function describeUpdate(j){
 
 // 「更新する」：確認してからサーバーに頼む。進み具合は WebSocket（hub:update）で届く
 export async function applyUpdate(){
-  if(!last?.can_apply) return;
+  if(!last?.can_apply || sending) return;
   const ok = await askConfirm({
     title: t('update.confirmTitle', {v: last.latest}),
     message: t('update.confirm', {v: last.latest}),
@@ -73,14 +80,29 @@ export async function applyUpdate(){
     okLabel: t('update.apply'),
   });
   if(!ok) return;
+  sending = true;
+  wsSeen = false;
+  sessionStorage.setItem(DONE_KEY, last.latest);
+  render();
   const r = await fetch('/api/update/apply', {method: 'POST'}).catch(() => null);
+  const j = r ? await r.json().catch(() => ({})) : {};
+  sending = false;
   if(!r || !r.ok){
-    const j = r ? await r.json().catch(() => ({})) : {};
-    toast(t('update.failed', {e: j.detail || r?.statusText || 'network error'}), 6000);
+    sessionStorage.removeItem(DONE_KEY);
+    showFailure(j.detail || r?.statusText || t('update.networkError'));
+    render();
     return;
   }
-  sessionStorage.setItem(DONE_KEY, last.latest);
-  onProgress(await r.json());
+  // 応答より先に WebSocket で進み具合（失敗・起動し直しを含む）が届いていたら、それを応答の「ダウンロード 0%」で戻さない
+  if(!wsSeen) onProgress(j);
+  else render();
+}
+
+// 失敗の理由。設定画面を開いているとトーストがその裏に隠れるので、「バージョン」欄にも出す
+function showFailure(e){
+  toast(t('update.failed', {e}), 8000);
+  const cfgState = $('c_updState');
+  if(cfgState) cfgState.textContent = t('update.failed', {e});
 }
 
 function onProgress(p){
@@ -88,7 +110,7 @@ function onProgress(p){
   last.progress = p;
   if(p.phase === 'error'){
     sessionStorage.removeItem(DONE_KEY);
-    toast(t('update.failed', {e: p.error}), 8000);
+    showFailure(p.error);
   }
   if(p.phase === 'restart') waitForRestart();
   render();
@@ -100,17 +122,17 @@ async function waitForRestart(){
   waiting = true;
   render();
   const target = sessionStorage.getItem(DONE_KEY) || last?.progress?.version || '';
-  let wentDown = false;
   const started = Date.now();
   // 部品のそろえ直しで数分かかることがあるので、長めに待つ
   while(Date.now() - started < 30 * 60 * 1000){
     await new Promise(res => setTimeout(res, 2000));
     let j = null;
     try{ j = await fetch('/api/update', {cache: 'no-store'}).then(r => r.ok ? r.json() : null); }
-    catch{ wentDown = true; continue; }
+    catch{ continue; }
     if(!j) continue;
-    // 新しい版で戻った・止まったあと前の版で戻った（入れ替えに失敗した）
-    if((target && j.current === target) || (wentDown && j.progress?.phase === 'idle')){
+    // 新しい版で戻った・前の版で戻った（入れ替えに失敗した）。同じサーバーの中では restart から idle に戻らないので、
+    // idle なら起動し直したあと（止まったのを見逃すほど速く戻っても分かる）
+    if((target && j.current === target) || j.progress?.phase === 'idle'){
       location.reload();
       return;
     }
@@ -126,7 +148,7 @@ export function initUpdate(){
     render();
   };
   $('updApply').onclick = e => { e.preventDefault(); applyUpdate(); };
-  window.addEventListener('hub:update', e => onProgress(e.detail || {}));
+  window.addEventListener('hub:update', e => { wsSeen = true; onProgress(e.detail || {}); });
   const target = sessionStorage.getItem(DONE_KEY);
   checkUpdate().then(j => {
     if(target && j){

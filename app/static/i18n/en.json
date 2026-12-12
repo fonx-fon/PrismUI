@@ -2070,7 +2070,9 @@
     "done": "Updated to v{v}",
     "availableApply": "v{v} is available. Use \"Update\" in the notice at the bottom to install it",
     "availableNoApply": "v{v} is available ({why})",
-    "notes": "Release notes"
+    "notes": "Release notes",
+    "phasePrepare": "Update: preparing…",
+    "networkError": "could not connect"
   },
   "keys": {
     "title": "Shortcuts",

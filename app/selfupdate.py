@@ -37,7 +37,7 @@ PREFIX = "PrismUI/"
 TOP_FILES = ("start.bat", "README.md", "README.en.md", "LICENSE")   # 直下の配布ファイル（app/ と一緒に入れ替える）
 TEST_ZIP_ENV = "PRISMUI_UPDATE_ZIP"
 
-# 画面に出す進み具合。phase: idle / download / verify / extract / restart / error
+# 画面に出す進み具合。phase: idle / prepare（配布 zip の情報を問い合わせ中）/ download / verify / extract / restart / error
 state: dict = {"phase": "idle", "done": 0, "total": 0, "version": "", "error": ""}
 restart_requested = False
 _task: asyncio.Task | None = None
@@ -50,7 +50,7 @@ def set_stopper(fn):
 
 
 def updating() -> bool:
-    return state["phase"] in ("download", "verify", "extract", "restart")
+    return state["phase"] in ("prepare", "download", "verify", "extract", "restart")
 
 
 def ensure_not_updating():
@@ -79,7 +79,7 @@ async def _status(http: httpx.AsyncClient, force: bool = False) -> dict:
     """updatecheck の結果（配布 zip の URL・照合の値を含む）。PRISMUI_UPDATE_ZIP があればその zip で作る"""
     test_zip = os.environ.get(TEST_ZIP_ENV)
     if test_zip:
-        p = Path(test_zip)
+        p = Path(test_zip).resolve()
         try:
             latest = _zip_version(p)
         except Exception:
@@ -93,10 +93,11 @@ async def _status(http: httpx.AsyncClient, force: bool = False) -> dict:
     return st
 
 
-async def info(http: httpx.AsyncClient, force: bool = False) -> dict:
-    """/api/update の中身。新しい版の確認の結果に、アプリ内で更新できるか（can_apply）と今の進み具合を足す"""
+async def info(http: httpx.AsyncClient, force: bool = False, local_block: str | None = None) -> dict:
+    """/api/update の中身。新しい版の確認の結果に、アプリ内で更新できるか（can_apply）と今の進み具合を足す。
+    local_block: この PC の画面からでないときの文言のキー（engines.local_problem。押しても断られるので出さない）"""
     st = await _status(http, force=force)
-    why = unavailable_reason()
+    why = unavailable_reason() or local_block
     out = {k: v for k, v in st.items() if k not in ("zip_url", "zip_size", "zip_sha256", "sha256_url")}
     out["can_apply"] = bool(st.get("enabled") and st.get("newer") and st.get("zip_url") and not why)
     out["apply_block"] = tr(why) if why else ""
@@ -177,11 +178,20 @@ async def start(http: httpx.AsyncClient, broadcast, hub, downloader, engine_mana
     why = unavailable_reason() or busy_reason(hub, downloader, engine_manager)
     if why:
         raise HTTPException(409, tr(why))
-    st = await _status(http, force=True)
-    if not (st.get("newer") and st.get("zip_url")):
-        raise HTTPException(409, tr("server.update.notAvailable"))
-    # ここでロックを取る（以降、生成・導入・ダウンロードは ensure_not_updating で断られる）
-    state.update(phase="download", done=0, total=int(st.get("zip_size") or 0), version=st["latest"], error="")
+    # 問い合わせ（await）の前にロックを取る。待っているあいだの 2 回目の更新や、生成・導入・ダウンロードを断るため
+    state.update(phase="prepare", done=0, total=0, version="", error="")
+    try:
+        st = await _status(http, force=True)
+        if not (st.get("newer") and st.get("zip_url")):
+            raise HTTPException(409, tr("server.update.notAvailable"))
+        # ロックを取る前に入口を通っていたものが、待っているあいだに積まれていないか
+        why = busy_reason(hub, downloader, engine_manager)
+        if why:
+            raise HTTPException(409, tr(why))
+    except BaseException:
+        state.update(phase="idle")
+        raise
+    state.update(phase="download", total=int(st.get("zip_size") or 0), version=st["latest"])
     _task = asyncio.create_task(_run(http, broadcast, st))
     return dict(state)
 

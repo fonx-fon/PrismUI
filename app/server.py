@@ -99,9 +99,9 @@ class PrismServer(uvicorn.Server):
 
     async def startup(self, sockets=None):
         await super().startup(sockets=sockets)
-        # 更新のあとの起動（start.bat --after-update）は、開いている画面が自分で読み込み直すので開かない
-        after_update = os.environ.get("PRISMUI_AFTER_UPDATE") == "1"
-        if self.started and not self.should_exit and CFG.get("open_browser", True) and not after_update:
+        # 更新のあとの起動（start.bat --after-update / --no-browser）は、開いている画面が自分で読み込み直すので開かない
+        no_browser = os.environ.get("PRISMUI_NO_BROWSER") == "1"
+        if self.started and not self.should_exit and CFG.get("open_browser", True) and not no_browser:
             # ブラウザの起動を待たずに先へ進む（タスクは消えないよう持っておく）
             self._browser_task = asyncio.create_task(
                 asyncio.to_thread(open_browser, page_url(self.config.host, self.config.port)))

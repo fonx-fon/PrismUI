@@ -103,16 +103,29 @@ try {
 catch {
     $err = $_.Exception.Message
     # 移したものを逆の順に戻す
+    $restored = $true
     for ($i = $done.Count - 1; $i -ge 0; $i--) {
         try { Move-WithRetry $done[$i][1] $done[$i][0] }
-        catch { Say "元に戻せませんでした: $($done[$i][1])" "Could not move back: $($done[$i][1])" }
+        catch {
+            $restored = $false
+            Say "元に戻せませんでした: $($done[$i][1])" "Could not move back: $($done[$i][1])"
+        }
     }
     Write-Host ''
     Say "入れ替えに失敗したので、v$from のまま起動します: $err" "Could not replace the files, so PrismUI v$from starts again: $err"
     Say 'エクスプローラーやエディターで PrismUI の app フォルダを開いていたら閉じて、もう一度更新してください。' `
         'If the app folder of PrismUI is open in Explorer or an editor, close it and try the update again.'
-    Clear-Pending
-    Remove-Item -LiteralPath $backup -Recurse -Force -ErrorAction SilentlyContinue
+    if ($restored) {
+        Clear-Pending
+        Remove-Item -LiteralPath $backup -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    else {
+        # 戻し切れなかった: 退避も新しい版の展開も消さない（手で戻せるように）。ready.json だけ消して同じ更新をやり直さない
+        Remove-Item -LiteralPath $ready -Force -ErrorAction SilentlyContinue
+        Say '一部を元に戻せませんでした。PrismUI が起動しないときは、次のフォルダの中身を PrismUI のフォルダに戻してください:' `
+            'Some files could not be moved back. If PrismUI does not start, move the contents of this folder back into the PrismUI folder:'
+        Write-Host "  $backup"
+    }
     exit 1
 }
 

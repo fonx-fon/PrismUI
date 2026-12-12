@@ -1,10 +1,15 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-rem After an in-app update start.bat calls itself with --after-update (then the server opens no new browser tab).
-rem Clear it first so a value left in this window from an older run is never used.
+rem After an in-app update start.bat calls itself again: with --after-update when the files were replaced,
+rem with --no-browser when replacing failed and the old version starts again. In both cases the open page
+rem reloads by itself, so the server opens no new browser tab.
+rem Clear them first so values left in this window from an older run are never used.
 set "PRISMUI_AFTER_UPDATE="
+set "PRISMUI_NO_BROWSER="
 if "%~1"=="--after-update" set "PRISMUI_AFTER_UPDATE=1"
+if "%~1"=="--after-update" set "PRISMUI_NO_BROWSER=1"
+if "%~1"=="--no-browser" set "PRISMUI_NO_BROWSER=1"
 rem Tells the server that it was started by start.bat, which can apply an update (exit code 42).
 set "PRISMUI_LAUNCHER=1"
 
@@ -69,13 +74,20 @@ rem Everything up to calling start.bat again is inside one pair of parentheses: 
 rem so it is not confused when apply.ps1 replaces this start.bat. %~f0 is expanded when the block is read.
 rem The two endlocal close the inner and the first setlocal, so nothing is carried over to the new start.bat.
 rem Without call, the new start.bat runs from the top and never returns here.
+rem apply.ps1 exits with 1 when it did not replace the files (the old version is still in place).
 if "%RC%"=="42" if exist "%~dp0.cache\update\ready.json" if exist "%~dp0.cache\update\apply.ps1" (
   setlocal
   set "PSModulePath="
   powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0.cache\update\apply.ps1" -Root "%~dp0."
-  endlocal
-  endlocal
-  "%~f0" --after-update
+  if errorlevel 1 (
+    endlocal
+    endlocal
+    "%~f0" --no-browser
+  ) else (
+    endlocal
+    endlocal
+    "%~f0" --after-update
+  )
 )
 
 rem The first start after an update failed: show where the old version was kept and how to go back.

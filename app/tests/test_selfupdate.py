@@ -123,3 +123,79 @@ def test_lock_refuses_while_updating(monkeypatch):
     assert e.value.status_code == 409
     monkeypatch.setitem(selfupdate.state, "phase", "error")
     selfupdate.ensure_not_updating()
+
+
+def _start_env(monkeypatch, status, during=None):
+    """start() を GitHub に問い合わせずに動かす。during は問い合わせのあいだに呼ぶ（そのあいだのロックを見る）"""
+    import asyncio
+    monkeypatch.setenv("PRISMUI_LAUNCHER", "1")
+    monkeypatch.setattr(selfupdate, "ROOT", __import__("pathlib").Path(__file__).parent / "_no_git_here")
+    monkeypatch.setitem(selfupdate.state, "phase", "idle")
+    seen = {}
+
+    async def fake_status(http, force=False):
+        seen["phase_during"] = selfupdate.state["phase"]
+        if during:
+            during()
+        await asyncio.sleep(0)
+        return status
+
+    async def fake_run(http, broadcast, st):
+        seen["run"] = st["latest"]
+
+    monkeypatch.setattr(selfupdate, "_status", fake_status)
+    monkeypatch.setattr(selfupdate, "_run", fake_run)
+    return seen
+
+
+def _run_start(env):
+    import asyncio
+
+    async def go():
+        r = await selfupdate.start(None, None, *env)
+        await asyncio.sleep(0)
+        return r
+    return asyncio.run(go())
+
+
+GOOD = {"newer": True, "zip_url": "https://x/z.zip", "zip_size": 5, "latest": "2.0.0"}
+
+
+def test_start_locks_before_asking(monkeypatch):
+    seen = _start_env(monkeypatch, GOOD)
+    r = _run_start(_busy_env())
+    assert seen["phase_during"] == "prepare"          # 問い合わせのあいだもロックしている
+    assert r["phase"] == "download" and r["version"] == "2.0.0" and r["total"] == 5
+    assert seen["run"] == "2.0.0"
+
+
+def test_start_rechecks_busy_after_asking(monkeypatch):
+    hub, dl, em = _busy_env()
+    seen = _start_env(monkeypatch, GOOD, during=lambda: hub.jobs.update({9: {"status": "queued"}}))
+    with pytest.raises(HTTPException) as e:
+        _run_start((hub, dl, em))
+    assert e.value.status_code == 409
+    assert selfupdate.state["phase"] == "idle"         # 断ったらロックを外す
+    assert "run" not in seen
+
+
+def test_start_unlocks_when_nothing_to_apply(monkeypatch):
+    _start_env(monkeypatch, {"newer": False, "zip_url": ""})
+    with pytest.raises(HTTPException):
+        _run_start(_busy_env())
+    assert selfupdate.state["phase"] == "idle"
+
+
+def test_second_start_refused_while_preparing(monkeypatch):
+    errors = []
+
+    def second():
+        import asyncio
+        try:
+            asyncio.get_running_loop()   # 同じループの中で 2 回目が来たときと同じ判定
+            selfupdate.ensure_not_updating()
+        except HTTPException as e:
+            errors.append(e.status_code)
+    _start_env(monkeypatch, GOOD, during=second)
+    _run_start(_busy_env())
+    assert errors == [409]

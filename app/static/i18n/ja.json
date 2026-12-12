@@ -2070,7 +2070,9 @@
     "done": "v{v} に更新しました",
     "availableApply": "新しい版 v{v} があります。画面下の知らせの「更新する」で入れ替えられます",
     "availableNoApply": "新しい版 v{v} があります（{why}）",
-    "notes": "リリースノート"
+    "notes": "リリースノート",
+    "phasePrepare": "更新: 準備しています…",
+    "networkError": "つながりませんでした"
   },
   "keys": {
     "title": "ショートカット",

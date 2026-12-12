@@ -56,6 +56,7 @@ async def engines_install(req: InstallReq, request: Request):
     pf = await run_in_threadpool(engines.preflight, selected)
     if not pf["ok"]:
         raise HTTPException(400, tr("server.engines.preflightFailed"))
+    selfupdate.ensure_not_updating()   # 事前の確かめのあいだに更新が始まっていないか
     try:
         return manager.start_install(selected)
     except RuntimeError as e:
