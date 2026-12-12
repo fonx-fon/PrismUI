@@ -12,7 +12,7 @@ PrismUI/                    # リポジトリの直下 = 配布 zip の直下（
 ├── LICENSE
 ├── .gitattributes          # 改行コード（LF / .bat は CRLF）・配布 zip に入れないもの（export-ignore。tests・.github・開発用の文書）
 ├── start.bat               # Windows 起動スクリプト（.tools\uv の uv で app\server.py を起動。環境は直下の .venv。PC の uv・Python・uv の設定は使わない）
-├── .github/                # リリース用 Actions（release.yml・配布 zip の起動確認 smoke-test.ps1）と README 用画像
+├── .github/                # リリース用 Actions（release.yml・配布 zip を作る build-zip.py・起動と移行の確認 smoke-test.ps1）と README 用画像
 │
 └── app/                    # 本体（アプリ内アップデートで丸ごと入れ替える予定）
     ├── .python-version         # uv が使う Python のバージョン
@@ -68,6 +68,7 @@ PrismUI/                    # リポジトリの直下 = 配布 zip の直下（
     ├── applog.py               # ログをファイルに残す（logs/。PrismUI 自身・エンジン・導入。種類ごとに直近 5 回分）
     ├── folderpick.py           # OS 標準のフォルダ選択画面（サーバーから別プロセスで起動）
     ├── updatecheck.py          # 新しい版の確認（GitHub の最新リリースと比較。1日1回まで・知らせるだけ）
+    ├── obsolete.py             # 版から消えたファイルの片付け（obsolete-files.txt と中身が一致するものを .cache/obsolete へ移す。server.py の先頭で、ほかの本体モジュールより先に動く）
     │
     ├── backends/               # 画像生成バックエンド抽象化層
     │   ├── __init__.py
@@ -76,7 +77,7 @@ PrismUI/                    # リポジトリの直下 = 配布 zip の直下（
     │   ├── forge.py            # Forge Neo アダプタ（/sdapi/v1 順次実行、/progress ポーリング）
     │   └── mapping.py          # サンプラー・スケジューラー・モデル名・LoRA 記法の双方向正規化
     │
-    ├── workflows/              # ComfyUI 用 API 形式ワークフロー雛形（ノードタイトル駆動）
+    ├── workflows/              # ComfyUI 用 API 形式ワークフロー雛形（ノードタイトル駆動）。利用者の分は直下の workflows/ に置き、同じ名前なら利用者の方を使う（settings.WORKFLOW_DIRS）
     │   ├── txt2img.json        # SDXL 用
     │   └── anima.json          # Anima 用
     │
@@ -159,7 +160,8 @@ PrismUI/                    # リポジトリの直下 = 配布 zip の直下（
   - `models_registry.json`: モデル管理台帳（ベースモデル確定値・手動分類・メモ・計算済みSHA256・付随ファイル情報）
   - `presets.json`, `prompt_dict.json`, `gallery_marks.json`: プロンプト資産・ギャラリー個人データ
   - `ui_state.json`: 画面の状態（入力中のプロンプト・プロファイル別の生成設定/モデル・ADetailer・テーマ等。`static/js/core/dom.js` の `SYNC_KEYS`）
-- `.cache/`: 再生成可能な一時キャッシュ（`thumbs/`, `thumbs_temp/`, `gallery.json`, `downloads.json`, `inputs/`, ultralytics / SAM キャッシュ, `engines/install.json`: エンジン導入の進み具合）
+- `.cache/`: 再生成可能な一時キャッシュ（`thumbs/`, `thumbs_temp/`, `gallery.json`, `downloads.json`, `inputs/`, ultralytics / SAM キャッシュ, `engines/install.json`: エンジン導入の進み具合, `obsolete/<版>/`: 版から消えたファイルの退避。直近 3 回分）
+- `workflows/`: 利用者が足した ComfyUI のワークフロー雛形（同梱の `app/workflows/` と合わせて使う）
 - `logs/`: ログ（`prismui-*.log`・`comfy-*.log`・`forge-*.log`・`install-*.log`。起動ごとに新しいファイル、種類ごとに直近 5 回分）
 - `.tools/`: PrismUI 専用の道具（uv・MinGit・uv が入れる Python・uv のキャッシュ）
 - `engines/`: PrismUI で入れたエンジン（`ComfyUI/`・`Forge-Neo/` に本体と venv、`cache/` に HF_HOME・pip・一時ファイルなど）。`<エンジン>/.prismui-installed.json` が導入完了の印

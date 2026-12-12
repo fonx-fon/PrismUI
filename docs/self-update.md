@@ -197,7 +197,7 @@ zip を作る処理はスクリプト（例 `.github/scripts/build-zip.py`）に
    - `start.bat`（7 章のうち、`app\` を作業フォルダにする・`.venv` の置き場・パス。起動ループは P3）、`release.yml`（版の確認を `app/pyproject.toml` に）、スモークテスト（`app/` の並び）
    - `.gitattributes`（`export-ignore` を `app/tests` に、開発用の文書 `docs/`・`AGENTS.md`・`CLAUDE.md` を足す）
    - `README`、`AGENTS.md`、`docs/architecture.md`、`docs/review-protocol.md`・`docs/dev-environment.md`（`git -C app` や「作業フォルダが `app/`」の前提）、外側の `CLAUDE.md`、メモリに書いたパス
-2. **P2**: 片付けの一覧（workflow。`fetch-depth: 0`、zip の作り方を共通スクリプトに、`.gitignore` に `/app/obsolete-files.txt`）と起動時の片付け。利用者の `workflows/` との合わせ方。移行のスモークテスト。
+2. **P2**（`feature/obsolete-cleanup` で実装）: 片付けの一覧（workflow。`fetch-depth: 0`、zip の作り方を共通スクリプトに、`.gitignore` に `/app/obsolete-files.txt`）と起動時の片付け。利用者の `workflows/` との合わせ方。移行のスモークテスト。
 3. **P3**: アプリ内アップデート（ロック・ダウンロード・照合・展開・`apply.ps1`・`start.bat` の起動ループ・画面）。
 4. P1〜P3 をまとめて 1 つの版で出す。
 5. そのあと別の版で Python のフォルダ整理（`app/` の中だけ）。

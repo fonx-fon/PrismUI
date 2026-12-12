@@ -27,6 +27,8 @@ THUMB_DIR = ROOT / ".cache" / "thumbs"
 TEMP_THUMB_DIR = ROOT / ".cache" / "thumbs_temp"
 DEFAULT_FORGE = "http://127.0.0.1:7860"
 MODELS_DIR = ROOT / "models"   # PrismUI で入れたエンジンと共有するモデル置き場（docs/engine-install.md 7 章）
+# ComfyUI のワークフロー雛形の置き場。利用者が足した分（PrismUI フォルダ直下）を先に見る。同じ名前なら利用者の方を使う（docs/self-update.md 5.3）
+WORKFLOW_DIRS = (ROOT / "workflows", APP_DIR / "workflows")
 ENGINE_IDS = ("comfy", "forge")
 DEFAULT_ENGINE_PORT = {"comfy": 8188, "forge": 7860}
 DIR_KEYS = ("checkpoint_dir", "lora_dir", "vae_dir", "text_encoder_dir")
@@ -373,3 +375,12 @@ def load_presets():
 def save_presets(items):
     items = sorted(items, key=lambda x: x["name"].lower())
     atomic_write_json(PRESET_PATH, {"presets": items})
+
+
+def workflow_names() -> list[str]:
+    """使えるワークフロー雛形の名前（利用者の分と同梱の分を合わせる）"""
+    names = set()
+    for d in WORKFLOW_DIRS:
+        if d.is_dir():
+            names.update(p.stem for p in d.glob("*.json") if p.is_file())
+    return sorted(names)

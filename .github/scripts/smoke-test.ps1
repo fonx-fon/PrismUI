@@ -1,8 +1,12 @@
 ﻿# 配布用 zip から起動できるかの確認（GitHub Actions の windows-latest で動かす）
-# 1. リリースと同じ git archive で zip を作って展開する
+# 1. リリースと同じスクリプト（build-zip.py。片付けの一覧も入る）で zip を作る
+#    本体を app/ に分ける前の版（直下に server.py がある最新のタグ）を先に展開し、自作のワークフローと
+#    書き換えた同梱ワークフローを置いてから、新しい zip を上書き展開する（docs/self-update.md 8 章の移行）
 # 2. PC に uv がある状態（PATH に偽の uv）で start.bat を動かし、.tools\uv を入れるか聞かれたら Y と答える
 #    start.bat は PC の uv を使わず、engines.json に固定した版を .tools\uv に入れて使うはず
 # 3. サーバーが立ち上がり、画面のファイルと API が返ることを確かめる
+# 4. 前の版の本体が .cache\obsolete に片付き、自作と書き換えたワークフローが残っていることを確かめる
+# リポジトリの直下で動かす。過去のタグを使うので、checkout は fetch-depth: 0 にしておく
 # 生成（GPU・ComfyUI / Forge）は確かめない。そこは開発中に実際の環境で確かめている
 param(
     [string]$Work = (Join-Path $env:RUNNER_TEMP 'smoke'),
@@ -16,11 +20,26 @@ $base = "http://127.0.0.1:$port"
 if (Test-Path $Work) { Remove-Item -Recurse -Force $Work }
 New-Item -ItemType Directory -Force $Work | Out-Null
 $zip = Join-Path $Work 'PrismUI.zip'
-git archive --format=zip --prefix=PrismUI/ -o $zip HEAD
-if ($LASTEXITCODE -ne 0) { throw 'git archive failed' }
-Expand-Archive -Path $zip -DestinationPath $Work
+python .github/scripts/build-zip.py $zip HEAD
+if ($LASTEXITCODE -ne 0) { throw 'build-zip.py failed' }
 $app = Join-Path $Work 'PrismUI'
-foreach ($f in 'start.bat', 'app\scripts\install-uv.ps1', 'app\scripts\uv-isolated.toml', 'app\engines.json', 'app\server.py', 'app\pyproject.toml', 'app\uv.lock', 'app\.python-version', 'app\static\index.html') {
+
+# 分ける前の版（直下に server.py がある最新の v* タグ。build-zip.py と同じく HEAD から辿れるものだけ）
+$oldTag = git tag --list 'v*' --merged HEAD --sort=-v:refname | Where-Object { git ls-tree --name-only $_ server.py } | Select-Object -First 1
+if ($oldTag) {
+    $oldZip = Join-Path $Work 'old.zip'
+    git archive --format=zip --prefix=PrismUI/ -o $oldZip $oldTag
+    if ($LASTEXITCODE -ne 0) { throw "git archive $oldTag failed" }
+    Expand-Archive -Path $oldZip -DestinationPath $Work
+    $mine = Join-Path $app 'workflows\smoke-mine.json'
+    Copy-Item (Join-Path $app 'workflows\txt2img.json') $mine
+    Add-Content -Path (Join-Path $app 'workflows\txt2img.json') -Value ' ' -NoNewline
+    Write-Host "前の版 $oldTag を展開して、自作のワークフローを置きました"
+} else {
+    Write-Host '分ける前の版のタグがないので、移行の確認は飛ばします'
+}
+Expand-Archive -Path $zip -DestinationPath $Work -Force
+foreach ($f in 'start.bat', 'app\obsolete-files.txt', 'app\scripts\install-uv.ps1', 'app\scripts\uv-isolated.toml', 'app\engines.json', 'app\server.py', 'app\pyproject.toml', 'app\uv.lock', 'app\.python-version', 'app\static\index.html') {
     if (-not (Test-Path (Join-Path $app $f))) { throw "zip に $f がありません" }
 }
 $bat = [IO.File]::ReadAllBytes((Join-Path $app 'start.bat'))
@@ -84,6 +103,24 @@ try {
     if ($pyver -notmatch '^3\.12(\.|$)') { throw "Python が 3.12 ではありません: $pyver" }
     $pyhome = (Select-String -Path $venvCfg -Pattern '^home = (.+)$').Matches[0].Groups[1].Value
     if (-not $pyhome.StartsWith((Join-Path $app '.tools\python') + '\', [StringComparison]::OrdinalIgnoreCase)) { throw "Python が .tools の外にあります: $pyhome" }
+
+    # ---------- 4. 前の版からの移行 ----------
+    if ($oldTag) {
+        $ver = (Select-String -Path (Join-Path $app 'app\pyproject.toml') -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+        $moved = Join-Path $app ".cache\obsolete\$ver"
+        foreach ($f in 'server.py', 'pyproject.toml', '.python-version', 'routes\system.py', 'static\index.html') {
+            if (Test-Path (Join-Path $app $f)) { throw "前の版の $f が直下に残っています" }
+            if (-not (Test-Path (Join-Path $moved $f))) { throw "前の版の $f が $moved に移っていません" }
+        }
+        foreach ($d in 'routes', 'static', 'backends') {
+            if (Test-Path (Join-Path $app $d)) { throw "前の版の $d\ が直下に残っています" }
+        }
+        if (-not (Test-Path $mine)) { throw '自作のワークフローが消えました' }
+        if (-not (Test-Path (Join-Path $app 'workflows\txt2img.json'))) { throw '書き換えた同梱ワークフローが消えました' }
+        $wf = Invoke-RestMethod "$base/api/workflows"
+        if ($wf.workflows -notcontains 'smoke-mine' -or $wf.workflows -notcontains 'anima') { throw "/api/workflows が想定と違います: $($wf.workflows -join ', ')" }
+        Write-Host "OK: $oldTag からの上書きで、前の版のファイルが片付きました"
+    }
 
     Show-Logs
     Write-Host "OK: start.bat から起動できました（Python $pyver）"

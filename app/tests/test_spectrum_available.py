@@ -31,7 +31,7 @@ class _Http:
 
 
 def _comfy(data):
-    return ComfyBackend(_Http(data), lambda: "http://comfy", hub=None, workflows_dir=None)
+    return ComfyBackend(_Http(data), lambda: "http://comfy", hub=None, workflows_dirs=())
 
 
 def _forge(data):

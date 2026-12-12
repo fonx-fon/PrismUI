@@ -15,6 +15,9 @@ import applog
 if __name__ == "__main__":
     # 窓（start.bat）に出るものをファイル（logs/）にも残す。エラーを後から追えるように
     applog.tee_std("prismui")
+    # 前の版から残ったファイルを、ほかの本体モジュールを読み込む前に片付ける（docs/self-update.md 5.2）
+    import obsolete
+    obsolete.cleanup(lambda m: print(m, flush=True))
 
 import uvicorn
 from fastapi import FastAPI, Request

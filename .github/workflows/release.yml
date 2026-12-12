@@ -1,6 +1,7 @@
 # v* のタグを push すると、配布用の zip から起動できるか確かめてから、zip とリリースを作る
 # - Actions の画面から手動で動かしたときは、起動の確認だけをする（リリースは作らない）
-# - zip は git archive で作るので、中身はそのタグでリポジトリに入っているファイルだけ（.gitattributes の export-ignore は除く）
+# - zip は .github/scripts/build-zip.py で作る。中身はそのタグでリポジトリに入っているファイル（.gitattributes の export-ignore は除く）と、
+#   版から消えたファイルの一覧 app/obsolete-files.txt（起動時の片付けに使う。docs/self-update.md 5 章）
 # - 展開すると PrismUI フォルダが1つでき、中に start.bat と本体の app/ がある
 # - タグと app/pyproject.toml の version が違っていたら止める
 name: Release
@@ -20,6 +21,8 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0   # 片付けの一覧と移行の確認に過去のタグを使う
       - name: Start from the zip
         shell: pwsh
         run: ./.github/scripts/smoke-test.ps1
@@ -30,6 +33,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0   # 片付けの一覧に過去のタグを使う
 
       - name: Check version
         id: ver
@@ -43,7 +48,7 @@ jobs:
           echo "version=$ver" >> "$GITHUB_OUTPUT"
 
       - name: Build zip
-        run: git archive --format=zip --prefix=PrismUI/ -o "PrismUI-${{ steps.ver.outputs.version }}.zip" "$GITHUB_REF_NAME"
+        run: python3 .github/scripts/build-zip.py "PrismUI-${{ steps.ver.outputs.version }}.zip" "$GITHUB_REF_NAME"
 
       - name: Create release
         env:
