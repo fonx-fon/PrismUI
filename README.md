@@ -244,12 +244,14 @@ LoRA のノードや画像保存のノードは置かなくて構いません（
 
 ```text
 server.py      起動・ルートの登録
-settings.py    設定とプロファイル
 services.py    キュー・バックエンド・ギャラリーなど共有するもの
 routes/        API（機能ごと）
+core/          表示言語・共通処理・設定とプロファイル
+gen/           生成キュー・画像の保存・img2img / inpaint / ADetailer・X/Y/Z Plot
+prompt/        プロンプトの展開・LLM・タグ補完
+modellib/      モデルの一覧・台帳・Civitai からのダウンロード
+system/        VRAM の計測・ComfyUI / Forge Neo の管理・アップデート
 backends/      ComfyUI / Forge Neo との接続
-jobs.py        生成キュー・画像の保存・VRAM 自動管理
-pipeline.py    img2img / inpaint / ADetailer
 static/        画面（ビルド不要の HTML / CSS / JS）
 ```
 

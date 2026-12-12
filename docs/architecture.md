@@ -14,20 +14,20 @@ PrismUI/                    # リポジトリの直下 = 配布 zip の直下（
 ├── start.bat               # Windows 起動スクリプト（.tools\uv の uv で app\server.py を起動。環境は直下の .venv。PC の uv・Python・uv の設定は使わない）
 ├── .github/                # リリース用 Actions（release.yml・配布 zip を作る build-zip.py・起動と移行の確認 smoke-test.ps1）と README 用画像
 │
-└── app/                    # 本体（アプリ内アップデートで丸ごと入れ替える。selfupdate.py・scripts/apply.ps1）
+└── app/                    # 本体（アプリ内アップデートで丸ごと入れ替える。system/selfupdate.py・scripts/apply.ps1）
     ├── .python-version         # uv が使う Python のバージョン
     ├── pyproject.toml          # uv 依存管理（torch/torchvision は pytorch-cpu 指定）
     ├── uv.lock                 # 依存ロックファイル
     ├── engines.json            # 入れる道具・エンジンの版の固定（uv・MinGit・Python・torch・ComfyUI・Forge Neo の版と URL・sha256。設計は docs/engine-install.md）
     ├── config.example.json     # 設定テンプレート（Git 管理対象）
     │
-    ├── server.py               # FastAPI エントリポイント（lifespan・ルーター登録・LLM ルーター・静的ファイル配信のみ）
+    │   # 直下に残すもの: 起動の最初に読む・片付け（obsolete.py）より先に動くため（docs/self-update.md）
+    ├── server.py               # FastAPI エントリポイント（lifespan・ルーター登録・静的ファイル配信のみ）
     ├── paths.py                # フォルダの場所 APP_DIR（本体 = app/）・ROOT（PrismUI フォルダ = 利用者のデータ）。ほかの本体モジュールを import しない
-    ├── i18n.py                 # サーバーの文言の翻訳 tr()（static/i18n/<言語>.json を使う。言語は ui_state.json の lang）
-    ├── settings.py             # 設定（config.json 読込/正規化/保存）・PROFILE_DEFS・パス定数・プロファイル/フォルダ解決・プリセット保存（土台。下記どれにも依存しない）
-    ├── modelscan.py            # プロファイルのモデルフォルダ走査（scan_items・model_path・必要容量見積もり）
+    ├── applog.py               # ログをファイルに残す（logs/。PrismUI 自身・エンジン・導入。種類ごとに直近 5 回分）
+    ├── obsolete.py             # 版から消えたファイルの片付け（obsolete-files.txt と中身が一致するものを .cache/obsolete へ移す。server.py の先頭で、ほかの本体モジュールより先に動く）
     ├── services.py             # 共有シングルトン（http・hub・各バックエンド・input_store・gallery・model_registry・downloader）と横断処理（起動時掃除・ボツ箱期限削除・ckpt 対応表）
-    ├── routes/                 # API ルート（機能ごとの APIRouter。依存方向: settings → modelscan → services → routes → server）
+    ├── routes/                 # API ルート（機能ごとの APIRouter。依存方向: core/settings → modellib/modelscan → services → routes → server）
     │   ├── system.py           # 状態・バックエンド/プロファイル切替（使わないバックエンドは除く）・/api/view・中断・VRAM 解放・/ws
     │   ├── models.py           # チェックポイント/LoRA/VAE/TE 一覧・モデル詳細・プレビューサムネ
     │   ├── downloads.py        # Civitai（サンプル・ギャラリー・モデル情報）とダウンロードキュー
@@ -37,39 +37,51 @@ PrismUI/                    # リポジトリの直下 = 配布 zip の直下（
     │   ├── sozai.py            # 辞書・ワイルドカード・プリセット・展開プレビュー
     │   ├── images.py           # ギャラリー（保存/一時/ボツ箱）と画像・サムネ配信
     │   ├── tags.py             # Danbooru タグ補完（語彙・更新・日本語別名）
+    │   ├── llm.py              # LLM 機能（Ollama）の設定・履歴・実行の API。Ollama への依頼や設定の保存は prompt/llm.py
     │   ├── config.py           # 設定画面の読み書き
     │   ├── setup.py            # かんたん設定（ウィザード）と接続の確認
     │   ├── engines.py          # PrismUI で入れるエンジンの導入・起動・停止・ログ・アンインストール（この PC の画面からだけ）
     │   ├── param_presets.py    # パラメータプリセット（モデル・サンプラー・ステップ・CFG・サイズ等。プロファイルごと）
     │   └── ui_state.py         # 画面の状態（入力中プロンプト・生成設定・テーマ等）の保存 → userdata/ui_state.json
-    ├── jobs.py                 # 共通生成キュー（Hub）・画像保存（A1111 parameters 埋め込み）・WS 配信・VRAM 自動管理制御
-    ├── pipeline.py             # 2段階生成パイプライン（1段目: txt2img/img2img/inpaint/outpaint → 2段目: After Detailer）および X/Y/Z Plot 実行
-    ├── xyplot.py               # X/Y/Z Plot（軸パース・実行順最適化・パラメータ適用・ラベル付きグリッド画像合成）
-    ├── detector.py             # CPU YOLO / SAM 物体検出エンジン（ADetailer モデル自動探索・キャッシュ）
-    ├── cropstitch.py           # マスク前処理・パディング付きクロップ＆リサイズ・境界フェザリング合成（Inpaint / AD 共通）
-    ├── outpaint.py             # Outpaint の下ごしらえ（広げる幅の正規化・余白の埋め方・描き直す範囲のマスク）
-    ├── inputs.py               # I2I / Inpaint / AD 用の入力画像・マスク一時ストア（.cache/inputs/<id>.png）
-    ├── vram.py                 # ローカル GPU の物理 VRAM ＆ プロセス別専用 VRAM 計測（NVML / DXGI+PDH）・GPU 名と compute capability・ドライバの版
-    ├── workflow.py             # ComfyUI ワークフロー雛形への値注入・LoRA 鎖状挿入・VAE 差し替え
-    ├── promptexpand.py         # プロンプト展開（辞書 $name・ワイルドカード __name__・{a|b}・コメント除去）
-    ├── gallery.py              # 出力画像（output_dir）・一時画像（temp_dir）・ボツ箱（_trash）の索引と PNG Info 読取
-    ├── modelinfo.py            # サイドカー（.cm-info.json 等）および safetensors ヘッダの学習タグ情報読取
-    ├── modelmgr.py             # モデル管理台帳（ModelRegistry・差分同期・初回ヘッダ判定・参照チェック・削除・Civitai/CivArchive情報補完）
-    ├── civdl.py                # Civitai ダウンロードキュー（Range 4分割並列・SHA256検証・.cm-info.json/preview 保存）
-    ├── organize.py             # Civitai ベースモデル・タグからの保存先フォルダ推測ルール（RULES）
-    ├── civitai.py              # Civitai API 呼び出し共通（APIキー付与・エラーの日本語化。CivitaiError）
-    ├── llm.py                  # LLM 機能（Ollama：タグ→自然文・説明文から作る・プロンプト整理。APIRouter）
-    ├── tagdb.py                # Danbooru タグ補完の語彙（同梱版 / Hugging Face から更新・日本語別名）
-    ├── util.py                 # 共通処理（safe_join/safe_image パス検証・atomic_write_json 安全保存・reveal_in_explorer・serve_thumb）
-    ├── savename.py             # 保存する画像のフォルダ名・ファイル名を設定の書き方（[seed] 等の語）から作る
-    ├── spectrum.py             # Spectrum（ステップの一部を予測で省く高速化）の設定を両バックエンド向けに変換
-    ├── setupwiz.py             # かんたん設定：StabilityMatrix のデータフォルダからモデルフォルダ・接続先を推測
-    ├── engines.py              # ComfyUI / Forge Neo を PrismUI フォルダの中に入れ、起動・停止を管理（ジョブオブジェクト・子プロセスの環境変数・導入の進み具合・PrismUI と一緒に起動・この PC からの操作かの確かめ）
-    ├── applog.py               # ログをファイルに残す（logs/。PrismUI 自身・エンジン・導入。種類ごとに直近 5 回分）
-    ├── folderpick.py           # OS 標準のフォルダ選択画面（サーバーから別プロセスで起動）
-    ├── updatecheck.py          # 新しい版の確認（GitHub の最新リリースと比較。1日1回まで。配布 zip の URL・SHA256 も覚える）
-    ├── selfupdate.py           # アプリ内アップデート（ロック・ダウンロード・照合・.cache/update/new への展開。終了コード 42 で start.bat に入れ替えを頼む）
-    ├── obsolete.py             # 版から消えたファイルの片付け（obsolete-files.txt と中身が一致するものを .cache/obsolete へ移す。server.py の先頭で、ほかの本体モジュールより先に動く）
+    │
+    ├── core/                   # 土台（表示言語・共通処理・設定）
+    │   ├── i18n.py             # サーバーの文言の翻訳 tr()（static/i18n/<言語>.json を使う。言語は ui_state.json の lang）
+    │   ├── util.py             # 共通処理（safe_join/safe_image パス検証・atomic_write_json 安全保存・reveal_in_explorer・serve_thumb）
+    │   └── settings.py         # 設定（config.json 読込/正規化/保存）・PROFILE_DEFS・パス定数・プロファイル/フォルダ解決・プリセット保存・ADetailer / SAM のフォルダ推測（土台。routes・services には依存しない）
+    │
+    ├── gen/                    # 画像生成
+    │   ├── jobs.py             # 共通生成キュー（Hub）・画像保存（A1111 parameters 埋め込み）・WS 配信・VRAM 自動管理制御
+    │   ├── pipeline.py         # 2段階生成パイプライン（1段目: txt2img/img2img/inpaint/outpaint → 2段目: After Detailer）および X/Y/Z Plot 実行
+    │   ├── xyplot.py           # X/Y/Z Plot（軸パース・実行順最適化・パラメータ適用・ラベル付きグリッド画像合成）
+    │   ├── workflow.py         # ComfyUI ワークフロー雛形への値注入・LoRA 鎖状挿入・VAE 差し替え
+    │   ├── cropstitch.py       # マスク前処理・パディング付きクロップ＆リサイズ・境界フェザリング合成（Inpaint / AD 共通）
+    │   ├── outpaint.py         # Outpaint の下ごしらえ（広げる幅の正規化・余白の埋め方・描き直す範囲のマスク）
+    │   ├── detector.py         # CPU YOLO / SAM 物体検出エンジン（ADetailer モデル自動探索・キャッシュ）
+    │   ├── inputs.py           # I2I / Inpaint / AD 用の入力画像・マスク一時ストア（.cache/inputs/<id>.png）
+    │   ├── spectrum.py         # Spectrum（ステップの一部を予測で省く高速化）の設定を両バックエンド向けに変換
+    │   ├── savename.py         # 保存する画像のフォルダ名・ファイル名を設定の書き方（[seed] 等の語）から作る
+    │   └── gallery.py          # 出力画像（output_dir）・一時画像（temp_dir）・ボツ箱（_trash）の索引と PNG Info 読取
+    │
+    ├── prompt/                 # プロンプト
+    │   ├── promptexpand.py     # プロンプト展開（辞書 $name・ワイルドカード __name__・{a|b}・コメント除去）
+    │   ├── llm.py              # LLM 機能（Ollama：タグ→自然文・説明文から作る・プロンプト整理。設定と履歴の保存・Ollama への依頼。API は routes/llm.py）
+    │   └── tagdb.py            # Danbooru タグ補完の語彙（同梱版 / Hugging Face から更新・日本語別名）
+    │
+    ├── modellib/               # モデル（利用者の models/ フォルダとは別）
+    │   ├── modelscan.py        # プロファイルのモデルフォルダ走査（scan_items・model_path・必要容量見積もり）
+    │   ├── modelinfo.py        # サイドカー（.cm-info.json 等）および safetensors ヘッダの学習タグ情報読取
+    │   ├── modelmgr.py         # モデル管理台帳（ModelRegistry・差分同期・初回ヘッダ判定・参照チェック・削除・Civitai/CivArchive情報補完）
+    │   ├── civdl.py            # Civitai ダウンロードキュー（Range 4分割並列・SHA256検証・.cm-info.json/preview 保存）
+    │   ├── civitai.py          # Civitai API 呼び出し共通（APIキー付与・エラーの日本語化。CivitaiError）
+    │   └── organize.py         # Civitai ベースモデル・タグからの保存先フォルダ推測ルール（RULES）
+    │
+    ├── system/                 # PC とアプリの管理
+    │   ├── vram.py             # ローカル GPU の物理 VRAM ＆ プロセス別専用 VRAM 計測（NVML / DXGI+PDH）・GPU 名と compute capability・ドライバの版
+    │   ├── engines.py          # ComfyUI / Forge Neo を PrismUI フォルダの中に入れ、起動・停止を管理（ジョブオブジェクト・子プロセスの環境変数・導入の進み具合・PrismUI と一緒に起動・この PC からの操作かの確かめ）
+    │   ├── selfupdate.py       # アプリ内アップデート（ロック・ダウンロード・照合・.cache/update/new への展開。終了コード 42 で start.bat に入れ替えを頼む）
+    │   ├── updatecheck.py      # 新しい版の確認（GitHub の最新リリースと比較。1日1回まで。配布 zip の URL・SHA256 も覚える）
+    │   ├── setupwiz.py         # かんたん設定：StabilityMatrix のデータフォルダからモデルフォルダ・接続先を推測
+    │   └── folderpick.py       # OS 標準のフォルダ選択画面（サーバーから別プロセスで起動）
     │
     ├── backends/               # 画像生成バックエンド抽象化層
     │   ├── __init__.py

@@ -49,7 +49,7 @@ PrismUI/                        ← 配布 zip を展開したフォルダ（開
 
 - README の更新手順は「zip を上書き展開」。zip に入っていないフォルダは消えないので、`engines/`・`models/` は更新で消えない。
 - `.gitignore` に `engines/`・`models/` を足す。
-- `models/` の分け方は StabilityMatrix と同じにする（正確な一覧は実装時に StabilityMatrix に合わせる）。`settings.py` のフォルダ推測・`organize.py` の振り分けをそのまま使える。
+- `models/` の分け方は StabilityMatrix と同じにする（正確な一覧は実装時に StabilityMatrix に合わせる）。`core/settings.py` のフォルダ推測・`modellib/organize.py` の振り分けをそのまま使える。
 - 導入時に `models/` の下のフォルダを全部先に作る。`setupwiz.suggest_folders()` は実在するフォルダを探すので、空の `models/` だけでは何も見つからない。
 - **PrismUI フォルダを動かしたとき**: venv は Python の場所を絶対パスで持つので、エンジンは動かなくなる（11 章で確認）。動かしたことを見つけたら（`engines/` に記録した場所と今の場所が違う）「修復」を案内する。モデルのフォルダは 7 章のとおり場所に付いてくるようにする。
   - 修復は `uv venv <venv> --python 3.13 --allow-existing`（Forge Neo は `--seed` も付ける）。入っている部品は入れ直さずに済む（2026-12-09 に確認。数秒）。`pyvenv.cfg` の `home` を書き換えるだけでは直らない。
@@ -102,7 +102,7 @@ PrismUI/                        ← 配布 zip を展開したフォルダ（開
 
 ### 共通の前処理
 1. PrismUI の画面をこの PC から開いているか（`routes/system.py` の `_is_local` と同じ判定: `127.0.0.1` / `::1` / `localhost`）。管理者権限は要らない（すべて PrismUI フォルダの中で済むため）。
-2. GPU の判定: NVML で GPU 名・compute capability・ドライバの版を見る。`vram.py` に `gpu_info()` を足し、NVML の初期化は既存のモニタと共有する（別に `nvmlInit` / `nvmlShutdown` を呼ばない）。
+2. GPU の判定: NVML で GPU 名・compute capability・ドライバの版を見る。`system/vram.py` に `gpu_info()` を足し、NVML の初期化は既存のモニタと共有する（別に `nvmlInit` / `nvmlShutdown` を呼ばない）。
    - 製品名ではなく **compute capability 7.5 以上**（CUDA 13 の下限。GTX 16 シリーズも入る）と**ドライバ 580 以上**（CUDA 13 の要件）で判定する。
    - ドライバが古ければ更新を案内する。NVIDIA でない・7.5 未満なら未対応として手動の案内を出す。
 3. 空き容量（1 つあたり 10〜15GB 程度）・パスの長さを確かめる。
@@ -146,12 +146,12 @@ PrismUI/                        ← 配布 zip を展開したフォルダ（開
 - **Forge Neo**: 起動引数でフォルダごとに渡す。チェックポイントは `models/StableDiffusion`（SDXL）と `models/DiffusionModels`（Anima）の両方を `--ckpt-dirs` で渡す（`action="append"` なので繰り返して指定する）。`modules/cmd_args.py`（neo）に `--ckpt-dirs`・`--lora-dirs`・`--vae-dirs`・`--text-encoder-dirs`・`--esrgan-models-path` がある（2026-12-09 に確認。11 章で実際に読まれることも確かめた）。README にある `--model-ref`（`modules/paths_internal.py`）はモデルの親フォルダを変えるだけで、その下のフォルダ名（`Stable-diffusion` など）は StabilityMatrix の形（`StableDiffusion` など）と合わないので使わない。
 - `extra_model_paths.yaml` と Forge の引数は、**起動のたびに今の場所から作り直す**。PrismUI フォルダを動かしてもモデルのフォルダが付いてくる。
 - 見せるフォルダは、`models/` の下と、**プロファイルに設定したフォルダの両方**（P1-3 で決定）。StabilityMatrix のモデルを使っている人が PrismUI でエンジンを入れても、同じモデルが見える。SDXL のチェックポイントは ComfyUI の `checkpoints`、Anima は `diffusion_models` に割り当てる（Forge Neo は両方 `--ckpt-dirs`）。
-- 新規に入れた人のプロファイル（`sdxl` / `anima`）のフォルダは `models/` の下に自動で設定する。設定には、既定の `models/` の下なら PrismUI フォルダからの相対パスで書き、読むときに PrismUI フォルダ基準で解決する（`wildcards_cfg_value` と同じ考え方。`settings.py` のフォルダ解決に足す）。
-- PrismUI の ADetailer（`detector.py`）が使う `Ultralytics`・`Sams` も `models/` の下に作る。
+- 新規に入れた人のプロファイル（`sdxl` / `anima`）のフォルダは `models/` の下に自動で設定する。設定には、既定の `models/` の下なら PrismUI フォルダからの相対パスで書き、読むときに PrismUI フォルダ基準で解決する（`wildcards_cfg_value` と同じ考え方。`core/settings.py` のフォルダ解決に足す）。
+- PrismUI の ADetailer（`gen/detector.py`）が使う `Ultralytics`・`Sams` も `models/` の下に作る。
 
 ## 8. 設定（`config.json`）
 
-AGENTS.md の決まりどおり `config.example.json` と `settings.py` の `_normalize_cfg()` の両方に足す。形の例:
+AGENTS.md の決まりどおり `config.example.json` と `core/settings.py` の `_normalize_cfg()` の両方に足す。形の例:
 
 ```json
 "backends_enabled": { "comfy": true, "forge": true },
@@ -210,7 +210,7 @@ AGENTS.md の決まりどおり `config.example.json` と `settings.py` の `_no
 - **API**: `routes/engines.py` に `/api/engines/*`（状態・入れる・起動・停止・ログ・アンインストール）。
   - 入れる・起動する・消す操作は、この PC からの接続（`_is_local`）だけ許す。
   - 別のサイトのページから POST されてプロセスを起動されないよう、`Origin` / `Sec-Fetch-Site` を確かめる。
-- **処理本体**: `engines.py`（`engines.json` の読み込み・入れる作業・プロセス管理・ジョブオブジェクト）。入れる作業はバックグラウンドで進め、進み具合を `.cache/engines/install.json` に書く。ページを開き直しても続きが見える。PrismUI の起動時に「実行中」のまま残っていたら「中断」に戻す（次に入れるときは 13 章のとおり作り直す）。
+- **処理本体**: `system/engines.py`（`engines.json` の読み込み・入れる作業・プロセス管理・ジョブオブジェクト）。入れる作業はバックグラウンドで進め、進み具合を `.cache/engines/install.json` に書く。ページを開き直しても続きが見える。PrismUI の起動時に「実行中」のまま残っていたら「中断」に戻す（次に入れるときは 13 章のとおり作り直す）。
   - 導入中に動かす git・uv も、導入用のジョブオブジェクトに入れる。PrismUI が落ちたら一緒に止まる。
   - 取得は `git clone --filter=blob:none --no-checkout`（ファイルの中身は取り出すときだけ落とす。履歴は残るので P2 の更新は `fetch` で済む）→ `checkout --detach <ref>`。
 - **消す操作**: エンジンのアンインストール（`engines/<名前>` を消す）と、途中まで入ったフォルダの削除は `askConfirm` を挟む。`models/` はエンジンのアンインストールでは消さない。「PrismUI フォルダを消すとモデルも消える」ことはアンインストールの確認と README に書く。
@@ -312,7 +312,7 @@ P1-3（実装）のあとに確かめること:
 
 - 生成はそのまま共通キューに積み、`status: "waiting"` と `wait_msg` で「起動中」と出し、使えるようになってから流す。そのために次を変える。
   - 画面（`static/js/studio/queue.js`）は、接続できないと送信前に止めているが、管理しているエンジンが止まっている・起動中のときは止めずに送る。
-  - `/api/generate`（`routes/generate.py`）は、キューに積む前にバックエンドへモデル・LoRA・モジュール・超解像モデルの一覧や Outpaint 用 LoRA を問い合わせている。起動が終わっていないときは、これを起動が終わってから流す時点（`jobs.py`）に回す。そのため、モデルが見つからないなどのエラーは、送った時点ではなくキューで流す時点のエラーになる。
+  - `/api/generate`（`routes/generate.py`）は、キューに積む前にバックエンドへモデル・LoRA・モジュール・超解像モデルの一覧や Outpaint 用 LoRA を問い合わせている。起動が終わっていないときは、これを起動が終わってから流す時点（`gen/jobs.py`）に回す。そのため、モデルが見つからないなどのエラーは、送った時点ではなくキューで流す時点のエラーになる。
   - `auto_vram` がオフのときの通常の txt2img は共通キューを通らずにその場で `submit` しているが、エンジンの起動が終わっていないときは、オフでも共通キューを通す。
 - **待つ長さ**: プロセスが生きていて起動中のあいだは待ち続ける（時間の上限は付けない。Forge Neo は初回に内蔵拡張の依存を入れるので長くかかる）。異常終了・停止になった時点で失敗とする。
 - **起動に失敗したとき**: そのエンジンで待っていた生成は、先頭だけでなく全部エラーにする（自動で起動し直さない）。エラーは今までの `on_job_done(..., "error", ...)` と `hub_done` で知らせる。もう一度生成を押せば、そのときにまた起動を試す。
