@@ -5,7 +5,7 @@ import { A1111_SAMPLER, A1111_SCHED, appState } from '../core/state.js';
 import { isInpaintActive, syncInpaintStageUI, syncTargetFromStage } from './i2i-canvas.js';
 import { LORA_RE, browsers, getVaeList, loras } from './models.js';
 import { onOutpaintResultShown } from './outpaint.js';
-import { closeBatchGrid, showImage } from './stage.js';
+import { closeBatchGrid, openLb, showImage } from './stage.js';
 
 const MAX_CELLS = 100;
 
@@ -584,15 +584,37 @@ export function syncXyActiveUrl(src) {
   updateXyNav();
 }
 
+// id が今の XYZ（最後に回した XYZ）のジョブか
+export function isXyJobId(id) {
+  return !!liveSession && id != null && liveSession.jobId === id;
+}
+
+
+// 中央に出しているセルの拡大表示
 export function getXyLbContext() {
   const s = liveSession;
   if (!s || s.open || !s.activeCell) return null;
+  return makeXyLbContext(s, s.activeCell);
+}
+
+// 表のセルを右クリック →「拡大表示」。中央は変えずに開き、中央から開いたときと同じくセルの間を移る
+export function openXyCellLightbox(x, y, z) {
+  const s = liveSession;
+  const c = s?.cells.get(`${z}:${y}:${x}`);
+  if (!c) return;
+  openLb(c.url, makeXyLbContext(s, { x, y, z }));
+}
+
+function makeXyLbContext(s, start) {
+  // 拡大表示の中だけで移る（後ろの画面のセルは変えない）ので、拡大表示用の位置を別に持つ
+  let ac = { x: start.x, y: start.y, z: start.z };
   const moveDir = (dx, dy, dz = 0) => {
-    const c = stepXyCell(dx, dy, dz);
-    if (!c) return false;
+    const hit = findNextCell(s, ac.x, ac.y, ac.z, dx, dy, dz);
+    if (!hit) return false;
+    ac = { x: hit.x, y: hit.y, z: hit.z };
+    const c = hit.cell;
     $('lbImg').src = c.url;
     $('lb').classList.remove('full');
-    const ac = s.activeCell;
     const coord = formatCellCoord(s, ac.x, ac.y, ac.z);
     const meta = c.params ? `${c.params.width}x${c.params.height} · Seed ${c.params.seed}` : '';
     $('lbInfo').textContent = `${coord}${meta ? '　' + meta : ''}${c.temp ? t('studio.xyplot.temp') : ''}`;
@@ -602,13 +624,10 @@ export function getXyLbContext() {
   };
   return {
     list: () => {
-      const ac = s.activeCell;
-      const cur = ac ? s.cells.get(`${ac.z}:${ac.y}:${ac.x}`) : null;
+      const cur = s.cells.get(`${ac.z}:${ac.y}:${ac.x}`);
       return cur ? [cur] : [];
     },
     onOpen: () => {
-      const ac = s.activeCell;
-      if (!ac) return;
       const c = s.cells.get(`${ac.z}:${ac.y}:${ac.x}`);
       if (!c) return;
       const coord = formatCellCoord(s, ac.x, ac.y, ac.z);
@@ -618,7 +637,6 @@ export function getXyLbContext() {
       $('lbNext').hidden = !findNextCell(s, ac.x, ac.y, ac.z, 1, 0, 0);
     },
     step: d => moveDir(d, 0, 0),
-    move: () => {},
     key: e => {
       if (e.key === 'ArrowLeft') { e.preventDefault(); moveDir(-1, 0, 0); return true; }
       if (e.key === 'ArrowRight') { e.preventDefault(); moveDir(1, 0, 0); return true; }
@@ -763,11 +781,12 @@ function renderXyStage() {
       };
       box.oncontextmenu = e => {
         e.preventDefault();
+        const z = s.curZ;
         openStageCtx(e.clientX, e.clientY, {
           url: c.url,
           temp: !!c.temp,
           params: c.params,
-        });
+        }, () => openXyCellLightbox(xi, yi, z));
       };
       box.append(im);
       if (c.params?.backend && (axX.type === 'backend' || axY.type === 'backend' || axZ.type === 'backend')) {
