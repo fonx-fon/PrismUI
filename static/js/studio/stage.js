@@ -47,8 +47,8 @@ export function showImage(src, params, opts = {}){
     if(isOutpaintActive()) resetOutpaintView();
   }
   $('stageEmpty').hidden = true; $('view').hidden = false; $('view').src = src;
-  // XYZ 表を開いていたら閉じる（「← XYZ表」で戻れるように、表の状態も合わせて閉じる）
-  if($('xyStage') && !$('xyStage').hidden) hideXyStage(true);
+  // XYZ 表を開いていたら閉じる。「← XYZ表」を出すかは、最後の syncXyActiveUrl が表示する画像で決める
+  if($('xyStage') && !$('xyStage').hidden) hideXyStage(false);
   if(!isBlob){
     const histItem = appState.history.find(h => h.url === src);
     const isImported = !!(opts.imported || histItem?.imported);
@@ -203,7 +203,7 @@ function updCandidateBar(){
     const im = el('img'); im.src = h.url; im.title = `${i + 1} / ${cands.length}`;
     if(!bGridOn && !editing && h.url === src && !viewSrc.startsWith('blob:')) im.className = 'sel';
     im.onclick = () => { showImage(h.url, h.params, {view: true}); renderHistory(); };
-    im.oncontextmenu = e => { e.preventDefault(); openStageCtx(e.clientX, e.clientY, h); };
+    im.oncontextmenu = e => { e.preventDefault(); openStageCtx(e.clientX, e.clientY, h, () => openLightboxOf(h, 'candidates')); };
     w.append(im, el('span', 'cd-no', String(i + 1)), useIconButton(() => editItem(h)));
     T.append(w);
   });
@@ -257,14 +257,14 @@ export function showBatchGrid(src){
   for(let i = 0; i < total; i++){
     const cell = el('div', 'bt'), h = grp[i];
     if(h){ const im = el('img'); im.src = h.url; im.title = t('studio.stage.clickViewOne'); im.onclick = () => { showImage(h.url, h.params, {view: true}); renderHistory(); };
-      im.oncontextmenu = e => { e.preventDefault(); openStageCtx(e.clientX, e.clientY, h); };
+      im.oncontextmenu = e => { e.preventDefault(); openStageCtx(e.clientX, e.clientY, h, cand ? () => openLightboxOf(h, 'candidates') : null); };
       cell.append(im, el('span', 'bn', `${i + 1}`));
       if(cand) cell.append(useIconButton(() => editItem(h)));
       if(h.temp) cell.append(el('span', 'bt-temp', 'TEMP')); }
     else { const ph = el('div', 'bp', t('studio.stage.generating')); ph.style.setProperty('--ar', ar); cell.append(ph); }
     G.append(cell);
   }
-  $('view').hidden = true; $('viewMaskOv').hidden = true; $('cmpView').hidden = true; if($('xyStage') && !$('xyStage').hidden) hideXyStage(true); G.hidden = false; bGridOn = true;
+  $('view').hidden = true; $('viewMaskOv').hidden = true; $('cmpView').hidden = true; if($('xyStage') && !$('xyStage').hidden) hideXyStage(false); G.hidden = false; bGridOn = true;
   if(grp[0].params){
     const last = grp[grp.length - 1];
     appState.shown = {
@@ -392,6 +392,22 @@ export function renderInfo(p){
   syncStageTempUI();
 }
 let progErrTimer = null;
+// 生成中・中断の表示（左上）を、ステージ上端に出るバー（XYZ 表の見出し・XYZ のセル移動・バッチの並べる）の下へずらす
+const COUNTER_TOP = 14;
+function placeCounter(){
+  const c = $('counter');
+  if(!c.classList.contains('on')) return;   // 隠れている間は測らない（出すときに setProgress から呼ぶ）
+  const stageTop = $('stage').getBoundingClientRect().top;
+  let bottom = 0;
+  // XYZ 表が開いている間は表が全体を覆うので、裏に残ったバー（並べるなど）は測らない
+  const bars = $('xyStage').hidden ? [$('xyNav'), $('bBar')] : [$('xyStage').querySelector('.xy-stage-bar')];
+  for(const b of bars){
+    if(!b || b.hidden) continue;
+    const r = b.getBoundingClientRect();
+    if(r.height) bottom = Math.max(bottom, r.bottom - stageTop);
+  }
+  c.style.top = bottom ? `${Math.round(bottom + 8)}px` : `${COUNTER_TOP}px`;
+}
 export function clearProgressErr(){
   if(progErrTimer){ clearTimeout(progErrTimer); progErrTimer = null; }
   const c = $('counter');
@@ -401,6 +417,7 @@ export function setProgress(frac, text, err){
   if(progErrTimer){ clearTimeout(progErrTimer); progErrTimer = null; }
   $('bar').style.width = (frac*100).toFixed(1)+'%';
   const c = $('counter'); c.textContent = text || ''; c.classList.toggle('on', !!text); c.classList.toggle('err', !!err);
+  if(text) placeCounter();
   if(err && text){ progErrTimer = setTimeout(clearProgressErr, 6000); }
 }
 function applyDraftBadges(wrap, h){
@@ -455,7 +472,8 @@ export function renderHistory(){
     wrap.onmouseenter = () => showHistPeek(wrap, h);
     wrap.onmouseleave = hideHistPeek;
     wrap.addEventListener('contextmenu', hideHistPeek);   // メニューと重ならないように
-    im.oncontextmenu = e => { e.preventDefault(); openStageCtx(e.clientX, e.clientY, h); };
+    // 履歴から開いた拡大表示は、中央と同じ画像でも履歴を移る
+    im.oncontextmenu = e => { e.preventDefault(); openStageCtx(e.clientX, e.clientY, h, () => openLightboxOf(h)); };
     im.onerror = () => {
       if(!h.imported){ wrap.remove(); return; }
       if(h._recoverTried) return;
@@ -569,18 +587,21 @@ export function lbShow(src){
   $('lbPrev').hidden = !(lbIdx > 0); $('lbNext').hidden = !(lbIdx >= 0 && lbIdx < list.length - 1);
 }
 export function openLb(src, ctx){ lbCtx = ctx; lbShow(src); lbCtx?.onOpen?.(); if(!$('lb').open) $('lb').showModal(); }
-// 中央の拡大表示の ←/→ は見るだけで入力は変えない。I2I 系では入力と候補の間、txt2img では履歴を移る
+// 中央の拡大表示の ←/→ は拡大表示の中だけで移る（後ろの画面も入力も変えない）。I2I 系では入力と候補の間、txt2img では履歴を移る
+// 拡大表示で移る履歴。キャッシュの切れた読込画像は壊れた画像になるので除く（右クリックの「拡大表示」と同じ）
+const viewableHistory = () => appState.history.filter(h => !(h.imported && h.expired));
+// I2I 系の入力と、その候補
+function inputAndCandidates(){
+  if(!appState.input) return [];
+  const inp = appState.history.find(h => h.url === appState.input.src) || {url: appState.input.src, params: appState.input.params};
+  return [inp, ...candidatesOfInput()];
+}
 const histCtx = {
   list: () => {
-    if(!isI2iFamilyMode() || !appState.input) return appState.history;
-    const inp = appState.history.find(h => h.url === appState.input.src) || {url: appState.input.src, params: appState.input.params};
-    const list = [inp, ...candidatesOfInput()];
+    if(!isI2iFamilyMode() || !appState.input) return viewableHistory();
+    const list = inputAndCandidates();
     // 入力でも候補でもない画像（txt2img の結果など）を見ているときは履歴を移る
-    return list.some(h => h.url === appState.shown?.src) ? list : appState.history;
-  },
-  move: h => {
-    if(isI2iFamilyMode() && h.url === appState.input?.src){ showInputView(); return; }
-    showImage(h.url, h.params, {view: true}); renderHistory();
+    return list.some(h => h.url === appState.shown?.src) ? list : viewableHistory();
   },
 };
 export function openLightbox(){
@@ -588,9 +609,16 @@ export function openLightbox(){
   const xyCtx = typeof getXyLbContext === 'function' ? getXyLbContext() : null;
   openLb(appState.shown?.src || $('view').src, xyCtx || histCtx);
 }
+// 中央に出ていない画像の拡大表示。中央の画像は変えず、←/→ は開いた場所に合わせて移る
+// （履歴・バッチのサムネからは履歴、I2I の候補からは入力と候補の間。XYZ のセルは xyplot.js の openXyCellLightbox）
+const histListCtx = {list: viewableHistory};
+const candListCtx = {list: inputAndCandidates};
+export function openLightboxOf(h, from = 'history'){ openLb(h.url, from === 'candidates' ? candListCtx : histListCtx); }
 function lbMove(d){
   if(lbCtx?.step){ lbCtx.step(d); return; }
-  const list = lbCtx.list(), i = lbIdx + d; if(i < 0 || i >= list.length) return; lbShow(list[i].url); lbCtx.move(list[i], i);
+  // 一覧にない画像（履歴から押し出された XYZ のセルなど）を開いているときは移らない
+  if(lbIdx < 0) return;
+  const list = lbCtx.list(), i = lbIdx + d; if(i < 0 || i >= list.length) return; lbShow(list[i].url); lbCtx.move?.(list[i], i);
 }
 
 export function initStage() {
@@ -611,6 +639,10 @@ export function initStage() {
   document.addEventListener('visibilitychange', hideHistPeek);
   $('stageUseBtn').onclick = () => { const h = appState.history.find(x => x.url === appState.shown?.src); if(h) editItem(h); };
   $('counter').addEventListener('click', clearProgressErr);
+  // 上端のバーが出る・消える・折り返して高さが変わるたびに置き直す（display:none との行き来でも大きさが変わるので通知が来る）
+  const counterRo = new ResizeObserver(placeCounter), counterMo = new MutationObserver(placeCounter);
+  for(const b of [$('xyStage').querySelector('.xy-stage-bar'), $('xyNav'), $('bBar')]) counterRo.observe(b);
+  for(const b of [$('xyStage'), $('xyNav'), $('bBar')]) counterMo.observe(b, {attributes: true, attributeFilter: ['hidden']});
   window.addEventListener('i2idraftchange', syncHistoryDraftBadges);
   renderHistory();
   $('view').addEventListener('load', () => {

@@ -80,7 +80,7 @@ app/
 ├── scripts/
 │   ├── install-uv.ps1      # .tools\uv が無いとき start.bat から呼び、確認してから engines.json の版を入れる（sha256 を照合）
 │   └── uv-isolated.toml    # start.bat が UV_CONFIG_FILE に渡す空の設定（PC 側の uv の設定を読ませない）
-├── tests/                  # pytest（mapping・workflow・promptexpand・outpaint・savename・spectrum 等）
+├── tests/                  # pytest（mapping・workflow・promptexpand・llm_render・outpaint・savename・spectrum 等）
 ├── .github/                # リリース用 Actions（release.yml・配布 zip の起動確認 smoke-test.ps1）と README 用画像
 │
 └── static/                 # フロントエンド（ビルド不要）
@@ -112,6 +112,7 @@ app/
         │   ├── assist.js       # 補完ポップアップ（$辞書 / __ワイルドカード__ / LoRA）・展開プレビュー
         │   ├── presets.js      # プロンプトプリセット管理（presets.json）
         │   ├── sozai-core.js   # 素材データ読込・共通状態
+        │   ├── syntax-help.js  # プロンプト記法の早見表（ポジティブ見出しの「?」から開く小窓）
         │   ├── tagindex.js     # Danbooru タグ補完（一覧の読み込み・検索・確定時の書き方・日本語補完の設定）
         │   └── llm-assist.js   # LLM 補助（スタジオの ✦ LLM メニュー・右クリック・結果欄）
         ├── studio/
