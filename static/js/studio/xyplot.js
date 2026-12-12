@@ -581,7 +581,10 @@ export function syncXyActiveUrl(src) {
     }
   }
   s.activeCell = null;
-  updateXyNav();
+  // 結合グリッドなら「← XYZ表」だけ出す。XYZ と関係ない画像（その後の通常の生成など）では消す。
+  // 消えたあとは表へ戻れなくてよい（結合グリッドは履歴に残る。人が決めた仕様）
+  if (src && [...s.grids.values()].some(g => g.url === src)) updateXyNav();
+  else if ($('xyNav')) $('xyNav').hidden = true;
 }
 
 // id が今の XYZ（最後に回した XYZ）のジョブか
@@ -667,6 +670,7 @@ export function openXyStage() {
   if (isInpaintActive() && appState.inpView === 'edit') { appState.inpView = 'result'; syncInpaintStageUI(); }
   closeBatchGrid();
   liveSession.open = true;
+  liveSession.activeCell = null;   // 表に戻ったら前に開いていたセルは忘れる（あとで表を閉じたとき古い座標が出ないように）
   $('stageEmpty').hidden = true;
   $('view').hidden = true;
   $('viewMaskOv').hidden = true;
@@ -675,6 +679,20 @@ export function openXyStage() {
   if ($('xyNav')) $('xyNav').hidden = true;
   renderXyStage();
   syncTargetFromStage();
+}
+
+// 通常フォルダへ保存して画像の URL が変わったとき、セル・結合グリッドの URL も合わせる
+export function remapXyUrl(oldUrl, newUrl) {
+  const s = liveSession;
+  if (!s) return;
+  let hit = false;
+  for (const c of [...s.cells.values(), ...s.grids.values()]) {
+    if (c.url !== oldUrl) continue;
+    c.url = newUrl;
+    c.temp = false;   // 保存したので一時画像ではない（右クリックのメニュー・拡大表示の印に使う）
+    hit = true;
+  }
+  if (hit && s.open) renderXyStage();   // 開いている表の画像も新しい URL にする
 }
 
 export function onXyStart(d) {
