@@ -5,7 +5,7 @@ import { A1111_SAMPLER, A1111_SCHED, appState } from '../core/state.js';
 import { isInpaintActive, syncInpaintStageUI, syncTargetFromStage } from './i2i-canvas.js';
 import { LORA_RE, browsers, getVaeList, loras } from './models.js';
 import { onOutpaintResultShown } from './outpaint.js';
-import { closeBatchGrid, showImage } from './stage.js';
+import { closeBatchGrid, openLb, showImage } from './stage.js';
 
 const MAX_CELLS = 100;
 
@@ -593,11 +593,24 @@ export function isXySessionUrl(url) {
   return false;
 }
 
+// 中央に出しているセルの拡大表示
 export function getXyLbContext() {
   const s = liveSession;
   if (!s || s.open || !s.activeCell) return null;
+  return makeXyLbContext(s, s.activeCell);
+}
+
+// 表のセルを右クリック →「拡大表示」。中央は変えずに開き、中央から開いたときと同じくセルの間を移る
+export function openXyCellLightbox(x, y, z) {
+  const s = liveSession;
+  const c = s?.cells.get(`${z}:${y}:${x}`);
+  if (!c) return;
+  openLb(c.url, makeXyLbContext(s, { x, y, z }));
+}
+
+function makeXyLbContext(s, start) {
   // 拡大表示の中だけで移る（後ろの画面のセルは変えない）ので、拡大表示用の位置を別に持つ
-  let ac = { ...s.activeCell };
+  let ac = { x: start.x, y: start.y, z: start.z };
   const moveDir = (dx, dy, dz = 0) => {
     const hit = findNextCell(s, ac.x, ac.y, ac.z, dx, dy, dz);
     if (!hit) return false;
@@ -771,11 +784,12 @@ function renderXyStage() {
       };
       box.oncontextmenu = e => {
         e.preventDefault();
+        const z = s.curZ;
         openStageCtx(e.clientX, e.clientY, {
           url: c.url,
           temp: !!c.temp,
           params: c.params,
-        });
+        }, () => openXyCellLightbox(xi, yi, z));
       };
       box.append(im);
       if (c.params?.backend && (axX.type === 'backend' || axY.type === 'backend' || axZ.type === 'backend')) {

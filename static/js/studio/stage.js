@@ -203,7 +203,7 @@ function updCandidateBar(){
     const im = el('img'); im.src = h.url; im.title = `${i + 1} / ${cands.length}`;
     if(!bGridOn && !editing && h.url === src && !viewSrc.startsWith('blob:')) im.className = 'sel';
     im.onclick = () => { showImage(h.url, h.params, {view: true}); renderHistory(); };
-    im.oncontextmenu = e => { e.preventDefault(); openStageCtx(e.clientX, e.clientY, h); };
+    im.oncontextmenu = e => { e.preventDefault(); openStageCtx(e.clientX, e.clientY, h, () => openLightboxOf(h, 'candidates')); };
     w.append(im, el('span', 'cd-no', String(i + 1)), useIconButton(() => editItem(h)));
     T.append(w);
   });
@@ -257,7 +257,7 @@ export function showBatchGrid(src){
   for(let i = 0; i < total; i++){
     const cell = el('div', 'bt'), h = grp[i];
     if(h){ const im = el('img'); im.src = h.url; im.title = t('studio.stage.clickViewOne'); im.onclick = () => { showImage(h.url, h.params, {view: true}); renderHistory(); };
-      im.oncontextmenu = e => { e.preventDefault(); openStageCtx(e.clientX, e.clientY, h); };
+      im.oncontextmenu = e => { e.preventDefault(); openStageCtx(e.clientX, e.clientY, h, cand ? () => openLightboxOf(h, 'candidates') : null); };
       cell.append(im, el('span', 'bn', `${i + 1}`));
       if(cand) cell.append(useIconButton(() => editItem(h)));
       if(h.temp) cell.append(el('span', 'bt-temp', 'TEMP')); }
@@ -572,11 +572,16 @@ export function openLb(src, ctx){ lbCtx = ctx; lbShow(src); lbCtx?.onOpen?.(); i
 // 中央の拡大表示の ←/→ は拡大表示の中だけで移る（後ろの画面も入力も変えない）。I2I 系では入力と候補の間、txt2img では履歴を移る
 // 拡大表示で移る履歴。キャッシュの切れた読込画像は壊れた画像になるので除く（右クリックの「拡大表示」と同じ）
 const viewableHistory = () => appState.history.filter(h => !(h.imported && h.expired));
+// I2I 系の入力と、その候補
+function inputAndCandidates(){
+  if(!appState.input) return [];
+  const inp = appState.history.find(h => h.url === appState.input.src) || {url: appState.input.src, params: appState.input.params};
+  return [inp, ...candidatesOfInput()];
+}
 const histCtx = {
   list: () => {
     if(!isI2iFamilyMode() || !appState.input) return viewableHistory();
-    const inp = appState.history.find(h => h.url === appState.input.src) || {url: appState.input.src, params: appState.input.params};
-    const list = [inp, ...candidatesOfInput()];
+    const list = inputAndCandidates();
     // 入力でも候補でもない画像（txt2img の結果など）を見ているときは履歴を移る
     return list.some(h => h.url === appState.shown?.src) ? list : viewableHistory();
   },
@@ -586,9 +591,11 @@ export function openLightbox(){
   const xyCtx = typeof getXyLbContext === 'function' ? getXyLbContext() : null;
   openLb(appState.shown?.src || $('view').src, xyCtx || histCtx);
 }
-// 中央に出ていない画像（履歴など）の拡大表示。中央の画像は変えず、←/→ は履歴を移る
+// 中央に出ていない画像の拡大表示。中央の画像は変えず、←/→ は開いた場所に合わせて移る
+// （履歴・バッチのサムネからは履歴、I2I の候補からは入力と候補の間。XYZ のセルは xyplot.js の openXyCellLightbox）
 const histListCtx = {list: viewableHistory};
-export function openLightboxOf(h){ openLb(h.url, histListCtx); }
+const candListCtx = {list: inputAndCandidates};
+export function openLightboxOf(h, from = 'history'){ openLb(h.url, from === 'candidates' ? candListCtx : histListCtx); }
 function lbMove(d){
   if(lbCtx?.step){ lbCtx.step(d); return; }
   // 一覧にない画像（履歴から押し出された XYZ のセルなど）を開いているときは移らない
