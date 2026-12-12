@@ -618,6 +618,34 @@
       "pose": "ポーズ",
       "quality": "品質",
       "style": "画風"
+    },
+    "syntax": {
+      "title": "プロンプトの書き方",
+      "sec": {
+        "weight": "強さ",
+        "lora": "LoRA",
+        "dict": "辞書",
+        "wildcard": "ワイルドカード",
+        "choice": "候補から選ぶ",
+        "comment": "コメント"
+      },
+      "row": {
+        "weightTag": "強さを変える（1 が標準）",
+        "weightEscape": "カッコそのものを書く（例: yuuki \\(sao\\)）",
+        "loraBasic": "LoRA を重み 0.8 で使う",
+        "loraTe": "2つ目はテキストエンコーダー側の重み",
+        "dictName": "辞書に登録した中身に置き換える",
+        "wildName": "ワイルドカードのファイルから1つ選ぶ",
+        "wildFolder": "フォルダの中から選ぶ（* と ? が使える）",
+        "choiceOne": "どれか1つ選ぶ",
+        "choiceN": "2つ選ぶ",
+        "choiceRange": "1〜3個選ぶ",
+        "choiceSep": "選んだものを「 and 」でつなぐ",
+        "choiceWeight": "候補ごとの出やすさを変える",
+        "commentLine": "行末まで生成に使わない",
+        "commentBlock": "囲んだ範囲を生成に使わない（複数行も可）"
+      },
+      "note": "辞書・ワイルドカード・候補は、お互いの中に書いても展開されます。"
     }
   },
   "server": {

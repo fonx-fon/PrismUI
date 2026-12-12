@@ -31,9 +31,10 @@ export function applyPreset(p){
   toast(t('prompt.presets.loadedPreset', {name: p.name, part}), 1600);
 }
 
-export function showPanel(anchor, content, width = 396){
+// cls: 小窓に足すクラス（高さを測る前に付けるため引数で受け取る）
+export function showPanel(anchor, content, width = 396, cls = ''){
   closePop();
-  const pop = el('div', 'pop'); pop.style.width = width + 'px'; pop.append(content); document.body.append(pop); appState.popEl = pop;
+  const pop = el('div', cls ? 'pop ' + cls : 'pop'); pop.style.width = width + 'px'; pop.append(content); document.body.append(pop); appState.popEl = pop;
   const r = typeof anchor.getBoundingClientRect === 'function' ? anchor.getBoundingClientRect() : anchor;
   const left = r.right != null ? r.right - width : r.left;
   const pr = pop.getBoundingClientRect();
