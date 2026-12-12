@@ -584,15 +584,30 @@ export function syncXyActiveUrl(src) {
   updateXyNav();
 }
 
+// 今見ているのが最新の XYZ（表そのもの・表から開いたセルや全体画像）か。
+// XYZ の結果は履歴の先頭に積まれるので、その後の通常生成で「最新を見ている」と判定するために使う
+export function isViewingLatestXy(src) {
+  const s = liveSession;
+  if (!s) return false;
+  if ($('xyStage') && !$('xyStage').hidden) return true;
+  if (!src) return false;
+  for (const c of s.cells.values()) if (c.url === src) return true;
+  for (const g of s.grids.values()) if (g.url === src) return true;
+  return false;
+}
+
 export function getXyLbContext() {
   const s = liveSession;
   if (!s || s.open || !s.activeCell) return null;
+  // 拡大表示の中だけで移る（後ろの画面のセルは変えない）ので、拡大表示用の位置を別に持つ
+  let ac = { ...s.activeCell };
   const moveDir = (dx, dy, dz = 0) => {
-    const c = stepXyCell(dx, dy, dz);
-    if (!c) return false;
+    const hit = findNextCell(s, ac.x, ac.y, ac.z, dx, dy, dz);
+    if (!hit) return false;
+    ac = { x: hit.x, y: hit.y, z: hit.z };
+    const c = hit.cell;
     $('lbImg').src = c.url;
     $('lb').classList.remove('full');
-    const ac = s.activeCell;
     const coord = formatCellCoord(s, ac.x, ac.y, ac.z);
     const meta = c.params ? `${c.params.width}x${c.params.height} · Seed ${c.params.seed}` : '';
     $('lbInfo').textContent = `${coord}${meta ? '　' + meta : ''}${c.temp ? t('studio.xyplot.temp') : ''}`;
@@ -602,13 +617,10 @@ export function getXyLbContext() {
   };
   return {
     list: () => {
-      const ac = s.activeCell;
-      const cur = ac ? s.cells.get(`${ac.z}:${ac.y}:${ac.x}`) : null;
+      const cur = s.cells.get(`${ac.z}:${ac.y}:${ac.x}`);
       return cur ? [cur] : [];
     },
     onOpen: () => {
-      const ac = s.activeCell;
-      if (!ac) return;
       const c = s.cells.get(`${ac.z}:${ac.y}:${ac.x}`);
       if (!c) return;
       const coord = formatCellCoord(s, ac.x, ac.y, ac.z);
@@ -618,7 +630,6 @@ export function getXyLbContext() {
       $('lbNext').hidden = !findNextCell(s, ac.x, ac.y, ac.z, 1, 0, 0);
     },
     step: d => moveDir(d, 0, 0),
-    move: () => {},
     key: e => {
       if (e.key === 'ArrowLeft') { e.preventDefault(); moveDir(-1, 0, 0); return true; }
       if (e.key === 'ArrowRight') { e.preventDefault(); moveDir(1, 0, 0); return true; }

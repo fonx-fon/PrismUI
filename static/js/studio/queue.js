@@ -5,7 +5,7 @@ import { collect } from './form.js';
 import { currentInputKey, ensureActiveInputId, ensureUploadedMask, getActiveTarget, getActiveTargetStatus, hasImportedBytes, hasUnsentStageEdit, invalidateInputCache, isI2iFamilyMode, markStageEditSent, snapshotCurrentMaskBlob, syncUploadedMaskId, uploadMaskBlob } from './i2i-canvas.js';
 import { LORA_RE, known, renderBackendProfileUI } from './models.js';
 import { bGridOn, fmtSec, renderHistory, renderInfo, setProgress, showBatchGrid, showImage, updBatchBar } from './stage.js';
-import { isXyActive, onXyCell, onXyGrid, onXyStart, syncXyBackends, xyTotalCount } from './xyplot.js';
+import { isViewingLatestXy, isXyActive, onXyCell, onXyGrid, onXyStart, syncXyBackends, xyTotalCount } from './xyplot.js';
 import { setSpectrumProgress } from './spectrum.js';
 import { dl, dlRender, dlUpdate } from '../views/downloads.js';
 import { startEngine, stopEngine } from '../views/engines.js';
@@ -156,7 +156,9 @@ function onSaved(d){
   // I2I 系では、今の入力から出た結果（候補）だけ表示を切り替える。入力は変わらない
   const followed = isI2iFamilyMode()
     ? (!d.is_before && !d.xy_grid && !d.xy_cell && isCurrentInputJob(d.id))
-    : (!appState.shown || appState.shown.src === appState.history[0]?.url || $('view').src.startsWith('blob:'));
+    : (!appState.shown || appState.shown.src === appState.history[0]?.url || $('view').src.startsWith('blob:')
+       // XYZ の表（または表から開いた画像）を見ていた後の通常生成も、新しい画像に切り替える
+       || (!d.xy_grid && !d.xy_cell && isViewingLatestXy(appState.shown?.src)));
   const temp = !!d.temp || isTempUrl(d.url);
   const rel = d.rel || relFromUrl(d.url);
   // XYZ の画像（表全体・各セル）は候補にしない。XYZ は表で見比べ、気に入った 1 枚を「編集」して次の入力にする

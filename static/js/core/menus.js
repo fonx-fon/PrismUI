@@ -9,7 +9,7 @@ import { insertAt, loraByStem, sz, thumbUrl } from '../prompt/sozai-core.js';
 import { applyMeta, openDetail } from '../studio/detail.js';
 import { editItem, isI2iFamilyMode, migrateTargetKey, syncTargetFromStage } from '../studio/i2i-canvas.js';
 import { LORA_RE, browsers, stemOf } from '../studio/models.js';
-import { bGridOn, batchOf, candidatesOfInput, closeBatchGrid, infoText, openLightbox, renderHistory, renderInfo, showBatchGrid, showImage, showInputView, syncStageTempUI, updBatchBar, useParamsOf } from '../studio/stage.js';
+import { bGridOn, batchOf, candidatesOfInput, closeBatchGrid, infoText, openLightbox, openLightboxOf, renderHistory, renderInfo, showBatchGrid, showImage, showInputView, syncStageTempUI, updBatchBar, useParamsOf } from '../studio/stage.js';
 import { glDeleteTemp, glHasPicks, glOpen, glPickMenu, glPromote, glSoon, glTrash, glUse } from '../views/gallery.js';
 import { setMode, trySelect } from '../views/sozai.js';
 
@@ -487,7 +487,7 @@ export function openStageCtx(x, y, h){
   // 今の入力そのものを I2I 系のタブで「編集」しても何も変わらないので出さない
   const canEdit = !!(rel || h.imported) && !h.isBefore && !(isI2iFamilyMode() && appState.input?.src === h.url);
   const editTarget = h.imported ? h : {rel, temp, url: h.url, params: p};
-  // 拡大表示は中央に出ている画像だけ（履歴は確かめる補助なので、見るのは中央とギャラリーで）
+  // 中央に出ている画像はいつもの拡大表示（I2I 系では入力と候補の間を移る）。それ以外（履歴など）は中央を変えずに開き、履歴を移る
   const onStage = !$('view').hidden && ($('view').getAttribute('src') || '') === h.url;
   openCtxMenu(x, y, [
     canEdit && {label: t('core.menus.edit'), action: () => editItem(editTarget)},
@@ -496,7 +496,7 @@ export function openStageCtx(x, y, h){
     has && {label: t('core.menus.usePromptOnly'), action: () => useParamsOf(p, true)},
     (!has && impMeta) && {label: t('core.menus.useTheseSettings'), action: () => applyMeta(impMeta, true)},
     (!has && impMeta) && {label: t('core.menus.usePromptOnly'), action: () => applyMeta(impMeta.Template ? {...impMeta, prompt: impMeta.Template, negativePrompt: impMeta['Negative Template'] ?? impMeta.negativePrompt} : impMeta, false)},
-    onStage && {label: t('core.menus.viewLarger'), action: openLightbox},
+    !(h.imported && h.expired) && {label: t('core.menus.viewLarger'), action: () => onStage ? openLightbox() : openLightboxOf(h)},
     (rel || h.imported) && {sep: true},
     h.imported && {label: t('core.menus.removeFromHistory'), cls: 'danger', action: () => removeFromStageHistory(h.url)},
     (rel && temp) && {label: t('core.menus.saveOutputFolder'), cls: 'save', action: () => promoteStageItem(h, rel)},

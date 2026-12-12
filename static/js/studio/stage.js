@@ -569,7 +569,7 @@ export function lbShow(src){
   $('lbPrev').hidden = !(lbIdx > 0); $('lbNext').hidden = !(lbIdx >= 0 && lbIdx < list.length - 1);
 }
 export function openLb(src, ctx){ lbCtx = ctx; lbShow(src); lbCtx?.onOpen?.(); if(!$('lb').open) $('lb').showModal(); }
-// 中央の拡大表示の ←/→ は見るだけで入力は変えない。I2I 系では入力と候補の間、txt2img では履歴を移る
+// 中央の拡大表示の ←/→ は拡大表示の中だけで移る（後ろの画面も入力も変えない）。I2I 系では入力と候補の間、txt2img では履歴を移る
 const histCtx = {
   list: () => {
     if(!isI2iFamilyMode() || !appState.input) return appState.history;
@@ -578,19 +578,18 @@ const histCtx = {
     // 入力でも候補でもない画像（txt2img の結果など）を見ているときは履歴を移る
     return list.some(h => h.url === appState.shown?.src) ? list : appState.history;
   },
-  move: h => {
-    if(isI2iFamilyMode() && h.url === appState.input?.src){ showInputView(); return; }
-    showImage(h.url, h.params, {view: true}); renderHistory();
-  },
 };
 export function openLightbox(){
   if(!appState.shown && $('view').hidden) return;
   const xyCtx = typeof getXyLbContext === 'function' ? getXyLbContext() : null;
   openLb(appState.shown?.src || $('view').src, xyCtx || histCtx);
 }
+// 中央に出ていない画像（履歴など）の拡大表示。中央の画像は変えず、←/→ は履歴を移る
+const histListCtx = {list: () => appState.history};
+export function openLightboxOf(h){ openLb(h.url, histListCtx); }
 function lbMove(d){
   if(lbCtx?.step){ lbCtx.step(d); return; }
-  const list = lbCtx.list(), i = lbIdx + d; if(i < 0 || i >= list.length) return; lbShow(list[i].url); lbCtx.move(list[i], i);
+  const list = lbCtx.list(), i = lbIdx + d; if(i < 0 || i >= list.length) return; lbShow(list[i].url); lbCtx.move?.(list[i], i);
 }
 
 export function initStage() {
