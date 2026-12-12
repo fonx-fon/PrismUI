@@ -2072,7 +2072,8 @@
     "availableNoApply": "v{v} is available ({why})",
     "notes": "Release notes",
     "phasePrepare": "Update: preparing…",
-    "networkError": "could not connect"
+    "networkError": "could not connect",
+    "notApplied": "Could not switch to v{v}, so the previous version started again. The reason is shown in the PrismUI console window"
   },
   "keys": {
     "title": "Shortcuts",

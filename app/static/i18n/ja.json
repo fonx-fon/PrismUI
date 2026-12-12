@@ -2072,7 +2072,8 @@
     "availableNoApply": "新しい版 v{v} があります（{why}）",
     "notes": "リリースノート",
     "phasePrepare": "更新: 準備しています…",
-    "networkError": "つながりませんでした"
+    "networkError": "つながりませんでした",
+    "notApplied": "v{v} に入れ替えられなかったので、前の版のまま起動しました。理由は PrismUI の黒い窓に出ています"
   },
   "keys": {
     "title": "ショートカット",

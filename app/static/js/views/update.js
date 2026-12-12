@@ -154,6 +154,7 @@ export function initUpdate(){
     if(target && j){
       sessionStorage.removeItem(DONE_KEY);
       if(j.current === target) toast(t('update.done', {v: target}), 5000);
+      else showFailure(t('update.notApplied', {v: target}));   // 入れ替えに失敗して前の版のまま起動し直した
     }
     if(j?.progress?.phase === 'restart') waitForRestart();
   });
