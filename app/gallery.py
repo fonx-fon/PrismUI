@@ -14,7 +14,7 @@ import zlib
 from pathlib import Path
 
 import spectrum as spectrum_mod
-from jobs import A1111_SAMPLER, A1111_SCHED
+from backends.mapping import A1111_SAMPLER, A1111_SCHED
 from i18n import tr
 
 TRASH = "_trash"
