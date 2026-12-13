@@ -1397,7 +1397,7 @@
         "schedAuto": "Automatic is applied as Normal",
         "schedMissing": "Not in the image; set to Normal",
         "whyNotProfile": "Not available for the current profile (its text encoder is not CLIP)",
-        "whyClipSkipRange": "Not applied: not a whole number from 1 to 12"
+        "whyClipSkipRange": "Not applied: not a whole number from 0 to 12"
       },
       "modelIsnTAvailableLocally": "Model \"{Model}\" isn't available locally, keeping the current checkpoint",
       "name": "$name",
