@@ -204,7 +204,15 @@ v1.1.2 までは、ワイルドカードの既定が PrismUI のフォルダの�
 
 設定や履歴（`userdata/`）、入れた uv（`.tools/`）は zip に入っていないので、上書きしても消えません。念のため、更新の前に `userdata/` をバックアップしておくと安心です。
 
+前の版にあって新しい版でなくなったファイルは、更新のあとの最初の起動で `.cache/obsolete/` に移します（消しません）。自分で書き換えたファイルは、中身が配ったときと違うので移さずに残します。
+
 新しい版が出ると、1日1回の確認で見つけて、画面下のステータスバーにお知らせを出します。
+
+**画面から更新する**：お知らせの「更新する」（設定の「バージョン」欄にもあります）を押すと、新しい版をダウンロードして照合し、PrismUI を入れ替えて起動し直します。画面は起動し直したあと自動で読み込み直します。生成・エンジンの導入・モデルのダウンロードの最中は更新できません。`start.bat` から起動したときだけ使えます（git で入れた場合は下の `git pull` で更新してください）。
+
+前の版は `.cache/update/backup-<前の版>-<日時>/` に、PrismUI フォルダと同じ並び（`app` フォルダ・`start.bat` など）で退避します（直近 2 回分）。新しい版がうまく起動しないときは、PrismUI フォルダの `app` フォルダを消してから、退避先の中身を PrismUI フォルダに戻すと前の版に戻ります。
+
+zip を上書きして更新することもできます。
 
 v1.3.1 までの版を PC の uv で起動していた場合、更新後の最初の起動で uv を入れてよいか聞かれ、Python と部品を `.tools` に入れ直します（初回だけ少し時間がかかります）。PC 側に置かれた Python とキャッシュ（`%APPDATA%\uv\python`、`%LOCALAPPDATA%\uv\cache`）は PrismUI では使わなくなります。ほかで uv を使っていなければ、消してかまいません。
 
@@ -232,19 +240,24 @@ LoRA のノードや画像保存のノードは置かなくて構いません（
 
 ## 開発
 
+プログラム本体は `app/` にあります（設定やログなどの利用者のデータは `app/` の外、`PrismUI` フォルダの直下）。
+
 ```text
 server.py      起動・ルートの登録
-settings.py    設定とプロファイル
 services.py    キュー・バックエンド・ギャラリーなど共有するもの
 routes/        API（機能ごと）
+core/          表示言語・共通処理・設定とプロファイル
+gen/           生成キュー・画像の保存・img2img / inpaint / ADetailer・X/Y/Z Plot
+prompt/        プロンプトの展開・LLM・タグ補完
+modellib/      モデルの一覧・台帳・Civitai からのダウンロード
+system/        VRAM の計測・ComfyUI / Forge Neo の管理・アップデート
 backends/      ComfyUI / Forge Neo との接続
-jobs.py        生成キュー・画像の保存・VRAM 自動管理
-pipeline.py    img2img / inpaint / ADetailer
 static/        画面（ビルド不要の HTML / CSS / JS）
 ```
 
-- 依存ライブラリの追加・削除は `uv add` / `uv remove` で行います
-- Python を変更したら `uv run ruff check --select F .` で確認してください
+- 依存ライブラリの追加・削除は `app/` で `uv add` / `uv remove` を実行します
+- Python を変更したら `app/` で `uv run ruff check --select F .` を実行して確認してください
+- `app/` で uv を動かすときは、環境変数 `UV_PROJECT_ENVIRONMENT` を `PrismUI` フォルダ直下の `.venv`（絶対パス）に向けてください。向けないと、`start.bat` が使う `.venv` とは別に `app/.venv` ができます
 - アクセスログは標準では出しません。出したいときは `userdata/config.json` に `"access_log": true` を書いて再起動してください
 
 ## ライセンス
@@ -257,6 +270,6 @@ ADetailer の検出で使っている [Ultralytics](https://github.com/ultralyti
 
 ### 同梱データ・外部データ
 
-- `data/tags_ac.json.gz`（タグ補完の同梱版）は [qdlabs/danbooru-tags](https://huggingface.co/datasets/qdlabs/danbooru-tags)（Apache License 2.0）から作成しています。出典と変更点は `data/NOTICE.md`、ライセンス全文は `data/LICENSE-Apache-2.0.txt` にあります。
+- `app/data/tags_ac.json.gz`（タグ補完の同梱版）は [qdlabs/danbooru-tags](https://huggingface.co/datasets/qdlabs/danbooru-tags)（Apache License 2.0）から作成しています。出典と変更点は `app/data/NOTICE.md`、ライセンス全文は `app/data/LICENSE-Apache-2.0.txt` にあります。
 - 設定の「タグ一覧を更新」で取得するデータ（qdlabs/danbooru-tags、[newtextdoc1111/danbooru-tag-csv](https://huggingface.co/datasets/newtextdoc1111/danbooru-tag-csv)）は同梱していません。各自の PC が Hugging Face から直接ダウンロードするもので、それぞれのデータセットのライセンスに従います。
-- 依存ライブラリ（`pyproject.toml`）は、それぞれのライセンスに従います。
+- 依存ライブラリ（`app/pyproject.toml`）は、それぞれのライセンスに従います。
