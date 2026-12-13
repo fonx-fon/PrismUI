@@ -2203,7 +2203,11 @@
     "notes": "リリースノート",
     "phasePrepare": "更新: 準備しています…",
     "networkError": "つながりませんでした",
-    "notApplied": "v{v} に入れ替えられなかったので、前の版のまま起動しました。理由は PrismUI の黒い窓に出ています"
+    "notApplied": "v{v} に入れ替えられなかったので、前の版のまま起動しました。理由は PrismUI の黒い窓に出ています",
+    "notesBtn": "変更点を見る",
+    "notesTitle": "v{v} の変更点",
+    "notesSince": "v{cur} からの変更点",
+    "noNotes": "この版のリリースノートはありません"
   },
   "keys": {
     "title": "ショートカット",

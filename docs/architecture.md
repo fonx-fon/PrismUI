@@ -81,7 +81,7 @@ PrismUI/                    # リポジトリの直下 = 配布 zip の直下（
     │   ├── vram.py             # ローカル GPU の物理 VRAM ＆ プロセス別専用 VRAM 計測（NVML / DXGI+PDH）・GPU 名と compute capability・ドライバの版
     │   ├── engines.py          # ComfyUI / Forge Neo を PrismUI フォルダの中に入れ、起動・停止を管理（ジョブオブジェクト・子プロセスの環境変数・導入の進み具合・PrismUI と一緒に起動・この PC からの操作かの確かめ）
     │   ├── selfupdate.py       # アプリ内アップデート（ロック・ダウンロード・照合・.cache/update/new への展開。終了コード 42 で start.bat に入れ替えを頼む）
-    │   ├── updatecheck.py      # 新しい版の確認（GitHub の最新リリースと比較。1日1回まで。配布 zip の URL・SHA256 も覚える）
+    │   ├── updatecheck.py      # 新しい版の確認（GitHub のリリースの一覧と比較。1日1回まで。配布 zip の URL・SHA256・リリースノートも覚える）
     │   ├── setupwiz.py         # かんたん設定：StabilityMatrix のデータフォルダからモデルフォルダ・接続先を推測
     │   └── folderpick.py       # OS 標準のフォルダ選択画面（サーバーから別プロセスで起動）
     │
@@ -125,6 +125,7 @@ PrismUI/                    # リポジトリの直下 = 配布 zip の直下（
             │   ├── state.js        # 共有定数（DEF, FIELDS, A1111変換表）と appState
             │   ├── dom.js          # DOM ヘルパー（$, el, store, toast, postJSON, confirm 等）
             │   ├── layout-ui.js    # テーマ・パネル開閉・タブ切替・レイアウト制御
+            │   ├── mdlite.js       # 小さな Markdown の表示（リリースノート用。innerHTML を使わずに組み立てる）
             │   ├── menus.js        # コンテキストメニュー・ポップオーバー・共通ピッカー
             │   └── folders.js      # エクスプローラーでフォルダを開く（サーバーが決めたフォルダだけ）
             ├── prompt/
@@ -165,7 +166,7 @@ PrismUI/                    # リポジトリの直下 = 配布 zip の直下（
                 ├── setup.js        # かんたん設定（ウィザード）画面（場所 → 見つかった内容 → 接続の確認。「PrismUI で入れる」へも進める）
                 ├── engines.js      # エンジンの導入（選ぶ・確かめる・進み具合）と設定モーダル内のエンジン管理（起動・停止・接続先の表示・引数・ログ・アンインストール）
                 ├── keys.js         # ショートカット一覧（? キー）とマスク編集画面の操作ヒント
-                └── update.js       # 新しい版の知らせ（ステータスバー）
+                └── update.js       # 新しい版の知らせ（ステータスバー）・アプリ内アップデート・リリースノートの表示
 ```
 
 ### Git 管理外のローカルファイル（`.gitignore` 対象）
