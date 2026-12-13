@@ -10,8 +10,10 @@ import { openSozai } from '../views/sozai.js';
 const segOk = s => new RegExp(`^${DICT_NAME}$`).test(s) && !s.includes('/');
 
 // 使える問い合わせ先（2 つ以上あれば選ぶ欄を出す）。選んだものは詳細を閉じても覚えておく
+// 取得はここ 1 か所だけ（モデル詳細も sheetOn() で使う）
 let choices = [], picked = '';
 fetch('/api/lora-sheet/status').then(r => r.json()).then(j => { choices = j.choices || []; }).catch(() => {});
+export const sheetOn = () => choices.length > 0;
 
 // 下書きを作る。作者のサンプル（あれば）と、貼り付けたプロンプトから
 async function fetchDraft(ctx, pasted){

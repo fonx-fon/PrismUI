@@ -10,11 +10,9 @@ import { openPpSave } from './param-presets.js';
 import { LORA_RE, browsers, clipSkipUsable, fixLoraNames, parseClipSkip, loraTags, markCkpt, renderChips, setSubPane, stemOf, toggleLora } from './models.js';
 import { cv, cvRender } from '../views/downloads.js';
 import { openSozai } from '../views/sozai.js';
-import { createSheet } from './lorasheet.js';
+import { createSheet, sheetOn } from './lorasheet.js';
 
-// キャラシートはサーバーで使える設定のときだけ出す
-let sheetOn = false;
-fetch('/api/lora-sheet/status').then(r => r.json()).then(j => { sheetOn = !!j.enabled; }).catch(() => {});
+// キャラシートはサーバーで使える設定のときだけ出す（sheetOn）
 
 // ---------- モデル詳細（Civitai・学習タグ・辞書登録） ----------
 const civHost = (host, nsfw) => host === 'civitai.red' ? 'civitai.red' : nsfw ? 'civitai.red' : (host === 'civitai.green' ? 'civitai.green' : 'civitai.com');
@@ -34,7 +32,7 @@ function tagList(words, withCount){
 function section(title, body, extra){ const d = el('div'); const h = el('h3', null, title); if(extra) h.append(extra); d.append(h, body); return d; }
 export async function openDetail(kind, it){
   det = {kind, it, gtab:'samples'}; reg = null; updRegBtn();
-  $('dSheetTab').hidden = kind !== 'lora' || !sheetOn;
+  $('dSheetTab').hidden = kind !== 'lora' || !sheetOn();
   for(const x of document.querySelectorAll('#det .gtabs button')) x.classList.toggle('on', x.dataset.g === 'samples');
   const info0 = it.info || {};
   $('dTitle').textContent = info0.model_name || stemOf(it.name);
