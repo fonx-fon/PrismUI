@@ -2203,7 +2203,11 @@
     "notes": "Release notes",
     "phasePrepare": "Update: preparing…",
     "networkError": "could not connect",
-    "notApplied": "Could not switch to v{v}, so the previous version started again. The reason is shown in the PrismUI console window"
+    "notApplied": "Could not switch to v{v}, so the previous version started again. The reason is shown in the PrismUI console window",
+    "notesBtn": "What's new",
+    "notesTitle": "What's new in v{v}",
+    "notesSince": "Changes since v{cur}",
+    "noNotes": "No release notes for this version"
   },
   "keys": {
     "title": "Shortcuts",

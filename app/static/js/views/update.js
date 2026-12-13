@@ -2,8 +2,11 @@
 // 問い合わせ自体はサーバーが1日1回までにまとめるので、ここでは気軽に聞いてよい
 // アプリ内アップデート（docs/self-update.md 6 章）：「更新する」でサーバーがダウンロード・照合・展開し、
 // 起動し直す。画面はサーバーが戻るのを待って自分で読み込み直す（新しいタブは開かない）
+// リリースノート：サーバーが GitHub のリリース本文を覚えておき（notes = 今より新しい版・current_notes = 今の版）、
+// 「更新する」の確認と設定の「変更点を見る」で画面の中に出す
 import { $, store, toast, askConfirm } from '../core/dom.js';
 import { t } from '../core/i18n.js';
+import { renderNotes } from '../core/mdlite.js';
 
 const RECHECK_MS = 6 * 3600 * 1000;
 const DONE_KEY = 'prismUpdateTarget';   // 読み込み直したあとに「更新しました」を出すため（sessionStorage）
@@ -36,6 +39,8 @@ function render(){
     cfgBtn.hidden = !(last?.enabled && last?.can_apply) && !busy;
     cfgBtn.disabled = busy;
   }
+  const notesBtn = $('c_updNotes');
+  if(notesBtn) notesBtn.hidden = !notesToShow(last);
   const cfgState = $('c_updState');
   // 送っているあいだ（サーバーはまだ idle）は「準備しています」、起動し直しを待つあいだは「起動し直しています」
   const label = progressText(p) || (waiting ? t('update.phaseRestart') : t('update.phasePrepare'));
@@ -51,6 +56,53 @@ function render(){
   btn.hidden = busy || !last?.can_apply;
   btn.title = last?.latest ? t('update.applyTitle', {v: last.latest}) : '';
   $('updX').hidden = busy;
+}
+
+// リリースノートの表示。版が 2 つ以上なら版ごとに見出しを付ける（新しい順）
+function notesView(list){
+  const box = document.createElement('div');
+  for(const n of list){
+    if(list.length > 1){
+      const h = document.createElement('div');
+      h.className = 'md-ver';
+      const a = document.createElement('a');
+      a.textContent = 'v' + n.version;
+      if(/^https?:\/\//.test(n.url || '')){ a.href = n.url; a.target = '_blank'; a.rel = 'noopener noreferrer'; }
+      h.append(a);
+      box.append(h);
+    }
+    if(n.body) box.append(renderNotes(n.body));
+    else{
+      const p = document.createElement('p');
+      p.className = 'md-empty';
+      p.textContent = t('update.noNotes');
+      box.append(p);
+    }
+  }
+  return box;
+}
+
+// 設定の「変更点を見る」で出すもの：新しい版があればその分、なければ今の版の分
+function notesToShow(j){
+  // 1 つだけならその版の番号を題に出す（本文には版の見出しを付けないので）
+  if(j?.newer && j.notes?.length === 1) return {list: j.notes, title: t('update.notesTitle', {v: j.notes[0].version})};
+  if(j?.newer && j.notes?.length) return {list: j.notes, title: t('update.notesSince', {cur: j.current})};
+  if(j?.current_notes) return {list: [j.current_notes], title: t('update.notesTitle', {v: j.current})};
+  return null;
+}
+
+export function showNotes(){
+  const n = notesToShow(last);
+  if(!n) return;
+  const url = n.list[0]?.url || last?.url;
+  askConfirm({
+    title: n.title,
+    body: notesView(n.list),
+    details: url ? [{label: t('update.notes'), value: url, mono: true}] : null,
+    okLabel: t('common.close'),
+    cancel: false,
+    wide: true,
+  });
 }
 
 export async function checkUpdate(force = false){
@@ -76,11 +128,14 @@ export function describeUpdate(j){
 // 「更新する」：確認してからサーバーに頼む。進み具合は WebSocket（hub:update）で届く
 export async function applyUpdate(){
   if(!last?.can_apply || sending) return;
+  const notes = last.notes?.length ? last.notes : null;
   const ok = await askConfirm({
     title: t('update.confirmTitle', {v: last.latest}),
     message: t('update.confirm', {v: last.latest}),
+    body: notes ? notesView(notes) : null,
     details: last.url ? [{label: t('update.notes'), value: last.url, mono: true}] : null,
     okLabel: t('update.apply'),
+    wide: !!notes,
   });
   if(!ok) return;
   sending = true;

@@ -12,7 +12,7 @@ import { loadCheckpoints, loadComponents, loadLoras, loadOptions } from '../stud
 import { poll, setSysPop } from '../studio/queue.js';
 import { engineSnap, mountEngineSettings } from './engines.js';
 import { glLoad, loadHistory } from './gallery.js';
-import { applyUpdate, checkUpdate, describeUpdate } from './update.js';
+import { applyUpdate, checkUpdate, describeUpdate, showNotes } from './update.js';
 
 // ---------- 設定 ----------
 let cfgTab = 'common';
@@ -249,6 +249,7 @@ export function initSettings() {
   $('c_llm').addEventListener('change', syncLlmUI);
   window.addEventListener('hub:status-updated', () => { if($('cfgDlg')?.open) syncNavStates(); });
   $('c_updApply').onclick = () => applyUpdate();
+  $('c_updNotes').onclick = () => showNotes();
   $('c_updNow').onclick = async () => {
     $('c_updNow').disabled = true; $('c_updState').textContent = t('update.checking');
     const j = await checkUpdate(true);

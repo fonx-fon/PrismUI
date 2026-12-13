@@ -4,6 +4,8 @@
 - 送るのは普通にページを開くのと同じ情報だけ（認証なし・利用者の情報は付けない）
 - 知らせるだけで、自動では更新しない。更新は利用者が押したときに selfupdate.py が行う
 - 配布 zip の URL と SHA256（アセットの digest、なければ .sha256 のアセット）もここで覚えておく
+- リリースノート（本文の Markdown）も覚えておく。版を飛ばした人に間の版の分も見せるため、
+  最新だけでなく直近の一覧（RELEASES_PER_PAGE 件）を 1 回の問い合わせで取る
 """
 import json
 import re
@@ -16,11 +18,15 @@ from paths import APP_DIR, ROOT
 from core.settings import CFG
 
 REPO = "fonx-fon/PrismUI"
-API_URL = f"https://api.github.com/repos/{REPO}/releases/latest"
+RELEASES_PER_PAGE = 10
+API_URL = f"https://api.github.com/repos/{REPO}/releases?per_page={RELEASES_PER_PAGE}"
 RELEASES_URL = f"https://github.com/{REPO}/releases/latest"
 CACHE = ROOT / ".cache" / "update.json"
 INTERVAL = 24 * 3600
 RETRY_AFTER_ERROR = 3600  # つながらなかったときは1時間後にもう一度
+NOTES_MAX = 20000  # 1 つの版のノートの長さの上限（文字数）
+# ノートのうち、ここから下は画面に出さない（ダウンロードの案内と、自動で付く Full Changelog）
+_NOTES_CUT = re.compile(r"^(#{1,6}\s*(ダウンロード|Download)\b|\*\*Full Changelog\*\*)", re.I | re.M)
 
 
 def _read_version() -> str:
@@ -70,19 +76,66 @@ async def _fetch(http: httpx.AsyncClient) -> dict:
         )
     except Exception:
         return {"checked_at": time.time(), "ok": False}
-    if r.status_code == 404:  # まだリリースがない
-        return {"checked_at": time.time(), "ok": True, "latest": "", "url": RELEASES_URL}
     if r.status_code != 200:
         return {"checked_at": time.time(), "ok": False}
-    d = r.json()
-    latest = str(d.get("tag_name") or "").lstrip("vV")
+    try:
+        items = r.json()
+    except ValueError:
+        return {"checked_at": time.time(), "ok": False}
+    if not isinstance(items, list):  # 想定外の答え（プロキシなど）。覚えている最新版を空で上書きしない
+        return {"checked_at": time.time(), "ok": False}
+    rels = _releases(items)
+    if not rels:  # まだリリースがない
+        return {"checked_at": time.time(), "ok": True, "latest": "", "url": RELEASES_URL, "releases": []}
+    top = rels[0]
     return {
         "checked_at": time.time(),
         "ok": True,
-        "latest": latest,
-        "url": d.get("html_url") or RELEASES_URL,
-        **_zip_asset(d.get("assets") or [], latest),
+        "latest": top["version"],
+        "url": top["url"] or RELEASES_URL,
+        **_zip_asset(top.pop("assets"), top["version"]),
+        "releases": [{k: v for k, v in x.items() if k != "assets"} for x in rels],
     }
+
+
+def _releases(items: list) -> list[dict]:
+    """一覧から下書き・プレリリースを除き、版の新しい順に並べる（/releases/latest と同じものが先頭に来る）"""
+    out = []
+    for d in items:
+        if not isinstance(d, dict) or d.get("draft") or d.get("prerelease"):
+            continue
+        v = str(d.get("tag_name") or "").lstrip("vV")
+        if not v:
+            continue
+        out.append({"version": v, "url": str(d.get("html_url") or ""),
+                    "body": trim_notes(str(d.get("body") or "")),
+                    "assets": d["assets"] if isinstance(d.get("assets"), list) else []})
+    out.sort(key=lambda x: _ver_tuple(x["version"]), reverse=True)
+    return out
+
+
+def trim_notes(body: str) -> str:
+    """リリースノートから画面に出す部分を取り出す（ダウンロードの案内から下を落とす）"""
+    body = body.replace("\r\n", "\n")
+    m = _NOTES_CUT.search(body)
+    if m:
+        body = body[:m.start()]
+    return body.strip()[:NOTES_MAX]
+
+
+def notes_for(c: dict, current: str = CURRENT) -> tuple[list[dict], dict | None]:
+    """覚えている一覧から（今より新しい版のノート（新しい順）, 今の版のノート）を返す"""
+    newer, cur = [], None
+    for x in c.get("releases") or []:
+        if not isinstance(x, dict):
+            continue
+        v = str(x.get("version") or "")
+        item = {"version": v, "url": str(x.get("url") or ""), "body": str(x.get("body") or "")}
+        if is_newer(v, current):
+            newer.append(item)
+        elif cur is None and _ver_tuple(v) == _ver_tuple(current):
+            cur = item
+    return newer, cur
 
 
 def _zip_asset(assets: list, latest: str) -> dict:
@@ -110,6 +163,9 @@ async def status(http: httpx.AsyncClient, force: bool = False) -> dict:
     c = _load_cache()
     age = time.time() - float(c.get("checked_at") or 0)
     stale = age > (INTERVAL if c.get("ok") else RETRY_AFTER_ERROR)
+    # 1.6.0 までのキャッシュにはノートがないので、一度だけ問い合わせ直す
+    # （つながらなかったときの分は RETRY_AFTER_ERROR に任せる。毎回問い合わせないように）
+    stale = stale or (bool(c.get("ok")) and "releases" not in c)
     if force or stale:
         fresh = await _fetch(http)
         # つながらなかったときは、前に分かった最新版を残しておく
@@ -118,6 +174,8 @@ async def status(http: httpx.AsyncClient, force: bool = False) -> dict:
         c = fresh
         _save_cache(c)
     latest = c.get("latest") or ""
+    newer, cur = notes_for(c)
     return {**base, "latest": latest, "newer": is_newer(latest), "url": c.get("url") or RELEASES_URL,
             "zip_url": c.get("zip_url") or "", "zip_size": c.get("zip_size") or 0,
-            "zip_sha256": c.get("zip_sha256") or "", "sha256_url": c.get("sha256_url") or ""}
+            "zip_sha256": c.get("zip_sha256") or "", "sha256_url": c.get("sha256_url") or "",
+            "notes": newer, "current_notes": cur}
