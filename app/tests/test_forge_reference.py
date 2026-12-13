@@ -129,22 +129,29 @@ def test_find_lora_looks_at_folder_and_alias_only_items():
 
 
 class _RefreshHttp:
-    """/sdapi/v1/loras は lists を順に返す。refresh-loras の POST を数える"""
+    """/sdapi/v1/loras は lists を、/sdapi/v1/sd-models は models を順に返す（最後の 1 つは何度でも）。
+    refresh-loras（posted）と refresh-checkpoints（posted_models）の POST を数える"""
 
-    def __init__(self, lists, *, busy=False, fail=False, on_post=None):
-        self.lists, self.busy, self.fail, self.on_post = lists, busy, fail, on_post
+    def __init__(self, lists, *, models=None, busy=False, fail=False, on_post=None):
+        self.lists, self.models, self.busy, self.fail, self.on_post = lists, models or [[]], busy, fail, on_post
         self.posted = 0
+        self.posted_models = 0
 
     async def get(self, url, timeout=None, params=None):
         if url.endswith("/loras"):
             return _Resp(self.lists.pop(0) if len(self.lists) > 1 else self.lists[0])
+        if url.endswith("/sd-models"):
+            return _Resp(self.models.pop(0) if len(self.models) > 1 else self.models[0])
         if url.endswith("/progress"):
             return _Resp({"state": {"job_count": 1 if self.busy else 0}})
         return _Resp({})
 
     async def post(self, url, json=None, timeout=None):
-        assert url.endswith("/refresh-loras")
-        self.posted += 1
+        if url.endswith("/refresh-checkpoints"):
+            self.posted_models += 1
+        else:
+            assert url.endswith("/refresh-loras")
+            self.posted += 1
         await asyncio.sleep(0)
         if self.on_post:
             self.on_post()
@@ -177,12 +184,12 @@ def test_unknown_lora_rereads_and_later_steps_use_current_list():
     # 2 枚目・後段のステップは、古い一覧を渡されても今の一覧で引き直す（読み直しはしない・外さない）
     prompt, missing = _lora_payload(b, "<lora:new:0.8>, 1girl", [{"name": "old"}])
     assert "<lora:new:0.8>" in prompt and missing == [] and b.http.posted == 1
-    assert b._lora_retried == set()
+    assert b._loras.retried == set()
 
 
 def test_missing_lora_rereads_only_once():
     b = _refresh_backend([[{"name": "a"}]])
-    b.LORA_REFRESH_INTERVAL = 0
+    b._loras.interval = 0
     _prompt, missing = _lora_payload(b, "<lora:ghost:1>", [{"name": "a"}])
     assert missing == ["ghost"] and b.http.posted == 1
     _prompt, missing = _lora_payload(b, "<lora:ghost:1>", [{"name": "a"}])
@@ -191,9 +198,9 @@ def test_missing_lora_rereads_only_once():
 
 def test_failed_reread_is_tried_again_later():
     b = _refresh_backend([[{"name": "a"}]], fail=True)
-    b.LORA_REFRESH_INTERVAL = 0
+    b._loras.interval = 0
     _lora_payload(b, "<lora:ghost:1>", [{"name": "a"}])
-    assert b._lora_retried == set()  # 読み直せなかった名前は覚えない
+    assert b._loras.retried == set()  # 読み直せなかった名前は覚えない
     _lora_payload(b, "<lora:ghost:1>", [{"name": "a"}])
     assert b.http.posted == 2
 
@@ -241,3 +248,50 @@ def test_find_lora_uses_current_list_while_forge_generates():
     b = _refresh_backend([[{"name": "Extend Image (Anima Edit) v1"}]], busy=True)
     assert asyncio.run(b.find_lora(outpaint.is_extend_lora, refresh=True)) == "Extend Image (Anima Edit) v1"
     assert b.http.posted == 0
+
+
+def _ckpt(rel):
+    return {"title": f"{rel} [abc12345]", "model_name": rel.rsplit(".", 1)[0], "filename": f"C:\\forge\\models\\{rel}"}
+
+
+def test_unknown_checkpoint_rereads_once_and_is_found():
+    # 手で置いたチェックポイント: 今の一覧にもない → Forge に読み直させて見つける
+    old, new = [_ckpt("a.safetensors")], [_ckpt("a.safetensors"), _ckpt("new.safetensors")]
+    b = _refresh_backend([[]], models=[old, new])
+    models = asyncio.run(b.ensure_models(["new.safetensors"], {}, old))
+    assert b.resolve_model("new.safetensors", models) and b.http.posted_models == 1
+    # 本当にないものは 1 回だけ読み直させ、そのあとは読み直さない
+    b._models.interval = 0
+    asyncio.run(b.ensure_models(["ghost.safetensors"], {}, new))
+    asyncio.run(b.ensure_models(["ghost.safetensors"], {}, new))
+    assert b.http.posted_models == 2 and b._models.retried == {"ghost.safetensors"}
+
+
+def test_known_checkpoint_does_not_reread():
+    old = [_ckpt("a.safetensors")]
+    b = _refresh_backend([[]], models=[old])
+    assert asyncio.run(b.ensure_models(["a.safetensors"], {}, old)) is old
+    assert b.http.posted_models == 0
+
+
+def test_checkpoint_stale_after_download_is_used_in_payload():
+    # チェックポイントを入れたあとは、前もって取った一覧を使わず、読み直させてから取り直す
+    old, new = [_ckpt("a.safetensors")], [_ckpt("a.safetensors"), _ckpt("dl.safetensors")]
+    b = _refresh_backend([[]], models=[new])
+    b.mark_models_stale()
+
+    async def run():
+        _ep, payload, _seed, _missing = await b._build_payload(
+            {"positive": "x", "negative": "", "checkpoint": "dl.safetensors"}, {"forge_preset": "xl"},
+            available_models=old, available_loras=[], available_modules=[],
+        )
+        return payload["override_settings"]["sd_model_checkpoint"]
+    assert asyncio.run(run()) == "dl.safetensors [abc12345]"
+    assert b.http.posted_models == 1 and b.http.posted == 0 and not b.models_stale
+
+
+def test_checkpoint_refresh_waits_while_forge_generates():
+    b = _refresh_backend([[]], busy=True)
+    b.mark_models_stale()
+    assert asyncio.run(b.refresh_models()) is False and b.http.posted_models == 0
+    assert b.models_stale

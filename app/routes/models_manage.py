@@ -13,7 +13,7 @@ from modellib import modelinfo
 from modellib import modelmgr
 from modellib import modelupdate
 from modellib.modelscan import model_path, scan_items
-from services import configured_model_roots, downloader, http, invalidate_ckpt_map, model_registry
+from services import configured_model_roots, downloader, http, invalidate_ckpt_map, model_registry, models_changed
 from system import selfupdate
 from core.settings import (
     CFG,
@@ -108,6 +108,8 @@ async def models_manage_sync():
     roots = configured_model_roots()
     res = await run_in_threadpool(model_registry.sync, roots)
     invalidate_ckpt_map()
+    if res.get("added") or res.get("updated") or res.get("removed"):
+        models_changed(["lora", "ckpt"])  # 手で置いた・消したファイルを Forge Neo にも見せる
     payload = await run_in_threadpool(_registry_payload, res.get("errors") or [])
     return {"sync": res, **payload}
 
@@ -216,6 +218,7 @@ async def models_manage_delete(req: ModelDeleteReq):
     if deleted_ids:
         await run_in_threadpool(model_registry.remove, deleted_ids)
         invalidate_ckpt_map()
+        models_changed([d["kind"] for d in deleted])  # 消したものを Forge Neo の一覧からも外す
     return {
         "ok": len(deleted) > 0,
         "deleted": deleted,

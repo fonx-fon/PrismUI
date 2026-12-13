@@ -224,6 +224,7 @@ async def generate(req: GenReq, request: Request):
                 continue
             t_models = await tb.list_models(prof) if used_ckpts else None
             if used_ckpts:
+                t_models = await tb.ensure_models(used_ckpts, prof, t_models)  # 入れたばかりのチェックポイントも見せる
                 if t_models is None:
                     raise HTTPException(502, tr("server.generate.cannotConnectCheckRunningURL", label=tb.label))
                 for ck in used_ckpts:
@@ -350,6 +351,7 @@ async def generate(req: GenReq, request: Request):
     if needs_diffusion and (managed or use_pipeline) and req.checkpoint and not pending:
         if avail_models is None:
             raise HTTPException(502, tr("server.generate.cannotConnectCheckRunningURL", label=b.label))
+        avail_models = await b.ensure_models([req.checkpoint], prof, avail_models)  # 入れたばかりのチェックポイントも見せる
         if not b.resolve_model(req.checkpoint, avail_models):
             raise HTTPException(
                 400,
