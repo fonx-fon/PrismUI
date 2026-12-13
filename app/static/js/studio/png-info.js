@@ -216,7 +216,7 @@ async function readInfo(file){
       piMeta = {prompt: r.pos || (r.extra || [])[0] || '', negativePrompt: r.neg || '', ...comfySettings(r.raw.prompt)};
       $('piText').textContent = [piMeta.prompt, piMeta.negativePrompt && 'Negative prompt: ' + piMeta.negativePrompt,
         [['Steps', piMeta.steps], ['Sampler', A1111_SAMPLER[piMeta.sampler] || piMeta.sampler], ['Schedule type', A1111_SCHED[piMeta['Schedule type']] || piMeta['Schedule type']],
-         ['CFG scale', piMeta.cfgScale], ['Seed', piMeta.seed], ['Size', piMeta.Size], ['Model', piMeta.Model]].filter(([, v]) => v !== undefined).map(([k, v]) => `${k}: ${v}`).join(', ')].filter(Boolean).join('\n')
+         ['CFG scale', piMeta.cfgScale], ['Seed', piMeta.seed], ['Size', piMeta.Size], ['Model', piMeta.Model], ['Clip skip', piMeta['Clip skip']]].filter(([, v]) => v !== undefined).map(([k, v]) => `${k}: ${v}`).join(', ')].filter(Boolean).join('\n')
         + ((!r.pos && r.extra?.length > 1) ? t('studio.pngInfo.multipleTextsCanTIdentified') + r.extra.join('\n---\n') : '');
     } else {
       piMeta = {prompt: r.pos, negativePrompt: r.neg};

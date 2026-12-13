@@ -7,7 +7,7 @@ import { restoreHiresParams } from './hires.js';
 import { restoreSpectrumParams } from './spectrum.js';
 import { applyForm, save } from './form.js';
 import { currentInputKey, editItem, getItemDraftFlags, isI2iFamilyMode, isInpaintActive, itemTargetKey, recoverExpiredImport, setI2iDenoise, syncBeforeAfterUI, syncInpaintStageUI, syncInputViewUI, syncTargetDims, syncTargetFromStage } from './i2i-canvas.js';
-import { browsers, clipSkipUsable, markCkpt, rememberCkpt, switchProfile } from './models.js';
+import { browsers, clipSkipUsable, markCkpt, parseClipSkip, rememberCkpt, switchProfile } from './models.js';
 import { isOutpaintActive, onOutpaintResultShown, resetOutpaintView } from './outpaint.js';
 import { getXyLbContext, hideXyStage, syncXyActiveUrl } from './xyplot.js';
 
@@ -557,7 +557,7 @@ export async function useParamsOf(p, promptOnly){
       notes.push(t('studio.stage.switchedProfile', {lbl}));
     }
     Object.assign(f, {w:p.width, h:p.height, steps:p.steps, cfg:p.cfg, seed:p.seed, sampler:p.sampler_name, scheduler:p.scheduler, bsize:p.batch_size});
-    if(clipSkipUsable()) f.clipSkip = p.clip_skip || 1;
+    if(clipSkipUsable()) f.clipSkip = parseClipSkip(p.clip_skip) || 1;
     if(p.checkpoint) f.ckpt = p.checkpoint; else if(p.model) notes.push(t('studio.stage.modelIsnTAvailableLocally', {model: p.model}));
     if(p.denoise != null && typeof setI2iDenoise === 'function') setI2iDenoise(p.denoise);
     if(p.hires?.upscaler && typeof restoreHiresParams === 'function'){

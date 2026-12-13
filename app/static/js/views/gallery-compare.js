@@ -62,6 +62,7 @@ function fields(it){
     ['Seed', p.seed],
     ['Steps', p.steps],
     ['CFG', p.cfg],
+    ['Clip skip', p.clip_skip > 1 ? p.clip_skip : ''],
     ['Sampler', A1111_SAMPLER[p.sampler_name] || p.sampler_name],
     ['Schedule', A1111_SCHED[p.scheduler] || p.scheduler],
     ['Size', p.width && p.height ? `${p.width}×${p.height}` : (it.w ? `${it.w}×${it.h}` : '')],

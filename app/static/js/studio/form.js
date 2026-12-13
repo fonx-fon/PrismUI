@@ -7,7 +7,7 @@ import { collectHires, syncHiresSizePreview } from './hires.js';
 import { collectSpectrum } from './spectrum.js';
 import { collectI2I, effectiveGenMode, genMode, syncI2iSizePreview } from './i2i-canvas.js';
 import { collectOutpaint } from './outpaint.js';
-import { renderChips } from './models.js';
+import { clipSkipUsable, parseClipSkip, renderChips } from './models.js';
 import { collectXy, isXyActive, syncXySummaryUI } from './xyplot.js';
 
 // ---------- 入力の保存・復元 ----------
@@ -16,7 +16,7 @@ export function collect(modeOverride = null, {includeXy = true} = {}){
   const tabMode = effMode === 'inpaint' ? 'img2img' : effMode;
   const base = {
     positive:$('pos').value, negative:$('neg').value, width:+$('w').value, height:+$('h').value,
-    steps:+$('steps').value, cfg:+$('cfg').value, seed:+$('seed').value, clip_skip:+$('clipSkip').value || 1,
+    steps:+$('steps').value, cfg:+$('cfg').value, seed:+$('seed').value, clip_skip:clipSkipUsable() ? (parseClipSkip($('clipSkip').value) || 1) : 1,
     sampler_name:$('sampler').value, scheduler:$('scheduler').value, batch_size:+$('bsize').value||1,
     checkpoint:$('ckpt').value, save_mode:saveMode, mode: effMode,
   };

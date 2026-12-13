@@ -1396,7 +1396,8 @@
         "whyNotTarget": "今の選択のままにします",
         "schedAuto": "Automatic は Normal として反映します",
         "schedMissing": "画像に記載がないため Normal にします",
-        "whyNotProfile": "今のプロファイルでは使えません（Text Encoder が CLIP ではない）"
+        "whyNotProfile": "今のプロファイルでは使えません（Text Encoder が CLIP ではない）",
+        "whyClipSkipRange": "1〜12 の整数ではないので合わせません"
       },
       "modelIsnTAvailableLocally": "モデル「{Model}」は手元にないので、今のチェックポイントのまま",
       "name": "$名前",

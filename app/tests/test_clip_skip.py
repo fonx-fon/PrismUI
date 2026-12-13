@@ -1,5 +1,11 @@
+import asyncio
+
+import pytest
+from fastapi import HTTPException
+
 from gen.gallery import parse_params
 from gen.jobs import info_text
+from routes import param_presets
 from routes.generate import normalize_clip_skip
 
 
@@ -23,3 +29,28 @@ def test_written_only_when_above_one_and_read_back():
     assert "Clip skip: 2" in text
     assert parse_params(text)["clip_skip"] == 2
     assert "clip_skip" not in parse_params(info_text(base))
+
+
+def test_out_of_range_in_png_is_ignored():
+    # 範囲外・数でない値は書かれていないもの（= 1）とみなす
+    for v in ("abc", "-2", "0", "13", "99"):
+        assert "clip_skip" not in parse_params("1girl\nSteps: 20, Clip skip: " + v)
+    assert parse_params("1girl\nSteps: 20, Clip skip: 12")["clip_skip"] == 12
+
+
+def test_preset_rejects_out_of_range():
+    assert param_presets.clean_values({"clipSkip": 12}) == {"clipSkip": 12}
+    for v in (0, 13, 99):
+        with pytest.raises(HTTPException):
+            param_presets.clean_values({"clipSkip": v})
+
+
+def test_preset_drops_clip_skip_for_anima(monkeypatch):
+    saved = []
+    monkeypatch.setattr(param_presets, "load_items", lambda: [])
+    monkeypatch.setattr(param_presets, "save_items", lambda items: saved.extend(items))
+    for prof in ("anima", "sdxl"):
+        req = param_presets.ParamPresetReq(name="p", profile=prof, values={"steps": 20, "clipSkip": 2})
+        asyncio.run(param_presets.put_param_preset(req))
+    assert saved[0]["values"] == {"steps": 20}
+    assert saved[1]["values"] == {"steps": 20, "clipSkip": 2}

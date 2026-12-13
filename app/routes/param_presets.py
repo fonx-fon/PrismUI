@@ -9,7 +9,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from core.i18n import tr
-from core.settings import USERDATA_DIR
+from core.settings import PROFILE_DEFS, USERDATA_DIR
 from core.util import atomic_write_json
 
 router = APIRouter()
@@ -45,7 +45,7 @@ def clean_values(raw: dict) -> dict:
             v = v.strip()
             if not v:
                 continue
-        elif v <= 0:
+        elif v <= 0 or (k == "clipSkip" and v > 12):
             raise HTTPException(400, tr("server.paramPresets.badValue", field=k))
         out[k] = v
     return out
@@ -78,6 +78,8 @@ async def put_param_preset(req: ParamPresetReq):
     if not prof:
         raise HTTPException(400, tr("server.paramPresets.noProfile"))
     values = clean_values(req.values or {})
+    if not PROFILE_DEFS.get(prof, {}).get("clip_skip"):   # Clip skip を使えないプロファイル（Anima）では保存しない
+        values.pop("clipSkip", None)
     if not values:
         raise HTTPException(400, tr("server.paramPresets.nothingToSave"))
     models, seen = [], set()

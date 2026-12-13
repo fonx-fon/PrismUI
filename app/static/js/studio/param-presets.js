@@ -38,7 +38,8 @@ const same = (k, a, b) => {
   return ['sampler', 'scheduler'].includes(k) ? String(a) === String(b) : +a === +b;
 };
 const matchesForm = p => {
-  const entries = Object.entries(p.values || {});
+  // 使えないプロファイルでは Clip skip を見ない（隠れた欄の値で一致・不一致が変わらないように）
+  const entries = Object.entries(p.values || {}).filter(([k]) => k !== 'clipSkip' || clipSkipUsable());
   return entries.length > 0 && entries.every(([k, v]) => $(k) && same(k, v, $(k).value));
 };
 
@@ -61,6 +62,7 @@ export async function loadParamPresets(){
 export function applyParamPreset(p){
   const vals = p.values || {};
   const {ckpt, ...rest} = vals;
+  if(!clipSkipUsable()) delete rest.clipSkip;
   let missingCkpt = false;
   if(ckpt){
     const hit = findCkptOption(ckpt);

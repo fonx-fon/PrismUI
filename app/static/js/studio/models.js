@@ -99,7 +99,7 @@ export function rememberCkpt(){ const m = ckptByProf(); if(appState.curProfile &
 // 生成設定（サンプラー・スケジューラー・CFG・ステップ）もプロファイルごとに覚える。初めてのプロファイルは標準値
 export function rememberGen(){
   if(!appState.curProfile) return;
-  const m = store.get('genByProfile', {}); m[appState.curProfile] = Object.fromEntries(GEN_KEYS.map(k => [k, $(k).value])); store.set('genByProfile', m);
+  const m = store.get('genByProfile', {}); m[appState.curProfile] = Object.fromEntries(GEN_KEYS.filter(k => k !== 'clipSkip' || clipSkipUsable()).map(k => [k, $(k).value])); store.set('genByProfile', m);
 }
 function restoreGen(pid){
   const saved = store.get('genByProfile', {})[pid];
@@ -117,6 +117,13 @@ export function initGenByProfile(){
 
 // 今のプロファイルで Clip skip を使えるか（Anima は Text Encoder が CLIP ではないので使えない）
 export const clipSkipUsable = () => !!appState.profList.find(p => p.id === appState.curProfile)?.clip_skip;
+// Clip skip の値を 1〜12 の整数として読む。範囲外・数でないときは null
+export function parseClipSkip(v){
+  const s = String(v ?? '').trim();
+  if(!/^\d+$/.test(s)) return null;
+  const n = parseInt(s, 10);
+  return n >= 1 && n <= 12 ? n : null;
+}
 export function renderBackendProfileUI(){
   if(isOutpaintActive()) refreshOutpaintMethod();
   $('clipSkipF').hidden = !clipSkipUsable();
