@@ -282,6 +282,8 @@ def mask(text: str) -> tuple[str, list[str]]:
         toks.append(m.group(0))
         return f"⟦{len(toks) - 1}⟧"
     t = pexp.WILD_RE.sub(rep, t)
+    # $親/* は /* まで 1 つにまとめる（$親 だけを隠して /* が LLM に渡らないように）
+    t = pexp.DICT_PICK_RE.sub(rep, t)
     t = pexp.DICT_RE.sub(rep, t)
     return t, toks
 
@@ -299,6 +301,8 @@ def unmask(text: str, toks: list[str]) -> tuple[str, list[str]]:
             return toks[i]
         return ""
     t = PH_RE.sub(rep, text)
+    # $親/* の後ろにカンマのない語が来ると /* がコメントの始まりになるので、区切りを足す
+    t = pexp.DICT_PICK_UNSEP_RE.sub(r"\1, ", t)
     missing = [toks[i] for i in range(len(toks)) if i not in used]
     return t, missing
 
@@ -335,6 +339,11 @@ def split_items(text: str) -> list[dict]:
         ch = text[i]
         if ch == "\\" and i + 1 < n:
             buf.append(text[i:i + 2]); i += 2; continue
+        if ch == "$":
+            # $親/* の /* をコメントの始まりと取り違えない
+            pm = pexp.DICT_PICK_RE.match(text, i)
+            if pm:
+                buf.append(pm.group(0)); i = pm.end(); continue
         if text.startswith("/*", i):
             j = text.find("*/", i + 2)
             j = n if j == -1 else j + 2
@@ -356,8 +365,13 @@ def split_items(text: str) -> list[dict]:
     return items
 
 
+def _drop_comments(s: str) -> str:
+    """項目の中のコメントを除く（$親/* の /* はコメントにしない）"""
+    return pexp.strip_comments(s).replace(pexp.PICK_SEP, " ")
+
+
 def _norm(s: str) -> str:
-    s = re.sub(r"/\*[\s\S]*?\*/", "", s).strip().lower().replace("_", " ")
+    s = _drop_comments(s).strip().lower().replace("_", " ")
     m = re.fullmatch(r"\((.+):[-\d.]+\)", s)
     if m:
         s = m.group(1)
@@ -781,7 +795,8 @@ async def run(*, func: str, text: str, profile: str | None = None, preset_id: st
         await _ctx["before_run"](model)
 
     if func == "convert":
-        body = pexp.strip_comments(text)
+        # $親/* の後ろに置かれる印は、LLM に渡す前に区切りへ
+        body = pexp.strip_comments(text).replace(pexp.PICK_SEP, ", ")
         loras = LORA_RE.findall(body)
         body = _tidy(LORA_RE.sub("", body))
         masked, toks = mask(body)
@@ -815,7 +830,7 @@ async def run(*, func: str, text: str, profile: str | None = None, preset_id: st
                 it["cat"] = "LoRA"
             else:
                 it["idx"] = len(ask)
-                ask.append(re.sub(r"/\*[\s\S]*?\*/", "", it["text"]).strip() or it["text"])
+                ask.append(_drop_comments(it["text"]).strip() or it["text"])
         r = {"ms": 0, "tokens": 0}
         mapping: dict = {}
         raw_labels: dict = {}

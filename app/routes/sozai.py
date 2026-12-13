@@ -19,19 +19,22 @@ async def sozai():
     st = pstore()
     wcs = []
     for name, v in st.wildcards().items():
-        ud, uw = set(), set()
+        ud, uw, up = set(), set(), set()
         for ln in v["lines"]:
             d, w = pexp.refs_of(ln)
             ud.update(d)
             uw.update(w)
+            up.update(pexp.pick_refs_of(ln))
         wcs.append({
             "name": name,
             "file": v["file"],
             "editable": v["editable"],
             "count": len(v["lines"]),
-            "samples": [ln[:60] for ln in v["lines"][:5]],
+            "samples": [ln.replace(pexp.PICK_SEP, "")[:60] for ln in v["lines"][:5]],
             "uses_dict": sorted(ud),
             "uses_wild": sorted(uw),
+            # $親/* の親（画面の堂々巡りのチェックで、子のどれにもつながるものとして数える）
+            "uses_pick": sorted(up),
         })
     return {
         "dict": st.load_dict(),
@@ -172,7 +175,9 @@ async def get_wildcard(name: str):
     if not v:
         raise HTTPException(404, tr("server.sozai.wildcardNotFound"))
     raw = st.wildcard_raw(name) if v.get("editable") else None
-    return {"name": name, **v, **({"raw": raw.rstrip("\r\n")} if raw is not None else {})}
+    # lines には $親/* の後ろの印（PICK_SEP）が入ることがあるので、画面に出す前に除く
+    lines = [ln.replace(pexp.PICK_SEP, "") for ln in v["lines"]]
+    return {"name": name, **v, "lines": lines, **({"raw": raw.rstrip("\r\n")} if raw is not None else {})}
 
 
 class WildText(BaseModel):

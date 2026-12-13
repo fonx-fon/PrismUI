@@ -3,8 +3,8 @@ import { $, el, store, toast } from '../core/dom.js';
 import { closePop, pick } from '../core/menus.js';
 import { DEF, FIELDS, GEN_KEYS, appState } from '../core/state.js';
 import { openToken } from '../prompt/assist.js';
-import { DICT_TOKEN, WILD_TOKEN, maskComments, syncPromptHl } from '../prompt/highlight.js';
-import { dictNames, sz, wildExists } from '../prompt/sozai-core.js';
+import { DICT_PICK, DICT_TOKEN, WILD_TOKEN, maskComments, syncPromptHl } from '../prompt/highlight.js';
+import { dictChildren, dictNames, sz, wildExists } from '../prompt/sozai-core.js';
 import { nsfwOk, openDetail } from './detail.js';
 import { applyForm, ensureOpt, save, updCanvasUI } from './form.js';
 import { loadUpscalers, syncHiresOptionLists } from './hires.js';
@@ -342,11 +342,15 @@ export function renderChips(){
   });
   if(typeof sz === 'undefined' || !sz.loaded) return;
   const dn = dictNames();
-  [...masked.matchAll(DICT_TOKEN)].forEach(m => {
-    if(dn.has(m[1])) return;
+  // $親/* は /* まで 1 つとして扱う（× で $親 だけを消すと、残った /* から後ろがコメントになるため）
+  const picks = new Map([...masked.matchAll(DICT_PICK)].map(m => [m.index, m]));
+  [...masked.matchAll(DICT_TOKEN)].forEach(dm => {
+    const m = picks.get(dm.index) || dm, isPick = m !== dm;
+    if(isPick ? dn.has(m[1]) && dictChildren(m[1]).length : dn.has(m[1])) return;
     const c = el('span', 'chip');
-    c.title = t('studio.models.notDictionaryClickCreate');
-    const nm = el('span', 'nm', '$' + m[1]);
+    // 親はあるのに子がないときは、クリックで親を開く
+    c.title = isPick && dn.has(m[1]) ? t('studio.models.noChildrenClickOpen') : t('studio.models.notDictionaryClickCreate');
+    const nm = el('span', 'nm', isPick ? `$${m[1]}/*` : '$' + m[1]);
     nm.onclick = () => openToken({type: 'dict', name: m[1]});
     const x = el('button', 'x', '×'); x.type = 'button'; x.title = t('studio.models.removePrompt');
     x.onclick = () => { removePosRange(m.index, m[0].length); renderChips(); syncPromptHl(); save(); };

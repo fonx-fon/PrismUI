@@ -1,6 +1,6 @@
 import { t } from '../core/i18n.js';
 import { $ } from '../core/dom.js';
-import { dictNames, sz, wildExists } from './sozai-core.js';
+import { dictChildren, dictNames, sz, wildExists } from './sozai-core.js';
 import { LORA_RE, known, loras } from '../studio/models.js';
 
 // ---------- 構文ハイライト & Ctrl+↑↓ 重み調整 & Ctrl+/ コメント切替（生成画面 & 素材画面で共通利用） ----------
@@ -13,21 +13,65 @@ export const DICT_NAME = `[${DNAME}]+(?:\\/[${DNAME}]+)*`;
 // （コメントを名前に取り込まないため）。__chara/*__ や __chara*/*__ のような * の使い方はできる
 const WILD_CH = String.raw`[\p{L}\p{M}\p{N}_\-\/*?.]`;
 const WILD_NAME = String.raw`(?!\/)(?:(?!\/\/|\/\*${WILD_CH}*?\*\/)${WILD_CH})+?`;
-// コメントを探す。__chara/*__ の /* をコメントの始まりと取り違えないよう、ワイルドカード（1番目のグループ）は先に読んで飛ばす
-const COMMENT_RE = new RegExp(String.raw`(__${WILD_NAME}__)|\/\*[\s\S]*?(?:\*\/|$)|\/\/[^\r\n]*`, 'gu');
-export const DICT_TOKEN = new RegExp(`(?<![$\\w])\\$(${DICT_NAME})`, 'g');
+// 辞書の名前の前に来てはいけない文字（Python の \w と同じく各国の文字と数字。u フラグで使う。
+// サーバーの DICT_RE・DICT_PICK_RE の (?<![\$\w]) と揃える）
+const NOT_AFTER = String.raw`(?<![$\p{L}\p{M}\p{N}_])`;
+// $親/* （すぐ下の子のどれか 1 つ）。* のあとに空白・タブだけを挟んで、決まった記号・次のコメントの書き始め・
+// 行末・終わりが来るときだけこう読む。それ以外の /* はコメントの始まり（サーバーの promptexpand.py の DICT_PICK_RE と揃える）
+// PICK_SEP は、$親/* のすぐ後ろのコメントを隠したあとにカンマのない語が続くときに置く印（サーバーの PICK_SEP と同じ。maskComments）
+const PICK_SEP = '\ue002';
+const PICK_END_CH = String.raw`[ \t]*(?:[,|}:)\]]|\/\/|\/\*|\r|\n|$|\ue002)`;
+const PICK_END = `(?=${PICK_END_CH})`;
+const PICK_SRC = String.raw`${NOT_AFTER}\$${DICT_NAME}\/\*${PICK_END}`;
+const PICK_END_AT = new RegExp(PICK_END_CH, 'uy');
+const PICK_TAIL = new RegExp(String.raw`${NOT_AFTER}\$${DICT_NAME}\/\*[ \t]*$`, 'u');
+// コメントを探す。__chara/*__ や $親/* の /* をコメントの始まりと取り違えないよう、
+// ワイルドカードと $親/*（1番目のグループ）は先に読んで飛ばす
+const COMMENT_RE = new RegExp(String.raw`(__${WILD_NAME}__|${PICK_SRC})|\/\*[\s\S]*?(?:\*\/|$)|\/\/[^\r\n]*`, 'gu');
+export const DICT_TOKEN = new RegExp(String.raw`${NOT_AFTER}\$(${DICT_NAME})`, 'gu');
+// $親/* （1番目のグループが親の名前）。m.index は DICT_TOKEN と同じく $ の位置
+export const DICT_PICK = new RegExp(String.raw`${NOT_AFTER}\$(${DICT_NAME})\/\*${PICK_END}`, 'gu');
 export const WILD_TOKEN = new RegExp(`__(${WILD_NAME})__`, 'gu');
 export const escHtml = tx => tx.replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const replaceComments = (tx, fn) => (tx || '').replace(COMMENT_RE, (m, wild) => wild ? m : fn(m));
 const hasComments = tx => [...(tx || '').matchAll(COMMENT_RE)].some(m => !m[1]);
+// コメントを同じ長さの空白にする（位置はそのまま）。$親/* のすぐ後ろのコメントを隠したあとにカンマのない語が続くときは、
+// 先頭の 1 文字を PICK_SEP にして $親/* と読めるままにする（サーバーの strip_comments と同じ）
 export function maskComments(tx){
-  return replaceComments(tx, m => m.replace(/[^\r\n]/g, ' '));
+  tx = tx || '';
+  let out = '', last = 0;
+  for(const m of tx.matchAll(COMMENT_RE)){
+    if(m[1]) continue;
+    out += tx.slice(last, m.index);
+    let mask = m[0].replace(/[^\r\n]/g, ' ');
+    const end = m.index + m[0].length;
+    if(pickNeedsSep(tx, end, out)) mask = PICK_SEP + mask.slice(1);
+    out += mask;
+    last = end;
+  }
+  return out + tx.slice(last);
+}
+// out（ここまでの結果）が $親/* で終わり、tx の end から後ろが $親/* の後ろに来てよいものでないか
+function pickNeedsSep(tx, end, out){
+  PICK_END_AT.lastIndex = end;
+  return !PICK_END_AT.test(tx) && PICK_TAIL.test(out.slice(-512));
 }
 function stripComments(tx){
   return replaceComments(tx, () => '').replace(/\s*,\s*(,\s*)+/g, ', ').replace(/[ \t]{2,}/g, ' ').replace(/^[\s,]+|[\s,]+$/g, '');
 }
+// コメントを取り除く（行の数はそのまま）。$親/* のすぐ後ろのコメントのあとにカンマのない語が続くときは、
+// サーバーに送っても $親/* と読めるよう、空のコメント /**/ を残す（ワイルドカードの展開プレビュー）
 export function stripCommentsKeepLines(tx){
-  return replaceComments(tx, m => m.includes('\n') ? '\n'.repeat((m.match(/\n/g) || []).length) : '');
+  tx = tx || '';
+  let out = '', last = 0;
+  for(const m of tx.matchAll(COMMENT_RE)){
+    if(m[1]) continue;
+    out += tx.slice(last, m.index);
+    const end = m.index + m[0].length;
+    out += m[0].includes('\n') ? '\n'.repeat((m[0].match(/\n/g) || []).length) : pickNeedsSep(tx, end, out) ? '/**/' : '';
+    last = end;
+  }
+  return out + tx.slice(last);
 }
 export function findCommentAt(v, pos){
   for(const m of (v || '').matchAll(COMMENT_RE)){
@@ -50,12 +94,16 @@ function isMissingToken(m){
     const lm = m[2].match(/^<lora:([^:>]+)/i);
     return !!(lm && loras.length && typeof known === 'function' && !known(lm[1]));
   }
-  if(m[3]) return !!(typeof sz !== 'undefined' && sz.loaded && !dictNames().has(m[3].slice(1)));
+  if(m[3]){
+    if(typeof sz === 'undefined' || !sz.loaded) return false;
+    // $親/* は子があるか、$名前 は辞書にあるか
+    return m[3].endsWith('/*') ? !dictChildren(m[3].slice(1, -2)).length : !dictNames().has(m[3].slice(1));
+  }
   if(m[4]) return !!(typeof sz !== 'undefined' && sz.loaded && !wildExists(m[4].slice(2, -2)));
   return false;
 }
 export function highlight(tx){
-  const re = new RegExp(`(\\/\\*[\\s\\S]*?(?:\\*\\/|$)|\\/\\/[^\\r\\n]*)|(<lora:[^>]*>)|((?<![$\\w])\\$${DICT_NAME})|(__${WILD_NAME}__)|([{}|])`, 'gu');
+  const re = new RegExp(`(\\/\\*[\\s\\S]*?(?:\\*\\/|$)|\\/\\/[^\\r\\n]*)|(<lora:[^>]*>)|(${NOT_AFTER}\\$${DICT_NAME}(?:\\/\\*${PICK_END})?)|(__${WILD_NAME}__)|([{}|])`, 'gu');
   let out = '', last = 0;
   for(const m of tx.matchAll(re)){
     out += escHtml(tx.slice(last, m.index));
