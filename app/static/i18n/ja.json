@@ -2207,7 +2207,9 @@
     "notesBtn": "変更点を見る",
     "notesTitle": "v{v} の変更点",
     "notesSince": "v{cur} からの変更点",
-    "noNotes": "この版のリリースノートはありません"
+    "noNotes": "この版のリリースノートはありません",
+    "doneBadge": "v{v} に更新しました · 変更点",
+    "doneBadgeTitle": "押すと v{v} のリリースノートを開きます"
   },
   "keys": {
     "title": "ショートカット",

@@ -2207,7 +2207,9 @@
     "notesBtn": "What's new",
     "notesTitle": "What's new in v{v}",
     "notesSince": "Changes since v{cur}",
-    "noNotes": "No release notes for this version"
+    "noNotes": "No release notes for this version",
+    "doneBadge": "Updated to v{v} · What's new",
+    "doneBadgeTitle": "Open the release notes for v{v}"
   },
   "keys": {
     "title": "Shortcuts",
