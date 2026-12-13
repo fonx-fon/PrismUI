@@ -78,6 +78,9 @@ class ForgeBackend(Backend):
         self._exec_lock = asyncio.Lock()
         self._interrupted: set[str] = set()
         self._seq = int(time.time() * 1000)
+        # Forge Neo は LoRA の一覧を自分からは読み直さない（/sdapi/v1/refresh-loras を呼ぶまで、置いたばかりの LoRA が見えない）
+        self._loras_stale = False          # PrismUI で LoRA を入れたあと、まだ読み直させていない
+        self._lora_retried: set[str] = set()  # 見つからず一度読み直させた名前（同じ名前で生成のたびに読み直させない）
         self._raw_samplers: list[str] = []
         self._ref_keys: dict[str, set[str]] = {}  # URL → その Forge にある参考画像の設定名
         self._raw_schedulers: list[dict] = []
@@ -265,7 +268,24 @@ class ForgeBackend(Backend):
             return None
         return match_forge_model(rel, backend_models)
 
+    def mark_loras_stale(self):
+        """LoRA を入れた・消したあとに呼ぶ（次に一覧を取るとき、先に Forge に読み直させる）。スレッドから呼んでもよい"""
+        self._loras_stale = True
+
+    async def refresh_loras(self) -> bool:
+        """Forge に LoRA の一覧を読み直させる。読み直せたら True"""
+        try:
+            r = await self.http.post(f"{self.url()}/sdapi/v1/refresh-loras", json={}, timeout=60)
+            r.raise_for_status()
+        except Exception:
+            return False
+        self._loras_stale = False
+        self._lora_retried.clear()
+        return True
+
     async def list_loras(self):
+        if self._loras_stale:
+            await self.refresh_loras()
         try:
             r = await self.http.get(f"{self.url()}/sdapi/v1/loras", timeout=15)
             if r.status_code == 200 and isinstance(r.json(), list):
@@ -285,9 +305,7 @@ class ForgeBackend(Backend):
             return None
         if refresh:
             # 置いた・消したばかりの LoRA は、Forge が一覧を読み直すまで反映されない。読み直しは重いので、頼まれたときだけ
-            try:
-                await self.http.post(f"{self.url()}/sdapi/v1/refresh-loras", json={}, timeout=60)
-            except Exception:
+            if not await self.refresh_loras():
                 return None
         return pick(await self.list_loras())
 
@@ -419,10 +437,21 @@ class ForgeBackend(Backend):
             except Exception:
                 pass
 
-        loras = available_loras if available_loras is not None else await self.list_loras()
+        # 前もって取った一覧は、そのあと LoRA を入れていたら使わない
+        fresh = available_loras is not None and not self._loras_stale
+        loras = available_loras if fresh else await self.list_loras()
         pos_prompt, missing_pos = rewrite_forge_loras(params.get("positive", ""), loras)
         neg_prompt, missing_neg = rewrite_forge_loras(params.get("negative", ""), loras)
         missing = list(dict.fromkeys(missing_pos + missing_neg))
+        if missing and loras is not None and set(missing) - self._lora_retried:
+            # Forge が知らない LoRA がある → 手で置いた・入れたばかりかもしれないので、一度だけ読み直させてから引き直す
+            tried = set(missing)
+            if await self.refresh_loras():
+                loras = await self.list_loras()
+                pos_prompt, missing_pos = rewrite_forge_loras(params.get("positive", ""), loras)
+                neg_prompt, missing_neg = rewrite_forge_loras(params.get("negative", ""), loras)
+                missing = list(dict.fromkeys(missing_pos + missing_neg))
+            self._lora_retried.update(tried)  # 読み直しで消えるので、そのあとで覚える
 
         seed = params.get("seed")
         if seed is None or seed < 0:

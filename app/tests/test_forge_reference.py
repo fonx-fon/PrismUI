@@ -125,3 +125,43 @@ def test_find_lora_looks_at_folder_and_alias_only_items():
     # name がないときは alias を書く
     b, _ = _lora_backend([[{"alias": "Extend Image Anima"}]])
     assert asyncio.run(b.find_lora(outpaint.is_extend_lora)) == "Extend Image Anima"
+
+
+def _lora_payload(b, positive, available):
+    _ep, payload, _seed, missing = asyncio.run(b._build_payload(
+        {"positive": positive, "negative": ""}, {"forge_preset": "xl"},
+        available_loras=available, available_modules=[],
+    ))
+    return payload["prompt"], missing
+
+
+def test_unknown_lora_makes_forge_reread_once():
+    # 生成の前に取った一覧にない LoRA → Forge に読み直させてから引き直す（置いたばかりの LoRA が外れない）
+    b, posted = _lora_backend([[{"name": "new"}], [{"name": "new"}]])
+    b._raw_samplers = ["Euler"]
+    prompt, missing = _lora_payload(b, "<lora:new:0.8>, 1girl", [{"name": "old"}])
+    assert "<lora:new:0.8>" in prompt and missing == []
+    assert posted == ["http://forge/sdapi/v1/refresh-loras"]
+    # 本当にない LoRA で、生成のたびに読み直させない（1 回だけ）
+    _prompt, missing = _lora_payload(b, "<lora:ghost:1>", [{"name": "new"}])
+    assert missing == ["ghost"] and len(posted) == 2
+    _prompt, missing = _lora_payload(b, "<lora:ghost:1>", [{"name": "new"}])
+    assert missing == ["ghost"] and len(posted) == 2
+
+
+def test_known_lora_does_not_reread():
+    b, posted = _lora_backend([])
+    b._raw_samplers = ["Euler"]
+    prompt, missing = _lora_payload(b, "<lora:a:1>", [{"name": "a"}])
+    assert missing == [] and posted == []
+
+
+def test_stale_after_download_rereads_before_listing():
+    # LoRA を入れたあとは、前もって取った一覧を使わず、読み直させてから取り直す
+    b, posted = _lora_backend([[{"name": "a"}, {"name": "dl"}]])
+    b._raw_samplers = ["Euler"]
+    b.mark_loras_stale()
+    prompt, missing = _lora_payload(b, "<lora:dl:1>", [{"name": "a"}])
+    assert "<lora:dl:1>" in prompt and missing == []
+    assert posted == ["http://forge/sdapi/v1/refresh-loras"]
+    assert b._loras_stale is False
