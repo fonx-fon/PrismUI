@@ -330,8 +330,8 @@ class ForgeBackend(Backend):
             return None
         if refresh:
             # 置いた・消したばかりの LoRA は、Forge が一覧を読み直すまで反映されない。読み直しは重いので、頼まれたときだけ
-            if not await self.refresh_loras():
-                return None
+            # 読み直せなかったとき（生成中など）も、今の一覧で探す（Forge が止まっていれば一覧が取れず None になる）
+            await self.refresh_loras()
         return pick(await self.list_loras())
 
     async def list_modules(self) -> list[dict]:

@@ -233,3 +233,11 @@ def test_no_refresh_while_forge_generates():
     b.mark_loras_stale()
     assert asyncio.run(b.refresh_loras()) is False and b.http.posted == 0
     assert b.loras_stale  # 印は残し、あとで読み直す
+
+
+def test_find_lora_uses_current_list_while_forge_generates():
+    # 生成中で読み直せなくても、Forge がもう知っている LoRA は見つける
+    from gen import outpaint
+    b = _refresh_backend([[{"name": "Extend Image (Anima Edit) v1"}]], busy=True)
+    assert asyncio.run(b.find_lora(outpaint.is_extend_lora, refresh=True)) == "Extend Image (Anima Edit) v1"
+    assert b.http.posted == 0
