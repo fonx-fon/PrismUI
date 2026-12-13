@@ -431,6 +431,41 @@ dialog#lb::backdrop { background: transparent; }
 #cfmDetails .mono { font: 12.5px/1.55 var(--mono); }
 #cfmDetails small { display: block; font-size: 12px; color: var(--mute); }
 #cfmFoot { margin-top: 4px; font-size: 12.5px; color: var(--mute); }
+#cfmMsg[hidden], #cfmBody[hidden], #cfmCancel[hidden] { display: none; }
+/* リリースノート（core/mdlite.js が組み立てる） */
+.md-notes {
+  max-height: min(52vh, 460px);
+  overflow-y: auto;
+  padding: 2px 10px 6px 2px;
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+.md-notes .md-ver { margin: 10px 0 2px; font-size: 14px; font-weight: 700; color: var(--ink); }
+.md-notes .md-ver:first-child { margin-top: 0; }
+.md-notes .md-ver a { color: inherit; text-decoration: none; }
+.md-notes .md-ver a:hover { text-decoration: underline; }
+.md-notes .md-h { margin: 12px 0 4px; font-size: 13px; font-weight: 700; color: var(--ink); }
+.md-notes > .md-h:first-child, .md-notes .md-sec:first-child > .md-h,
+.md-notes .md-ver + .md-sec > .md-h { margin-top: 4px; }
+.md-notes p { margin: 4px 0; white-space: normal; }
+.md-notes ul, .md-notes ol { margin: 4px 0; padding-left: 20px; }
+.md-notes li { margin: 2px 0; }
+.md-notes li > ul, .md-notes li > ol { margin: 2px 0; }
+.md-notes strong { color: var(--ink); font-weight: 600; }
+.md-notes code { font: 12px/1.4 var(--mono); padding: 1px 4px; border-radius: 4px; background: var(--bg); }
+.md-notes a { color: var(--acc); }
+.md-notes .md-empty { color: var(--mute); }
+/* 「更新するときの注意」の節は囲んで目立たせる */
+.md-notes .md-warn {
+  margin: 10px 0 4px;
+  padding: 2px 12px 6px;
+  border-left: 3px solid var(--warn);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--warn) 10%, transparent);
+}
+.md-notes .md-warn > .md-h { margin-top: 6px; }
 .cfm-foot {
   display: flex;
   justify-content: flex-end;
@@ -804,3 +839,327 @@ dialog#gpDlg::backdrop { background: rgb(6 8 12 / .64); backdrop-filter: blur(4p
 }
 .eng-uninst.danger { color: var(--err); }
 .eng-uninst.danger:hover { border-color: var(--err); background: rgb(242 109 125 / .12); }
+
+/* ---------- Civitai モデル更新チェック＆置き換え ---------- */
+.upd-box {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.upd-box.compact {
+  padding: 9px 11px;
+  border-radius: 10px;
+}
+.upd-box.has-update {
+  border-color: color-mix(in srgb, var(--acc) 55%, transparent);
+  background: var(--acc-soft);
+}
+.upd-box.warn {
+  border-color: rgb(240 179 90 / .45);
+  background: rgb(240 179 90 / .08);
+}
+.upd-box.err {
+  border-color: rgb(242 109 125 / .4);
+  background: rgb(242 109 125 / .07);
+}
+.upd-box.none {
+  background: transparent;
+  border-style: dashed;
+  padding: 7px 10px;
+}
+.upd-head-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.upd-title-wrap {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.upd-badge {
+  display: inline-flex;
+  align-self: flex-start;
+  font: 600 11px var(--mono);
+  padding: 2px 8px;
+  border-radius: 99px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--ink-2);
+}
+.upd-badge.acc {
+  border-color: color-mix(in srgb, var(--acc) 50%, transparent);
+  background: var(--acc);
+  color: #fff;
+}
+.upd-badge.ok {
+  border-color: rgb(76 201 148 / .4);
+  color: var(--ok);
+  background: rgb(76 201 148 / .1);
+}
+.upd-badge.warn {
+  border-color: rgb(240 179 90 / .5);
+  color: var(--warn);
+  background: rgb(240 179 90 / .14);
+}
+.upd-sub {
+  font-size: 12px;
+  color: var(--ink-2);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.upd-msg {
+  font-size: 12px;
+  color: var(--mute);
+  line-height: 1.45;
+  flex: 1;
+}
+.upd-box.err .upd-msg { color: var(--err); }
+.upd-ref {
+  min-height: 26px;
+  width: 28px;
+  padding: 0;
+  flex: none;
+  font-size: 14px;
+}
+.upd-acts {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.upd-acts button {
+  min-height: 30px;
+  font-size: 12px;
+  padding: 0 11px;
+}
+.upd-time {
+  margin-left: auto;
+  font: 11px var(--mono);
+  color: var(--mute);
+}
+.upd-prog {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.upd-prog-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.upd-prog-row small { font-family: var(--mono); color: var(--mute); }
+.upd-bar {
+  height: 6px;
+  border-radius: 99px;
+  background: var(--line);
+  overflow: hidden;
+}
+.upd-bar i {
+  display: block;
+  height: 100%;
+  background: var(--acc);
+  transition: width .25s;
+}
+
+/* モデル更新・置き換えダイアログ */
+dialog#updDlg {
+  border: 1px solid var(--line-strong);
+  border-radius: 15px;
+  background: var(--surface);
+  color: var(--ink);
+  padding: 0;
+  width: min(620px, 94vw);
+  max-height: 88vh;
+  overflow: hidden;
+  box-shadow: var(--shadow-lg);
+}
+dialog#updDlg::backdrop { background: rgb(6 8 12 / .64); backdrop-filter: blur(4px); }
+.upd-wrap {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  max-height: 88vh;
+}
+.upd-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 15px 18px 13px;
+  border-bottom: 1px solid var(--line);
+}
+.upd-head h2 { margin: 0; font-size: 16.5px; line-height: 1.35; }
+.upd-head .sub { margin-top: 2px; font: 12px var(--mono); color: var(--mute); overflow-wrap: anywhere; }
+.upd-head .xclose { margin-left: auto; flex: none; }
+.upd-body {
+  padding: 16px 18px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.upd-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.upd-field label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--mute);
+}
+.upd-warn {
+  font-size: 12.5px;
+  line-height: 1.5;
+  padding: 8px 11px;
+  border-radius: 9px;
+  border: 1px solid rgb(240 179 90 / .45);
+  background: rgb(240 179 90 / .1);
+  color: var(--warn);
+}
+.upd-info {
+  font-size: 12px;
+  line-height: 1.5;
+  padding: 8px 11px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--ink-2);
+}
+.upd-summary {
+  margin: 0;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 5px 12px;
+  font-size: 12.5px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+}
+.upd-summary dt { color: var(--mute); white-space: nowrap; }
+.upd-summary dd { margin: 0; overflow-wrap: anywhere; }
+.upd-summary dd.mono { font-family: var(--mono); font-size: 12px; }
+.upd-diff {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.upd-sec-h {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--mute);
+}
+.upd-diff-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.upd-chip {
+  font: 11.5px var(--mono);
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+}
+.upd-chip.add {
+  border-color: rgb(76 201 148 / .45);
+  background: rgb(76 201 148 / .12);
+  color: var(--ok);
+}
+.upd-chip.del {
+  border-color: rgb(242 109 125 / .45);
+  background: rgb(242 109 125 / .12);
+  color: var(--err);
+}
+.upd-notes summary {
+  cursor: pointer;
+  font-size: 12.5px;
+  color: var(--ink-2);
+  font-weight: 500;
+}
+.upd-notes .desc { margin-top: 6px; max-height: 160px; }
+.upd-opts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 4px;
+  border-top: 1px solid var(--line);
+}
+.upd-chk {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 13px;
+  line-height: 1.45;
+  cursor: pointer;
+}
+.upd-chk input {
+  width: auto;
+  min-height: 0;
+  margin-top: 3px;
+  flex: none;
+}
+.upd-ref-opt {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.upd-ref-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding-left: 22px;
+}
+.upd-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 18px;
+  border-top: 1px solid var(--line);
+  background: var(--bg);
+}
+.upd-foot .go { min-height: 36px; padding: 0 16px; }
+
+/* LoRA キャラシート（モデル詳細の「キャラシート」タブ） */
+#det .gal.sheet { columns: auto; padding: 14px 16px; }
+#det .lsheet { display: flex; flex-direction: column; gap: 10px; min-height: 100%; }
+#det .lsheet .ls-lead { font-size: 12.5px; }
+#det .lsheet .ls-bar { display: flex; gap: 8px; align-items: center; }
+#det .lsheet .ls-bar .hint { margin-right: auto; }
+#det .lsheet .ls-done { display: flex; gap: 10px; align-items: center; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-size: 13px; }
+#det .lsheet .ls-done button { margin-left: auto; }
+#det .lsheet .ls-body { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 14px; align-items: start; }
+#det .lsheet .ls-main, #det .lsheet .ls-charas, #det .lsheet .ls-outs { display: flex; flex-direction: column; gap: 8px; }
+#det .lsheet .ls-outs { margin-left: 18px; }
+/* キャラが 1 人の形: キャラのカードは枠・名前・特徴の欄を出さず、衣装を並べるだけ（衣装を足すボタンは残す） */
+#det .lsheet .ls-chara.solo { border: 0; padding: 0; background: none; }
+#det .lsheet .ls-chara.solo > .ls-ta, #det .lsheet .ls-chara.solo > .ls-head > :not(.ls-addo) { display: none; }
+#det .lsheet .ls-chara.solo > .ls-head { justify-content: flex-end; }
+#det .lsheet .ls-chara.solo .ls-outs { margin-left: 0; }
+#det .lsheet .ls-card { border: 1px solid var(--line); border-radius: 9px; padding: 8px 10px; background: var(--bg); display: flex; flex-direction: column; gap: 6px; }
+#det .lsheet .ls-lora { border-color: rgb(243 181 98 / .4); }
+#det .lsheet .ls-head { display: flex; gap: 6px; align-items: center; min-width: 0; }
+#det .lsheet .ls-head .nmin { flex: 1; min-width: 80px; font-family: var(--mono); }
+#det .lsheet .ls-head .hint { white-space: nowrap; font-size: 11.5px; }
+#det .lsheet .ls-name { display: flex; align-items: center; gap: 2px; flex: 1; min-width: 0; }
+#det .lsheet .ls-pre { color: var(--mute); font: 500 12.5px var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 45%; }
+#det .lsheet .ls-ta { width: 100%; resize: vertical; font: 12.5px/1.45 var(--mono); min-height: 44px; }
+#det .lsheet .ls-ta.cur { border-color: var(--acc); }
+#det .lsheet input.ng { border-color: var(--ng, #e5484d); }
+#det .lsheet .ls-addc { align-self: flex-start; }
+#det .lsheet .ls-side { display: flex; flex-direction: column; gap: 10px; position: sticky; top: 0; }
+#det .lsheet details { border: 1px solid var(--line); border-radius: 9px; padding: 8px 10px; background: var(--bg); }
+#det .lsheet summary { cursor: pointer; font-size: 12.5px; font-weight: 600; }
+#det .lsheet summary .n { color: var(--mute); font-weight: 500; }
+#det .lsheet details .hint { font-size: 11.5px; margin: 6px 0; }
+#det .lsheet details .tags { max-height: 260px; overflow-y: auto; }
+#det .lsheet .ls-paste textarea { width: 100%; font: 12px/1.4 var(--mono); resize: vertical; }
+#det .lsheet .ls-note { white-space: pre-line; font-size: 12px; color: var(--mute); padding: 6px 10px; border-radius: 8px; background: var(--surface); }
+#det .lsheet .ls-note.warn { color: var(--ink-2); border: 1px solid rgb(243 181 98 / .4); }

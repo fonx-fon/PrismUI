@@ -40,7 +40,8 @@ def _prompt_words(text: str) -> str:
     s = promptexpand.strip_comments(text or "")
     s = re.sub(r"<[^>]*>", " ", s)          # <lora:…>
     s = promptexpand.WILD_RE.sub(" ", s)     # __ワイルドカード__ は名前なので除く
-    s = re.sub(r"\$[\w.-]+|__[^_\s][^\s]*?__", " ", s)  # $辞書と、残った __…__ も除く
+    s = promptexpand.DICT_PICK_RE.sub(" ", s).replace(promptexpand.PICK_SEP, " ")  # $親/* は /* まで除く
+    s = re.sub(r"\$[\w.\-/]+|__[^_\s][^\s]*?__", " ", s)  # $辞書と、残った __…__ も除く
     s = re.sub(r"[()\[\]{}|$_:\\]", " ", s)  # 重み・ワイルドカード・辞書の記号
     words = [w for w in re.split(r"[\s,]+", s) if w and not re.fullmatch(r"[\d.]+", w)]
     return " ".join(words[:PROMPT_WORDS])

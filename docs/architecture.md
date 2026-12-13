@@ -31,7 +31,7 @@ PrismUI/                    # リポジトリの直下 = 配布 zip の直下（
     │   ├── system.py           # 状態・バックエンド/プロファイル切替（使わないバックエンドは除く）・/api/view・中断・VRAM 解放・/ws
     │   ├── models.py           # チェックポイント/LoRA/VAE/TE 一覧・モデル詳細・プレビューサムネ
     │   ├── downloads.py        # Civitai（サンプル・ギャラリー・モデル情報）とダウンロードキュー
-    │   ├── models_manage.py    # モデル管理タブ（台帳・同期・編集・削除・情報補完）
+    │   ├── models_manage.py    # モデル管理タブ（台帳・同期・編集・削除・情報補完・Civitai 更新チェック＆置き換え）
     │   ├── inputs_ad.py        # 入力画像/マスクと After Detailer（検出モデル・マスク下書き・実行前の検出プレビュー）
     │   ├── generate.py         # 生成リクエスト・キュー操作
     │   ├── sozai.py            # 辞書・ワイルドカード・プリセット・展開プレビュー
@@ -63,14 +63,16 @@ PrismUI/                    # リポジトリの直下 = 配布 zip の直下（
     │   └── gallery.py          # 出力画像（output_dir）・一時画像（temp_dir）・ボツ箱（_trash）の索引と PNG Info 読取
     │
     ├── prompt/                 # プロンプト
-    │   ├── promptexpand.py     # プロンプト展開（辞書 $name・ワイルドカード __name__・{a|b}・コメント除去）
+    │   ├── promptexpand.py     # プロンプト展開（辞書 $name・親子 $親/子・ワイルドカード __name__・{a|b}・コメント除去）
     │   ├── llm.py              # LLM 機能（Ollama：タグ→自然文・説明文から作る・プロンプト整理。設定と履歴の保存・Ollama への依頼。API は routes/llm.py）
     │   └── tagdb.py            # Danbooru タグ補完の語彙（同梱版 / Hugging Face から更新・日本語別名）
     │
     ├── modellib/               # モデル（利用者の models/ フォルダとは別）
     │   ├── modelscan.py        # プロファイルのモデルフォルダ走査（scan_items・model_path・必要容量見積もり）
     │   ├── modelinfo.py        # サイドカー（.cm-info.json 等）および safetensors ヘッダの学習タグ情報読取
+    │   ├── lorasheet.py        # LoRA キャラシートの下書き（LLM に渡す材料の文・答えを材料と照らす・LLM なしの代わりの道。docs/lora-sheet.md）
     │   ├── modelmgr.py         # モデル管理台帳（ModelRegistry・差分同期・初回ヘッダ判定・参照チェック・削除・Civitai/CivArchive情報補完）
+    │   ├── modelupdate.py      # Civitai 更新チェック（model_id 単位キャッシュ・ベースモデル別バージョン比較）と置き換え後処理（メモ引き継ぎ・参照書き換え・旧版削除）
     │   ├── civdl.py            # Civitai ダウンロードキュー（Range 4分割並列・SHA256検証・.cm-info.json/preview 保存）
     │   ├── civitai.py          # Civitai API 呼び出し共通（APIキー付与・エラーの日本語化。CivitaiError）
     │   └── organize.py         # Civitai ベースモデル・タグからの保存先フォルダ推測ルール（RULES）
@@ -79,7 +81,7 @@ PrismUI/                    # リポジトリの直下 = 配布 zip の直下（
     │   ├── vram.py             # ローカル GPU の物理 VRAM ＆ プロセス別専用 VRAM 計測（NVML / DXGI+PDH）・GPU 名と compute capability・ドライバの版
     │   ├── engines.py          # ComfyUI / Forge Neo を PrismUI フォルダの中に入れ、起動・停止を管理（ジョブオブジェクト・子プロセスの環境変数・導入の進み具合・PrismUI と一緒に起動・この PC からの操作かの確かめ）
     │   ├── selfupdate.py       # アプリ内アップデート（ロック・ダウンロード・照合・.cache/update/new への展開。終了コード 42 で start.bat に入れ替えを頼む）
-    │   ├── updatecheck.py      # 新しい版の確認（GitHub の最新リリースと比較。1日1回まで。配布 zip の URL・SHA256 も覚える）
+    │   ├── updatecheck.py      # 新しい版の確認（GitHub のリリースの一覧と比較。1日1回まで。配布 zip の URL・SHA256・リリースノートも覚える）
     │   ├── setupwiz.py         # かんたん設定：StabilityMatrix のデータフォルダからモデルフォルダ・接続先を推測
     │   └── folderpick.py       # OS 標準のフォルダ選択画面（サーバーから別プロセスで起動）
     │
@@ -99,7 +101,7 @@ PrismUI/                    # リポジトリの直下 = 配布 zip の直下（
     │   ├── install-uv.ps1      # .tools\uv が無いとき start.bat から呼び、確認してから engines.json の版を入れる（sha256 を照合）
     │   ├── apply.ps1           # アプリ内アップデートで app/ と直下の配布ファイルを入れ替える（新しい版のものを .cache/update に写して start.bat が動かす）
     │   └── uv-isolated.toml    # start.bat が UV_CONFIG_FILE に渡す空の設定（PC 側の uv の設定を読ませない）
-    ├── tests/                  # pytest（mapping・workflow・promptexpand・llm_render・outpaint・savename・spectrum・clip_skip 等）
+    ├── tests/                  # pytest（mapping・workflow・promptexpand・llm_render・outpaint・savename・spectrum・clip_skip・lorasheet 等）
     │
     └── static/                 # フロントエンド（ビルド不要）
         ├── index.html          # 単一ページ HTML（スタジオ / プロンプト管理 / ギャラリー / モデル管理 / ダイアログ群）
@@ -123,6 +125,7 @@ PrismUI/                    # リポジトリの直下 = 配布 zip の直下（
             │   ├── state.js        # 共有定数（DEF, FIELDS, A1111変換表）と appState
             │   ├── dom.js          # DOM ヘルパー（$, el, store, toast, postJSON, confirm 等）
             │   ├── layout-ui.js    # テーマ・パネル開閉・タブ切替・レイアウト制御
+            │   ├── mdlite.js       # 小さな Markdown の表示（リリースノート用。innerHTML を使わずに組み立てる）
             │   ├── menus.js        # コンテキストメニュー・ポップオーバー・共通ピッカー
             │   └── folders.js      # エクスプローラーでフォルダを開く（サーバーが決めたフォルダだけ）
             ├── prompt/
@@ -146,6 +149,7 @@ PrismUI/                    # リポジトリの直下 = 配布 zip の直下（
             │   ├── ad-preview.js   # After Detailer の検出プレビュー（中央の画像に検出枠・マスク・描き直す範囲を重ねる）
             │   ├── xyplot.js       # X/Y/Z Plot 設定UI・枚数見積もり・中央ステージライブマトリクス表
             │   ├── detail.js       # モデル詳細モーダル（.cm-info.json / safetensors タグ / Civitai サンプル）
+            │   ├── lorasheet.js    # モデル詳細の「キャラシート」タブ（下書きを直して辞書の親子に保存）
             │   ├── png-info.js     # D&D / 貼付による PNG Info 解析（A1111 / ComfyUI / NovelAI 対応）
             │   ├── param-presets.js # パラメータプリセット（プロファイルごと。保存した項目だけを適用時に切り替える）
             │   ├── spectrum.js     # Spectrum 高速化の設定 UI（プロファイルごと。範囲は gen/spectrum.py と揃える）
@@ -154,6 +158,7 @@ PrismUI/                    # リポジトリの直下 = 配布 zip の直下（
                 ├── sozai.js        # プロンプト管理ビュー（辞書・ワイルドカード編集・参照ジャンプ・循環チェック）
                 ├── gallery.js      # ギャラリービュー（検索/絞り込み・キーボード操作・ボツ箱・一時画像昇格）
                 ├── models-mgr.js   # モデル管理ビュー（一覧・フィルタ・容量集計・削除・Civitai/CivArchive情報補完・DLサブビュー統合）
+                ├── model-update.js # Civitai モデル更新チェックボックス＆置き換え確認ダイアログ（モデル詳細・モデル管理共通）
                 ├── downloads.js    # Civitai ダウンロードサブビュー（URL解析・保存先推測・進捗管理）
                 ├── settings.js     # 設定モーダル（基本・画像の保存・モデル/フォルダ・タグ補完・各バックエンド・VRAM/自動起動）
                 ├── gallery-compare.js # ギャラリーで選んだ画像を並べて比較（同期ズーム・設定やタグの違いを表示）
@@ -161,7 +166,7 @@ PrismUI/                    # リポジトリの直下 = 配布 zip の直下（
                 ├── setup.js        # かんたん設定（ウィザード）画面（場所 → 見つかった内容 → 接続の確認。「PrismUI で入れる」へも進める）
                 ├── engines.js      # エンジンの導入（選ぶ・確かめる・進み具合）と設定モーダル内のエンジン管理（起動・停止・接続先の表示・引数・ログ・アンインストール）
                 ├── keys.js         # ショートカット一覧（? キー）とマスク編集画面の操作ヒント
-                └── update.js       # 新しい版の知らせ（ステータスバー）
+                └── update.js       # 新しい版・更新したことの知らせ（ステータスバー）・アプリ内アップデート・リリースノートの表示
 ```
 
 ### Git 管理外のローカルファイル（`.gitignore` 対象）

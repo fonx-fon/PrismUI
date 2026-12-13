@@ -3,7 +3,10 @@ import { $, askConfirm, el, store, toast } from '../core/dom.js';
 import { appState } from '../core/state.js';
 import { addToPrompt, civModelUrl, isAdult, nsfwOk } from '../studio/detail.js';
 import { loadCheckpoints, loadComponents, loadLoras } from '../studio/models.js';
+import { loadParamPresets } from '../studio/param-presets.js';
 import { openLb } from '../studio/stage.js';
+import { loadPresets } from '../prompt/presets.js';
+import { loadSozai } from '../prompt/sozai-core.js';
 import { setMode } from './sozai.js';
 
 // ---------- ダウンロード（Civitai） ----------
@@ -434,20 +437,49 @@ const DL_ST = {pending: [t('downloads.waiting'), 'run'], downloading: [t('downlo
 const dlActive = tx => ['pending', 'downloading', 'verifying'].includes(tx.status);
 export function dlUpdate(tx){
   const old = dl.tasks.find(x => x.id === tx.id);
-  if(old){ if(old.status !== 'completed' && tx.status === 'completed') dlFinished(tx); Object.assign(old, tx); }
+  const justFinished = !!(old && old.status !== 'completed' && tx.status === 'completed');
+  if(old) Object.assign(old, tx);
   else dl.tasks.unshift(tx);
   dlRender();
+  if(justFinished) dlFinished(tx);
+  else window.dispatchEvent(new CustomEvent('hub:dl-progress', { detail: tx }));
 }
-function dlFinished(tx){
-  toast(t('downloads.downloaded') + tx.name, 3500);
+async function dlFinished(tx){
+  const rr = tx.replace_result;
+  if(rr){
+    const parts = [];
+    if(rr.old_deleted) parts.push(t('modelUpdate.toastOldDeleted'));
+    const refCnt = (rr.refs_updated?.dict?.length || 0) + (rr.refs_updated?.presets?.length || 0) + (rr.refs_updated?.param_presets?.length || 0);
+    if(refCnt > 0) parts.push(t('modelUpdate.toastRefsUpdated', { n: refCnt }));
+    const isAddOnly = tx.replace_target?.delete_old === false && !rr.same_path;
+    let msg = isAddOnly
+      ? (parts.length
+        ? t('modelUpdate.toastAddedDetail', { name: tx.name, detail: parts.join(' · ') })
+        : t('modelUpdate.toastAdded', { name: tx.name }))
+      : (parts.length
+        ? t('modelUpdate.toastReplacedDetail', { name: tx.name, detail: parts.join(' · ') })
+        : t('modelUpdate.toastReplaced', { name: tx.name }));
+    if(rr.warnings?.length) msg = t('modelUpdate.toastWithWarning', { msg, warn: rr.warnings[0] });
+    toast(msg, rr.warnings?.length ? 7000 : 4000);
+    if(rr.refs_updated?.dict?.length) loadSozai();
+    if(rr.refs_updated?.presets?.length) loadPresets();
+    if(rr.refs_updated?.param_presets?.length) loadParamPresets();
+  } else {
+    toast(t('downloads.downloaded') + tx.name, 3500);
+  }
   if(tx.model_id){
     const hit = cvSearch.items.find(x => x.id === tx.model_id);
     if(hit) hit.installed = true;
   }
   if(cv.model && tx.version_id){ (cv.model.installed[tx.version_id] ||= []).push(tx.name); }
   if(!$('dlv').hidden) cvRender();
-  if(tx.profile === appState.curProfile){ if(tx.kind === 'ckpt') loadCheckpoints(); else if(tx.kind === 'lora') loadLoras(); else loadComponents(); }
+  if(tx.profile === appState.curProfile){
+    if(tx.kind === 'ckpt') await loadCheckpoints();
+    else if(tx.kind === 'lora') await loadLoras();
+    else await loadComponents();
+  }
   window.dispatchEvent(new CustomEvent('hub:models-changed', { detail: tx }));
+  window.dispatchEvent(new CustomEvent('hub:dl-progress', { detail: tx }));
 }
 export function dlRender(){
   const n = dl.tasks.filter(dlActive).length;
@@ -514,5 +546,5 @@ export function initDownloads() {
   $('cvNsfw').onchange = () => { cvSearch.nsfw = $('cvNsfw').checked; store.set('cv:nsfw', cvSearch.nsfw); cvRunSearch(true); };
   $('cvRefresh').onclick = () => cvRunSearch(true);
   $('cvqClear').onclick = () => fetch('/api/downloads/clear', {method: 'POST'});
-  fetch('/api/downloads').then(r => r.json()).then(j => { dl.tasks = j.tasks || []; dlRender(); }).catch(() => {});
+  fetch('/api/downloads').then(r => r.json()).then(j => { dl.tasks = j.tasks || []; dlRender(); window.dispatchEvent(new CustomEvent('hub:dl-progress')); }).catch(() => {});
 }

@@ -79,12 +79,21 @@ export const relFromUrl = u => {
 // 確認ダイアログ（Promise<boolean>）
 // details: [{label, value, note?, mono?}] を渡すと、message の下に項目名と値の表で並べる。note は値の下に小さく添える。
 // foot は表の下に添える一文。wide なら幅を広げる（長い場所などを折り返しにくくする）
-export function askConfirm({title=t('common.confirm'), message='', okLabel=t('common.deleteAction'), details=null, foot='', wide=false}){
+// body: 本文として入れる要素（リリースノートなど。スクロールする枠に入る）
+// cancel: false にするとキャンセルを出さない（読むだけの知らせ。閉じても true を返す）
+export function askConfirm({title=t('common.confirm'), message='', okLabel=t('common.deleteAction'), details=null, foot='', wide=false, body=null, cancel=true}){
   return new Promise(resolve => {
     const dlg = $('cfmDlg');
     $('cfmTitle').textContent = title;
     $('cfmMsg').textContent = message;
+    $('cfmMsg').hidden = !message;
     $('cfmOk').textContent = okLabel;
+    $('cfmCancel').hidden = !cancel;
+    $('cfmOk').classList.toggle('danger', cancel);   // 読むだけの「閉じる」は赤くしない
+    const bd = $('cfmBody');
+    bd.replaceChildren();
+    if(body) bd.append(body);
+    bd.hidden = !body;
     dlg.classList.toggle('wide', !!wide);
     const dl = $('cfmDetails');
     dl.replaceChildren();
@@ -119,10 +128,11 @@ export function askConfirm({title=t('common.confirm'), message='', okLabel=t('co
     };
     $('cfmOk').onclick = () => finish(true);
     $('cfmCancel').onclick = () => finish(false);
-    dlg.oncancel = e => { e.preventDefault(); finish(false); };
-    dlg.onclick = e => { if(e.target === dlg) finish(false); };
+    dlg.oncancel = e => { e.preventDefault(); finish(!cancel); };
+    dlg.onclick = e => { if(e.target === dlg) finish(!cancel); };
     dlg.showModal();
-    $('cfmCancel').focus();
+    bd.scrollTop = 0;   // 閉じているあいだは効かないので、開いてから先頭に戻す
+    (cancel ? $('cfmCancel') : $('cfmOk')).focus();
   });
 }
 

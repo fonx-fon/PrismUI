@@ -9,7 +9,11 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import re
+import shutil
+import subprocess
+import tempfile
 import time
 import uuid
 from pathlib import Path
@@ -31,7 +35,7 @@ def setup(*, http: httpx.AsyncClient, ollama_url: Callable[[], str], userdata: P
     """keep_alive: Ollama にモデルを置いておく時間（"" は Ollama の既定）。
     before_run: 実行の前に呼ぶ async (model) -> None（自動 VRAM で画像側のメモリを空けるのに使う）"""
     _ctx.update(http=http, url=ollama_url, cfg_path=userdata / "llm.json",
-                hist_path=userdata / "llm_history.json", profile_kind=profile_kind,
+                hist_path=userdata / "llm_history.json", sheet_path=userdata / "sheet_llm.txt", profile_kind=profile_kind,
                 keep_alive=keep_alive, before_run=before_run)
 
 
@@ -52,11 +56,13 @@ def cancel_inflight() -> int:
 # 1回の返事の長さの上限（トークン）。繰り返しに入ったモデルが止まらなくなるのを防ぐ
 NUM_PREDICT = 2048
 NUM_PREDICT_THINK = 8192
+NUM_PREDICT_SHEET = 16384  # キャラシートの答え。考える分も含む（衣装の多い LoRA は 2048 では途中で切れる）
 
 
-FUNCS = ("convert", "ja", "organize")
+FUNCS = ("convert", "ja", "organize", "sheet")
 # "ja" は「説明文から作る」（以前は日本語専用だった名残。保存済みのプリセット・画面の状態と合わせるため id は変えない）
-FUNC_LABEL = {"convert": "server.llm.funcConvert", "ja": "server.llm.funcJa", "organize": "server.llm.funcOrganize"}
+FUNC_LABEL = {"convert": "server.llm.funcConvert", "ja": "server.llm.funcJa", "organize": "server.llm.funcOrganize",
+              "sheet": "server.llm.funcSheet"}
 DEFAULT_CATEGORIES = [
     "server.llm.catQuality", "server.llm.catCharacter", "server.llm.catOutfit",
     "server.llm.catExpression", "server.llm.catComposition", "server.llm.catBackground", "server.llm.catStyle",
@@ -92,6 +98,43 @@ You get a numbered list of tags. Reply only with a JSON object with two keys:
   - NEVER output generic category descriptions like "キャラクターの特徴", "衣服とスタイル", "表情と動作", "character features", or "clothing style".
   - Omit a category from "names" if it only has generic/quality tags (e.g. masterpiece, best quality) with no distinct subject.
 Tags like $name or __name__ are user-defined macros; guess the category from the name.""",
+    # LoRA キャラシート（docs/lora-sheet.md）。材料（トリガーワード・説明文・サンプルのプロンプト）をまとめて渡し、分け方を答えさせる
+    "sheet": """You turn the materials of a character LoRA into a reusable prompt dictionary: the characters it can draw and each character's outfits.
+
+You get these materials:
+- VERSION: the name of this LoRA file's version, and the other versions of the same model (if any).
+- TRIGGER WORDS: as the author lists them for this version. Often one line per outfit, like "trigger, hair, eyes, clothes...".
+- DESCRIPTION: text of the model page (may be empty, may mix languages, may contain changelogs and ads).
+  It is shared by all versions, so it may describe outfits or triggers of other versions. Use the VERSION names to tell which parts belong to this version.
+- SAMPLE PROMPTS: prompts of the author's sample images for this version.
+
+Reply only with a JSON object:
+{"characters": [{"name": "...", "triggers": ["..."], "features": ["..."],
+                 "outfits": [{"name": "...", "triggers": ["..."], "tags": ["..."]}]}],
+ "common_triggers": ["..."], "strength": null}
+
+How to split:
+- Most LoRAs draw ONE character. Make several characters only when the materials name different people (different character names, or clearly different hair and eye colors).
+- Several trigger lines for the same person are OUTFITS of that one character, even when each line has its own trigger word.
+- features: what stays the same in every outfit (hair color, eye color, ears, tail, body, the character's name tag). Never clothes or accessories.
+- outfits: one per distinct set of clothes of THIS version: the outfits in TRIGGER WORDS, plus the outfits the DESCRIPTION gives for this version (authors often list only some outfits in TRIGGER WORDS; if the version name says how many outfits it has, use that as a guide). Do not add outfits that only other versions have. Scenes, places, poses and actions are not outfits.
+- outfit tags: the clothes and accessories of that outfit (and the hairstyle, if it changes with the outfit).
+- triggers: trigger words from TRIGGER WORDS, or trigger words the DESCRIPTION gives for this version. A trigger used for one outfit goes to that outfit. A trigger that calls the character in any outfit goes to the character.
+- common_triggers: trigger words shared by every character (only with several characters).
+- Leave out poses, expressions, emotions, actions, held objects, backgrounds, places, composition, camera, lighting, people counts (1girl, solo), quality and rating tags, and other LoRAs.
+
+Example. TRIGGER WORDS: "mika, pink hair, yellow eyes, halo, school uniform, blue necktie" and "mika_swim, pink hair, yellow eyes, halo, white bikini". Answer:
+{"characters": [{"name": "Mika", "triggers": ["mika"], "features": ["pink hair", "yellow eyes", "halo"],
+  "outfits": [{"name": "制服", "triggers": [], "tags": ["school uniform", "blue necktie"]},
+              {"name": "水着", "triggers": ["mika_swim"], "tags": ["white bikini"]}]}],
+ "common_triggers": [], "strength": null}
+
+Other rules:
+- Copy every tag exactly as written in TRIGGER WORDS, DESCRIPTION or SAMPLE PROMPTS. Never invent, translate, merge or rephrase tags.
+- The DESCRIPTION often lists more tags for an outfit than TRIGGER WORDS (hair ornaments, shoes, glasses). Add them to that outfit when they belong to this version.
+- name: a short name for each character and outfit, in {{lang}}, from the DESCRIPTION or the trigger words. Letters, digits, "_", "-" or Japanese only, no spaces.
+- strength: the recommended LoRA weight only if the DESCRIPTION states a number for it; otherwise null.
+- When the materials don't tell, leave it out rather than guess.""",
 }
 FORMAT_RULE = {
     "tags": "Output only comma-separated Danbooru tags.",
@@ -151,8 +194,9 @@ def _is_default_cats(cats: list[str]) -> bool:
 
 
 def _default_preset(func: str) -> dict:
-    return {"id": "default", "name": tr("server.llm.default"), "model": "", "temperature": 0.2 if func == "organize" else 0.5,
-            "think": False, "style": "tags_nat" if func == "convert" else "", "system": DEFAULT_SYSTEM[func]}
+    return {"id": "default", "name": tr("server.llm.default"), "model": "", "temperature": 0.2 if func in ("organize", "sheet") else 0.5,
+            "think": False,   # キャラシートで考える ON にすると qwen3:8b は考え続けて答えまで届かなかった
+            "style": "tags_nat" if func == "convert" else "", "system": DEFAULT_SYSTEM[func]}
 
 
 def _defaults() -> dict:
@@ -238,6 +282,8 @@ def mask(text: str) -> tuple[str, list[str]]:
         toks.append(m.group(0))
         return f"⟦{len(toks) - 1}⟧"
     t = pexp.WILD_RE.sub(rep, t)
+    # $親/* は /* まで 1 つにまとめる（$親 だけを隠して /* が LLM に渡らないように）
+    t = pexp.DICT_PICK_RE.sub(rep, t)
     t = pexp.DICT_RE.sub(rep, t)
     return t, toks
 
@@ -255,6 +301,8 @@ def unmask(text: str, toks: list[str]) -> tuple[str, list[str]]:
             return toks[i]
         return ""
     t = PH_RE.sub(rep, text)
+    # $親/* の後ろにカンマのない語が来ると /* がコメントの始まりになるので、区切りを足す
+    t = pexp.DICT_PICK_UNSEP_RE.sub(r"\1, ", t)
     missing = [toks[i] for i in range(len(toks)) if i not in used]
     return t, missing
 
@@ -291,6 +339,11 @@ def split_items(text: str) -> list[dict]:
         ch = text[i]
         if ch == "\\" and i + 1 < n:
             buf.append(text[i:i + 2]); i += 2; continue
+        if ch == "$":
+            # $親/* の /* をコメントの始まりと取り違えない
+            pm = pexp.DICT_PICK_RE.match(text, i)
+            if pm:
+                buf.append(pm.group(0)); i = pm.end(); continue
         if text.startswith("/*", i):
             j = text.find("*/", i + 2)
             j = n if j == -1 else j + 2
@@ -312,8 +365,13 @@ def split_items(text: str) -> list[dict]:
     return items
 
 
+def _drop_comments(s: str) -> str:
+    """項目の中のコメントを除く（$親/* の /* はコメントにしない）"""
+    return pexp.strip_comments(s).replace(pexp.PICK_SEP, " ")
+
+
 def _norm(s: str) -> str:
-    s = re.sub(r"/\*[\s\S]*?\*/", "", s).strip().lower().replace("_", " ")
+    s = _drop_comments(s).strip().lower().replace("_", " ")
     m = re.fullmatch(r"\((.+):[-\d.]+\)", s)
     if m:
         s = m.group(1)
@@ -424,11 +482,13 @@ async def list_models() -> list[dict]:
     return out
 
 
-async def chat(model: str, system: str, user: str, *, temperature: float, think: bool, fmt: str | None = None) -> dict:
+async def chat(model: str, system: str, user: str, *, temperature: float, think: bool, fmt: str | None = None,
+               num_predict: int | None = None) -> dict:
     url = _ctx["url"]()
     body = {"model": model, "stream": False, "think": bool(think),
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
-            "options": {"temperature": float(temperature), "num_predict": NUM_PREDICT_THINK if think else NUM_PREDICT}}
+            "options": {"temperature": float(temperature),
+                        "num_predict": num_predict or (NUM_PREDICT_THINK if think else NUM_PREDICT)}}
     if ka := (_ctx["keep_alive"]() or "").strip():
         body["keep_alive"] = int(ka) if ka.isdigit() else ka
     if fmt:
@@ -520,10 +580,196 @@ async def run_watching(is_disconnected: Callable[[], Awaitable[bool]], **kw) -> 
         _inflight.discard(task)
 
 
+# キャラシートの答えの形（Claude Code CLI に渡す）
+_SHEET_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "characters": {"type": "array", "items": {"type": "object", "properties": {
+            "name": {"type": "string"},
+            "triggers": {"type": "array", "items": {"type": "string"}},
+            "features": {"type": "array", "items": {"type": "string"}},
+            "outfits": {"type": "array", "items": {"type": "object", "properties": {
+                "name": {"type": "string"},
+                "triggers": {"type": "array", "items": {"type": "string"}},
+                "tags": {"type": "array", "items": {"type": "string"}}},
+                "required": ["name", "triggers", "tags"]}}},
+            "required": ["name", "triggers", "features", "outfits"]}},
+        "common_triggers": {"type": "array", "items": {"type": "string"}},
+        "strength": {"type": ["number", "null"]},
+    },
+    "required": ["characters", "common_triggers", "strength"],
+}
+
+
+def _sheet_settings() -> list[tuple[str, str]]:
+    """キャラシートの問い合わせ先の候補（種類, モデル）を書いた順に。userdata/sheet_llm.txt（環境変数 PRISMUI_SHEET_LLM があればそちら）の
+    行かカンマで区切った claude[:モデル] / agy[:モデル] / ollama[:モデル]。毎回読むので、書き換えれば起動し直さずに切り替わる"""
+    val = os.environ.get("PRISMUI_SHEET_LLM", "").strip()
+    if not val and _ctx.get("sheet_path"):
+        try:
+            val = _ctx["sheet_path"].read_text(encoding="utf-8-sig")
+        except OSError:
+            val = ""
+    out = []
+    for item in re.split(r"[,\r\n]+", val):
+        kind, _, model = item.strip().partition(":")
+        x = (kind.strip().lower(), model.strip())
+        if x[0] in ("claude", "agy", "ollama") and x not in out:
+            out.append(x)
+    return out
+
+
+def _choice_name(kind: str, model: str) -> str:
+    return f"{kind}:{model}" if model else kind
+
+
+def sheet_choices() -> list[str]:
+    """使える候補の名前（CLI が見つからないものは除く）。空ならキャラシートは出さない"""
+    return [_choice_name(k, m) for k, m in _sheet_settings() if k == "ollama" or shutil.which(k)]
+
+
+def sheet_enabled() -> bool:
+    return bool(sheet_choices())
+
+
+def _hidden_console() -> dict:
+    """Windows で、隠したコンソールを 1 つ持たせて起動する。CREATE_NO_WINDOW だとコンソールがないので、
+    CLI がさらに起動するコンソールのプログラムが自分の黒い画面を開いてしまう（隠したコンソールなら子もそれを受け継ぐ）"""
+    if os.name != "nt":
+        return {}
+    si = subprocess.STARTUPINFO()
+    si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+    si.wShowWindow = 0  # SW_HIDE
+    return {"startupinfo": si, "creationflags": subprocess.CREATE_NEW_CONSOLE}
+
+
+def _run_cli(args: list[str], *, input: str | None, cwd: str, label: str) -> subprocess.CompletedProcess:
+    try:
+        return subprocess.run(args, input=input, capture_output=True, text=True, encoding="utf-8", timeout=600, cwd=cwd,
+                              **_hidden_console())
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise HTTPException(502, f"{label}: {e}") from e
+
+
+def _parse_answer(obj, text: str) -> dict:
+    if not isinstance(obj, dict):
+        try:
+            obj = json.loads(_clean_reply(text or ""))
+        except ValueError:
+            obj = {}
+    return obj if isinstance(obj, dict) else {}
+
+
+async def _sheet_by_cli(kind: str, model: str, system: str, materials: str) -> dict:
+    exe = shutil.which(kind)
+    if not exe:
+        raise HTTPException(400, f"{kind}: not found")
+    schema = json.dumps(_SHEET_SCHEMA)
+    t0 = time.perf_counter()
+    if kind == "claude":
+        # 道具・MCP・設定を読み込まない素の問い合わせにする（作業フォルダの CLAUDE.md も読ませない）
+        args = [exe, "-p", "--system-prompt", system, "--output-format", "json", "--json-schema", schema,
+                "--no-session-persistence", "--tools", "", "--strict-mcp-config", "--setting-sources", ""]
+        args += ["--model", model or "opus", "--effort", "high"]   # 速さより正確さ
+        r = await asyncio.to_thread(_run_cli, args, input=materials, cwd=tempfile.gettempdir(), label="Claude Code")
+        try:
+            j = json.loads(r.stdout)
+        except ValueError:
+            j = {}
+        if r.returncode != 0 or j.get("is_error"):
+            raise HTTPException(502, f"Claude Code: {(j.get('result') or r.stderr or r.stdout or '').strip()[:300]}")
+        answer = _parse_answer(j.get("structured_output"), j.get("result"))
+        # modelUsage には裏の小さな用事のモデルも入るので、いちばん多く書いたモデルを出す
+        mu = j.get("modelUsage") or {}
+        used = max(mu, key=lambda k: (mu[k] or {}).get("outputTokens") or 0) if mu else (model or "opus")
+        return {"answer": answer, "model": f"Claude Code ({used})",
+                "ms": j.get("duration_ms") or int((time.perf_counter() - t0) * 1000),
+                "tokens": (j.get("usage") or {}).get("output_tokens"), "warnings": []}
+    # agy は指示文の欄がなく標準入力も読まないので、指示文と材料を 1 つの依頼文にして渡す。
+    # 空のフォルダで動かし、ほかのファイルに触れないようにする
+    prompt = f"{system}\n\n=== MATERIALS ===\n{materials}"
+    args = [exe, "--output-format", "json", "--json-schema", schema, "--disable-slash-commands", "--print-timeout", "10m",
+            "--effort", "high"]   # 速さより正確さ
+    args += ["--model", model] if model else []
+    args += ["-p", prompt]
+    with tempfile.TemporaryDirectory(prefix="prism-sheet-") as work:
+        r = await asyncio.to_thread(_run_cli, args, input=None, cwd=work, label="Antigravity")
+    try:
+        j = json.loads(r.stdout)
+    except ValueError:
+        j = {}
+    if r.returncode != 0 or j.get("status") not in (None, "SUCCESS"):
+        raise HTTPException(502, f"Antigravity: {(j.get('response') or r.stderr or r.stdout or '').strip()[:300]}")
+    return {"answer": _parse_answer(j.get("structured_output"), j.get("response")),
+            "model": f"Antigravity ({model or 'default'})",
+            "ms": int((j.get("duration_seconds") or time.perf_counter() - t0) * 1000),
+            "tokens": (j.get("usage") or {}).get("output_tokens"), "warnings": []}
+
+
+async def sheet(materials: str, use: str | None = None) -> dict:
+    """LoRA キャラシート: 材料をまとめて渡し、分け方の JSON を受け取る。use: 先に使う候補の名前（sheet_choices の 1 つ）。
+    候補を順に試し、失敗したり答えにキャラがなかったりしたら次へ回す。
+    返す形: {answer: dict（読めなければ {}）, model, ms, tokens, warnings}"""
+    cands = [(k, m) for k, m in _sheet_settings() if k == "ollama" or shutil.which(k)]
+    cands.sort(key=lambda x: _choice_name(*x) != use)   # 選ばれたものを先に（ほかは書いた順のまま）
+    if not cands:
+        raise HTTPException(404)
+    notes: list[str] = []
+    res = None
+    for i, (kind, model) in enumerate(cands):
+        last = i == len(cands) - 1
+        try:
+            res = await _sheet_one(kind, model, materials)
+        except HTTPException as e:
+            if last:
+                e.detail = "\n".join(notes + [str(e.detail)])
+                raise
+            notes.append(tr("server.llm.sheetTryNext", name=_choice_name(kind, model), reason=str(e.detail)))
+            continue
+        if res["answer"].get("characters") or last:
+            break
+        notes.append(tr("server.llm.sheetTryNext", name=_choice_name(kind, model), reason=tr("server.sozai.sheetLlmNoAnswer")))
+    res["warnings"] = notes + res["warnings"]
+    return res
+
+
+async def _sheet_one(kind: str, model: str, materials: str) -> dict:
+    cfg = load_cfg()
+    fc = cfg["funcs"]["sheet"]
+    preset = next((p for p in fc["presets"] if p["id"] == fc["active"]), fc["presets"][0])
+    if kind in ("claude", "agy"):
+        return await _sheet_by_cli(kind, model, _render(preset["system"], lang=_lang_name()), materials)
+    model = model or preset.get("model") or ""
+    if not model:
+        # 選んでいなければ「整理する」のモデルを使う（タグを分ける点が近い。一覧の先頭は埋め込み用のモデルのことがある）
+        oc = cfg["funcs"]["organize"]
+        model = next((p for p in oc["presets"] if p["id"] == oc["active"]), oc["presets"][0]).get("model") or ""
+    if not model:
+        ms = await list_models()
+        if not ms:
+            raise HTTPException(400, tr("server.llm.ollamaHasNoModelsInstalled"))
+        model = ms[0]["name"]
+    if _ctx.get("before_run"):
+        await _ctx["before_run"](model)
+    system = _render(preset["system"], lang=_lang_name())
+    r = await chat(model, system, materials, fmt="json", temperature=preset.get("temperature", 0.2),
+                   think=preset.get("think", False), num_predict=NUM_PREDICT_SHEET)
+    warnings = []
+    try:
+        answer = json.loads(_clean_reply(r["text"]))
+        if not isinstance(answer, dict):
+            answer = {}
+    except ValueError:
+        answer = {}
+    if r.get("truncated"):
+        warnings.append(tr("server.llm.truncated"))
+    return {"answer": answer, "model": model, "ms": r["ms"], "tokens": r["tokens"], "warnings": warnings}
+
+
 async def run(*, func: str, text: str, profile: str | None = None, preset_id: str | None = None,
               preset: dict | None = None, mode: str | None = None) -> dict:
     """func の処理を 1 回実行する。preset: 保存前の内容で試すとき。mode: organize の keep / regroup"""
-    if func not in FUNCS:
+    if func not in FUNCS or func == "sheet":
         raise HTTPException(400, "unknown func")
     cfg = load_cfg()
     fc = cfg["funcs"][func]
@@ -549,7 +795,8 @@ async def run(*, func: str, text: str, profile: str | None = None, preset_id: st
         await _ctx["before_run"](model)
 
     if func == "convert":
-        body = pexp.strip_comments(text)
+        # $親/* の後ろに置かれる印は、LLM に渡す前に区切りへ
+        body = pexp.strip_comments(text).replace(pexp.PICK_SEP, ", ")
         loras = LORA_RE.findall(body)
         body = _tidy(LORA_RE.sub("", body))
         masked, toks = mask(body)
@@ -583,7 +830,7 @@ async def run(*, func: str, text: str, profile: str | None = None, preset_id: st
                 it["cat"] = "LoRA"
             else:
                 it["idx"] = len(ask)
-                ask.append(re.sub(r"/\*[\s\S]*?\*/", "", it["text"]).strip() or it["text"])
+                ask.append(_drop_comments(it["text"]).strip() or it["text"])
         r = {"ms": 0, "tokens": 0}
         mapping: dict = {}
         raw_labels: dict = {}

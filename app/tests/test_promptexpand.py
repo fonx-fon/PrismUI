@@ -1,5 +1,6 @@
 import json
 import random
+import re
 
 import pytest
 
@@ -147,3 +148,291 @@ def test_star_in_folder_part_is_still_a_wildcard(name):
     text = f"__{name}__, solo /* x */"
     assert pe.strip_comments(text) == f"__{name}__, solo "
     assert pe.refs_of(text) == ([], [name])
+
+
+# ---------- 辞書の親子（docs/dict-hierarchy.md 2 章の例） ----------
+@pytest.fixture
+def family(tmp_path):
+    d = tmp_path / "dict.json"
+    d.write_text(json.dumps({"entries": [
+        {"name": "ミク", "content": "<lora:miku:0.8>, miku, aqua hair"},
+        {"name": "ミク/服装1", "content": "school uniform"},
+        {"name": "ミク/服装2", "content": "white dress"},
+        {"name": "ミク/髪飾り", "content": "hair ribbon"},
+        {"name": "セット", "content": "$ミク/服装1"},
+        {"name": "hoge", "content": "<lora:hoge:0.8>"},
+        {"name": "hoge/A", "content": "chara_a"},
+        {"name": "hoge/A/私服", "content": "casual"},
+        {"name": "hoge/B", "content": "chara_b"},
+        {"name": "空", "content": ""},
+        {"name": "空/子", "content": "child"},
+        {"name": "q", "content": "masterpiece"},
+    ]}), encoding="utf-8")
+    return pe.Store(d, None)
+
+
+PARENT = "<lora:miku:0.8>, miku, aqua hair"
+
+
+@pytest.mark.parametrize("text, want", [
+    ("$ミク/服装1, $ミク/髪飾り", f"{PARENT}, school uniform, hair ribbon"),
+    ("$ミク/服装1, $ミク", f"{PARENT}, school uniform"),
+    ("$ミク, $ミク", PARENT),
+    ("$ミク", PARENT),
+    ("$セット, $ミク/髪飾り", f"{PARENT}, school uniform, hair ribbon"),
+    ("$hoge/A/私服", "<lora:hoge:0.8>, chara_a, casual"),
+    ("$hoge/A/私服, $hoge/B", "<lora:hoge:0.8>, chara_a, casual, chara_b"),
+    ("$空/子", "child"),
+    ("1girl, $空/子, solo", "1girl, child, solo"),
+    ("$q, $q", "masterpiece, masterpiece"),  # 親子でない辞書は今のまま
+])
+def test_dict_family_expands_parent_once(family, text, want):
+    text, warns = pe.expand(text, family, random.Random(0))
+    assert text == want and warns == []
+
+
+def test_dict_family_unchosen_branch_does_not_use_parent(family):
+    seen = set()
+    for i in range(30):
+        text, warns = pe.expand("{$ミク/服装1|$ミク/服装2}, $ミク/髪飾り", family, random.Random(i))
+        assert warns == []
+        assert text in (f"{PARENT}, school uniform, hair ribbon", f"{PARENT}, white dress, hair ribbon")
+        seen.add(text)
+    assert len(seen) == 2
+
+
+def test_dict_family_child_content_naming_parent(tmp_path):
+    d = tmp_path / "dict.json"
+    d.write_text(json.dumps([
+        {"name": "p", "content": "P, $p/c"},   # 親の中身に自分の子が書いてあっても止まる（親は 1 回だけ）
+        {"name": "p/c", "content": "$p, C"},
+    ]), encoding="utf-8")
+    text, warns = pe.expand("$p/c", pe.Store(d, None), random.Random(0))
+    assert text == "P, C, C" and warns == []
+
+
+def test_dict_family_empty_parent_in_weight(family):
+    assert pe.expand("($空/子:1.2)", family)[0] == "(child:1.2)"
+
+
+def test_dict_family_missing_child_warns(family):
+    text, warns = pe.expand("$ミク/服装9", family)
+    assert text == "$ミク/服装9" and len(warns) == 1
+
+
+@pytest.mark.parametrize("text, names", [
+    ("$a/b/c, x", ["a/b/c"]),
+    ("$ミク//メモ", ["ミク"]),
+    ("$ミク/*メモ*/", ["ミク"]),
+    ("$ミク/", ["ミク"]),
+])
+def test_dict_name_with_slashes(text, names):
+    assert [m.group(1) for m in pe.DICT_RE.finditer(text)] == names
+
+
+def _store(tmp_path, entries):
+    d = tmp_path / "dict.json"
+    d.write_text(json.dumps([{"name": k, "content": v} for k, v in entries.items()]), encoding="utf-8")
+    return pe.Store(d, None)
+
+
+@pytest.mark.parametrize("entries, text, want", [
+    # 親の中身に別の親子があっても、展開し終わった並びで親が最初に出たところに入る
+    ({"A": "$B/x", "A/c": "c", "B": "B", "B/x": "x", "B/y": "y"}, "$A/c, $B/y", "B, x, c, y"),
+    # 親の中身に自分の子があるとき、親の中身は親を書いたところに入る
+    ({"A": "$A/B", "A/B": "B_body", "A/B/x": "x"}, "$A, other, $A/B/x", "B_body, other, x"),
+])
+def test_dict_family_parent_with_dynamic_content(tmp_path, entries, text, want):
+    assert pe.expand(text, _store(tmp_path, entries), random.Random(0)) == (want, [])
+
+
+@pytest.mark.parametrize("entries, text, want", [
+    # 親の中身の末尾の // が、後ろに続く子の中身を巻き込まない
+    ({"ミク": "<lora:miku:0.8>, miku\n// old_tag", "ミク/服装1": "<lora:u:0.7>, school uniform"}, "$ミク/服装1",
+     "<lora:miku:0.8>, miku, <lora:u:0.7>, school uniform"),
+    # 親子でない辞書でも同じ
+    ({"q": "best\n// old"}, "$q, cat", "best, cat"),
+])
+def test_dict_content_trailing_comment(tmp_path, entries, text, want):
+    assert pe.expand(text, _store(tmp_path, entries), random.Random(0)) == (want, [])
+
+
+def test_private_use_marker_in_input_is_ignored(tmp_path):
+    assert pe.expand("a \ue00099\ue001 b, \ue0000\ue001c", _store(tmp_path, {}), random.Random(0)) == ("a b, c", [])
+
+
+# ---------- $親/* （すぐ下の子のどれか 1 つ） ----------
+MIKU_KIDS = ["school uniform", "white dress", "hair ribbon"]
+
+
+@pytest.mark.parametrize("text, tail", [
+    ("$ミク/*", ""),
+    ("$ミク/*, $q", ", masterpiece"),
+    ("$ミク/*  , $q", ", masterpiece"),
+    ("$ミク/*\t\n$q", "\nmasterpiece"),
+    ("$ミク/* //コメント", ""),
+    ("$ミク/*//コメント", ""),
+    ("$ミク/* /* メモ */", ""),
+    ("$ミク/* /* メモ */, $q", ", masterpiece"),
+])
+def test_dict_pick_child_forms(family, text, tail):
+    for seed in range(10):
+        out, warns = pe.expand(text, family, random.Random(seed))
+        # カンマ・改行の前に残る空白は、ふつうの辞書と同じ扱い（ここでは比べない）
+        out = re.sub(r"[ \t]+([,\n])", r"\1", out)
+        assert warns == [] and out in {f"{PARENT}, {k}{tail}" for k in MIKU_KIDS}, out
+
+
+def test_dict_pick_child_covers_all_and_varies(family):
+    seen = {pe.expand("$ミク/*", family, random.Random(s))[0] for s in range(60)}
+    assert seen == {f"{PARENT}, {k}" for k in MIKU_KIDS}
+
+
+@pytest.mark.parametrize("text", [
+    "{$ミク/* | $ミク/*}",
+    "{$ミク/*|$ミク/*}",
+    "($ミク/*:1.2)",
+    "($ミク/*)",
+    "[$ミク/*]",
+])
+def test_dict_pick_child_inside_syntax(family, text):
+    out, warns = pe.expand(text, family, random.Random(1))
+    assert warns == [] and "/*" not in out and "$" not in out
+    assert PARENT in out and any(k in out for k in MIKU_KIDS)
+
+
+def test_dict_pick_child_weight_keeps_parent_once(family):
+    out, _ = pe.expand("($ミク/*:1.2), $ミク/髪飾り", family, random.Random(0))
+    assert out.count("miku,") == 1 and out.startswith(f"({PARENT}, ") and out.endswith(":1.2), hair ribbon")
+
+
+def test_dict_pick_child_no_grandchildren(family):
+    seen = {pe.expand("$hoge/*", family, random.Random(s))[0] for s in range(40)}
+    assert seen == {"<lora:hoge:0.8>, chara_a", "<lora:hoge:0.8>, chara_b"}
+
+
+def test_dict_pick_child_middle_level(family):
+    assert pe.expand("$hoge/A/*", family, random.Random(0)) == ("<lora:hoge:0.8>, chara_a, casual", [])
+
+
+@pytest.mark.parametrize("text, want", [
+    ("$ミク/* メモ */", PARENT),
+    ("$ミク/*メモ*/", PARENT),
+    ("$ミク/* メモ */, $q", f"{PARENT}, masterpiece"),
+    ("$ミク/*x\n*/, $q", f"{PARENT}, masterpiece"),
+])
+def test_dict_pick_child_stays_comment(family, text, want):
+    assert pe.expand(text, family, random.Random(0)) == (want, [])
+
+
+def test_dict_pick_child_then_comment_on_next_line(family):
+    # 1 行目の $ミク/* の /* から、次の行の */ までを 1 つのコメントにしない
+    text = "$ミク/*\n/* メモ */ q"
+    assert pe.strip_comments(text) == "$ミク/*\nq"
+    out, warns = pe.expand("$ミク/*\n/* メモ */ $q", family, random.Random(0))
+    assert warns == [] and out.endswith("\nmasterpiece") and out.split("\n")[0][len(PARENT) + 2:] in MIKU_KIDS
+
+
+def test_dict_pick_child_in_dict_content(family, tmp_path):
+    st = _store(tmp_path, {"p": "P", "p/a": "A", "p/b": "B", "s": "$p/* // memo"})
+    assert pe.expand("$s", st, random.Random(0))[0] in ("P, A", "P, B")
+
+
+@pytest.mark.parametrize("text", ["$q/*", "$なし/*, x"])
+def test_dict_pick_child_without_children_warns(family, text):
+    out, warns = pe.expand(text, family, random.Random(0))
+    assert out.startswith(text.split(",")[0]) and len(warns) == 1
+
+
+def test_dict_pick_refs_and_has_comments():
+    assert pe.has_comments("$a/*, b") is False
+    assert pe.has_comments("$a/* b */") is True
+    assert pe.refs_of("$a/b/*, $c") == (["a/b", "c"], [])
+
+
+def test_pick_refs_of():
+    assert pe.pick_refs_of("$a/*, $b/c/*, $d, $e/* メモ */ // $f/*") == ["a", "b/c"]
+
+
+def test_sozai_api_lists_pick_in_wildcards(tmp_path, monkeypatch):
+    import asyncio
+    from routes import sozai as rs
+    wc = tmp_path / "wildcards"
+    wc.mkdir()
+    (wc / "who.txt").write_text("$hoge/*, solo\n$q\n$x/* メモ */\n", encoding="utf-8")
+    st = pe.Store(tmp_path / "dict.json", wc)
+    monkeypatch.setattr(rs, "pstore", lambda: st)
+    monkeypatch.setattr(rs, "wildcard_root", lambda: wc)
+    w = asyncio.run(rs.sozai())["wildcards"][0]
+    assert w["uses_pick"] == ["hoge"] and w["uses_dict"] == ["hoge", "q", "x"]
+
+
+# ---------- $親/* のすぐ後ろのコメント（R1-1） ----------
+@pytest.mark.parametrize("text, tail", [
+    ("$ミク/* /* メモ */ 1girl", " 1girl"),
+    ("$ミク/* /* メモ */ $q", " masterpiece"),
+    ("$ミク/* /* メモ */ 1girl\nsmile", " 1girl\nsmile"),
+    ("$ミク/* /* m */ /* n */ 1girl", " 1girl"),
+    ("$ミク/*/* メモ */1girl", "1girl"),
+])
+def test_dict_pick_child_then_comment_then_word(family, text, tail):
+    for seed in range(5):
+        out, warns = pe.expand(text, family, random.Random(seed))
+        assert warns == [] and out in {f"{PARENT}, {k}{tail}" for k in MIKU_KIDS}, out
+
+
+def test_dict_pick_missing_then_comment_then_word(family):
+    assert pe.expand("$なし/* /* メモ */ 1girl, x", family, random.Random(0)) == (
+        "$なし/* 1girl, x", [pe.tr("server.expand.notDictionary", name="なし/*")])
+
+
+def test_strip_comments_marks_pick_only_when_needed():
+    assert pe.strip_comments("$a/* /* m */ x") == "$a/* " + pe.PICK_SEP + " x"
+    assert pe.strip_comments("$a/* /* m */, x") == "$a/* , x"
+    assert pe.strip_comments("b /* m */ x") == "b  x"
+    assert pe.pick_refs_of("$a/* /* m */ x") == ["a"]
+
+
+def test_dict_pick_needs_boundary_before_dollar(family):
+    # 各国の文字のすぐ後ろの $ は辞書と読まない（画面の highlight.js も同じ）
+    assert pe.expand("あ$ミク/*, 1girl", family, random.Random(0)) == ("あ$ミク", [])
+
+
+def test_pick_sep_in_input_is_ignored(family):
+    assert pe.expand("a" + pe.PICK_SEP + "b", family, random.Random(0)) == ("ab", [])
+
+
+# ---------- 入れたものが $親/* で終わるとき（R2-1） ----------
+@pytest.mark.parametrize("text", ["$alias 1girl", "$pp 1girl", "__w__ 1girl", "{$ミク/*|$ミク/*} 1girl"])
+def test_dict_pick_at_end_of_inserted_text(tmp_path, text):
+    wc = tmp_path / "wc"
+    wc.mkdir()
+    (wc / "w.txt").write_text("$ミク/*\n", encoding="utf-8")
+    d = tmp_path / "d.json"
+    d.write_text(json.dumps([{"name": "ミク", "content": "P"}, {"name": "ミク/a", "content": "A"},
+                             {"name": "alias", "content": "$ミク/* // memo"}, {"name": "pp", "content": "$ミク/*"},
+                             {"name": "pp/c", "content": "C"}]), encoding="utf-8")
+    assert pe.expand(text, pe.Store(d, wc), random.Random(0)) == ("P, A 1girl", [])
+
+
+def test_dict_pick_missing_from_brace_then_word(family):
+    assert pe.expand("{$なし/*} 1girl", family, random.Random(0)) == (
+        "$なし/* 1girl", [pe.tr("server.expand.notDictionary", name="なし/*")])
+
+
+def test_wildcard_preview_form_keeps_dict_pick(family):
+    # プロンプト管理のワイルドカードの展開プレビューは、$親/* の後ろのコメントを /**/ にして送る（R2-3）
+    out, warns = pe.expand("{$ミク/* /**/ 1girl|$ミク/* /**/ 1girl}", family, random.Random(0))
+    assert warns == [] and out in {f"{PARENT}, {k} 1girl" for k in MIKU_KIDS}
+
+
+def test_get_wildcard_lines_drop_pick_sep(tmp_path, monkeypatch):
+    import asyncio
+    from routes import sozai as rs
+    wc = tmp_path / "wildcards"
+    wc.mkdir()
+    (wc / "who.txt").write_text("$hoge/* /* メモ */ 1girl\n", encoding="utf-8")
+    st = pe.Store(tmp_path / "dict.json", wc)
+    monkeypatch.setattr(rs, "pstore", lambda: st)
+    assert st.wildcards()["who"]["lines"] == ["$hoge/* " + pe.PICK_SEP + " 1girl"]
+    assert asyncio.run(rs.get_wildcard("who"))["lines"] == ["$hoge/*  1girl"]

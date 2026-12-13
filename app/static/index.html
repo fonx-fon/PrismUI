@@ -1243,7 +1243,7 @@
 
           <div class="cfg-card">
             <div class="cfg-card-h"><b data-i18n="update.version">バージョン</b><span class="pid" id="c_ver">—</span>
-              <span class="right"><button type="button" id="c_updApply" hidden data-i18n="update.apply">更新する</button><button type="button" class="ghost" id="c_updNow" data-i18n="update.checkNow">今すぐ確認</button></span></div>
+              <span class="right"><button type="button" class="ghost" id="c_updNotes" hidden data-i18n="update.notesBtn">変更点を見る</button><button type="button" id="c_updApply" hidden data-i18n="update.apply">更新する</button><button type="button" class="ghost" id="c_updNow" data-i18n="update.checkNow">今すぐ確認</button></span></div>
             <div class="cf">
               <label class="cfchk"><input type="checkbox" id="c_updCheck"><span data-i18n="update.checkSetting">新しい版を確認する（1日1回、GitHub に問い合わせます）</span></label>
               <small id="c_updState"></small>
@@ -1657,6 +1657,7 @@
       <div class="gtabs">
         <button type="button" class="on" data-g="samples" data-i18n="dialogs.authorSSamples">作者のサンプル</button>
         <button type="button" data-g="gallery" data-i18n="dialogs.gallery">ギャラリー</button>
+        <button type="button" data-g="sheet" id="dSheetTab" data-i18n="dialogs.charaSheet" title="サンプルのプロンプトから、キャラ・衣装に分けた辞書の下書きを作る" data-i18n-title="dialogs.charaSheetTitle">キャラシート</button>
       </div>
       <div class="gal" id="dGal"></div>
     </div>
@@ -1724,11 +1725,30 @@
   </div>
 </dialog>
 
+<!-- モデル更新・置き換えダイアログ -->
+<dialog id="updDlg">
+  <div class="upd-wrap">
+    <header class="upd-head">
+      <div>
+        <h2 id="updTitle" data-i18n="modelUpdate.dialogTitle">モデルを更新 / 置き換え</h2>
+        <div class="sub" id="updSub"></div>
+      </div>
+      <button type="button" class="ghost xclose" id="updClose" title="閉じる" data-i18n-title="common.close" aria-label="閉じる" data-i18n-aria-label="common.close">×</button>
+    </header>
+    <div class="upd-body" id="updBody"></div>
+    <footer class="upd-foot">
+      <button type="button" id="updCancel" data-i18n="common.cancel">キャンセル</button>
+      <button type="button" class="go" id="updGo" data-i18n="modelUpdate.startReplace">ダウンロードして置き換え</button>
+    </footer>
+  </div>
+</dialog>
+
 <!-- 確認ダイアログ -->
 <dialog id="cfmDlg">
   <div class="cfm-body">
     <h3 id="cfmTitle" data-i18n="common.confirm">確認</h3>
     <p id="cfmMsg"></p>
+    <div id="cfmBody" class="md-notes" hidden></div>
     <dl id="cfmDetails" hidden></dl>
     <p id="cfmFoot" hidden></p>
   </div>
