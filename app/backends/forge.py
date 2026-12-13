@@ -862,13 +862,14 @@ class ForgeBackend(Backend):
             self._running_id = jid
             await self.hub.on_job_status(jid, "running")
             prog_task = asyncio.create_task(self._progress_loop(jid))
+            result: tuple[str, str | None] | None = None  # 知らせる (状態, エラー)
             try:
                 timeout = httpx.Timeout(connect=15.0, read=None, write=120.0, pool=15.0)
                 ep = item.get("endpoint") or "/sdapi/v1/txt2img"
                 r = await self.http.post(f"{self.url()}{ep}", json=item["payload"], timeout=timeout)
                 self.hub.mark_ended(jid)
                 if r.status_code != 200:
-                    await self.hub.on_job_done(jid, "error", tr("server.forge.forgeNeoError", status_code=r.status_code, detail=_forge_error(r)))
+                    result = ("error", tr("server.forge.forgeNeoError", status_code=r.status_code, detail=_forge_error(r)))
                     return
                 data = r.json()
                 info_obj = {}
@@ -881,7 +882,7 @@ class ForgeBackend(Backend):
                     info_obj = data["info"]
 
                 if jid in self._interrupted:
-                    await self.hub.on_job_done(jid, "interrupted", None)
+                    result = ("interrupted", None)
                     return
 
                 images = data.get("images") or []
@@ -902,21 +903,28 @@ class ForgeBackend(Backend):
                         errors.append(tr("server.common.saveFailed", e=e))
 
                 if not images and not errors:
-                    await self.hub.on_job_done(jid, "error", tr("server.forge.forgeNeoReturnedNoImage"))
+                    result = ("error", tr("server.forge.forgeNeoReturnedNoImage"))
                     return
                 err = " / ".join(errors) if errors else None
-                await self.hub.on_job_done(jid, "done", err)
+                result = ("done", err)
             except asyncio.CancelledError:
                 raise
             except Exception as e:
                 if jid in self._interrupted:
-                    await self.hub.on_job_done(jid, "interrupted", None)
+                    result = ("interrupted", None)
                 else:
-                    await self.hub.on_job_done(jid, "error", tr("server.forge.forgeNeoConnectionError", e=e))
+                    result = ("error", tr("server.forge.forgeNeoConnectionError", e=e))
             finally:
+                # 完了を知らせる前に「生成中」を下ろす。知らせのあいだに次のジョブが動き出し、
+                # is_busy() を見て一覧の読み直しを見送らないように
                 prog_task.cancel()
                 self._running_id = None
                 self._interrupted.discard(jid)
+                if result:
+                    try:
+                        await self.hub.on_job_done(jid, *result)
+                    except Exception as e:
+                        print(f"[PrismUI] Forge job completion failed: {e}")
 
     async def _worker_loop(self):
         while True:

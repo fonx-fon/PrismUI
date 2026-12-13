@@ -334,3 +334,33 @@ def test_list_waits_while_refreshing():
         await t
         return got_while_locked
     assert asyncio.run(run()) == 0 and b.http.got_models == 1
+
+
+def test_base_ensure_models_accepts_prefetched():
+    from backends.base import Backend
+    models = [{"name": "x"}]
+    assert asyncio.run(Backend.ensure_models(None, ["a"], {}, models, prefetched=True)) is models
+
+
+def test_job_is_not_running_when_completion_is_announced():
+    # 完了を知らせるときには「生成中」を下ろしておく（知らせのあいだに動き出す次のジョブが、読み直しを見送らないように）
+    seen = []
+
+    class _Hub:
+        async def on_job_status(self, jid, status):
+            pass
+
+        def mark_ended(self, jid):
+            pass
+
+        async def on_job_done(self, jid, status, err=None):
+            seen.append((status, b._running_id))
+
+    class _JobHttp(_Http):
+        async def post(self, url, json=None, timeout=None):
+            return _Resp({"images": [], "info": "{}"})
+
+    b = ForgeBackend(_JobHttp({}), lambda: "http://forge", hub=_Hub())
+    b._progress_loop = lambda jid: asyncio.sleep(0)
+    asyncio.run(b._run_one({"id": "j1", "payload": {}, "params": {}}))
+    assert seen == [("error", None)]
