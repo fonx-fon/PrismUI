@@ -10,6 +10,11 @@ import { openPpSave } from './param-presets.js';
 import { LORA_RE, browsers, clipSkipUsable, fixLoraNames, parseClipSkip, loraTags, markCkpt, renderChips, setSubPane, stemOf, toggleLora } from './models.js';
 import { cv, cvRender } from '../views/downloads.js';
 import { openSozai } from '../views/sozai.js';
+import { createSheet } from './lorasheet.js';
+
+// キャラシートはサーバーで使える設定のときだけ出す
+let sheetOn = false;
+fetch('/api/lora-sheet/status').then(r => r.json()).then(j => { sheetOn = !!j.enabled; }).catch(() => {});
 
 // ---------- モデル詳細（Civitai・学習タグ・辞書登録） ----------
 const civHost = (host, nsfw) => host === 'civitai.red' ? 'civitai.red' : nsfw ? 'civitai.red' : (host === 'civitai.green' ? 'civitai.green' : 'civitai.com');
@@ -29,6 +34,8 @@ function tagList(words, withCount){
 function section(title, body, extra){ const d = el('div'); const h = el('h3', null, title); if(extra) h.append(extra); d.append(h, body); return d; }
 export async function openDetail(kind, it){
   det = {kind, it, gtab:'samples'}; reg = null; updRegBtn();
+  $('dSheetTab').hidden = kind !== 'lora' || !sheetOn;
+  for(const x of document.querySelectorAll('#det .gtabs button')) x.classList.toggle('on', x.dataset.g === 'samples');
   const info0 = it.info || {};
   $('dTitle').textContent = info0.model_name || stemOf(it.name);
   $('dSub').textContent = [info0.version_name, info0.base_model, it.name].filter(Boolean).join(' · ');
@@ -89,6 +96,14 @@ export const isAdult = n => typeof n === 'number' ? n >= 4 : /mature|x/i.test(St
 const civThumb = u => (u || '').replace(/\/(width=\d+|original=true)\//, '/width=400/');
 async function loadGallery(){
   const G = $('dGal'), vid = det.info?.version_id;
+  if(det.gtab === 'sheet'){
+    // キャラシート: 一度作った下書きは、タブを切り替えても詳細を閉じるまで残す
+    G.className = 'gal sheet';
+    det.sheet ??= createSheet({stem: stemOf(det.it.name), versionId: vid || null, trainedWords: det.info?.trained_words || [],
+      defaultName: nameCandidates(det.it)[0] || '', category: guessCategory(det.it)});
+    G.replaceChildren(det.sheet);
+    return;
+  }
   if(!vid){ G.className = 'gal'; G.replaceChildren(el('div', 'msg', t('studio.detail.cannotFetchSampleImagesBecause'))); return; }
   G.className = 'gal';
   const loading = el('div', 'msg', t('common.loading')); G.querySelector('.more')?.remove(); G.append(loading);

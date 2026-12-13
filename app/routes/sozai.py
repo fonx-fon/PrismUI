@@ -4,6 +4,8 @@ import re
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
+from modellib import lorasheet
+from prompt import llm
 from prompt import promptexpand as pexp
 from core.settings import load_presets, pstore, save_presets, wildcard_root
 from core.util import atomic_write_text
@@ -86,6 +88,71 @@ async def put_dict(e: DictEntry):
     out.append({"name": name, "category": category, "content": e.content.strip(), "memo": e.memo.strip()})
     st.save_dict(out)
     return {"ok": True, "name": name}
+
+
+class DictBatch(BaseModel):
+    entries: list[DictEntry]
+
+
+@router.post("/api/dict/batch")
+async def put_dict_batch(b: DictBatch):
+    """辞書をまとめて足す（LoRA キャラシートの保存）。親 → 子の順に並べて送る。
+    全部を先に確かめ、1 つでも合わなければ何も保存しない（途中で親だけが残らないように）"""
+    st = pstore()
+    entries = st.load_dict()
+    names = {x["name"] for x in entries}
+    new = []
+    for e in b.entries:
+        name = e.name.strip().lstrip("$")
+        _check_dict_name(name, None, names)
+        if name in names:
+            raise HTTPException(409, tr("server.sozai.alreadyExists", name=name))
+        names.add(name)
+        new.append({"name": name, "category": "" if "/" in name else e.category.strip(),
+                    "content": e.content.strip(), "memo": e.memo.strip()})
+    st.save_dict(entries + new)
+    return {"ok": True, "names": [x["name"] for x in new]}
+
+
+class SheetDraftReq(BaseModel):
+    images: list[dict] = []        # 作者のサンプル（/api/civitai/samples の images。meta.prompt を使う）
+    prompts: list[str] = []        # 利用者が貼り付けたプロンプト
+    trained_words: list[str] = []
+    description: str = ""          # 版とモデルの説明文（/api/civitai/description）
+    version_name: str = ""         # この LoRA の版の名前
+    versions: list[str] = []       # モデルにある版の名前（説明文がどの版の話かを読み分ける手がかり）
+    version_id: int | None = None
+    lora_stem: str
+    use_llm: bool = True
+
+
+@router.get("/api/lora-sheet/status")
+async def lora_sheet_status():
+    return {"enabled": llm.sheet_enabled()}
+
+
+@router.post("/api/lora-sheet/draft")
+async def lora_sheet_draft(r: SheetDraftReq):
+    """LoRA キャラシートの下書き（docs/lora-sheet.md）。材料をまとめて LLM に渡して分けさせ、答えを材料と照らす。
+    LLM が使えない・答えが読めないときは、塊と割合で分ける仕組みで作る（llm: false と理由を返す）"""
+    if not llm.sheet_enabled():
+        raise HTTPException(404)
+    prompts = [(im.get("meta") or {}).get("prompt") or "" for im in r.images] + r.prompts
+    strength = lorasheet.lora_strength(r.images + [{"meta": {"prompt": p}} for p in r.prompts], r.version_id, [r.lora_stem])
+    reason = ""
+    if r.use_llm:
+        try:
+            res = await llm.sheet(lorasheet.build_materials(prompts, r.trained_words, r.description,
+                                                              version_name=r.version_name, versions=r.versions))
+            if res["answer"].get("characters"):
+                d = lorasheet.from_llm(res["answer"], prompts, r.trained_words, r.description,
+                                       lora_stem=r.lora_stem, strength=strength)
+                return {**d, "llm": True, "model": res["model"], "ms": res["ms"], "warnings": res["warnings"]}
+            reason = tr("server.sozai.sheetLlmNoAnswer")
+        except HTTPException as e:
+            reason = str(e.detail)
+    d = lorasheet.make_draft(prompts, r.trained_words, lora_stem=r.lora_stem, strength=strength)
+    return {**d, "llm": False, "reason": reason, "warnings": []}
 
 
 @router.delete("/api/dict/{name:path}")

@@ -113,7 +113,9 @@
   },
   "dialogs": {
     "authorSSamples": "Author's samples",
-    "gallery": "Gallery"
+    "gallery": "Gallery",
+    "charaSheet": "Character sheet",
+    "charaSheetTitle": "Build a dictionary draft split into characters and outfits from the sample prompts"
   },
   "downloads": {
     "active": "{n} active · ",
@@ -824,7 +826,8 @@
       "untitled": "Untitled",
       "cancelled": "LLM stopped",
       "truncated": "The reply was too long and was cut off. The result may be incomplete",
-      "freedForLlm": "Freed {label} memory to make room in VRAM for the LLM"
+      "freedForLlm": "Freed {label} memory to make room in VRAM for the LLM",
+      "funcSheet": "Character sheet"
     },
     "modelmgr": {
       "cannotConnectCivArchive": "Cannot connect to CivArchive: {name}",
@@ -918,7 +921,8 @@
       "dictNoParent": "The parent \"${name}\" doesn't exist. Create children from their parent",
       "dictParentChanged": "Renaming can only change the last part (an entry can't move to another parent)",
       "useSavedGeneratedImageAs": "Use a saved generated image as the thumbnail",
-      "wildcardNotFound": "Wildcard not found"
+      "wildcardNotFound": "Wildcard not found",
+      "sheetLlmNoAnswer": "Couldn't read the LLM's answer"
     },
     "system": {},
     "tags": {
@@ -1995,7 +1999,47 @@
     },
     "clipSkipHint": "Which CLIP layer from the end to use (counted like A1111: 1 = the last layer). On SDXL, 1 and 2 give the same image",
     "decreaseClipSkip": "Decrease Clip skip",
-    "increaseClipSkip": "Increase Clip skip"
+    "increaseClipSkip": "Increase Clip skip",
+    "sheet": {
+      "lead": "Sends the sample prompts, trigger words and description to the LLM together and builds a dictionary draft split into LoRA, characters and outfits. Edit it, then save it as nested dictionary entries ($LoRA/character/outfit).",
+      "remake": "Rebuild",
+      "remakeTitle": "Rebuild the draft, including the pasted prompts",
+      "remakeConfirm": "Rebuild the draft?\nYour edits will be lost.",
+      "save": "Save to dictionary",
+      "loraName": "LoRA name",
+      "charaName": "Character name",
+      "outfitName": "Outfit name",
+      "charaN": "chara{n}",
+      "outfitN": "outfit{n}",
+      "samplesN": "{n} samples",
+      "addOutfit": "+ Outfit",
+      "addChara": "+ Add character",
+      "removeOutfit": "Remove this outfit",
+      "removeChara": "Remove this character",
+      "pending": "Undecided",
+      "pendingHint": "Tags that couldn't be placed. Pick a field, then click a tag to add it there. Leftovers aren't saved.",
+      "dropped": "Not kept",
+      "droppedHint": "Tags that vary each time, like poses and backgrounds. Click one to add it to a field if needed.",
+      "chipTitle": "Add to the last picked field",
+      "pickFieldFirst": "Pick the field to add the tag to first",
+      "addPrompts": "Add prompts",
+      "addPromptsHint": "Add prompts you tried and liked. Separate them with a blank line. Then press Rebuild.",
+      "addPromptsPh": "1girl, miku, school uniform, ...",
+      "stat": "{samples} samples · {bundles} groups",
+      "failed": "Couldn't build the draft: ",
+      "nameEmpty": "A level has an empty name",
+      "nameBad": "\"{name}\" has characters that can't be used in names (letters, digits, _, - and Japanese only)",
+      "nameDup": "\"{name}\" appears twice under the same parent",
+      "nameTaken": "{name} is already in the dictionary. Use another name",
+      "saved": "Saved {n} entries to the dictionary as {name}",
+      "openInPrompts": "Open in Prompts",
+      "canTSave": "Couldn't save: ",
+      "making": "Splitting with the LLM…",
+      "byLlm": "Split with {model} ({s} s). Tags that aren't in the materials were left out.",
+      "noLlm": "Split without the LLM, by trigger word groups and how often tags appear.",
+      "noLlmReason": "(Why the LLM wasn't used: {reason})",
+      "llmDropped": "{n} words from the LLM's answer weren't in any material and were left out."
+    }
   },
   "setup": {
     "title": "Quick setup",

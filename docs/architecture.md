@@ -70,6 +70,7 @@ PrismUI/                    # リポジトリの直下 = 配布 zip の直下（
     ├── modellib/               # モデル（利用者の models/ フォルダとは別）
     │   ├── modelscan.py        # プロファイルのモデルフォルダ走査（scan_items・model_path・必要容量見積もり）
     │   ├── modelinfo.py        # サイドカー（.cm-info.json 等）および safetensors ヘッダの学習タグ情報読取
+    │   ├── lorasheet.py        # LoRA キャラシートの下書き（LLM に渡す材料の文・答えを材料と照らす・LLM なしの代わりの道。docs/lora-sheet.md）
     │   ├── modelmgr.py         # モデル管理台帳（ModelRegistry・差分同期・初回ヘッダ判定・参照チェック・削除・Civitai/CivArchive情報補完）
     │   ├── civdl.py            # Civitai ダウンロードキュー（Range 4分割並列・SHA256検証・.cm-info.json/preview 保存）
     │   ├── civitai.py          # Civitai API 呼び出し共通（APIキー付与・エラーの日本語化。CivitaiError）
@@ -99,7 +100,7 @@ PrismUI/                    # リポジトリの直下 = 配布 zip の直下（
     │   ├── install-uv.ps1      # .tools\uv が無いとき start.bat から呼び、確認してから engines.json の版を入れる（sha256 を照合）
     │   ├── apply.ps1           # アプリ内アップデートで app/ と直下の配布ファイルを入れ替える（新しい版のものを .cache/update に写して start.bat が動かす）
     │   └── uv-isolated.toml    # start.bat が UV_CONFIG_FILE に渡す空の設定（PC 側の uv の設定を読ませない）
-    ├── tests/                  # pytest（mapping・workflow・promptexpand・llm_render・outpaint・savename・spectrum・clip_skip 等）
+    ├── tests/                  # pytest（mapping・workflow・promptexpand・llm_render・outpaint・savename・spectrum・clip_skip・lorasheet 等）
     │
     └── static/                 # フロントエンド（ビルド不要）
         ├── index.html          # 単一ページ HTML（スタジオ / プロンプト管理 / ギャラリー / モデル管理 / ダイアログ群）
@@ -146,6 +147,7 @@ PrismUI/                    # リポジトリの直下 = 配布 zip の直下（
             │   ├── ad-preview.js   # After Detailer の検出プレビュー（中央の画像に検出枠・マスク・描き直す範囲を重ねる）
             │   ├── xyplot.js       # X/Y/Z Plot 設定UI・枚数見積もり・中央ステージライブマトリクス表
             │   ├── detail.js       # モデル詳細モーダル（.cm-info.json / safetensors タグ / Civitai サンプル）
+            │   ├── lorasheet.js    # モデル詳細の「キャラシート」タブ（下書きを直して辞書の親子に保存）
             │   ├── png-info.js     # D&D / 貼付による PNG Info 解析（A1111 / ComfyUI / NovelAI 対応）
             │   ├── param-presets.js # パラメータプリセット（プロファイルごと。保存した項目だけを適用時に切り替える）
             │   ├── spectrum.js     # Spectrum 高速化の設定 UI（プロファイルごと。範囲は gen/spectrum.py と揃える）

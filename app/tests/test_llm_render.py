@@ -30,3 +30,28 @@ def test_render_keeps_default_system_prompts_intact(func):
     # 既定のシステムプロンプトはコメントを含まないので、取り除いても欠けない
     tpl = llm.DEFAULT_SYSTEM[func]
     assert llm._render(tpl) == tpl
+
+
+def test_sheet_cli_only_with_env(monkeypatch):
+    # 環境変数がなければ Ollama のまま
+    monkeypatch.delenv("PRISMUI_SHEET_LLM", raising=False)
+    assert llm._sheet_cli() is None
+    monkeypatch.setenv("PRISMUI_SHEET_LLM", "claude:sonnet")
+    monkeypatch.setattr(llm.shutil, "which", lambda name: None)
+    assert llm._sheet_cli() is None
+    monkeypatch.setattr(llm.shutil, "which", lambda name: f"C:/x/{name}.exe")
+    assert llm._sheet_cli() == ("claude", "C:/x/claude.exe", "sonnet")
+    monkeypatch.setenv("PRISMUI_SHEET_LLM", "agy")
+    assert llm._sheet_cli() == ("agy", "C:/x/agy.exe", "")
+    monkeypatch.setenv("PRISMUI_SHEET_LLM", "ollama")
+    assert llm._sheet_cli() is None
+
+
+def test_sheet_enabled_only_with_env(monkeypatch):
+    monkeypatch.delenv("PRISMUI_SHEET_LLM", raising=False)
+    assert not llm.sheet_enabled()
+    monkeypatch.setenv("PRISMUI_SHEET_LLM", "ollama")
+    assert llm.sheet_enabled()
+    monkeypatch.setenv("PRISMUI_SHEET_LLM", "agy")
+    monkeypatch.setattr(llm.shutil, "which", lambda name: None)
+    assert not llm.sheet_enabled()
