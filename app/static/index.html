@@ -1,0 +1,1745 @@
+<!DOCTYPE html>
+<html lang="ja" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PrismUI — Studio</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/css/base.css">
+<link rel="stylesheet" href="/css/topbar.css">
+<link rel="stylesheet" href="/css/studio.css">
+<link rel="stylesheet" href="/css/params-models.css">
+<link rel="stylesheet" href="/css/sozai.css">
+<link rel="stylesheet" href="/css/gallery-dl.css">
+<link rel="stylesheet" href="/css/models-mgr.css">
+<link rel="stylesheet" href="/css/dialogs.css">
+<link rel="stylesheet" href="/css/i2i-ad.css">
+<link rel="stylesheet" href="/css/xyplot.css">
+<link rel="stylesheet" href="/css/llm.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <div class="brand-mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24"><polygon points="12 2 21 19 3 19"></polygon><line x1="12" y1="2" x2="12" y2="19"></line></svg>
+    </div>
+    <h1>Prism<i>UI</i></h1>
+  </div>
+
+  <nav class="tabs" id="modeTabs">
+    <button class="on" type="button" data-mode="gen" data-i18n="nav.studio">スタジオ</button>
+    <button type="button" data-mode="sozai" data-i18n="nav.prompts">プロンプト管理</button>
+    <button type="button" data-mode="gallery" data-i18n="nav.gallery">ギャラリー</button>
+    <button type="button" data-mode="models"><span data-i18n="nav.models">モデル管理</span><span class="tbadge" id="dlBadge" hidden>0</span></button>
+    <button type="button" class="llm-only" data-mode="llm">LLM</button>
+  </nav>
+
+  <div class="seg-group" id="ctxBars">
+    <div class="seg" id="backendSw" title="生成バックエンド切替" data-i18n-title="nav.switchGenerationBackend">
+      <button type="button" data-backend="comfy" class="on">Comfy</button>
+      <button type="button" data-backend="forge">Forge</button>
+    </div>
+    <div class="seg" id="profileSw" title="プロファイル切替" data-i18n-title="nav.switchProfile"></div>
+  </div>
+
+  <div class="ckpt-bar">
+    <label for="ckpt">MODEL</label>
+    <select id="ckpt"></select>
+    <button class="ghost" id="rescan" type="button" title="再読み込み" data-i18n-title="common.reload">↻</button>
+    <button type="button" class="cmp" id="cmpVae" data-popbtn="1" title="VAE"><span class="k">VAE</span><b id="cmpVaeV" data-i18n="common.auto">自動</b><span class="car">▾</span></button>
+    <button type="button" class="cmp" id="cmpTe" data-popbtn="1" title="Text Encoder" hidden><span class="k">TE</span><b id="cmpTeV">—</b><span class="car">▾</span></button>
+  </div>
+
+  <div class="top-right">
+    <button class="icon-btn ghost" id="keysBtn" type="button" title="ショートカット一覧 (?)" aria-label="ショートカット一覧 (?)" style="color:var(--ink-2)" data-i18n-title="keys.btnTitle" data-i18n-aria-label="keys.btnTitle">
+      <svg viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"></rect><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 13h.01M18 13h.01M10 13h4M8 16h8"></path></svg>
+    </button>
+    <button class="icon-btn ghost" id="themeBtn" type="button" title="テーマ" style="color:var(--ink-2)" data-i18n-title="nav.theme">
+      <svg id="themeIcon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path></svg>
+    </button>
+    <button class="icon-btn ghost" id="openCfg" type="button" title="設定" aria-label="設定" data-i18n-title="common.settings" data-i18n-aria-label="common.settings">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+    </button>
+  </div>
+</header>
+
+<div class="app" id="app">
+  <!-- 左端：縦コンタクトシート（履歴） -->
+  <aside class="filmstrip" id="filmstrip">
+    <div class="fs-head">
+      <span class="fs-title"><span data-i18n="studio.history">履歴</span> <span class="fs-cnt num" id="histCnt">0</span></span>
+      <button class="ghost fs-tog" id="fsTog" type="button" title="履歴パネルを開閉" data-i18n-title="studio.showHideHistoryPanel">‹</button>
+    </div>
+    <div class="hist" id="hist"><span class="none" data-i18n="common.noHistory">履歴はまだありません</span></div>
+  </aside>
+
+  <!-- 中央：フルハイト・カンバスステージ -->
+  <section class="stage-col">
+    <div class="i2i-stage-bar" id="i2iStageBar" hidden>
+      <div class="isb-info">
+        <span class="isb-k" data-i18n="studio.i2i.target">入力</span>
+        <span class="isb-name" id="i2iStageName"></span>
+        <span class="isb-dim num" id="i2iStageDim" hidden></span>
+      </div>
+      <!-- 狭いときはこのグループごと 2 段目へ折り返す（ボタン同士が重なって押し間違えないように） -->
+      <div class="isb-acts">
+        <button type="button" class="ib-btn" id="i2iBackInputBtn" hidden></button>
+        <button type="button" class="isb-chip isb-prompt" id="i2iLoadPromptBtn" hidden data-i18n="studio.i2i.loadPrompt" data-i18n-title="studio.i2i.loadPromptTip" title="この画像のプロンプトを入力欄へ反映する">プロンプト読込</button>
+        <button type="button" class="ib-btn" id="i2iOpenGallery" data-i18n="studio.galleryPicker.openBtn">ギャラリーから</button>
+        <button type="button" class="ib-btn" id="i2iOpenFile" data-i18n="studio.i2i.openFile">ファイルを開く</button>
+        <button type="button" class="ib-btn" id="i2iCloseImport" hidden data-i18n="studio.i2i.closeExternal" data-i18n-title="studio.i2i.closeExternalTip" title="この外部画像を履歴から外す">閉じる</button>
+      </div>
+      <input id="i2iFile" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+    </div>
+    <div class="inp-bar" id="inpBar" hidden>
+      <div class="inp-seg" id="inpToolSeg">
+        <button type="button" id="inpToolBrush" class="on" title="ブラシ (B)" data-i18n-title="studio.brushB" data-i18n="studio.brush">ブラシ</button>
+        <button type="button" id="inpToolErase" title="消しゴム (E)" data-i18n-title="studio.eraserE" data-i18n="studio.eraser">消しゴム</button>
+        <button type="button" id="inpToolPan" title="移動 (Space)" data-i18n-title="studio.panSpace" data-i18n="studio.pan">移動</button>
+      </div>
+      <label id="inpSizeWrap" title="Ctrl+ホイール / [ ]" data-i18n-title="studio.ctrlWheel"><span data-i18n="studio.size">太さ</span> <input id="inpBrushSize" type="range" min="4" max="160" value="44"><span id="inpBrushVal" class="num">44</span></label>
+      <span class="ib-sep" id="inpStyleSep"></span>
+      <div class="mask-swatches" id="maskSwatches" title="マスクの色を切替" data-i18n-title="studio.changeMaskColor">
+        <button type="button" data-col="#6584ff" style="background:#6584ff" aria-label="青" class="on" data-i18n-aria-label="studio.blue"></button>
+        <button type="button" data-col="#f26d7d" style="background:#f26d7d" aria-label="赤" data-i18n-aria-label="studio.red"></button>
+        <button type="button" data-col="#4cc994" style="background:#4cc994" aria-label="緑" data-i18n-aria-label="studio.green"></button>
+        <button type="button" data-col="#f0c44d" style="background:#f0c44d" aria-label="黄" data-i18n-aria-label="studio.yellow"></button>
+        <button type="button" data-col="#c278ff" style="background:#c278ff" aria-label="紫" data-i18n-aria-label="studio.purple"></button>
+        <button type="button" data-col="#ffffff" style="background:#ffffff" aria-label="白" data-i18n-aria-label="studio.white"></button>
+      </div>
+      <label id="inpOpWrap" title="マスクの濃さ（不透明度）" data-i18n-title="studio.maskOpacity"><span data-i18n="studio.opacity">濃さ</span> <input id="inpMaskOp" class="op-range" type="range" min="15" max="90" step="5" value="55"><span id="inpMaskOpVal" class="num">55%</span></label>
+      <button type="button" class="ib-btn ib-eye" id="inpMaskVis" aria-pressed="false" title="非表示 (H)" data-i18n-title="studio.hideH">
+        <svg id="inpEyeOn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+        <svg id="inpEyeOff" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" hidden><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>
+      </button>
+      <button type="button" class="ib-btn" id="inpUndo" disabled title="1手戻す (Ctrl+Z)" data-i18n-title="studio.undoCtrlZ" data-i18n="studio.undo">戻す</button>
+      <button type="button" class="ib-btn" id="inpClear" title="マスクを全消去" data-i18n-title="studio.clearEntireMask" data-i18n="studio.clear">消去</button>
+      <button type="button" class="ib-btn" id="inpAutoMask" data-popbtn="1" data-i18n="studio.autoMask">自動マスク ▾</button>
+      <span class="ib-sep" id="inpZoomSep"></span>
+      <div class="inp-zoom-grp" id="inpZoomGrp" title="ホイール: ズーム / 0: リセット" data-i18n-title="studio.wheelZoom0Reset">
+        <button type="button" class="ib-btn" id="inpZoomOut" aria-label="縮小" data-i18n-aria-label="studio.zoomOut">−</button>
+        <button type="button" class="ib-btn iz-pct" id="inpZoomReset" title="100% に戻す (0)" data-i18n-title="studio.reset1000">100%</button>
+        <button type="button" class="ib-btn" id="inpZoomIn" aria-label="拡大" data-i18n-aria-label="studio.zoomIn">+</button>
+      </div>
+    </div>
+    <div class="inp-bar" id="opBar" hidden>
+      <span class="op-hint" id="opHint" data-i18n="studio.outpaint.dragHint">辺のつまみをドラッグして広げる（64px 単位・Shift で 8px 単位）</span>
+    </div>
+    <div class="ba-bar" id="baBar" hidden>
+      <div class="ba-seg" id="baSeg">
+        <button type="button" id="baBefore" data-i18n="studio.original">元画像</button>
+        <button type="button" id="baAfter" class="on" data-i18n="studio.generated">生成後</button>
+        <button type="button" id="baSplit" data-i18n="studio.sideSide">並べて比較</button>
+      </div>
+      <button type="button" class="ba-mask-btn" id="baMaskToggle" hidden data-i18n="studio.maskOverlay">マスク重ね</button>
+      <div class="ba-legend" id="baLegend" hidden></div>
+    </div>
+    <!-- ADetailer の検出プレビュー（中央の画像に、検出枠・マスク・描き直す範囲を重ねている間だけ出す） -->
+    <div class="ba-bar adp-bar" id="adpBar" hidden>
+      <span class="adp-k" data-i18n="studio.ad.preview.title" data-i18n-title="studio.ad.preview.legendTip" title="実線: 検出枠 / 塗り: マスク（拡張後） / 点線: 描き直す範囲と推論サイズ">検出プレビュー</span>
+      <span class="adp-status" id="adpStatus" hidden data-i18n="studio.ad.preview.detecting">検出中…</span>
+      <div class="ba-legend" id="adpLegend"></div>
+      <button type="button" class="ba-mask-btn" id="adpRerun" data-i18n="studio.ad.preview.rerun" data-i18n-title="studio.ad.preview.rerunTip" title="今の設定で検出し直す">再検出</button>
+      <button type="button" class="ba-mask-btn adp-x" id="adpClose" data-i18n-title="studio.ad.preview.close" data-i18n-aria-label="studio.ad.preview.close" title="検出プレビューを閉じる" aria-label="検出プレビューを閉じる">×</button>
+    </div>
+    <div class="stage" id="stage">
+      <div class="bar" id="bar"></div>
+      <!-- 候補・生成結果を 1 枚見ているときの「編集」（四角に上矢印） -->
+      <button type="button" class="use-btn stage-use" id="stageUseBtn" hidden data-i18n-title="studio.i2i.editImageTip" data-i18n-aria-label="studio.i2i.editImage" title="この画像を編集 ― 次の生成の入力にする" aria-label="この画像を編集"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"></path><path d="M12 14V3"></path><path d="M8 7l4-4 4 4"></path></svg></button>
+      <div class="empty" id="stageEmpty">
+        <div class="empty-frame" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><path d="M21 15l-5-5L5 21"></path></svg>
+        </div>
+        <p id="stageEmptyTxt"><kbd>Ctrl+Enter</kbd> <span data-i18n="studio.generateDropPNGInfo">生成 · ドロップで PNG Info</span></p>
+        <div class="empty-i2i" id="stageEmptyI2i" hidden>
+          <p data-i18n="studio.i2i.clickOrDropImage">クリックして画像を開く · ドロップでも読み込み</p>
+          <button type="button" class="empty-gal-btn" id="stageEmptyGalBtn" data-i18n="studio.galleryPicker.openBtn">ギャラリーから</button>
+        </div>
+      </div>
+      <div class="inp-stage" id="inpStage" hidden>
+        <button type="button" class="inp-empty-note" id="inpEmptyNote" data-i18n="studio.i2i.clickOrDropImage">クリックして画像を開く · ドロップでも読み込み</button>
+        <div class="inp-canvas-wrap" id="inpCanvasWrap" hidden>
+          <img id="inpImg" alt="">
+          <canvas id="maskCanvas"></canvas>
+        </div>
+        <div class="brush-cursor" id="brushCursor" hidden></div>
+        <div class="inp-keys" id="inpKeys" hidden>
+          <span class="inp-keys-txt" id="inpKeysTxt"></span>
+          <button type="button" class="inp-keys-x" id="inpKeysX" title="このヒントを隠す" data-i18n-title="keys.hideHint" aria-label="このヒントを隠す" data-i18n-aria-label="keys.hideHint">×</button>
+        </div>
+      </div>
+      <div class="op-stage" id="opStage" hidden>
+        <button type="button" class="inp-empty-note" id="opEmptyNote" data-i18n="studio.i2i.clickOrDropImage">クリックして画像を開く · ドロップでも読み込み</button>
+        <div class="op-frame" id="opFrame" hidden>
+          <img id="opImg" alt="" draggable="false">
+          <div class="op-orig" id="opOrig"></div>
+          <div class="op-h" data-side="left"></div>
+          <div class="op-h" data-side="right"></div>
+          <div class="op-h" data-side="top"></div>
+          <div class="op-h" data-side="bottom"></div>
+          <span class="op-size" id="opSizeLbl"></span>
+        </div>
+      </div>
+      <img id="view" alt="" hidden>
+      <img id="viewMaskOv" class="mask-ov" alt="" hidden>
+      <svg id="adPrevOv" class="adp-ov" preserveAspectRatio="none" aria-hidden="true" hidden></svg>
+      <div class="cmp-view" id="cmpView" hidden>
+        <div class="cmp-pane">
+          <span class="cmp-lbl" data-i18n="studio.original">元画像</span>
+          <div class="cmp-img-box">
+            <img id="cmpBeforeImg" class="cmp-pic" alt="">
+            <img id="cmpBeforeMask" class="cmp-mask" alt="" hidden>
+          </div>
+        </div>
+        <div class="cmp-pane">
+          <span class="cmp-lbl" data-i18n="studio.generated">生成後</span>
+          <div class="cmp-img-box">
+            <img id="cmpAfterImg" class="cmp-pic" alt="">
+            <img id="cmpAfterMask" class="cmp-mask" alt="" hidden>
+          </div>
+        </div>
+      </div>
+      <div class="bgrid" id="bGrid" hidden></div>
+      <div class="xy-stage" id="xyStage" hidden>
+        <div class="xy-stage-bar">
+          <div class="xy-stage-left">
+            <span class="xy-stage-title" id="xyStageTitle">XYZ Plot</span>
+            <span class="xy-stage-prog" id="xyStageProg"></span>
+            <div class="xy-ztabs" id="xyZTabs" hidden></div>
+          </div>
+          <div class="xy-stage-right">
+            <button type="button" id="xyModeTable" class="on" data-i18n="studio.liveTable">ライブ表</button>
+            <button type="button" id="xyModeGrid" hidden data-i18n="studio.combinedImage">結合画像</button>
+            <button type="button" id="xyStageClose" title="XYZ表を閉じる" data-i18n-title="studio.closeXYZTable">×</button>
+          </div>
+        </div>
+        <div class="xy-scroll" id="xyScroll"></div>
+      </div>
+      <div class="xy-nav" id="xyNav" hidden>
+        <button type="button" class="xy-nav-back" id="xyBackBtn" data-i18n="studio.xyzTable">← XYZ表</button>
+        <span class="xy-nav-lbl" id="xyNavLbl"></span>
+        <div class="xy-nav-arrows" id="xyNavArrows">
+          <button type="button" id="xyNavL" title="左のセル (←)" data-i18n-title="studio.leftCell">←</button>
+          <button type="button" id="xyNavR" title="右のセル (→)" data-i18n-title="studio.rightCell">→</button>
+          <button type="button" id="xyNavU" title="上のセル (↑)" data-i18n-title="studio.cellAbove">↑</button>
+          <button type="button" id="xyNavD" title="下のセル (↓)" data-i18n-title="studio.cellBelow">↓</button>
+        </div>
+      </div>
+      <div class="bbar" id="bBar" hidden><button type="button" id="bGridBtn" title="バッチの画像を並べて見る" data-i18n-title="studio.viewBatchImagesSideSide" data-i18n="studio.grid">▦ 並べる</button><div class="bthumbs" id="bThumbs"></div></div>
+      <div class="counter" id="counter"></div>
+    </div>
+
+    <!-- 中央の下の端にくっつく引き出し。閉じているときはタブだけ、押すと帯が下の端から生える（帯は画像に重なる） -->
+    <div class="stage-hud">
+      <div class="dock-tabs">
+        <!-- I2I 系: 入力から作った候補 -->
+        <button type="button" class="dock-tab cd-handle" id="candHandle" aria-expanded="false" hidden></button>
+        <!-- 生成情報（一時保存の画像なら「一時」の印） -->
+        <button type="button" class="dock-tab" id="infoTab" aria-expanded="false" hidden>
+          <span data-i18n="studio.dock.info">ⓘ 情報</span>
+          <span class="dock-temp" id="infoTabTemp" hidden data-i18n="studio.stage.temp">一時保存</span>
+          <span class="dock-arrow" id="infoTabArrow">▴</span>
+        </button>
+      </div>
+      <div class="cand-drawer" id="candDrawer" hidden>
+        <div class="cd-panel" id="candPanel">
+          <button type="button" class="cd-grid" id="candGridBtn" title="候補を並べて見る" data-i18n-title="studio.i2i.candidatesGridTip" data-i18n="studio.grid">▦ 並べる</button>
+          <div class="cd-list" id="candList"></div>
+        </div>
+      </div>
+      <div class="info-sheet" id="infoSheet" hidden>
+        <div class="info-sheet-h">
+          <span data-i18n="studio.generationParametersFull">生成パラメータ（全文）</span>
+          <button class="ghost" type="button" id="infoClose" style="color:var(--hud-mute)">×</button>
+        </div>
+        <pre id="infoText"></pre>
+      </div>
+      <div class="hud-bar" id="hudBar">
+        <div class="hud-summary" id="hudSummary" title="クリックで生成パラメータ全文を表示 / 操作は画像の右クリックメニューから" data-i18n-title="studio.clickShowFullGenerationParameters"></div>
+        <div class="hud-actions">
+          <button type="button" id="saveTempBtn" class="promote" hidden data-i18n="studio.saveOutputFolder">通常フォルダへ保存</button>
+          <button type="button" id="toggleInfo" disabled data-i18n="common.details">詳細</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="split" id="split" role="separator" aria-orientation="vertical" title="ドラッグで幅を変更 / ダブルクリックで元に戻す" data-i18n-title="studio.dragResizeDoubleClickReset"></div>
+
+  <!-- 右側：クリエイティブ・ワークベンチ -->
+  <section class="left" id="deck">
+    <div class="deck-head">
+      <nav class="wf-tabs" id="wfTabs" aria-label="生成モード" data-i18n-aria-label="studio.generationMode">
+        <!-- 「生成」（何もないところから作る）と「編集」（入力の画像に何かをする）のまとまり -->
+        <div class="wf-grp" role="group" aria-labelledby="wfGrpGen">
+          <span class="wf-grp-lbl" id="wfGrpGen" data-i18n="studio.wfGroupGenerate">生成</span>
+          <button class="on" type="button" data-wf="txt2img">txt2img</button>
+        </div>
+        <span class="wf-sep" aria-hidden="true"></span>
+        <div class="wf-grp" role="group" aria-labelledby="wfGrpEdit">
+          <span class="wf-grp-lbl" id="wfGrpEdit" data-i18n="studio.wfGroupEdit">編集</span>
+          <button type="button" data-wf="img2img">img2img</button>
+          <button type="button" data-wf="outpaint">Outpaint</button>
+          <button type="button" data-wf="adetailer">ADetailer</button>
+          <button type="button" data-wf="upscale">Upscale</button>
+        </div>
+      </nav>
+      <div class="presets">
+        <div class="prrow">
+          <button type="button" id="prLoad" data-popbtn="1" data-i18n="studio.presets">プリセット ▾</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="deck-scroll">
+      <!-- I2I / Outpaint / Upscale モード固有パラメータカード -->
+      <div class="i2i-card" id="i2iCard" hidden>
+        <div class="i2i-fields" id="i2iFields">
+          <div class="i2i-slider-row">
+            <div class="sl-h"><span>Denoising</span><input id="i2iDenoiseNum" class="sl-num" type="number" min="0.01" max="1" step="0.01" value="0.55"></div>
+            <input id="i2iDenoise" type="range" min="0.05" max="1" step="0.05" value="0.55">
+          </div>
+          <div class="i2i-inline">
+            <label for="i2iSizeMode" data-i18n="studio.size2">サイズ</label>
+            <select id="i2iSizeMode">
+              <option value="match" data-i18n="studio.inputImage">入力画像</option>
+              <option value="scale" data-i18n="studio.scale">倍率</option>
+              <option value="custom" data-i18n="studio.widthHeight">幅・高さ</option>
+            </select>
+            <input id="i2iScale" type="number" min="0.25" max="3" step="0.1" value="1.5" style="max-width:66px" hidden title="倍率" data-i18n-title="studio.scale">
+          </div>
+          <div class="i2i-size-preview" id="i2iSizePreview" hidden></div>
+        </div>
+        <!-- 単体 Upscale モード専用フィールド -->
+        <div class="up-fields" id="upFields" hidden>
+          <div class="i2i-inline">
+            <label for="upUpscaler" data-i18n="studio.hires.upscaler">アップスケーラー</label>
+            <select id="upUpscaler"></select>
+          </div>
+          <div class="i2i-inline">
+            <label for="upSizeMode" data-i18n="studio.size2">サイズ</label>
+            <select id="upSizeMode">
+              <option value="scale" data-i18n="studio.scale">倍率</option>
+              <option value="custom" data-i18n="studio.widthHeight">幅・高さ</option>
+            </select>
+            <span class="up-preview" id="upPreview" hidden></span>
+          </div>
+          <div class="hr-scale-row" id="upScaleRow">
+            <div class="hr-presets" id="upScalePresets">
+              <button type="button" data-s="1.5">1.5x</button>
+              <button type="button" data-s="2">2x</button>
+              <button type="button" data-s="3">3x</button>
+              <button type="button" data-s="4">4x</button>
+            </div>
+            <input id="upScale" type="number" min="0.25" max="8" step="0.1" value="2.0" class="hr-num">
+          </div>
+          <div class="hr-custom-row" id="upCustomRow" hidden>
+            <input id="upW" type="number" min="64" max="8192" step="8" value="2048">
+            <span class="dim-x">×</span>
+            <input id="upH" type="number" min="64" max="8192" step="8" value="2048">
+          </div>
+          <div class="up-refine-head">
+            <label><input id="upRefine" type="checkbox"> <span data-i18n="studio.hires.enableRefine">再描画する（2nd pass img2img）</span></label>
+          </div>
+          <div class="up-refine-opts" id="upRefineOpts" hidden>
+            <div class="i2i-slider-row">
+              <div class="sl-h"><span>Denoising</span><input id="upDenoiseNum" class="sl-num" type="number" min="0.01" max="1" step="0.01" value="0.35"></div>
+              <input id="upDenoise" type="range" min="0.05" max="1" step="0.05" value="0.35">
+            </div>
+            <div class="i2i-inline">
+              <label for="upSteps" data-i18n="studio.hires.steps">Hires ステップ</label>
+              <input id="upSteps" type="number" min="0" max="150" step="1" value="0" style="max-width:76px" title="0 = 元のステップ数" data-i18n-title="studio.hires.zeroSameSteps">
+              <span class="hr-hint" data-i18n="studio.hires.zeroSameShort">0 = 元と同じ</span>
+            </div>
+          </div>
+        </div>
+        <div class="op-fields" id="opFields" hidden>
+          <div class="op-method" id="opMethod" hidden><span id="opMethodTxt"></span><button type="button" id="opLoraDl" data-i18n="studio.outpaint.downloadLora" hidden>ダウンロード</button></div>
+          <div class="op-gradual" id="opGradualRow" hidden>
+            <label data-i18n-title="studio.outpaint.gradualHint" title="大きく広げるとき、何回かに分けて広げて崩れにくくします"><input id="opGradual" type="checkbox"> <span data-i18n="studio.outpaint.gradual">段階的に広げる（時間がかかります）</span></label>
+            <span class="op-gradual-n" id="opGradualSteps"></span>
+          </div>
+          <div class="i2i-slider-row" id="opDenoiseRow">
+            <div class="sl-h"><span>Denoising</span><input id="opDenoiseNum" class="sl-num" type="number" min="0.01" max="1" step="0.01" value="1.00"></div>
+            <input id="opDenoise" type="range" min="0.05" max="1" step="0.05" value="1">
+          </div>
+          <div class="op-pads">
+            <div class="i2i-mini"><label for="opTop" data-i18n="studio.outpaint.top">上</label><input id="opTop" type="number" min="0" max="2048" step="8" value="0"></div>
+            <div class="i2i-mini"><label for="opBottom" data-i18n="studio.outpaint.bottom">下</label><input id="opBottom" type="number" min="0" max="2048" step="8" value="0"></div>
+            <div class="i2i-mini"><label for="opLeft" data-i18n="studio.outpaint.left">左</label><input id="opLeft" type="number" min="0" max="2048" step="8" value="0"></div>
+            <div class="i2i-mini"><label for="opRight" data-i18n="studio.outpaint.right">右</label><input id="opRight" type="number" min="0" max="2048" step="8" value="0"></div>
+          </div>
+          <div class="hr-presets op-quick" id="opQuick">
+            <button type="button" data-add="left" data-i18n-title="studio.outpaint.addLeft" title="左に 256px 足す">← 256</button>
+            <button type="button" data-add="right" data-i18n-title="studio.outpaint.addRight" title="右に 256px 足す">256 →</button>
+            <button type="button" data-add="top" data-i18n-title="studio.outpaint.addTop" title="上に 256px 足す">↑ 256</button>
+            <button type="button" data-add="bottom" data-i18n-title="studio.outpaint.addBottom" title="下に 256px 足す">↓ 256</button>
+            <button type="button" data-add="lr" data-i18n-title="studio.outpaint.addLeftRight" title="左右に 256px ずつ足す">↔ 256</button>
+            <button type="button" data-add="reset" data-i18n="studio.outpaint.reset">0 に戻す</button>
+          </div>
+          <div class="op-size-row"><span data-i18n="studio.outpaint.resultSize">仕上がり</span> <b id="opSizeTxt">—</b></div>
+          <div class="i2i-grid3">
+            <div class="i2i-mini"><label for="opOverlap" data-i18n="studio.outpaint.overlapPx">元の端の描き直し (px)</label><input id="opOverlap" type="number" min="0" max="256" step="8" value="32"></div>
+          </div>
+        </div>
+        <div class="i2i-mask-head" id="i2iMaskHead">
+          <label><input id="i2iMaskEnabled" type="checkbox"> <span data-i18n="studio.mask">マスク</span></label>
+        </div>
+        <div class="i2i-inpaint-opts" id="i2iInpaintOpts" hidden>
+          <div class="i2i-chkrow">
+            <label><input id="inpOnlyMasked" type="checkbox" checked> <span data-i18n="studio.inpaintCroppedRegion">切り抜き推論</span></label>
+            <label><input id="inpMaskInvert" type="checkbox"> <span data-i18n="studio.invertMask">マスクを反転</span></label>
+          </div>
+          <div class="i2i-grid3">
+            <div class="i2i-mini"><label for="inpBlur" data-i18n="studio.blurPx">ぼかし (px)</label><input id="inpBlur" type="number" min="0" max="64" step="1" value="8"></div>
+            <div class="i2i-mini"><label for="inpPad" data-i18n="studio.paddingPx">周囲余白 (px)</label><input id="inpPad" type="number" min="0" max="256" step="8" value="32"></div>
+            <div class="i2i-mini"><label for="inpRes" data-i18n="studio.inpaintResolution">推論解像度</label><select id="inpRes"><option value="768">768 px</option><option value="1024" selected>1024 px</option><option value="1280">1280 px</option><option value="0" data-i18n="studio.originalSize">原寸</option></select></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="prompts">
+        <div class="prompt-card pos posbox" id="posBox">
+          <div class="prompt-head">
+            <button type="button" class="postog" id="posTog" aria-expanded="true" aria-controls="pos">
+              <span class="arr">▾</span><span data-i18n="studio.positive">ポジティブ</span><small id="posPrev"></small><span class="lab-stat" id="posStat"></span>
+            </button>
+            <button type="button" class="prompt-ac" id="tagAcTog" aria-pressed="true" title="Ctrl+Space" data-i18n="studio.tagAutocomplete">タグ補完</button>
+            <button type="button" class="prompt-help" id="syntaxHelp" data-popbtn title="プロンプトの書き方" aria-label="プロンプトの書き方" data-i18n-title="prompt.syntax.title" data-i18n-aria-label="prompt.syntax.title">?</button>
+            <button type="button" class="prompt-clr" id="posClr" title="クリア" aria-label="ポジティブをクリア" hidden data-i18n-title="studio.clear2" data-i18n-aria-label="studio.clearPositive">
+              <svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M10 11v6"></path><path d="M14 11v6"></path><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path></svg>
+            </button>
+          </div>
+          <div class="hlx" id="posW">
+            <pre id="posHl" aria-hidden="true"></pre>
+            <textarea id="pos" spellcheck="false" placeholder="1girl, $quality, __hair_color__, {smile|grin}, <lora:name:0.8>"></textarea>
+          </div>
+          <div class="chips" id="chips"></div>
+          <div class="xprev" id="xprev" hidden>
+            <div class="xh"><b data-i18n="studio.expansionPreview">展開の例</b><button class="ghost" type="button" id="xRe" data-i18n="studio.reroll">↻ 引き直す</button><button class="ghost" type="button" id="xClose">×</button></div>
+            <div id="xList"></div>
+          </div>
+        </div>
+
+        <div class="prompt-card neg negbox" id="negBox">
+          <div class="prompt-head">
+            <button type="button" class="negtog" id="negTog" aria-expanded="true" aria-controls="neg">
+              <span class="arr">▾</span><span data-i18n="studio.negative">ネガティブ</span><small id="negPrev"></small>
+            </button>
+            <button type="button" class="prompt-clr" id="negClr" title="クリア" aria-label="ネガティブをクリア" hidden data-i18n-title="studio.clear2" data-i18n-aria-label="studio.clearNegative">
+              <svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M10 11v6"></path><path d="M14 11v6"></path><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path></svg>
+            </button>
+          </div>
+          <div class="hlx" id="negW">
+            <pre id="negHl" aria-hidden="true"></pre>
+            <textarea id="neg" spellcheck="false"></textarea>
+          </div>
+        </div>
+      </div>
+
+      <div class="pane-bar">
+        <span class="pane-title" id="paneTitle" data-i18n="studio.parameters">パラメータ</span>
+        <button class="pane-back" id="paneBack" type="button" hidden data-i18n="studio.parameters2">← パラメータ</button>
+        <div class="tool-btns" id="subtabs">
+          <button type="button" data-pane="ckpt" aria-pressed="false" data-i18n="studio.model">モデル</button>
+          <button type="button" data-pane="lora" aria-pressed="false">LoRA <span class="badge" id="loraBadge" hidden>0</span></button>
+          <button type="button" data-pane="ad" aria-pressed="false">ADetailer <span class="badge" id="adBadge" hidden>0</span></button>
+          <button type="button" data-pane="xy" aria-pressed="false">XYZ Plot <span class="badge" id="xyBadge" hidden>0</span></button>
+          <button type="button" data-pane="info" aria-pressed="false">PNG Info</button>
+        </div>
+      </div>
+
+      <!-- 生成パラメータ（統合パネル・ステッパー式） -->
+      <div class="pane on" id="pane-gen">
+        <div class="param-panel">
+          <div class="pp-row">
+            <button type="button" class="pp-pick" id="ppPick" data-popbtn="1"><span class="k" data-i18n="studio.paramPresets.label">プリセット</span><b id="ppCur"></b><span class="car">▾</span></button>
+            <button type="button" class="ghost pp-save" id="ppSave" data-popbtn="1" title="今の設定をプリセットに保存" data-i18n-title="studio.paramPresets.saveCurrent" data-i18n="common.save">保存</button>
+          </div>
+
+          <div class="pcard">
+            <div class="psec size-sec">
+              <div class="size-grid">
+                <div class="canvas-bar">
+                  <div class="asp-frame" id="aspFrame" title="アスペクト比" data-i18n-title="studio.aspectRatio"><div class="asp-box" id="aspBox"></div></div>
+                  <div class="size-presets" id="sizePresets">
+                    <button type="button" data-w="1024" data-h="1024">1:1</button>
+                    <button type="button" data-w="896" data-h="1152">3:4</button>
+                    <button type="button" data-w="832" data-h="1216">2:3</button>
+                    <button type="button" data-w="1152" data-h="896">4:3</button>
+                    <button type="button" data-w="1216" data-h="832">3:2</button>
+                    <button type="button" data-w="1344" data-h="768">16:9</button>
+                    <button type="button" data-w="768" data-h="1344">9:16</button>
+                  </div>
+                  <button class="swapbtn" id="swap" type="button" title="幅と高さを入れ替え" data-i18n-title="studio.swapWidthHeight">⇅</button>
+                </div>
+                <div class="dimrow">
+                  <div class="stf inline">
+                    <label for="w" data-i18n="studio.width">幅</label>
+                    <div class="stepper" data-step="64" data-fine="8">
+                      <button type="button" data-d="-1" tabindex="-1" aria-label="幅を減らす" data-i18n-aria-label="studio.decreaseWidth">−</button>
+                      <input id="w" type="number" min="64" max="2048" step="8">
+                      <button type="button" data-d="1" tabindex="-1" aria-label="幅を増やす" data-i18n-aria-label="studio.increaseWidth">+</button>
+                    </div>
+                  </div>
+                  <span class="dim-x" aria-hidden="true">×</span>
+                  <div class="stf inline">
+                    <label for="h" data-i18n="studio.height">高さ</label>
+                    <div class="stepper" data-step="64" data-fine="8">
+                      <button type="button" data-d="-1" tabindex="-1" aria-label="高さを減らす" data-i18n-aria-label="studio.decreaseHeight">−</button>
+                      <input id="h" type="number" min="64" max="2048" step="8">
+                      <button type="button" data-d="1" tabindex="-1" aria-label="高さを増やす" data-i18n-aria-label="studio.increaseHeight">+</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Hires.fix（折りたたみセクション） -->
+            <div class="psec hr-sec" id="hrSec">
+              <div class="hr-head" id="hrHead">
+                <label class="hr-chk"><input id="hrEnabled" type="checkbox"> <span>Hires.fix</span></label>
+                <span class="hr-preview" id="hrPreview">→ 1536×1536 (1.5x)</span>
+                <button type="button" class="hr-tog" id="hrToggle" aria-expanded="false" aria-controls="hrBody" title="開閉">▸</button>
+              </div>
+              <div class="hr-body" id="hrBody" hidden>
+                <div class="hr-row1">
+                  <div class="f hr-f-up">
+                    <label for="hrUpscaler" data-i18n="studio.hires.upscaler">アップスケーラー</label>
+                    <select id="hrUpscaler"></select>
+                  </div>
+                  <div class="f hr-f-mode">
+                    <label for="hrSizeMode" data-i18n="studio.size2">サイズ</label>
+                    <select id="hrSizeMode">
+                      <option value="scale" data-i18n="studio.scale">倍率</option>
+                      <option value="custom" data-i18n="studio.widthHeight">幅・高さ</option>
+                    </select>
+                  </div>
+                  <div class="hr-scale-row" id="hrScaleRow">
+                    <div class="hr-presets" id="hrScalePresets">
+                      <button type="button" data-s="1.25">1.25x</button>
+                      <button type="button" data-s="1.5">1.5x</button>
+                      <button type="button" data-s="2">2x</button>
+                    </div>
+                    <input id="hrScale" type="number" min="0.25" max="4" step="0.05" value="1.5" class="hr-num">
+                  </div>
+                  <div class="hr-custom-row" id="hrCustomRow" hidden>
+                    <input id="hrW" type="number" min="64" max="8192" step="8" value="1536">
+                    <span class="dim-x">×</span>
+                    <input id="hrH" type="number" min="64" max="8192" step="8" value="1536">
+                  </div>
+                </div>
+                <div class="hr-row2">
+                  <div class="hr-denoise">
+                    <div class="sl-h"><span>Denoising</span><input id="hrDenoiseNum" class="sl-num" type="number" min="0.01" max="1" step="0.01" value="0.45"></div>
+                    <input id="hrDenoise" type="range" min="0.05" max="1" step="0.05" value="0.45">
+                  </div>
+                  <div class="stf hr-f-steps">
+                    <label for="hrSteps" data-i18n="studio.hires.steps">Hires ステップ</label>
+                    <div class="stepper" data-step="1">
+                      <button type="button" data-d="-1" tabindex="-1">−</button>
+                      <input id="hrSteps" type="number" min="0" max="150" step="1" value="0" placeholder="0" title="0 = 元のステップ数" data-i18n-title="studio.hires.zeroSameSteps">
+                      <button type="button" data-d="1" tabindex="-1">+</button>
+                    </div>
+                  </div>
+                  <div class="f hr-f-keep">
+                    <label for="hrKeepBefore" data-i18n="studio.hires.beforeImage">拡大前の画像</label>
+                    <select id="hrKeepBefore">
+                      <option value="none" data-i18n="studio.hires.keepNone">保存しない</option>
+                      <option value="temp" data-i18n="studio.hires.keepTemp">一時保存（比較可）</option>
+                      <option value="save" data-i18n="studio.hires.keepSave">通常保存（比較可）</option>
+                    </select>
+                  </div>
+                  <button type="button" class="hr-adv-tog" id="hrAdvTog" aria-expanded="false" data-i18n="studio.hires.advanced">詳細設定（サンプラー・CFG） ▾</button>
+                </div>
+                <div class="hr-adv-body" id="hrAdvBody" hidden>
+                  <div class="pgrid3">
+                    <div class="f"><label for="hrSampler" data-i18n="studio.sampler">サンプラー</label><select id="hrSampler"></select></div>
+                    <div class="f"><label for="hrScheduler" data-i18n="studio.scheduler">スケジューラー</label><select id="hrScheduler"></select></div>
+                    <div class="stf">
+                      <label for="hrCfg">Hires CFG</label>
+                      <div class="stepper" data-step="0.5">
+                        <button type="button" data-d="-1" tabindex="-1">−</button>
+                        <input id="hrCfg" type="number" min="1" max="30" step="0.5" placeholder="元と同じ" data-i18n-placeholder="studio.hires.sameAsBase">
+                        <button type="button" data-d="1" tabindex="-1">+</button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="pcard">
+            <div class="psec samp-sec">
+              <div class="samp-grid">
+                <div class="f"><label for="sampler" data-i18n="studio.sampler">サンプラー</label><select id="sampler"></select></div>
+                <div class="f"><label for="scheduler" data-i18n="studio.scheduler">スケジューラー</label><select id="scheduler"></select></div>
+                <div class="stf">
+                  <label for="steps" data-i18n="studio.steps">ステップ</label>
+                  <div class="stepper" data-step="1">
+                    <button type="button" data-d="-1" tabindex="-1" aria-label="ステップを減らす" data-i18n-aria-label="studio.decreaseSteps">−</button>
+                    <input id="steps" type="number" min="1" max="150" step="1">
+                    <button type="button" data-d="1" tabindex="-1" aria-label="ステップを増やす" data-i18n-aria-label="studio.increaseSteps">+</button>
+                  </div>
+                </div>
+                <div class="stf">
+                  <label for="cfg">CFG</label>
+                  <div class="stepper" data-step="0.5">
+                    <button type="button" data-d="-1" tabindex="-1" aria-label="CFGを減らす" data-i18n-aria-label="studio.decreaseCFG">−</button>
+                    <input id="cfg" type="number" min="1" max="30" step="0.5">
+                    <button type="button" data-d="1" tabindex="-1" aria-label="CFGを増やす" data-i18n-aria-label="studio.increaseCFG">+</button>
+                  </div>
+                </div>
+                <div class="stf" id="clipSkipF" title="CLIP の最後から何層目の出力を使うか（A1111 と同じ数え方。1 = 最後の層）。SDXL は 1 と 2 が同じ絵になります" data-i18n-title="studio.clipSkipHint">
+                  <label for="clipSkip">Clip skip</label>
+                  <div class="stepper" data-step="1">
+                    <button type="button" data-d="-1" tabindex="-1" aria-label="Clip skip を減らす" data-i18n-aria-label="studio.decreaseClipSkip">−</button>
+                    <input id="clipSkip" type="number" min="1" max="12" step="1">
+                    <button type="button" data-d="1" tabindex="-1" aria-label="Clip skip を増やす" data-i18n-aria-label="studio.increaseClipSkip">+</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="psec hr-sec sp-sec" id="spSec">
+              <div class="hr-head" id="spHead">
+                <label class="hr-chk" data-i18n-title="studio.spectrum.about"><input id="spEnabled" type="checkbox"> <span data-i18n="studio.spectrum.title">Spectrum（高速化）</span></label>
+                <span class="hr-preview" id="spPreview"></span>
+                <button type="button" class="hr-tog" id="spToggle" aria-expanded="false" aria-controls="spBody" title="開閉">▸</button>
+              </div>
+              <div class="hr-body" id="spBody" hidden>
+                <div class="sp-bar">
+                  <div class="hr-presets sp-presets" id="spPresets">
+                    <button type="button" data-p="quality" data-i18n="studio.spectrum.presetQuality">品質優先</button>
+                    <button type="button" data-p="balanced" data-i18n="studio.spectrum.presetBalanced">標準</button>
+                    <button type="button" data-p="fast" data-i18n="studio.spectrum.presetFast">高速</button>
+                    <button type="button" data-p="custom" data-i18n="studio.spectrum.presetCustom" data-i18n-title="studio.spectrum.customHint" title="今の値から自分で調整する（詳細設定が開きます）">カスタム</button>
+                  </div>
+                  <button type="button" class="hr-adv-tog" id="spAdvTog" aria-expanded="false" aria-controls="spAdvBody" data-i18n="studio.spectrum.advanced">詳細設定 ▾</button>
+                </div>
+                <p class="sp-note" id="spNote" hidden></p>
+                <p class="sp-warn" id="spWarn" hidden></p>
+                <div class="hr-adv-body sp-adv-body" id="spAdvBody" hidden>
+                  <div class="sp-viz" id="spViz">
+                    <div class="sp-viz-head">
+                      <span class="sp-viz-sum" id="spVizSum"></span>
+                      <span class="sp-viz-legend">
+                        <span class="sp-leg"><i class="sp-dot warmup"></i><span data-i18n="studio.spectrum.vizWarmup">最初</span></span>
+                        <span class="sp-leg"><i class="sp-dot real"></i><span data-i18n="studio.spectrum.vizReal">本計算</span></span>
+                        <span class="sp-leg"><i class="sp-dot pred"></i><span data-i18n="studio.spectrum.vizPred">予測</span></span>
+                        <span class="sp-leg"><i class="sp-dot tail"></i><span data-i18n="studio.spectrum.vizTail">仕上げ</span></span>
+                      </span>
+                    </div>
+                    <div class="sp-viz-bar" id="spVizBar" aria-hidden="true"></div>
+                  </div>
+                  <div class="sp-grid" id="spGrid"></div>
+                  <div class="sp-foot"><button type="button" class="hr-adv-tog" id="spReset" data-i18n="studio.spectrum.reset">標準の値に戻す</button></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="psec run-sec">
+              <div class="run-grid">
+                <div class="stf seed-f">
+                  <label for="seed" data-i18n="studio.seed">シード</label>
+                  <div class="seedrow">
+                    <input id="seed" type="number" placeholder="-1（ランダム）" data-i18n-placeholder="studio.n1Random">
+                    <button class="sq" id="seedRand" type="button" title="ランダム（-1）" data-i18n-title="studio.random1">🎲</button>
+                    <button class="sq" id="seedLast" type="button" title="前回のシードを使う" data-i18n-title="studio.reuseLastSeed">♻</button>
+                  </div>
+                </div>
+                <div class="stf">
+                  <label for="bcount" data-i18n="studio.batchCount">バッチ回数</label>
+                  <div class="stepper" data-step="1">
+                    <button type="button" data-d="-1" tabindex="-1" aria-label="バッチ回数を減らす" data-i18n-aria-label="studio.decreaseBatchCount">−</button>
+                    <input id="bcount" type="number" min="1" max="100" step="1">
+                    <button type="button" data-d="1" tabindex="-1" aria-label="バッチ回数を増やす" data-i18n-aria-label="studio.increaseBatchCount">+</button>
+                  </div>
+                </div>
+                <div class="stf">
+                  <label for="bsize" data-i18n="studio.batchSize">バッチサイズ</label>
+                  <div class="stepper" data-step="1">
+                    <button type="button" data-d="-1" tabindex="-1" aria-label="バッチサイズを減らす" data-i18n-aria-label="studio.decreaseBatchSize">−</button>
+                    <input id="bsize" type="number" min="1" max="8" step="1">
+                    <button type="button" data-d="1" tabindex="-1" aria-label="バッチサイズを増やす" data-i18n-aria-label="studio.increaseBatchSize">+</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="pane" id="pane-ckpt"></div>
+      <div class="pane" id="pane-lora"></div>
+      <div class="pane" id="pane-xy">
+        <div class="xy-pane">
+          <div class="xy-master">
+            <label><input type="checkbox" id="xyEnabled"> <span data-i18n="studio.enableXYZPlot">XYZ Plot を有効にする</span></label>
+            <div class="xy-master-r">
+              <span class="xy-count" id="xyCount" data-i18n="studio.n0Images">0枚</span>
+              <button type="button" class="xy-mini-btn" id="xySwap" title="X軸とY軸を入れ替え" data-i18n-title="studio.swapXYAxes">X⇄Y</button>
+              <button type="button" class="xy-mini-btn" id="xyClear" title="軸設定をリセット" data-i18n-title="studio.resetAxes" data-i18n="studio.clear2">クリア</button>
+            </div>
+          </div>
+
+          <div class="xy-axes" id="xyAxes"></div>
+
+          <div class="xy-opts">
+            <div class="xy-chk-row">
+              <label style="display:flex;align-items:center;gap:6px;font-size:11.5px;cursor:pointer">
+                <input type="checkbox" id="xySaveGrid" checked> <span data-i18n="studio.saveCombinedGrid">結合グリッドを保存</span>
+              </label>
+              <label style="display:flex;align-items:center;gap:6px;font-size:11.5px;cursor:pointer">
+                <input type="checkbox" id="xyDrawLegend" checked> <span data-i18n="studio.drawLabels">ラベルを描画</span>
+              </label>
+              <label style="display:flex;align-items:center;gap:6px;font-size:11.5px;cursor:pointer" title="X か Y の片方だけを使うとき、一列に並べず正方形に近い形に折り返します（画面の表と結合画像）" data-i18n-title="studio.wrapSingleAxisTip">
+                <input type="checkbox" id="xyWrapSingle" checked> <span data-i18n="studio.wrapSingleAxis">1軸のときは折り返して並べる</span>
+              </label>
+            </div>
+            <div class="xy-opt-row">
+              <span data-i18n="studio.saveIndividualCells">個別セルの保存</span>
+              <select id="xyCellSave">
+                <option value="temp" data-i18n="studio.tempFolderRecommended">一時保存（おすすめ）</option>
+                <option value="save" data-i18n="studio.alsoSaveOutputFolder">通常フォルダにも保存</option>
+                <option value="none" data-i18n="studio.donTKeepGridOnly">残さない（結合画像のみ）</option>
+              </select>
+            </div>
+            <div class="xy-opt-row">
+              <span data-i18n="studio.dictionaryWildcardExpansion">辞書・ワイルドカード展開</span>
+              <select id="xyExpandMode">
+                <option value="shared" data-i18n="studio.expandOnceAllCells">全セル共通で1回展開</option>
+                <option value="per_cell" data-i18n="studio.reExpandPerCell">セルごとに再展開</option>
+              </select>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="pane" id="pane-ad">
+        <div class="ad-pane">
+          <div class="ad-master">
+            <label><input type="checkbox" id="adEnabled"> <span data-i18n="studio.runAutomaticallyAfterGeneration">生成後に自動実行</span></label>
+            <div style="display:flex;align-items:center;gap:6px">
+              <select id="adKeepBefore">
+                <option value="temp" data-i18n="studio.originalTempFolder">元画像: 一時保存</option>
+                <option value="none" data-i18n="studio.originalDonTKeep">元画像: 残さない</option>
+                <option value="save" data-i18n="studio.originalAlsoSaveOutputFolder">元画像: 通常フォルダにも保存</option>
+              </select>
+              <button type="button" class="ghost adp-btn" id="adPreviewBtn" data-i18n="studio.ad.preview.run" data-i18n-title="studio.ad.preview.runTip" title="中央に表示している画像で検出だけを行い、描き直す範囲を重ねて見る（CPU で実行・VRAM は使わない）">検出を試す</button>
+              <button type="button" class="ghost" id="adRescan" title="検出モデルを再読み込み" style="padding:3px 7px" data-i18n-title="studio.reloadDetectionModels">↻</button>
+            </div>
+          </div>
+
+          <div class="ad-warn" id="adWarn" hidden></div>
+
+          <div class="ad-utabs" id="adUnitTabs">
+            <button type="button" data-u="0" class="on"><span class="dot"></span>Unit 1</button>
+            <button type="button" data-u="1"><span class="dot"></span>Unit 2</button>
+            <button type="button" data-u="2"><span class="dot"></span>Unit 3</button>
+            <button type="button" data-u="3"><span class="dot"></span>Unit 4</button>
+          </div>
+
+          <div class="ad-card" id="adUnitForm">
+            <div class="ad-row">
+              <label style="display:flex;align-items:center;gap:7px;font-weight:600;cursor:pointer">
+                <input type="checkbox" id="adUEn"> <span id="adUTitle" data-i18n="common.enabled">有効</span>
+              </label>
+            </div>
+
+            <div class="ad-field">
+              <label for="adUModel" data-i18n="studio.detectionModel">検出モデル</label>
+              <select id="adUModel"></select>
+            </div>
+
+            <div class="ad-sam-box">
+              <div class="ad-sam-row">
+                <label><input type="checkbox" id="adUSam"> <span data-i18n="studio.i2i.refineEdgesSAM">SAM で輪郭を仕上げる</span></label>
+                <select id="adUSamModel" hidden></select>
+              </div>
+              <div class="ad-sam-thr" id="adUSamThrRow" hidden>
+                <span class="ad-sam-thr-lbl" id="adUSamThrLbl" title="高: ノイズ減 / 低: 細部まで（ダブルクリックでリセット）" data-i18n-title="studio.i2i.highLessNoiseLowMore">mask_threshold</span>
+                <input id="adUSamThr" type="range" min="-4" max="4" step="0.1" value="0">
+                <span class="ad-sam-prob" id="adUSamProb">50%</span>
+                <input id="adUSamThrNum" class="ad-sam-thr-num" type="number" min="-8" max="8" step="0.1" value="0.0">
+              </div>
+            </div>
+
+            <div class="ad-field">
+              <label for="adUPos">
+                <span data-i18n="studio.positive">ポジティブ</span>
+                <select id="adUPromptMode" style="width:auto;padding:2px 6px;font-size:11px">
+                  <option value="override" data-i18n="studio.replaceWithThis">入力で上書き</option>
+                  <option value="append" data-i18n="studio.appendMain">メインに追記</option>
+                </select>
+              </label>
+              <textarea id="adUPos" spellcheck="false" placeholder="空欄でメインを使用" data-i18n-placeholder="studio.leaveEmptyUseMainPrompt"></textarea>
+            </div>
+
+            <div class="ad-field">
+              <label for="adUNeg" data-i18n="studio.negative">ネガティブ</label>
+              <textarea id="adUNeg" spellcheck="false" style="min-height:40px" placeholder="空欄でメインを使用" data-i18n-placeholder="studio.leaveEmptyUseMainPrompt"></textarea>
+            </div>
+
+            <div class="ad-grid2">
+              <div class="ad-field">
+                <label><span>Denoise</span><input id="adUDenoiseNum" class="sl-num" type="number" min="0.01" max="1" step="0.01" value="0.40"></label>
+                <input id="adUDenoise" type="range" min="0.05" max="0.95" step="0.05" value="0.4" style="accent-color:var(--acc)">
+              </div>
+              <div class="ad-field">
+                <label><span data-i18n="studio.detectionConfidence">検出信頼度</span><input id="adUConfNum" class="sl-num" type="number" min="0.01" max="0.99" step="0.01" value="0.30"></label>
+                <input id="adUConf" type="range" min="0.05" max="0.9" step="0.05" value="0.3" style="accent-color:var(--acc)">
+              </div>
+            </div>
+
+            <div class="ad-grid3">
+              <div class="ad-field">
+                <label for="adURes" data-i18n="studio.inpaintResolution2">補正解像度</label>
+                <select id="adURes">
+                  <option value="512">512 px</option>
+                  <option value="768" selected>768 px</option>
+                  <option value="1024">1024 px</option>
+                  <option value="1280">1280 px</option>
+                </select>
+              </div>
+              <div class="ad-field">
+                <label for="adUMax" data-i18n="studio.maxDetections">最大検出数</label>
+                <input id="adUMax" type="number" min="1" max="16" step="1" value="4">
+              </div>
+              <div class="ad-field">
+                <label for="adUSort" data-i18n="studio.priority">優先順</label>
+                <select id="adUSort">
+                  <option value="area" data-i18n="studio.largestFirst">大きい順</option>
+                  <option value="confidence" data-i18n="studio.confidence">信頼度順</option>
+                  <option value="left_to_right" data-i18n="studio.leftRight">左から右</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="ad-grid3">
+              <div class="ad-field"><label for="adUDil" data-i18n="studio.maskDilationPx">マスク拡張 (px)</label><input id="adUDil" type="number" min="-32" max="64" step="1" value="4"></div>
+              <div class="ad-field"><label for="adUBlur" data-i18n="studio.blurPx">ぼかし (px)</label><input id="adUBlur" type="number" min="0" max="64" step="1" value="8"></div>
+              <div class="ad-field"><label for="adUPad" data-i18n="studio.paddingPx">周囲余白 (px)</label><input id="adUPad" type="number" min="0" max="256" step="8" value="32"></div>
+            </div>
+
+            <div class="ad-grid2">
+              <div class="ad-field"><label for="adUSteps" data-i18n="studio.steps">ステップ</label><input id="adUSteps" type="number" min="1" max="150" step="1" placeholder="メイン" data-i18n-placeholder="studio.main"></div>
+              <div class="ad-field"><label for="adUCfg">CFG</label><input id="adUCfg" type="number" min="1" max="30" step="0.5" placeholder="メイン" data-i18n-placeholder="studio.main"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="pane" id="pane-info">
+        <div id="piDrop">
+          <span><span data-i18n="studio.drop2">ドロップ /</span> <kbd>Ctrl+V</kbd></span>
+          <button type="button" id="piPick" data-i18n="studio.chooseFile">ファイルを選ぶ</button>
+        </div>
+        <input id="piFile" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+        <div id="piOut" hidden>
+          <div class="pihead">
+            <span class="tagsrc" id="piSrc"></span>
+            <span class="hint" id="piName"></span>
+            <button type="button" class="ghost" id="piOther" style="margin-left:auto" data-i18n="studio.chooseAnotherImage">別の画像を選ぶ</button>
+          </div>
+          <div class="pibody">
+            <img id="piImg" alt="">
+            <div class="pimeta">
+              <div class="btnrow">
+                <button type="button" class="go" id="piUse" data-i18n="studio.usePrompt">プロンプトを使う</button>
+                <button type="button" id="piAll" data-i18n="studio.useAllSettings">設定もすべて合わせる</button>
+                <button type="button" id="piTpl" hidden title="辞書・ワイルドカードを展開する前の書き方" data-i18n-title="studio.promptBeforeDictionaryWildcardExpansion" data-i18n="studio.originalPrompt">元の書き方</button>
+                <button type="button" id="piCopy" data-i18n="common.copy">コピー</button>
+              </div>
+              <pre id="piText"></pre>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="deck-foot">
+      <button type="button" class="i2i-target-chip" id="i2iTargetChip" hidden>
+        <img class="itc-thumb" id="i2iTargetThumb" alt="" hidden>
+        <span class="itc-k" data-i18n="studio.i2i.target">入力</span>
+        <span class="itc-lbl" id="i2iTargetLbl"></span>
+        <span class="itc-dim num" id="i2iTargetDim" hidden></span>
+      </button>
+      <div class="save-row">
+        <span class="save-row-lbl" id="saveModeLbl"><span class="dot-mode"></span><span data-i18n="studio.saveOutputFolder">通常フォルダへ保存</span></span>
+        <span class="pipe-tag" id="pipeTag" hidden></span>
+        <div class="save-seg" id="saveModeSw" role="group" aria-label="保存モード" data-i18n-aria-label="studio.saveMode">
+          <button type="button" data-save="save" class="on" data-i18n="common.saveAction">保存する</button>
+          <button type="button" data-save="temp" data-i18n="studio.temp">一時保存</button>
+        </div>
+      </div>
+      <div class="deck-btns">
+        <button id="stop" type="button" disabled data-i18n="studio.interrupt">中断</button>
+        <button class="go" id="gen" type="button">
+          <span id="genLbl" data-i18n="studio.generate">生成</span>
+          <span class="gen-meta num" id="genMeta"></span>
+          <kbd>Ctrl+Enter</kbd>
+        </button>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- プロンプト管理 -->
+<section class="sz is-empty" id="sozai" hidden>
+  <div class="szl">
+    <div class="szl-top">
+      <input type="search" id="szQ" placeholder="プリセット・辞書・WCを検索…" autocomplete="off" data-i18n-placeholder="sozai.searchPresetsDictionaryWildcards">
+      <button class="go" type="button" id="szNew" data-popbtn="1" data-i18n="sozai.new2">＋ 新規</button>
+    </div>
+    <div class="szflt" id="szFilter" role="group" aria-label="種別で絞り込み" data-i18n-aria-label="sozai.filterType">
+      <button type="button" data-flt="all" aria-pressed="true"><span data-i18n="common.all">すべて</span><small id="szCntAll">0</small></button>
+      <button type="button" data-flt="preset" aria-pressed="false"><span data-i18n="sozai.presets">プリセット</span><small id="szCntPr">0</small></button>
+      <button type="button" data-flt="dict" aria-pressed="false"><span data-i18n="sozai.dictionary">辞書</span><small id="szCntDict">0</small></button>
+      <button type="button" data-flt="wild" aria-pressed="false"><span>WC</span><small id="szCntWild">0</small></button>
+    </div>
+    <div class="sztree" id="szTree"></div>
+  </div>
+  <div class="szm" id="szMain"></div>
+  <div class="szr" id="szRight"></div>
+</section>
+
+<!-- ギャラリー -->
+<section class="gl" id="gallery" hidden>
+  <div class="gll">
+    <input type="search" id="glQ" placeholder="プロンプト・シードで検索" autocomplete="off" title="空白区切りで複数の語（すべて含むもの）" data-i18n-placeholder="gallery.searchPromptSeed" data-i18n-title="gallery.spaceSeparatedWordsMatchesAll">
+    <div class="gltog" id="glScopeSw" role="group" aria-label="表示切替" data-i18n-aria-label="gallery.switchView">
+      <button type="button" data-scope="saved" aria-pressed="true"><span data-i18n="gallery.saved">保存済み</span><small id="glCntSaved">0</small></button>
+      <button type="button" data-scope="temp" aria-pressed="false"><span data-i18n="gallery.temp3">一時保存</span><small id="glCntTemp">0</small></button>
+      <button type="button" data-scope="trash" aria-pressed="false"><span data-i18n="gallery.rejects2">ボツ箱</span><small id="glCntTrash">0</small></button>
+    </div>
+    <div class="glf" id="glDayWrap"><h3 data-i18n="gallery.date">日付</h3><div id="glDays"></div></div>
+    <div class="glf"><h3 data-i18n="gallery.model">モデル</h3><div id="glModels"></div></div>
+    <div class="glf"><h3>LoRA</h3><div id="glLoras"></div></div>
+    <div class="gl-dir"><h3 data-i18n="gallery.folder">保存先</h3><span class="path" id="glDirPath"></span><button type="button" class="ghost" id="glDirOpen" data-i18n="folder.open">フォルダを開く</button></div>
+  </div>
+  <div class="glm">
+    <div class="glbar">
+      <span id="glCount"></span>
+      <button type="button" class="danger-sm" id="glClearAll" hidden data-i18n="gallery.deleteAll2">すべて削除</button>
+      <span class="gl-cmpbar" id="glPickBar" hidden><span class="gl-pickn" id="glPickCount"></span><button type="button" class="danger-sm" id="glPickAct"></button><button type="button" class="danger-sm" id="glPickAct2" hidden></button><button type="button" class="go-sm" id="glCmpGo">並べて比較</button><button type="button" class="ghost-sm" id="glPickClear" title="Esc" data-i18n="gallery.pick.clear">選択を解除</button></span>
+      <span class="hint" id="glHint"><span data-i18n="gallery.select">←→↑↓ 選ぶ ·</span> <kbd>X</kbd> <span data-i18n="gallery.reject">ボツ ·</span> <kbd>Enter</kbd> <span data-i18n="gallery.useSettings">設定を使う ·</span> <kbd>Space</kbd> <span data-i18n="gallery.zoomIn">拡大</span></span>
+    </div>
+    <div class="glgrid" id="glGrid"></div>
+    <button type="button" class="ghost" id="glMore" hidden data-i18n="gallery.loadMore">もっと見る</button>
+  </div>
+  <div class="glr" id="glSide"></div>
+</section>
+
+<!-- モデル管理（一覧・整理・削除・Civitai情報補完・ダウンロード統合） -->
+<!-- LLM（機能ごとのプリセット・試す・履歴） -->
+<section class="llmv" id="llmView" hidden></section>
+
+<section class="mm" id="modelsView" hidden>
+  <div class="mm-top">
+    <div class="mm-subtabs" id="mmSubTabs" role="tablist" aria-label="モデル管理ビュー切替" data-i18n-aria-label="studio.switchModelsView">
+      <button type="button" data-sub="list" class="on" role="tab" aria-selected="true"><span data-i18n="studio.localModels">手元のモデル</span> <small id="mmTotalBadge">0</small></button>
+      <button type="button" data-sub="dl" role="tab" aria-selected="false"><span data-i18n="studio.addCivitai">＋ Civitaiから追加</span> <span class="tbadge" id="mmDlBadge" hidden>0</span></button>
+    </div>
+    <div class="mm-top-right" id="mmListTools">
+      <span class="mm-sync-info num" id="mmSyncInfo" title="最終同期" data-i18n-title="studio.lastSync"></span>
+      <span class="mm-cap num" id="mmTotalSize" title="表示対象モデルの合計容量" data-i18n-title="studio.totalSizeShownModels"></span>
+      <button type="button" id="mmBatchEnrich" data-i18n="studio.fetchMissingInfo">未取得を一括補完</button>
+      <button type="button" id="mmMultiBtn" aria-pressed="false" data-i18n="studio.multiSelect">複数選択</button>
+      <button type="button" id="mmSyncBtn" data-i18n="studio.syncChanges">↻ 差分同期</button>
+    </div>
+  </div>
+
+  <!-- サブビュー1：手元のモデル一覧（3ペイン） -->
+  <div class="mm-body" id="mmListPane">
+    <aside class="mml">
+      <input type="search" id="mmQ" placeholder="名前・系統・タグ・メモで検索…" autocomplete="off" data-i18n-placeholder="studio.searchNameBaseTagsNotes">
+      <div class="mm-sec">
+        <h3 data-i18n="common.type">種別</h3>
+        <div class="mm-pills" id="mmKindSw" role="group" aria-label="種別絞り込み" data-i18n-aria-label="studio.filterType">
+          <button type="button" data-kind="all" aria-pressed="true"><span data-i18n="common.all">すべて</span><small id="mmCntAll">0</small></button>
+          <button type="button" data-kind="ckpt" aria-pressed="false"><span>Checkpoint</span><small id="mmCntCkpt">0</small></button>
+          <button type="button" data-kind="lora" aria-pressed="false"><span>LoRA</span><small id="mmCntLora">0</small></button>
+          <button type="button" data-kind="vae" aria-pressed="false"><span>VAE</span><small id="mmCntVae">0</small></button>
+          <button type="button" data-kind="te" aria-pressed="false"><span>Text Encoder</span><small id="mmCntTe">0</small></button>
+        </div>
+      </div>
+      <div class="mm-sec mm-tree-sec">
+        <h3 data-i18n="common.folder">フォルダ</h3>
+        <nav class="tree mm-tree" id="mmTree"></nav>
+      </div>
+    </aside>
+
+    <div class="mmm">
+      <div class="mmbar">
+        <span id="mmCount" class="num" data-i18n="studio.n0Items">0 件</span>
+        <div class="mm-selbar" id="mmSelBar" hidden>
+          <span id="mmSelCnt" class="num" data-i18n="studio.n0Selected">0件選択</span>
+          <button type="button" class="ghost" id="mmSelAll" data-i18n="studio.selectAllShown">表示中を全選択</button>
+          <button type="button" class="ghost" id="mmSelNone" data-i18n="studio.deselect">解除</button>
+          <div class="mm-bulk-base">
+            <input type="text" id="mmBulkBase" list="mmBaseList" placeholder="ベースモデルを指定…" autocomplete="off" spellcheck="false" data-i18n-placeholder="studio.setBaseModel">
+            <button type="button" id="mmBulkBaseGo" disabled data-i18n="studio.classify">一括分類</button>
+          </div>
+          <button type="button" class="danger-sm" id="mmSelDel" disabled data-i18n="studio.deleteSelected">選択を削除</button>
+        </div>
+        <div class="mm-controls">
+          <div class="mm-ctl">
+            <label for="mmBaseSel" data-i18n="studio.base">ベース</label>
+            <select id="mmBaseSel"></select>
+          </div>
+          <div class="mm-ctl">
+            <label for="mmStateSel" data-i18n="common.status">状態</label>
+            <select id="mmStateSel">
+              <option value="all" data-i18n="common.all">すべて</option>
+              <option value="unclassified" data-i18n="studio.noBaseModel">ベース未分類</option>
+              <option value="no_info" data-i18n="studio.noInfo">情報なし</option>
+              <option value="no_preview" data-i18n="studio.noPreview">プレビューなし</option>
+              <option value="referenced" data-i18n="studio.usedDictionaryPresets">辞書・プリセット参照中</option>
+            </select>
+          </div>
+          <div class="mm-ctl">
+            <label for="mmSort" data-i18n="studio.sort">並び替え</label>
+            <select id="mmSort">
+              <option value="name" data-i18n="studio.name">名前順</option>
+              <option value="size_desc" data-i18n="studio.largestFirst2">容量が大きい順</option>
+              <option value="mtime_desc" data-i18n="studio.recentlyUpdated">更新が新しい順</option>
+              <option value="no_info_first" data-i18n="studio.noInfoFirst">情報なしを先頭</option>
+            </select>
+          </div>
+        </div>
+      </div>
+      <div class="mm-err" id="mmErr" hidden></div>
+      <div class="mm-batchbar" id="mmBatchBar" hidden>
+        <div class="mm-batch-head">
+          <b id="mmBatchTitle" data-i18n="studio.fetchingCivitaiInfo">Civitai 情報を一括補完中…</b>
+          <span id="mmBatchStat" class="num">0 / 0</span>
+          <button type="button" class="ghost" id="mmBatchStop" data-i18n="studio.interrupt">中断</button>
+        </div>
+        <div class="mm-batch-track"><i id="mmBatchFill"></i></div>
+        <div class="mm-batch-cur" id="mmBatchCur"></div>
+      </div>
+      <div class="mmgrid" id="mmGrid"></div>
+    </div>
+
+    <aside class="mmr" id="mmSide"></aside>
+  </div>
+
+  <!-- サブビュー2：Civitai ダウンロード（追加） -->
+  <div class="cv" id="dlv" hidden>
+    <div class="cvm">
+      <div class="cvbar">
+        <button type="button" class="ghost cvback" id="cvBack" hidden data-i18n="downloads.backToResults">← 一覧に戻る</button>
+        <input type="text" id="cvUrl" placeholder="キーワード・URL・モデルID で検索 / 取得…" autocomplete="off" spellcheck="false" data-i18n-placeholder="downloads.searchOrUrlPlaceholder">
+        <button type="button" class="go" id="cvGo" data-i18n="downloads.search">検索</button>
+        <button type="button" class="ghost" id="cvClear" title="閉じる" hidden data-i18n-title="common.close">×</button>
+      </div>
+      <div class="cvflt" id="cvFilters">
+        <select id="cvKind" aria-label="種別" data-i18n-aria-label="common.type">
+          <option value="" data-i18n="downloads.kindAll">すべての種別</option>
+          <option value="ckpt">Checkpoint</option>
+          <option value="lora">LoRA</option>
+          <option value="vae">VAE</option>
+        </select>
+        <select id="cvBase" aria-label="ベースモデル" data-i18n-aria-label="downloads.baseModel">
+          <option value="" data-i18n="downloads.baseAll">すべてのベース</option>
+          <option value="Illustrious">Illustrious</option>
+          <option value="NoobAI">NoobAI</option>
+          <option value="Pony">Pony</option>
+          <option value="SDXL 1.0">SDXL 1.0</option>
+          <option value="Anima">Anima</option>
+          <option value="Flux.1 D">Flux.1 D</option>
+          <option value="SD 1.5">SD 1.5</option>
+        </select>
+        <select id="cvSort" aria-label="並び替え" data-i18n-aria-label="studio.sort">
+          <option value="Most Downloaded" data-i18n="downloads.sortMostDownloaded">ダウンロード順</option>
+          <option value="Highest Rated" data-i18n="downloads.sortHighestRated">高評価順</option>
+          <option value="Newest" data-i18n="downloads.sortNewest">新着順</option>
+        </select>
+        <select id="cvPeriod">
+          <option value="Week" data-i18n="downloads.periodWeek">今週</option>
+          <option value="Day" data-i18n="downloads.periodDay">今日</option>
+          <option value="Month" data-i18n="downloads.periodMonth">今月</option>
+          <option value="Year" data-i18n="downloads.periodYear">今年</option>
+          <option value="AllTime" data-i18n="downloads.periodAllTime">全期間</option>
+        </select>
+        <label class="cvnsfw"><input type="checkbox" id="cvNsfw"><span data-i18n="downloads.includeNsfw">NSFW を含む</span></label>
+        <div class="cvchips" id="cvChips"></div>
+        <button type="button" class="ghost cvref" id="cvRefresh" data-i18n="downloads.reload">↻ 更新</button>
+      </div>
+      <div class="cverr" id="cvErr" hidden></div>
+      <div class="cvbody" id="cvBody"></div>
+    </div>
+    <div class="cvq">
+      <div class="cvqh"><b data-i18n="studio.downloads">ダウンロード</b><small id="cvqCnt"></small><button type="button" class="ghost" id="cvqClear" data-i18n="studio.clearFinished">終わったものを消す</button></div>
+      <div class="cvql" id="cvqList"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ステータスバー（フッター1行） -->
+<footer class="statusbar" id="statusBar">
+  <div class="sb-svcs">
+    <span class="sb-svc" id="sbComfy" title="ComfyUI"><span class="dot" id="cDot"></span><span>Comfy</span></span>
+    <span class="sb-svc" id="sbForge" title="Forge Neo"><span class="dot" id="fDot"></span><span>Forge</span></span>
+    <span class="sb-svc llm-only" id="sbOllama" title="Ollama"><span class="dot" id="oDot"></span><span>LLM</span></span>
+  </div>
+
+  <div class="sb-sp"></div>
+  <span class="upd-badge" id="updBadge" hidden><a id="updLink" target="_blank" rel="noopener"></a><button type="button" class="upd-apply" id="updApply" hidden data-i18n="update.apply">更新する</button><button type="button" class="ghost" id="updX" title="この版は知らせない" data-i18n-title="update.dismiss" aria-label="この版は知らせない" data-i18n-aria-label="update.dismiss">×</button></span>
+
+  <div class="sb-right">
+    <div class="sb-q-wrap" id="qWrap" hidden>
+      <button class="sb-q-btn" id="qBtn" type="button" aria-expanded="false">
+        <span class="dot" id="qDot" aria-hidden="true"></span>
+        <span id="qBtnTxt"></span>
+      </button>
+      <div class="q-pop" id="queue" hidden>
+        <div class="qh"><b id="qCount"></b><button class="ghost" type="button" id="qClear" data-i18n="studio.cancelAll">全部取り消し</button></div>
+        <ol id="qList"></ol>
+      </div>
+    </div>
+
+    <div class="sys-wrap" id="sysWrap" style="gap:6px">
+      <button class="sb-vram-btn" id="vramBtn" type="button" aria-expanded="false">
+        <span>VRAM</span>
+        <code id="vramTotalTxt">—</code>
+        <div class="vram-stack" aria-hidden="true">
+          <div class="vram-seg c" id="vSegC"></div>
+          <div class="vram-seg f" id="vSegF"></div>
+          <div class="vram-seg o" id="vSegO"></div>
+          <div class="vram-seg x" id="vSegX"></div>
+        </div>
+        <code class="sb-free" id="vramFreeTxt"></code>
+      </button>
+      <div class="sys-pop" id="sysPop" hidden>
+        <div class="sys-summary">
+          <div class="sys-sum-h">
+            <b>GPU VRAM</b>
+            <code id="vramSumTxt">—</code>
+          </div>
+          <div class="vram-stack lg" aria-hidden="true">
+            <div class="vram-seg c" id="vSegC2"></div>
+            <div class="vram-seg f" id="vSegF2"></div>
+            <div class="vram-seg o" id="vSegO2"></div>
+            <div class="vram-seg x" id="vSegX2"></div>
+          </div>
+          <div class="vram-legend">
+            <span><i class="c"></i>Comfy <code id="vLegC">—</code></span>
+            <span><i class="f"></i>Forge <code id="vLegF">—</code></span>
+            <span class="llm-only"><i class="o"></i>LLM <code id="vLegO">—</code></span>
+            <span><i class="x"></i><span data-i18n="common.other">その他</span> <code id="vLegX">—</code></span>
+          </div>
+        </div>
+        <div class="sys-card" id="sysComfy">
+          <div class="sys-card-h">
+            <span class="dot" id="cDot2"></span>
+            <span>ComfyUI</span>
+            <div class="sys-card-acts">
+              <button type="button" id="freeC" data-i18n="nav.unloadModels">モデルを解放</button>
+              <button type="button" class="sys-eng-btn" id="engToggleC" hidden></button>
+            </div>
+          </div>
+          <code id="cInfo2">—</code>
+        </div>
+        <div class="sys-card" id="sysForge">
+          <div class="sys-card-h">
+            <span class="dot" id="fDot2"></span>
+            <span>Forge Neo</span>
+            <div class="sys-card-acts">
+              <button type="button" id="freeF" data-i18n="nav.unloadModels">モデルを解放</button>
+              <button type="button" class="sys-eng-btn" id="engToggleF" hidden></button>
+            </div>
+          </div>
+          <code id="fInfo2">—</code>
+        </div>
+        <div class="sys-card llm-only">
+          <div class="sys-card-h">
+            <span class="dot" id="oDot2"></span>
+            <span>Ollama</span>
+            <div class="sys-card-acts">
+              <button type="button" id="freeO" data-i18n="nav.unloadLLM">LLMを解放</button>
+            </div>
+          </div>
+          <code id="oInfo2">—</code>
+        </div>
+        <div class="sys-auto">
+          <span><span data-i18n="nav.autoVram">VRAM自動管理:</span> <b id="sysAutoVram">OFF</b></span>
+          <button type="button" class="ghost" id="sysAutoCfg" data-i18n="common.settings">設定</button>
+        </div>
+      </div>
+    </div>
+
+    <button type="button" class="sb-auto" id="sbAutoBtn"><span data-i18n="nav.autoVram2">自動VRAM</span> <b id="sbAutoState">OFF</b></button>
+  </div>
+</footer>
+
+<!-- 設定モーダル（カテゴリ別・フルサイズ） -->
+<dialog id="cfgDlg">
+  <form method="dialog" id="cfgForm" novalidate>
+    <div class="cfg-head">
+      <h2 data-i18n="common.settings">設定</h2>
+      <button type="button" class="ghost xclose" id="cfgCloseTop" title="閉じる" data-i18n-title="common.close" aria-label="閉じる" data-i18n-aria-label="common.close">×</button>
+    </div>
+
+    <div class="cfg-body">
+      <nav class="cfg-nav" id="cfgNav">
+        <div class="su-entry">
+          <button type="button" class="ghost" id="openSetup" data-i18n="setup.title">かんたん設定</button>
+          <button type="button" class="ghost" id="openCheck" data-i18n="setup.checkTitle">接続の確認</button>
+        </div>
+
+        <div class="ng" data-i18n="settings.navBasic">基本</div>
+        <button type="button" class="on" data-ctab="common" data-i18n="settings.tabGeneral">全般</button>
+        <button type="button" data-ctab="save" data-i18n="settings.tabSave">画像の保存</button>
+
+        <div class="ng" data-i18n="settings.navAssets">素材・モデル</div>
+        <button type="button" data-ctab="profiles" data-i18n="settings.modelsFolders">モデル・フォルダ</button>
+        <button type="button" data-ctab="tags" data-i18n="settings.tagAutocomplete">タグ補完</button>
+
+        <div class="ng" data-i18n="settings.backends">バックエンド</div>
+        <button type="button" data-ctab="comfy" id="cfgNavComfy"><span>ComfyUI</span><span class="cfg-nav-meta"><span class="cfg-off-pill" id="cfgOffC" hidden>OFF</span><span class="dot" id="cfgDotC"></span></span></button>
+        <button type="button" data-ctab="forge" id="cfgNavForge"><span>Forge Neo</span><span class="cfg-nav-meta"><span class="cfg-off-pill" id="cfgOffF" hidden>OFF</span><span class="dot" id="cfgDotF"></span></span></button>
+        <button type="button" data-ctab="llm" id="cfgNavLlm"><span>LLM (Ollama)</span><span class="cfg-nav-meta"><span class="cfg-off-pill" id="cfgOffO" hidden>OFF</span><span class="dot" id="cfgDotO"></span></span></button>
+        <button type="button" data-ctab="vram" data-i18n="settings.tabVramStartup" data-eng-alt="settings.tabVramOnly">VRAM・自動起動</button>
+      </nav>
+
+      <div class="cfg-main">
+        <!-- 基本：全般 -->
+        <section class="cfg-pane on" id="cpane-common">
+          <div class="cfg-pane-h">
+            <div>
+              <h3 data-i18n="settings.tabGeneral">全般</h3>
+              <p data-i18n="settings.paneDescGeneral">表示言語・外部サービス連携・アプリの更新設定</p>
+            </div>
+          </div>
+
+          <div class="cfg-card">
+            <div class="cfg-card-h"><b data-i18n="settings.cardDisplay">表示と言語</b></div>
+            <div class="cf">
+              <label for="c_lang" data-i18n="settings.language">表示言語</label>
+              <select id="c_lang" class="cf-narrow"></select>
+              <small data-i18n="settings.pageReloadsWhenYouChange">切り替えると画面を読み込み直します</small>
+            </div>
+            <div class="cf">
+              <label class="cfchk"><input type="checkbox" id="c_nsfw"><span data-i18n="settings.donTBlurNsfwImages">成人向けの画像もぼかさない</span></label>
+            </div>
+            <div class="cf">
+              <label class="cfchk"><input type="checkbox" id="c_openBrowser"><span data-i18n="settings.openBrowserOnStart">起動したらブラウザで画面を開く</span></label>
+            </div>
+          </div>
+
+          <div class="cfg-card">
+            <div class="cfg-card-h"><b data-i18n="settings.cardExternal">外部サービス</b></div>
+            <div class="cf">
+              <label for="c_civ" data-i18n="settings.civitaiAPIKey">Civitai APIキー</label>
+              <input id="c_civ" type="password" autocomplete="off" spellcheck="false">
+              <small data-i18n="settings.civitaiAPIKeyNote">ログインが必要なモデルのダウンロードや情報取得に使います</small>
+            </div>
+          </div>
+
+          <div class="cfg-card">
+            <div class="cfg-card-h"><b data-i18n="update.version">バージョン</b><span class="pid" id="c_ver">—</span>
+              <span class="right"><button type="button" id="c_updApply" hidden data-i18n="update.apply">更新する</button><button type="button" class="ghost" id="c_updNow" data-i18n="update.checkNow">今すぐ確認</button></span></div>
+            <div class="cf">
+              <label class="cfchk"><input type="checkbox" id="c_updCheck"><span data-i18n="update.checkSetting">新しい版を確認する（1日1回、GitHub に問い合わせます）</span></label>
+              <small id="c_updState"></small>
+            </div>
+          </div>
+        </section>
+
+        <!-- 基本：画像の保存 -->
+        <section class="cfg-pane" id="cpane-save">
+          <div class="cfg-pane-h">
+            <div>
+              <h3 data-i18n="settings.tabSave">画像の保存</h3>
+              <p data-i18n="settings.paneDescSave">生成した画像の保存先・ファイル名と、一時保存やボツ箱の扱い</p>
+            </div>
+          </div>
+
+          <div class="cfg-card">
+            <div class="cfg-card-h"><b data-i18n="settings.cardSaveDest">保存先とファイル名</b></div>
+            <div class="cf">
+              <label for="c_out" data-i18n="settings.outputFolder">画像の保存先</label>
+              <div class="cf-inrow"><input id="c_out" spellcheck="false"><button type="button" class="ghost" id="c_outOpen" data-i18n="folder.open" data-i18n-title="folder.savedOnly">フォルダを開く</button></div>
+            </div>
+            <div class="cf">
+              <label data-i18n="settings.saveName">保存する名前</label>
+              <div class="cf-savename">
+                <label for="c_saveDir" data-i18n="settings.saveDir">フォルダ名</label><input id="c_saveDir" spellcheck="false" placeholder="空欄なら保存先の直下" data-i18n-placeholder="settings.saveDirEmpty">
+                <label for="c_saveName" data-i18n="settings.saveFile">ファイル名</label><input id="c_saveName" spellcheck="false" placeholder="[number]-[seed]">
+              </div>
+              <div class="cf-tokens" id="c_saveTokens"></div>
+              <small><span data-i18n="settings.saveNamePreview">見本：</span> <code id="c_savePreview"></code></small>
+              <small data-i18n="settings.saveNameNote">A1111 / Forge と同じ書き方です。フォルダ名は / で入れ子にできます。保存済みの画像の名前は変わりません</small>
+            </div>
+            <div class="cf">
+              <label class="cfchk"><input type="checkbox" id="c_genTimePng"><span data-i18n="settings.genTimeInPng">生成時間を画像に書き込む</span></label>
+              <small data-i18n="settings.genTimeInPngNote">PNG の生成情報に Generation time として残ります。A1111 の標準にはない項目なので、ほかのツールでは見慣れない1行として表示されます</small>
+            </div>
+          </div>
+
+          <div class="cfg-card">
+            <div class="cfg-card-h"><b data-i18n="settings.cardTempTrash">一時保存・ボツ箱</b></div>
+            <div class="cf">
+              <label for="c_temp" data-i18n="settings.tempFolder">一時保存フォルダ</label>
+              <input id="c_temp" spellcheck="false" placeholder="空欄のときは保存先フォルダ内の _temp を使用" data-i18n-placeholder="settings.ifEmptyUsesTempInside">
+            </div>
+            <div class="cf cf-row2">
+              <div>
+                <label for="c_tempOnStart" data-i18n="settings.tempImagesStartup">起動時の一時保存画像</label>
+                <select id="c_tempOnStart">
+                  <option value="delete" data-i18n="common.deleteAction">削除する</option>
+                  <option value="trash" data-i18n="settings.moveRejects">ボツ箱へ移す</option>
+                </select>
+              </div>
+              <div>
+                <label for="c_trashDays" data-i18n="settings.autoDeleteRejectsAfter">ボツ箱の自動削除</label>
+                <div class="cf-days"><input id="c_trashDays" type="number" min="0" max="3650" step="1"><span data-i18n="settings.days">日</span><small class="cf-days-note" data-i18n="settings.n0Disables">0 で無効</small></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 素材・モデル：モデル・フォルダ（SDXL / Anima / After Detailer / ワイルドカード） -->
+        <section class="cfg-pane" id="cpane-profiles">
+          <div class="cfg-pane-h">
+            <div>
+              <h3 data-i18n="settings.modelsFolders">モデル・フォルダ</h3>
+              <p data-i18n="settings.paneDescProfiles">チェックポイント・LoRA・VAE やプロンプト素材の読み込み先フォルダ</p>
+            </div>
+          </div>
+
+          <div class="cfg-card">
+            <div class="cfg-card-h"><b>SDXL</b></div>
+            <div class="cf">
+              <label for="p_sdxl_ckpt" data-i18n="settings.checkpoints">チェックポイント</label>
+              <input id="p_sdxl_ckpt" spellcheck="false" placeholder="例: Z:\StabilityMatrix\Data\Models\StableDiffusion\SDXL" data-i18n-placeholder="settings.eGZStabilityMatrixData">
+            </div>
+            <div class="cf">
+              <label for="p_sdxl_lora">LoRA</label>
+              <input id="p_sdxl_lora" spellcheck="false" placeholder="例: Z:\StabilityMatrix\Data\Models\Lora\SDXL" data-i18n-placeholder="settings.eGZStabilityMatrixDataModelsLoraSdxl">
+            </div>
+            <div class="cf">
+              <label for="p_sdxl_vae">VAE</label>
+              <input id="p_sdxl_vae" spellcheck="false" placeholder="例: Z:\StabilityMatrix\Data\Models\VAE" data-i18n-placeholder="settings.eGZStabilityMatrixDataModelsVAE">
+            </div>
+          </div>
+
+          <div class="cfg-card">
+            <div class="cfg-card-h"><b>Anima</b></div>
+            <div class="cf">
+              <label for="p_anima_ckpt" data-i18n="settings.diffusionModels">モデル本体</label>
+              <input id="p_anima_ckpt" spellcheck="false" placeholder="例: Z:\StabilityMatrix\Data\Models\StableDiffusion\Anima" data-i18n-placeholder="settings.eGZStabilityMatrixDataModelsStableDiffusionAnima">
+            </div>
+            <div class="cf">
+              <label for="p_anima_lora">LoRA</label>
+              <input id="p_anima_lora" spellcheck="false" placeholder="例: Z:\StabilityMatrix\Data\Models\Lora\Anima" data-i18n-placeholder="settings.eGZStabilityMatrixDataModelsLoraAnima">
+            </div>
+            <div class="cfg-grid2">
+              <div class="cf">
+                <label for="p_anima_vae">VAE</label>
+                <input id="p_anima_vae" spellcheck="false" placeholder="例: Z:\StabilityMatrix\Data\Models\VAE" data-i18n-placeholder="settings.eGZStabilityMatrixDataModelsVAE">
+              </div>
+              <div class="cf">
+                <label for="p_anima_te">Text Encoder</label>
+                <input id="p_anima_te" spellcheck="false" placeholder="例: Z:\StabilityMatrix\Data\Models\TextEncoders" data-i18n-placeholder="settings.eGZStabilityMatrixDataModelsTextEncoders">
+              </div>
+            </div>
+          </div>
+
+          <div class="cfg-card">
+            <div class="cfg-card-h"><b>After Detailer</b></div>
+            <div class="cf">
+              <label for="c_adDir" data-i18n="settings.detectionModel">検出モデル</label>
+              <input id="c_adDir" spellcheck="false" placeholder="空欄なら Models\AfterDetailer / Ultralytics を自動検出" data-i18n-placeholder="settings.ifEmptyModelsAfterDetailerUltralytics">
+            </div>
+          </div>
+
+          <div class="cfg-card">
+            <div class="cfg-card-h"><b data-i18n="settings.cardPromptAssets">プロンプト素材</b></div>
+            <div class="cf">
+              <label for="c_wc" data-i18n="settings.wildcardsFolder">ワイルドカードのフォルダ</label>
+              <div class="cf-inrow"><input id="c_wc" spellcheck="false"><button type="button" class="ghost" id="c_wcOpen" data-i18n="folder.open" data-i18n-title="folder.savedOnly">フォルダを開く</button></div>
+              <small data-i18n="settings.wildcardsFolderNote">空欄なら PrismUI の中の userdata/wildcards。A1111 の拡張や ComfyUI の Impact Pack の wildcards フォルダもそのまま指定できます</small>
+            </div>
+          </div>
+        </section>
+
+        <!-- 素材・モデル：Danbooru タグ補完 -->
+        <section class="cfg-pane" id="cpane-tags">
+          <div class="cfg-pane-h">
+            <div>
+              <h3 data-i18n="settings.tagAutocomplete">タグ補完</h3>
+              <p data-i18n="settings.paneDescTags">プロンプト入力時の Danbooru タグ補完とエイリアス設定</p>
+            </div>
+          </div>
+          <div class="cfg-card">
+            <div class="cfg-card-h"><b data-i18n="settings.cardTagList">タグ一覧と絞り込み</b></div>
+            <div class="cf">
+              <label data-i18n="settings.tagList">タグ一覧</label>
+              <div class="tagsrc-row">
+                <span id="c_tagSrc" class="tagsrc-now" data-i18n="common.loading">読み込み中…</span>
+                <button type="button" class="ghost" id="c_tagUpd" data-i18n="settings.updateTagList">タグ一覧を更新</button>
+              </div>
+              <div id="c_tagProg" class="tagsrc-prog" hidden><i></i><span></span></div>
+              <small id="c_tagSrcNote"><span data-i18n="settings.source">出典:</span> <span id="c_tagSrcLinks"></span></small>
+            </div>
+            <div class="vram-row">
+              <label for="c_tagMin" data-i18n="settings.minimumPostCount">候補にする投稿数</label>
+              <input id="c_tagMin" type="number" min="1" max="100000" step="10" value="50">
+              <span data-i18n="settings.orMore">件以上</span>
+            </div>
+            <div class="cf">
+              <label data-i18n="settings.categoriesSuggest">候補に出す種類</label>
+              <div class="cfg-chks">
+                <label class="cfchk"><input type="checkbox" class="c_tagCat" value="0"><span data-i18n="settings.general">一般</span></label>
+                <label class="cfchk"><input type="checkbox" class="c_tagCat" value="4"><span data-i18n="settings.character">キャラ</span></label>
+                <label class="cfchk"><input type="checkbox" class="c_tagCat" value="3"><span data-i18n="settings.copyright">作品</span></label>
+                <label class="cfchk"><input type="checkbox" class="c_tagCat" value="5"><span data-i18n="settings.meta">メタ</span></label>
+              </div>
+            </div>
+          </div>
+          <div class="cfg-card">
+            <div class="cfg-card-h"><b data-i18n="settings.insertFormat">確定時の書き方</b></div>
+            <table class="cfg-tagtbl">
+              <thead><tr><th></th><th>SDXL</th><th>Anima</th></tr></thead>
+              <tbody>
+                <tr><td><code>_</code> <span data-i18n="settings.space">→ 空白</span></td><td><input type="checkbox" id="t_sdxl_sp"></td><td><input type="checkbox" id="t_anima_sp"></td></tr>
+                <tr><td data-i18n="settings.escapeParentheses">括弧をエスケープ</td><td><input type="checkbox" id="t_sdxl_esc"></td><td><input type="checkbox" id="t_anima_esc"></td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="cfg-card">
+            <div class="cfg-card-h"><b data-i18n="settings.customAliases">エイリアス</b></div>
+            <small class="alias-note" data-i18n="settings.customAliasesNote">プロンプトでエイリアスを打つと、そのタグが候補の先頭に出ます。略語（jk）や日本語（制服）など、言語は問いません。</small>
+            <div class="alias-add">
+              <input id="c_aliasJp" spellcheck="false" placeholder="エイリアス（例: jk・制服）" data-i18n-placeholder="settings.aliasEG">
+              <span class="arrow">→</span>
+              <input id="c_aliasTag" spellcheck="false" placeholder="タグ（例: school_uniform）" data-i18n-placeholder="settings.tagEGSchoolUniform">
+              <button type="button" id="c_aliasAdd" data-i18n="settings.add">登録</button>
+            </div>
+            <div class="alias-list" id="c_aliasAdded"></div>
+            <details class="alias-hidden">
+              <summary><span data-i18n="settings.hiddenAliases">出さないようにしたエイリアス</span> <span id="c_aliasHiddenN"></span></summary>
+              <div class="alias-list" id="c_aliasHidden"></div>
+            </details>
+          </div>
+        </section>
+
+        <!-- バックエンド：ComfyUI（使う/使わない・外部連携 or PrismUI 管理・ワークフローを統合） -->
+        <section class="cfg-pane" id="cpane-comfy">
+          <div class="cfg-pane-h">
+            <div>
+              <h3 data-i18n="settings.comfyuiSettings">ComfyUI</h3>
+              <p data-i18n="settings.paneDescComfy" data-eng-alt="settings.paneDescComfyBasic">使うかどうか・接続先・PrismUI からの起動管理・使うワークフロー</p>
+            </div>
+          </div>
+
+          <div class="cfg-card eng-host-card" id="engComfyCard">
+            <div id="engComfyHead"></div>
+            <div class="cf eng-url-wrap" id="c_comfyUrlWrap">
+              <label for="c_comfy" data-i18n="settings.comfyuiURL">ComfyUI のURL</label>
+              <input id="c_comfy" spellcheck="false" placeholder="http://127.0.0.1:8188">
+            </div>
+            <div id="engComfyBody"></div>
+          </div>
+
+          <div class="cfg-card" id="c_comfyWfCard">
+            <div class="cfg-card-h">
+              <b data-i18n="settings.workflow">使うワークフロー</b>
+            </div>
+            <div class="wf-row">
+              <div class="wfn">SDXL</div>
+              <select id="p_sdxl_wf"></select>
+            </div>
+            <div class="wf-row">
+              <div class="wfn">Anima</div>
+              <select id="p_anima_wf"></select>
+            </div>
+          </div>
+        </section>
+
+        <!-- バックエンド：Forge Neo（使う/使わない・外部連携 or PrismUI 管理を統合） -->
+        <section class="cfg-pane" id="cpane-forge">
+          <div class="cfg-pane-h">
+            <div>
+              <h3 data-i18n="settings.forgeNeoSettings">Forge Neo</h3>
+              <p data-i18n="settings.paneDescForge" data-eng-alt="settings.paneDescForgeBasic">使うかどうか・接続先・PrismUI からの起動管理</p>
+            </div>
+          </div>
+
+          <div class="cfg-card eng-host-card" id="engForgeCard">
+            <div id="engForgeHead"></div>
+            <div class="cf eng-url-wrap" id="c_forgeUrlWrap">
+              <label for="c_forge" data-i18n="settings.forgeNeoURL">Forge Neo のURL</label>
+              <input id="c_forge" spellcheck="false" placeholder="http://127.0.0.1:7860">
+            </div>
+            <div id="engForgeBody"></div>
+          </div>
+        </section>
+
+        <!-- バックエンド：LLM (Ollama) -->
+        <section class="cfg-pane" id="cpane-llm">
+          <div class="cfg-pane-h">
+            <div>
+              <h3>LLM (Ollama)</h3>
+              <p data-i18n="settings.paneDescLlm">プロンプトの自然文変換・整理などに使う Ollama との連携設定</p>
+            </div>
+          </div>
+
+          <div class="cfg-card">
+            <div class="cfg-card-h">
+              <b>Ollama</b>
+              <span class="eng-mode external" data-i18n="engines.modeExternal">外部連携</span>
+              <span class="eng-state" id="c_llmStateBadge">—</span>
+            </div>
+            <div class="cf">
+              <label class="cfchk"><input type="checkbox" id="c_llm"><span data-i18n="settings.useLlm">LLM 機能を使う（Ollama が必要）</span></label>
+              <small data-i18n="settings.useLlmNote">オフにすると、LLM のタブやボタンなどを画面から消します</small>
+            </div>
+            <div class="cf" id="c_ollamaRow">
+              <label for="c_ollama" data-i18n="settings.ollamaURL">Ollama のURL</label>
+              <input id="c_ollama" spellcheck="false" placeholder="http://127.0.0.1:11434">
+            </div>
+            <div class="cf" id="c_llmKeepRow">
+              <label for="c_llmKeep" data-i18n="settings.llmKeepAlive">LLM を使い終わったあと</label>
+              <select id="c_llmKeep" class="cf-narrow">
+                <option value="0" data-i18n="settings.llmKeep0">すぐにメモリから降ろす</option>
+                <option value="1m" data-i18n="settings.llmKeep1m">1分間は残す</option>
+                <option value="" data-i18n="settings.llmKeepDefault">5分間は残す（Ollama の既定）</option>
+                <option value="30m" data-i18n="settings.llmKeep30m">30分間は残す</option>
+              </select>
+              <small data-i18n="settings.llmKeepHint">残しておくと次の LLM がすぐ動きますが、その間は画像の生成に使える VRAM が減ります</small>
+            </div>
+          </div>
+        </section>
+
+        <!-- バックエンド：VRAM・自動起動 -->
+        <section class="cfg-pane" id="cpane-vram">
+          <div class="cfg-pane-h">
+            <div>
+              <h3 data-i18n="settings.tabVramStartup" data-eng-alt="settings.tabVramOnly">VRAM・自動起動</h3>
+              <p data-i18n="settings.paneDescVram" data-eng-alt="settings.paneDescVramBasic">バックエンド間の VRAM 制御と、PrismUI 管理エンジンの自動起動</p>
+            </div>
+          </div>
+
+          <div class="cfg-card">
+            <div class="cfg-card-h"><b data-i18n="settings.autoVramManagement">VRAM 自動管理</b></div>
+            <div class="cf">
+              <label class="cfchk"><input type="checkbox" id="c_autoVram"><span data-i18n="settings.unloadOtherBackendWhenVram">VRAM不足時に他バックエンドを解放</span></label>
+            </div>
+            <div class="vram-sub" id="autoVramSub">
+              <div class="cf llm-only">
+                <label class="cfchk"><input type="checkbox" id="c_autoVramOllama"><span data-i18n="settings.alsoUnloadOllama">Ollama も解放</span></label>
+              </div>
+              <div class="vram-row">
+                <label for="c_autoVramMargin" data-i18n="settings.headroom">余裕マージン</label>
+                <input id="c_autoVramMargin" type="number" min="0" max="32" step="0.5" value="2.0">
+                <span>GB</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="cfg-card">
+            <div class="cfg-card-h">
+              <b data-i18n="settings.cardAutostart">エンジンの自動起動</b>
+            </div>
+            <div id="engAutostartBox"></div>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <div class="cfg-foot">
+      <p class="hint" id="cfgFootHint"></p>
+      <div class="cfbtn">
+        <button type="button" id="cfgCancel" data-i18n="common.cancel">キャンセル</button>
+        <button class="go" type="submit" id="cfgSave" data-i18n="common.save">保存</button>
+      </div>
+    </div>
+  </form>
+</dialog>
+
+<!-- かんたん設定（ウィザード） -->
+<dialog id="keysDlg">
+  <div class="keys-head">
+    <h2 data-i18n="keys.title">ショートカット</h2>
+    <span class="keys-sub" data-i18n="keys.sub">入力欄の外で ? を押すと開閉します</span>
+    <button type="button" class="ghost xclose" id="keysClose" title="閉じる" data-i18n-title="common.close" aria-label="閉じる" data-i18n-aria-label="common.close">×</button>
+  </div>
+  <div class="keys-body" id="keysBody"></div>
+</dialog>
+
+<dialog id="setupDlg">
+  <div class="su-head">
+    <h2 data-i18n="setup.title">かんたん設定</h2>
+    <span class="su-dots"><i data-step="1"></i><i data-step="2"></i><i data-step="3"></i></span>
+    <button type="button" class="ghost xclose" id="suClose" title="閉じる" data-i18n-title="common.close" aria-label="閉じる" data-i18n-aria-label="common.close">×</button>
+  </div>
+
+  <section class="su-step" data-step="1">
+    <div class="su-main">
+      <h3 data-i18n="setup.step1Title">StabilityMatrix の場所</h3>
+      <p class="su-lead" data-i18n="setup.step1Lead">StabilityMatrix のフォルダを指定すると、モデルのフォルダと ComfyUI / Forge Neo の接続先を自動で埋めます。</p>
+      <div class="su-pathrow">
+        <input id="suPath" spellcheck="false" placeholder="例: C:\StabilityMatrix" data-i18n-placeholder="setup.pathPlaceholder">
+        <button type="button" class="go" id="suFind" data-i18n="setup.find">調べる</button>
+      </div>
+      <div class="su-cands" id="suCands"></div>
+      <p class="su-msg" id="suFindMsg"></p>
+      <div class="su-alt">
+        <h3 data-i18n="setup.installTitle">ComfyUI / Forge Neo をまだ入れていない</h3>
+        <p class="su-lead" data-i18n="setup.installLead">PrismUI のフォルダの中に入れて、PrismUI から起動・停止できます。PC 全体の設定は変えず、PrismUI のフォルダを消せば一緒に消えます。</p>
+        <button type="button" class="go" id="suInstallOpen" data-i18n="setup.installOpen">PrismUI で入れる</button>
+      </div>
+    </div>
+    <div class="su-foot">
+      <button type="button" class="ghost" id="suManual" data-i18n="setup.manual">StabilityMatrix を使っていない（手で設定する）</button>
+      <button type="button" class="ghost" id="suSkipCheck" data-i18n="setup.skipToCheck">接続の確認だけする</button>
+    </div>
+  </section>
+
+  <section class="su-step" data-step="2" hidden>
+    <div class="su-main" id="suFound"></div>
+    <div class="su-foot">
+      <button type="button" class="ghost" id="suBack" data-i18n="setup.back">← 戻る</button>
+      <button type="button" class="go" id="suApply" data-i18n="setup.apply">この内容で保存して接続を確認</button>
+    </div>
+  </section>
+
+  <section class="su-step" data-step="i" hidden>
+    <div class="su-main">
+      <h3 data-i18n="engines.installTitle">ComfyUI / Forge Neo を入れる</h3>
+      <div id="suInstall"></div>
+    </div>
+    <div class="su-foot">
+      <button type="button" class="ghost" id="suInstBack" data-i18n="setup.back">← 戻る</button>
+      <button type="button" class="go" id="suInstGo" data-i18n="engines.installBtn">入れる</button>
+      <button type="button" class="go" id="suInstNext" data-i18n="engines.toCheck" hidden>接続の確認へ</button>
+    </div>
+  </section>
+
+  <section class="su-step" data-step="3" hidden>
+    <div class="su-main">
+      <h3 data-i18n="setup.checkTitle">接続の確認</h3>
+      <div id="suCheck"></div>
+    </div>
+    <div class="su-foot">
+      <button type="button" class="ghost" id="suRecheck" data-i18n="setup.recheck">↻ もう一度確かめる</button>
+      <button type="button" class="go" id="suDone" data-i18n="setup.done">完了</button>
+    </div>
+  </section>
+</dialog>
+
+<datalist id="catList"></datalist>
+<datalist id="mmBaseList"></datalist>
+
+<!-- モデル詳細モーダル -->
+<dialog id="det"><div class="dwrap">
+  <header>
+    <div><h2 id="dTitle"></h2><div class="sub" id="dSub"></div></div>
+    <div class="act">
+      <button type="button" id="dOpenMgr" data-i18n="nav.models">モデル管理</button>
+      <a id="dLink" target="_blank" rel="noopener"><button type="button" data-i18n="nav.openCivitai">Civitaiで開く</button></a>
+      <button type="button" id="dReg" data-i18n="nav.addDictionary">＋ 辞書に登録</button>
+      <button type="button" id="dRec" data-i18n="studio.paramPresets.setAsRecommended" title="今のサンプラー・ステップ・CFG・サイズを、このモデルの推奨設定として保存" data-i18n-title="studio.paramPresets.setAsRecommendedTitle">今の設定を推奨にする</button>
+      <button type="button" id="dUse" class="go"></button>
+      <button type="button" class="ghost xclose" id="dClose" title="閉じる" data-i18n-title="common.close" aria-label="閉じる" data-i18n-aria-label="common.close">×</button>
+    </div>
+  </header>
+  <div class="dbody">
+    <div class="dl" id="dLeft"></div>
+    <div class="dr">
+      <div class="gtabs">
+        <button type="button" class="on" data-g="samples" data-i18n="dialogs.authorSSamples">作者のサンプル</button>
+        <button type="button" data-g="gallery" data-i18n="dialogs.gallery">ギャラリー</button>
+      </div>
+      <div class="gal" id="dGal"></div>
+    </div>
+  </div>
+</div></dialog>
+
+<!-- 拡大ライトボックス -->
+<dialog id="lb">
+  <div class="lbw" id="lbW"><img id="lbImg" alt=""></div>
+  <div class="lbbar">
+    <span id="lbInfo"></span>
+    <span class="grow"></span>
+    <button type="button" id="lbFull" data-i18n="studio.originalSize">原寸</button>
+    <button type="button" id="lbTab" data-i18n="studio.openNewTab">別タブで開く</button>
+    <button type="button" class="xclose" id="lbClose" title="閉じる（Esc）" data-i18n-title="studio.closeEsc" aria-label="閉じる" data-i18n-aria-label="common.close">×</button>
+  </div>
+  <button type="button" class="nav l" id="lbPrev" title="前（←）" data-i18n-title="studio.previous">‹</button>
+  <button type="button" class="nav r" id="lbNext" title="次（→）" data-i18n-title="studio.next">›</button>
+</dialog>
+
+<!-- ギャラリー：選んだ画像を並べて比較 -->
+<dialog id="gcDlg">
+  <div class="gcbar">
+    <span id="gcInfo"></span>
+    <span class="grow"></span>
+    <span class="gc-tip" data-i18n="gallery.cmp.tip">ホイールでズーム・ドラッグで移動（全部そろって動きます）</span>
+    <button type="button" id="gcReset" hidden title="元の大きさに戻す（0・ダブルクリック）" data-i18n-title="gallery.cmp.reset"><span class="pct"></span> ×</button>
+    <button type="button" class="xclose" id="gcClose" title="閉じる（Esc）" data-i18n-title="studio.closeEsc" aria-label="閉じる" data-i18n-aria-label="common.close">×</button>
+  </div>
+  <div class="gcpanes" id="gcPanes"></div>
+</dialog>
+
+<!-- スタジオ内ギャラリーピッカー -->
+<dialog id="gpDlg">
+  <div class="gp-wrap">
+    <header class="gp-head">
+      <h2 data-i18n="studio.galleryPicker.title">ギャラリーから選ぶ</h2>
+      <span class="gp-cnt num" id="gpCount"></span>
+      <button type="button" class="ghost xclose" id="gpClose" title="閉じる（Esc）" data-i18n-title="studio.closeEsc" aria-label="閉じる" data-i18n-aria-label="common.close">×</button>
+    </header>
+    <div class="gp-bar">
+      <div class="gp-scope" id="gpScopeSw" role="group" aria-label="表示切替" data-i18n-aria-label="gallery.switchView">
+        <button type="button" data-scope="all" aria-pressed="true"><span data-i18n="common.all">すべて</span><small id="gpCntAll">0</small></button>
+        <button type="button" data-scope="saved" aria-pressed="false"><span data-i18n="gallery.saved">保存済み</span><small id="gpCntSaved">0</small></button>
+        <button type="button" data-scope="temp" aria-pressed="false"><span data-i18n="gallery.temp3">一時保存</span><small id="gpCntTemp">0</small></button>
+      </div>
+      <input type="search" id="gpQ" class="gp-q" autocomplete="off" placeholder="プロンプト・シードで検索" data-i18n-placeholder="gallery.searchPromptSeed">
+      <select id="gpDay" class="gp-sel" aria-label="日付" data-i18n-aria-label="gallery.date"></select>
+      <select id="gpModel" class="gp-sel" aria-label="モデル" data-i18n-aria-label="gallery.model"></select>
+    </div>
+    <div class="gp-body">
+      <div class="gp-grid" id="gpGrid"></div>
+      <div class="gp-empty" id="gpEmpty" hidden data-i18n="gallery.noImagesMatch">条件に合う画像がありません</div>
+      <div class="gp-more" id="gpMoreWrap" hidden>
+        <button type="button" id="gpMore" data-i18n="gallery.loadMore">もっと見る</button>
+      </div>
+    </div>
+    <footer class="gp-foot">
+      <span class="gp-sel-info" id="gpSelInfo"></span>
+      <div class="gp-foot-acts">
+        <button type="button" id="gpCancel" data-i18n="common.cancel">キャンセル</button>
+        <button type="button" class="go" id="gpApply" disabled data-i18n="studio.galleryPicker.useImage">この画像を使う</button>
+      </div>
+    </footer>
+  </div>
+</dialog>
+
+<!-- 確認ダイアログ -->
+<dialog id="cfmDlg">
+  <div class="cfm-body">
+    <h3 id="cfmTitle" data-i18n="common.confirm">確認</h3>
+    <p id="cfmMsg"></p>
+    <dl id="cfmDetails" hidden></dl>
+    <p id="cfmFoot" hidden></p>
+  </div>
+  <div class="cfm-foot">
+    <button type="button" id="cfmCancel" data-i18n="common.cancel">キャンセル</button>
+    <button type="button" class="danger" id="cfmOk" data-i18n="common.deleteAction">削除する</button>
+  </div>
+</dialog>
+
+<div class="toast" id="toast"></div>
+
+<script type="module" src="/js/main.js"></script>
+</body>
+</html>

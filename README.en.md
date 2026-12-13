@@ -206,7 +206,15 @@ Up to v1.1.2, the default wildcards folder was `wildcards` next to the PrismUI f
 
 Your settings and history (`userdata/`) and the installed uv (`.tools/`) are not in the zip, so overwriting does not remove them. To be safe, back up `userdata/` before updating.
 
+Files that were in the old version but are gone in the new one are moved to `.cache/obsolete/` on the first start after updating (not deleted). Files you edited yourself are left as they are, because their contents differ from what was shipped.
+
 PrismUI checks for new releases once a day and shows a notice in the status bar at the bottom when one is out.
+
+**Updating from the UI**: click "Update" in the notice (also in the "Version" card in Settings). PrismUI downloads and checks the new version, replaces its program files and restarts; the page reloads by itself. You cannot update while images are being generated, an engine is being installed or models are downloading. This works only when PrismUI was started with `start.bat` (if you installed with git, use `git pull` below).
+
+The previous version is kept in `.cache/update/backup-<old version>-<date>/` with the same layout as the PrismUI folder (the `app` folder, `start.bat` and so on; the last 2 updates). If the new version does not start, delete the `app` folder in the PrismUI folder and move the contents of that backup folder back into the PrismUI folder.
+
+You can also update by extracting the zip over the old one.
 
 If you started v1.3.1 or earlier with a uv installed on your PC, the first start after updating asks whether to install uv and sets up Python and packages again in `.tools` (this takes a while, once). The Python and caches that uv left on your PC (`%APPDATA%\uv\python`, `%LOCALAPPDATA%\uv\cache`) are no longer used by PrismUI. If nothing else uses uv, you can delete them.
 
@@ -234,19 +242,24 @@ You don't need LoRA nodes or a save-image node (PrismUI handles those).
 
 ## Development
 
+The program itself is in `app/` (your data, such as settings and logs, stays outside `app/`, directly in the `PrismUI` folder).
+
 ```text
 server.py      startup and route registration
-settings.py    settings and profiles
 services.py    shared pieces: queue, backends, gallery, etc.
 routes/        API (per feature)
+core/          display language, shared helpers, settings and profiles
+gen/           generation queue, image saving, img2img / inpaint / ADetailer, X/Y/Z Plot
+prompt/        prompt expansion, LLM, tag autocomplete
+modellib/      model lists, registry, Civitai downloads
+system/        VRAM measurement, ComfyUI / Forge Neo management, updates
 backends/      connections to ComfyUI / Forge Neo
-jobs.py        generation queue, image saving, Auto VRAM
-pipeline.py    img2img / inpaint / ADetailer
 static/        the UI (plain HTML / CSS / JS, no build step)
 ```
 
-- Add or remove dependencies with `uv add` / `uv remove`
-- After changing Python code, check with `uv run ruff check --select F .`
+- Add or remove dependencies by running `uv add` / `uv remove` in `app/`
+- After changing Python code, run `uv run ruff check --select F .` in `app/` to check it
+- When you run uv in `app/`, set the environment variable `UV_PROJECT_ENVIRONMENT` to the `.venv` directly in the `PrismUI` folder (as an absolute path). Otherwise uv creates a separate `app/.venv` instead of using the `.venv` that `start.bat` uses
 - Access logs are off by default. To turn them on, add `"access_log": true` to `userdata/config.json` and restart
 
 ## License
@@ -259,6 +272,6 @@ It follows the license of [Ultralytics](https://github.com/ultralytics/ultralyti
 
 ### Bundled and external data
 
-- `data/tags_ac.json.gz` (the bundled tag completion data) is built from [qdlabs/danbooru-tags](https://huggingface.co/datasets/qdlabs/danbooru-tags) (Apache License 2.0). The source and changes are in `data/NOTICE.md`, and the full license text is in `data/LICENSE-Apache-2.0.txt`.
+- `app/data/tags_ac.json.gz` (the bundled tag completion data) is built from [qdlabs/danbooru-tags](https://huggingface.co/datasets/qdlabs/danbooru-tags) (Apache License 2.0). The source and changes are in `app/data/NOTICE.md`, and the full license text is in `app/data/LICENSE-Apache-2.0.txt`.
 - The data fetched with "Update tag list" in Settings (qdlabs/danbooru-tags, [newtextdoc1111/danbooru-tag-csv](https://huggingface.co/datasets/newtextdoc1111/danbooru-tag-csv)) is not bundled. Each user's PC downloads it directly from Hugging Face, and it is subject to each dataset's license.
-- Dependencies (`pyproject.toml`) are subject to their own licenses.
+- Dependencies (`app/pyproject.toml`) are subject to their own licenses.

@@ -26,3 +26,6 @@ gallery_marks.json
 # OS / Editor
 .DS_Store
 Thumbs.db
+
+# リリースの zip を作るときに足す片付けの一覧（.github/scripts/build-zip.py）
+/app/obsolete-files.txt

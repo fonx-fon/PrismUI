@@ -7,4 +7,8 @@
 .github export-ignore
 .gitattributes export-ignore
 .gitignore export-ignore
-tests export-ignore
+/app/tests export-ignore
+# 開発用の文書（利用者には要らない。git で入れた人には残る）
+/docs export-ignore
+/AGENTS.md export-ignore
+/CLAUDE.md export-ignore

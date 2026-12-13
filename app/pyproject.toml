@@ -1,0 +1,37 @@
+[project]
+name = "prismui"
+version = "1.6.0"
+description = "ComfyUI / Forge Neo と Ollama をまとめて扱う画像生成 UI"
+license = "AGPL-3.0-only"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi",
+    "uvicorn",
+    "httpx",
+    "websockets",
+    "pillow",
+    "pyyaml",
+    "torch",
+    "torchvision",
+    "ultralytics",
+    "pyarrow>=26.0.1",
+]
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu" }]
+torchvision = [{ index = "pytorch-cpu" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

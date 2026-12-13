@@ -1,8 +1,11 @@
 # v* のタグを push すると、配布用の zip から起動できるか確かめてから、zip とリリースを作る
 # - Actions の画面から手動で動かしたときは、起動の確認だけをする（リリースは作らない）
-# - zip は git archive で作るので、中身はそのタグでリポジトリに入っているファイルだけ（.gitattributes の export-ignore は除く）
-# - 展開すると PrismUI フォルダが1つできる
-# - タグと pyproject.toml の version が違っていたら止める
+# - zip は .github/scripts/build-zip.py で作る。中身はそのタグでリポジトリに入っているファイル（.gitattributes の export-ignore は除く）と、
+#   版から消えたファイルの一覧 app/obsolete-files.txt（起動時の片付けに使う。docs/self-update.md 5 章）
+# - 展開すると PrismUI フォルダが1つでき、中に start.bat と本体の app/ がある
+# - zip の SHA256 を PrismUI-<版>.zip.sha256 として一緒に載せる（アプリ内アップデートの照合用。
+#   GitHub のアセットの digest が取れないときに使う。docs/self-update.md 6.1）
+# - タグと app/pyproject.toml の version が違っていたら止める
 name: Release
 
 on:
@@ -20,6 +23,8 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0   # 片付けの一覧と移行の確認に過去のタグを使う
       - name: Start from the zip
         shell: pwsh
         run: ./.github/scripts/smoke-test.ps1
@@ -30,20 +35,24 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0   # 片付けの一覧に過去のタグを使う
 
       - name: Check version
         id: ver
         run: |
           tag="${GITHUB_REF_NAME#v}"
-          ver="$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
+          ver="$(python3 -c 'import tomllib; print(tomllib.load(open("app/pyproject.toml", "rb"))["project"]["version"])')"
           if [ "$tag" != "$ver" ]; then
-            echo "::error::タグ ($GITHUB_REF_NAME) と pyproject.toml の version ($ver) が違います"
+            echo "::error::タグ ($GITHUB_REF_NAME) と app/pyproject.toml の version ($ver) が違います"
             exit 1
           fi
           echo "version=$ver" >> "$GITHUB_OUTPUT"
 
       - name: Build zip
-        run: git archive --format=zip --prefix=PrismUI/ -o "PrismUI-${{ steps.ver.outputs.version }}.zip" "$GITHUB_REF_NAME"
+        run: |
+          python3 .github/scripts/build-zip.py "PrismUI-${{ steps.ver.outputs.version }}.zip" "$GITHUB_REF_NAME"
+          sha256sum "PrismUI-${{ steps.ver.outputs.version }}.zip" > "PrismUI-${{ steps.ver.outputs.version }}.zip.sha256"
 
       - name: Create release
         env:
@@ -59,7 +68,7 @@ jobs:
           Extract **PrismUI-${VER}.zip** and run \`start.bat\` inside.
 
           NOTES
-          gh release create "$GITHUB_REF_NAME" "PrismUI-${VER}.zip" \
+          gh release create "$GITHUB_REF_NAME" "PrismUI-${VER}.zip" "PrismUI-${VER}.zip.sha256" \
             --title "PrismUI ${VER}" \
             --notes-file notes.md \
             --generate-notes

@@ -1,0 +1,417 @@
+"""設定（userdata/config.json）・パス・プロファイルの読み書き。ハブ全体の土台で、サービスやルートには依存しない"""
+import copy
+import json
+import os
+from pathlib import Path
+
+from fastapi import HTTPException
+
+from prompt import promptexpand as pexp
+from prompt import tagdb
+from core.util import atomic_write_json
+from core.i18n import tr
+from paths import APP_DIR, ROOT
+
+USERDATA_DIR = ROOT / "userdata"
+USERDATA_DIR.mkdir(parents=True, exist_ok=True)
+CFG_PATH = USERDATA_DIR / "config.json"
+CFG_EXAMPLE_PATH = APP_DIR / "config.example.json"
+DICT_PATH = USERDATA_DIR / "prompt_dict.json"
+PRESET_PATH = USERDATA_DIR / "presets.json"
+MODEL_REG_PATH = USERDATA_DIR / "models_registry.json"
+UI_STATE_PATH = USERDATA_DIR / "ui_state.json"  # 画面の状態（入力中のプロンプト・生成設定・テーマなど）
+MODEL_EXT = (".safetensors", ".ckpt", ".pt")
+KIND_DIR = {"ckpt": "checkpoint_dir", "lora": "lora_dir", "vae": "vae_dir", "te": "text_encoder_dir"}
+THUMB_DIR = ROOT / ".cache" / "thumbs"
+TEMP_THUMB_DIR = ROOT / ".cache" / "thumbs_temp"
+DEFAULT_FORGE = "http://127.0.0.1:7860"
+MODELS_DIR = ROOT / "models"   # PrismUI で入れたエンジンと共有するモデル置き場（docs/engine-install.md 7 章）
+# ComfyUI のワークフロー雛形の置き場。利用者が足した分（PrismUI フォルダ直下）を先に見る。同じ名前なら利用者の方を使う（docs/self-update.md 5.3）
+WORKFLOW_DIRS = (ROOT / "workflows", APP_DIR / "workflows")
+ENGINE_IDS = ("comfy", "forge")
+DEFAULT_ENGINE_PORT = {"comfy": 8188, "forge": 7860}
+DIR_KEYS = ("checkpoint_dir", "lora_dir", "vae_dir", "text_encoder_dir")
+KIND_LABEL = {
+    "ckpt": "server.models.kindCkpt",
+    "lora": "server.models.kindLora",
+    "vae": "server.models.kindVae",
+    "te": "server.models.kindTe",
+}
+PROFILE_DEFS = {
+    "sdxl": {
+        "label": "SDXL",
+        "comfy_workflow": "txt2img",
+        "forge_preset": "xl",
+        "needs_components": False,
+        "default_vae": "",
+        "default_text_encoder": "",
+        # ClipSkip を使えるか（CLIP の Text Encoder を使うモデルだけ。Anima は Qwen なので意味がない）
+        "clip_skip": True,
+        # プロファイルを初めて使うときの生成設定（以後は最後に使った値を画面側で覚える）
+        "gen_defaults": {"sampler": "euler_ancestral", "scheduler": "normal", "cfg": 6, "steps": 25, "clipSkip": 1},
+    },
+    "anima": {
+        "label": "Anima",
+        "comfy_workflow": "anima",
+        "forge_preset": "anima",
+        "needs_components": True,
+        "default_vae": "qwen_image_vae.safetensors",
+        "default_text_encoder": "qwen_3_06b_base.safetensors",
+        "clip_skip": False,
+        "gen_defaults": {"sampler": "er_sde", "scheduler": "simple", "cfg": 4, "steps": 28},
+    },
+}
+
+
+def _models_sibling(path: str, name: str) -> str:
+    """…\\Models\\StableDiffusion\\SDXL のようなパスから、同じ Models の下の <name> フォルダを推測する（StabilityMatrix の並び）"""
+    p = Path(path) if path else None
+    while p is not None and p.name and p.name.lower() != "models":
+        p = p.parent if p.parent != p else None
+    return str(p / name) if p is not None and p.name else ""
+
+
+def clamp_int(v, default: int, lo: int, hi: int) -> int:
+    try:
+        return max(lo, min(int(v), hi))
+    except (TypeError, ValueError):
+        return default
+
+
+def tag_profile_cfg(src: dict) -> dict:
+    """プロファイルごとのタグ補完の設定（確定時の書き方）。ON/OFF は画面側のボタン"""
+    st = src.get("tag_style") if isinstance(src.get("tag_style"), dict) else {}
+    return {
+        "tag_style": {"underscore": bool(st.get("underscore", False)), "escape": bool(st.get("escape", True))},
+    }
+
+
+def _normalize_cfg(cfg: dict) -> dict:
+    """旧形式 config.json との後方互換を保ちつつ、バックエンド・固定プロファイル（SDXL / Anima）を整える"""
+    cfg.setdefault("comfy", "http://127.0.0.1:8188")
+    cfg.setdefault("forge", DEFAULT_FORGE)
+    cfg.setdefault("ollama", "http://127.0.0.1:11434")
+    cfg.setdefault("host", "127.0.0.1")
+    cfg.setdefault("port", 7870)
+    cfg.setdefault("output_dir", "")
+    cfg.setdefault("temp_dir", "")
+    cfg.setdefault("wildcards_dir", "")
+    # 保存する画像のフォルダ名・ファイル名の書き方（savename.py）。フォルダ名は空欄なら出力フォルダの直下
+    if not isinstance(cfg.get("save_dir_pattern"), str):
+        cfg["save_dir_pattern"] = "[date]"
+    if not (cfg.get("save_name_pattern") or "").strip():
+        cfg["save_name_pattern"] = "[number]-[seed]"
+    cfg.setdefault("adetailer_dir", "")
+    cfg.setdefault("civitai_api_key", "")
+    if cfg.get("backend") not in ("comfy", "forge"):
+        cfg["backend"] = "comfy"
+    cfg["auto_vram"] = bool(cfg.get("auto_vram", False))
+    cfg["llm_enabled"] = bool(cfg.get("llm_enabled", True))
+    cfg["update_check"] = bool(cfg.get("update_check", True))
+    # 起動したらブラウザで画面を開く
+    cfg["open_browser"] = bool(cfg.get("open_browser", True))
+    cfg["trash_keep_days"] = clamp_int(cfg.get("trash_keep_days"), 0, 0, 3650)
+    if cfg.get("temp_on_start") not in ("delete", "trash"):
+        cfg["temp_on_start"] = "delete"
+    cfg["auto_vram_ollama"] = bool(cfg.get("auto_vram_ollama", True))
+    # LLM を使い終わってから Ollama がモデルを置いておく時間（"" は Ollama の既定 = 5分）
+    if cfg.get("llm_keep_alive") not in ("", "0", "1m", "5m", "30m"):
+        cfg["llm_keep_alive"] = ""
+    try:
+        margin = float(cfg.get("auto_vram_margin_gb", 2.0))
+    except (TypeError, ValueError):
+        margin = 2.0
+    cfg["auto_vram_margin_gb"] = round(max(0.0, min(margin, 32.0)), 2)
+    _normalize_engines(cfg)
+    # Danbooru タグ補完（全体の設定）
+    cfg.pop("tag_db", None)  # 旧設定（DB のパス）。今は使わない
+    cfg["tag_min_count"] = clamp_int(cfg.get("tag_min_count"), tagdb.DEFAULT_MIN_COUNT, 1, 100000)
+    cats = cfg.get("tag_categories")
+    cfg["tag_categories"] = [c for c in tagdb.CATEGORIES if c in cats] if isinstance(cats, list) else list(tagdb.CATEGORIES)
+
+    legacy = cfg.get("models") or {}
+    raw_profiles = cfg.get("profiles") if isinstance(cfg.get("profiles"), dict) else {}
+    profiles = {}
+    for pid, meta in PROFILE_DEFS.items():
+        src = raw_profiles.get(pid) if isinstance(raw_profiles.get(pid), dict) else {}
+        ck_default = legacy.get("checkpoint_dir", "") if pid == "sdxl" else ""
+        lo_default = legacy.get("lora_dir", "") if pid == "sdxl" else ""
+        ck_dir = str(src.get("checkpoint_dir", ck_default) or "").strip()
+        profiles[pid] = {
+            "label": meta["label"],
+            "checkpoint_dir": ck_dir,
+            "lora_dir": str(src.get("lora_dir", lo_default) or "").strip(),
+            # VAE・Text Encoder の候補はフォルダから読む（未設定なら Models\VAE / Models\TextEncoders を推測）
+            "vae_dir": str(src.get("vae_dir") or _models_sibling(ck_dir, "VAE")).strip(),
+            "text_encoder_dir": str(src.get("text_encoder_dir") or _models_sibling(ck_dir, "TextEncoders")).strip()
+            if meta["needs_components"] else "",
+            # VAE はどのプロファイルでも選べる（空 = 自動・雛形の標準）。Text Encoder は Anima などだけ
+            "vae": str(src.get("vae", meta["default_vae"]) or "").strip(),
+            "text_encoder": str(src.get("text_encoder", meta["default_text_encoder"]) or "").strip()
+            if meta["needs_components"]
+            else "",
+            "comfy_workflow": str(src.get("comfy_workflow") or meta["comfy_workflow"]).strip(),
+            "forge_preset": meta["forge_preset"],
+            **tag_profile_cfg(src),
+        }
+    cfg["profiles"] = profiles
+
+    if cfg.get("profile") not in cfg["profiles"]:
+        cfg["profile"] = "sdxl"
+    cur = cfg["profiles"][cfg["profile"]]
+    cfg["models"] = {"checkpoint_dir": cur.get("checkpoint_dir", ""), "lora_dir": cur.get("lora_dir", "")}
+    return cfg
+
+
+def _normalize_engines(cfg: dict):
+    """バックエンドを使うか（URL とは別に持つ）と、PrismUI が入れて起動を管理するエンジンの設定（docs/engine-install.md 8 章）"""
+    be = cfg.get("backends_enabled") if isinstance(cfg.get("backends_enabled"), dict) else {}
+    enabled = {k: bool(be.get(k, True)) for k in ENGINE_IDS}
+    if not any(enabled.values()):   # 両方は切れない
+        enabled["comfy"] = True
+    cfg["backends_enabled"] = enabled
+    if not enabled.get(cfg["backend"]):
+        cfg["backend"] = next(k for k in ENGINE_IDS if enabled[k])
+    raw = cfg.get("engines") if isinstance(cfg.get("engines"), dict) else {}
+    engines = {}
+    for eid in ENGINE_IDS:
+        src = raw.get(eid) if isinstance(raw.get(eid), dict) else {}
+        args = src.get("args") if isinstance(src.get("args"), list) else []
+        engines[eid] = {
+            "managed": bool(src.get("managed", False)),
+            "port": clamp_int(src.get("port"), DEFAULT_ENGINE_PORT[eid], 1024, 65535),
+            "args": [str(a) for a in args if str(a).strip()],
+        }
+        # 管理しているエンジンは、ポートから URL を決める（URL を直接書き換えさせない）
+        if engines[eid]["managed"]:
+            cfg[eid] = f"http://127.0.0.1:{engines[eid]['port']}"
+    cfg["engines"] = engines
+    # PrismUI の起動時・バックエンドの切り替え時に、今のバックエンドのエンジンを起動する（docs/engine-install.md 14・15 章）
+    cfg["engines_autostart"] = bool(cfg.get("engines_autostart", True))
+    # PrismUI からエンジンを入れる入口を出すか（画面に出さない実験的機能のフラグ。既定はオフ）。
+    # オフでも、すでに入れたエンジンの起動・停止・アンインストールは今までどおり使える
+    cfg["engine_install"] = bool(cfg.get("engine_install", False))
+
+
+def backend_enabled(bid: str) -> bool:
+    return bool((CFG.get("backends_enabled") or {}).get(bid, True))
+
+
+# ---------- models/ の下のフォルダは PrismUI フォルダからの相対パスで保存する ----------
+# PrismUI フォルダを動かしてもモデルのフォルダが付いてくるように。読むときは絶対パスに戻す
+def _abs_path(v):
+    s = str(v or "").strip()
+    if not s or Path(s).is_absolute():
+        return v
+    return str((ROOT / s).resolve())
+
+
+def _rel_path(v):
+    s = str(v or "").strip()
+    if not s:
+        return v
+    try:
+        rel = Path(s).resolve().relative_to(MODELS_DIR.resolve())
+    except (OSError, ValueError):
+        return v
+    return str(Path("models") / rel)
+
+
+def _map_dirs(cfg: dict, fn):
+    for prof in (cfg.get("profiles") or {}).values():
+        if isinstance(prof, dict):
+            for k in DIR_KEYS:
+                if k in prof:
+                    prof[k] = fn(prof[k])
+    if "adetailer_dir" in cfg:
+        cfg["adetailer_dir"] = fn(cfg["adetailer_dir"])
+    old = cfg.get("models")   # 旧形式の互換フィールド（今のプロファイルの写し）
+    if isinstance(old, dict):
+        for k in ("checkpoint_dir", "lora_dir"):
+            if k in old:
+                old[k] = fn(old[k])
+    return cfg
+
+
+OLD_OUTPUT_DIR = ROOT.parent / "outputs"
+OLD_WILDCARDS_DIR = ROOT.parent / "wildcards"
+DEFAULT_WILDCARDS_DIR = USERDATA_DIR / "wildcards"
+WILDCARD_EXTS = (".txt", ".yaml", ".yml")
+
+
+def has_wildcards(d: Path) -> bool:
+    """フォルダにワイルドカードのファイル（txt / yaml）が1つでもあるか"""
+    try:
+        return d.is_dir() and any(p.suffix.lower() in WILDCARD_EXTS for p in d.rglob("*") if p.is_file())
+    except OSError:
+        return False
+
+
+def _pin_old_folders(cfg: dict) -> bool:
+    """v1.1.2 までは、保存先とワイルドカードが空欄だと PrismUI フォルダの隣（../outputs・../wildcards）を使っていた。
+    ワイルドカードの既定を userdata/wildcards に変えたので、すでに使っている人は今の場所を設定に書いて引き継ぐ。
+    ファイルは動かさない。書き換えたら True"""
+    changed = False
+    if not (cfg.get("output_dir") or "").strip():
+        cfg["output_dir"] = str(OLD_OUTPUT_DIR)
+        changed = True
+    if not (cfg.get("wildcards_dir") or "").strip() and has_wildcards(OLD_WILDCARDS_DIR):
+        cfg["wildcards_dir"] = str(OLD_WILDCARDS_DIR)
+        changed = True
+    return changed
+
+
+def _load_cfg() -> dict:
+    """userdata/config.json を読み込む。無ければ config.example.json（または既定値）から自動作成する"""
+    USERDATA_DIR.mkdir(parents=True, exist_ok=True)
+    if CFG_PATH.is_file():
+        cfg = _normalize_cfg(_map_dirs(json.loads(CFG_PATH.read_text(encoding="utf-8")), _abs_path))
+        if _pin_old_folders(cfg):
+            atomic_write_json(CFG_PATH, _map_dirs(copy.deepcopy(cfg), _rel_path))
+        return cfg
+    base = json.loads(CFG_EXAMPLE_PATH.read_text(encoding="utf-8")) if CFG_EXAMPLE_PATH.is_file() else {}
+    cfg = _normalize_cfg(base)
+    atomic_write_json(CFG_PATH, cfg)
+    return cfg
+
+
+CFG = _load_cfg()
+
+
+def save_cfg():
+    cur = CFG["profiles"][CFG["profile"]]
+    CFG["models"] = {"checkpoint_dir": cur.get("checkpoint_dir", ""), "lora_dir": cur.get("lora_dir", "")}
+    atomic_write_json(CFG_PATH, _map_dirs(copy.deepcopy(CFG), _rel_path))
+
+
+# 設定は画面から書き換えられるので、毎回 CFG から読む
+def civitai_api_key() -> str:
+    return (os.environ.get("CIVITAI_API_KEY") or CFG.get("civitai_api_key") or "").strip()
+def comfy_url():
+    return (CFG.get("comfy") or "").rstrip("/")
+
+
+def forge_url():
+    return (CFG.get("forge") or "").rstrip("/")
+
+
+def ollama():
+    return (CFG.get("ollama") or "").rstrip("/")
+
+
+def llm_enabled() -> bool:
+    """LLM 機能（Ollama）を使うか。使わないなら画面から LLM の入口を消し、Ollama にも問い合わせない"""
+    return bool(CFG.get("llm_enabled", True))
+
+
+def active_profile_id() -> str:
+    pid = CFG.get("profile")
+    if pid in CFG["profiles"]:
+        return pid
+    return next(iter(CFG["profiles"]))
+
+
+def get_profile(pid: str | None = None) -> tuple[str, dict]:
+    key = pid or active_profile_id()
+    if key not in CFG["profiles"]:
+        raise HTTPException(400, tr("server.common.unknownProfile", name=key))
+    return key, CFG["profiles"][key]
+
+
+def output_root():
+    return Path(CFG.get("output_dir") or OLD_OUTPUT_DIR)
+
+
+def temp_root():
+    d = (CFG.get("temp_dir") or "").strip()
+    return Path(d) if d else (output_root() / "_temp")
+
+
+def wildcard_root():
+    return Path(CFG.get("wildcards_dir") or DEFAULT_WILDCARDS_DIR)
+
+
+def wildcards_cfg_value(raw: str) -> str:
+    """設定に書くワイルドカードのフォルダ。既定（userdata/wildcards）なら空欄にして、
+    PrismUI フォルダを動かしても付いてくるようにする"""
+    s = (raw or "").strip().strip('"')
+    if not s:
+        return ""
+    try:
+        if Path(s).resolve() == DEFAULT_WILDCARDS_DIR.resolve():
+            return ""
+    except OSError:
+        pass
+    return s
+
+
+def ensure_wildcard_root():
+    """既定（userdata/wildcards）を選んだのにまだ無ければ作る。自分で指定したフォルダは作らない（打ち間違いで作らないように）"""
+    if not (CFG.get("wildcards_dir") or "").strip():
+        DEFAULT_WILDCARDS_DIR.mkdir(parents=True, exist_ok=True)
+
+
+def pstore():
+    USERDATA_DIR.mkdir(parents=True, exist_ok=True)
+    return pexp.Store(DICT_PATH, wildcard_root())
+
+
+def _guess_model_subdirs(subs: tuple[str, ...]) -> list[Path]:
+    """各プロファイルのチェックポイントフォルダから、同じ Models の下にある subs のフォルダを推測する（あるものだけ・重複なし）"""
+    found: list[Path] = []
+    seen: set[str] = set()
+    for prof in CFG.get("profiles", {}).values():
+        for sub in subs:
+            s = _models_sibling(prof.get("checkpoint_dir", ""), sub)
+            cand = Path(s) if s else None
+            if cand is None or not cand.is_dir():
+                continue
+            key = str(cand.resolve()).lower()
+            if key not in seen:
+                seen.add(key)
+                found.append(cand)
+    return found
+
+
+def adetailer_dirs() -> list[Path]:
+    """検出モデルを探すフォルダ（明示設定優先、空欄なら Models 配下を推測）"""
+    explicit = (CFG.get("adetailer_dir") or "").strip()
+    if explicit:
+        p = Path(explicit)
+        return [p] if p.is_dir() else []
+    return _guess_model_subdirs(("AfterDetailer", "afterdetailer", "Adetailer", "adetailer", "Ultralytics", "ultralytics"))
+
+
+def sam_dirs() -> list[Path]:
+    """SAM モデルを探す利用者のフォルダ（ADetailer の明示設定 + Models 配下の推測）。ダウンロード先の .cache/sam は gen/detector.py の list_sam_models が足す"""
+    dirs: list[Path] = []
+    explicit = (CFG.get("adetailer_dir") or "").strip()
+    if explicit and Path(explicit).is_dir():
+        dirs.append(Path(explicit))
+    seen = {str(d.resolve()).lower() for d in dirs}
+    for d in _guess_model_subdirs(("SAM", "sams", "Sam", "AfterDetailer", "Adetailer", "Ultralytics")):
+        if str(d.resolve()).lower() not in seen:
+            dirs.append(d)
+    return dirs
+
+
+# ---------- プリセット（プロンプト全体を名前で保存。呼び出すと置き換え） ----------
+def load_presets():
+    try:
+        return json.loads(PRESET_PATH.read_text(encoding="utf-8")).get("presets", [])
+    except Exception:
+        return []
+
+
+def save_presets(items):
+    items = sorted(items, key=lambda x: x["name"].lower())
+    atomic_write_json(PRESET_PATH, {"presets": items})
+
+
+def workflow_names() -> list[str]:
+    """使えるワークフロー雛形の名前（利用者の分と同梱の分を合わせる）"""
+    names = set()
+    for d in WORKFLOW_DIRS:
+        if d.is_dir():
+            names.update(p.stem for p in d.glob("*.json") if p.is_file())
+    return sorted(names)
