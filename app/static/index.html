@@ -1724,6 +1724,24 @@
   </div>
 </dialog>
 
+<!-- モデル更新・置き換えダイアログ -->
+<dialog id="updDlg">
+  <div class="upd-wrap">
+    <header class="upd-head">
+      <div>
+        <h2 id="updTitle" data-i18n="modelUpdate.dialogTitle">モデルを更新 / 置き換え</h2>
+        <div class="sub" id="updSub"></div>
+      </div>
+      <button type="button" class="ghost xclose" id="updClose" title="閉じる" data-i18n-title="common.close" aria-label="閉じる" data-i18n-aria-label="common.close">×</button>
+    </header>
+    <div class="upd-body" id="updBody"></div>
+    <footer class="upd-foot">
+      <button type="button" id="updCancel" data-i18n="common.cancel">キャンセル</button>
+      <button type="button" class="go" id="updGo" data-i18n="modelUpdate.startReplace">ダウンロードして置き換え</button>
+    </footer>
+  </div>
+</dialog>
+
 <!-- 確認ダイアログ -->
 <dialog id="cfmDlg">
   <div class="cfm-body">

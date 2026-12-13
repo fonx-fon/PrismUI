@@ -6,6 +6,7 @@ import { browsers, loadCheckpoints, loadComponents, loadLoras, loraTags, stemOf,
 import { refreshOutpaintMethod } from '../studio/outpaint.js';
 import { openLb } from '../studio/stage.js';
 import { cv, cvEnsureBrowse, cvRender } from './downloads.js';
+import { clearUpdateCache, mountUpdateBox } from './model-update.js';
 
 const KIND_SHORT = { ckpt: 'CKPT', lora: 'LoRA', vae: 'VAE', te: 'TE' };
 const KIND_FULL = { ckpt: 'Checkpoint', lora: 'LoRA', vae: 'VAE', te: 'Text Encoder' };
@@ -178,6 +179,7 @@ export async function syncManagedModels({ silent = false } = {}) {
       if (s.removed) parts.push(t('modelsMgr.missing', {removed: s.removed}));
       toast(parts.length ? t('modelsMgr.registrySynced', {parts: parts.join(' · ')}) : t('modelsMgr.noChangesTotal', {n: s.total ?? mm.items.length}), 2600);
     }
+    if ((s.added || s.removed || s.updated) > 0) clearUpdateCache();
     if ((s.added || s.removed) > 0) await syncStudioLists(null, null);
   } catch (e) {
     toast(t('modelsMgr.canTSyncRegistry') + e.message, 4500);
@@ -611,6 +613,17 @@ function renderSide() {
   acts.append(revBtn);
   S.append(acts);
 
+  // Civitai 更新チェック（model_id があるモデルのみ自動確認・キャッシュ利用。スクロール不要で見える位置に配置）
+  if (it.info?.model_id) {
+    const updSlot = el('div');
+    S.append(updSlot);
+    const targetId = it.id;
+    mountUpdateBox(updSlot, { id: targetId }, {
+      isCurrent: () => mm.selId === targetId,
+      compact: false,
+    });
+  }
+
   // 台帳・分類カード（ベースモデル手動確定＆メモ）
   const regCard = el('div', 'mmr-card');
   const regH = el('h3', null, t('common.category'));
@@ -907,6 +920,7 @@ function applyUpdatedItem(oldIt, newIt) {
   if (idx >= 0) mm.items[idx] = newIt;
   mm.detailCache.delete(oldIt.id);
   mm.thumbBust.set(oldIt.id, Date.now());
+  clearUpdateCache();
 }
 
 // ---------- 未取得モデルの一括補完（上書きなし・中断可） ----------
@@ -1043,6 +1057,7 @@ async function confirmAndDelete(targets) {
     renderAll();
 
     if (j.deleted?.length) {
+      clearUpdateCache();
       await syncStudioLists(touchedKinds, touchedProfiles);
       toast(t('modelsMgr.deletedModelsFreed', {n: j.deleted.length, freed_bytes: fmtBytes(j.freed_bytes)}), 3500);
     }
@@ -1106,9 +1121,23 @@ export function initModelsMgr() {
     const targets = [...mm.checked].map(itemById).filter(Boolean);
     confirmAndDelete(targets);
   };
-  window.addEventListener('hub:models-changed', e => {
+  window.addEventListener('hub:models-changed', async e => {
+    const rr = e.detail?.replace_result;
+    const prevSel = mm.selId;
+    const followId = (rr && prevSel && (prevSel === rr.old_entry_id || (rr.old_rel && itemById(prevSel)?.name === rr.old_rel)))
+      ? rr.new_entry_id
+      : null;
+    if (rr) {
+      const now = Date.now();
+      if (rr.new_entry_id) mm.thumbBust.set(rr.new_entry_id, now);
+      if (rr.old_entry_id) mm.thumbBust.set(rr.old_entry_id, now);
+    }
     if (!mm.loaded && !isModelsTabOpen()) return;
-    if (e.detail?.sync) syncManagedModels({ silent: true });
-    else loadManagedModels({ silent: true });
+    if (e.detail?.sync) await syncManagedModels({ silent: true });
+    else await loadManagedModels({ silent: true });
+    if (followId && (mm.selId === prevSel || mm.selId === null) && itemById(followId)) {
+      mm.selId = followId;
+      renderAll();
+    }
   });
 }

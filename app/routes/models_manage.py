@@ -1,13 +1,20 @@
-"""モデル管理（管理台帳・差分同期・編集・削除・Civitai 情報補完）"""
+"""モデル管理（管理台帳・差分同期・編集・削除・Civitai 情報補完・更新チェック＆置き換え）"""
+import os
 from pathlib import Path
 
+import httpx
 from fastapi import APIRouter, HTTPException
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
+from modellib import civdl
+from modellib import civitai
 from modellib import modelinfo
 from modellib import modelmgr
-from services import configured_model_roots, http, invalidate_ckpt_map, model_registry
+from modellib import modelupdate
+from modellib.modelscan import model_path, scan_items
+from services import configured_model_roots, downloader, http, invalidate_ckpt_map, model_registry
+from system import selfupdate
 from core.settings import (
     CFG,
     KIND_LABEL,
@@ -273,3 +280,319 @@ async def models_manage_enrich(req: ModelEnrichReq):
     )
     ref_idx = await run_in_threadpool(modelmgr.build_lora_ref_index, pstore().load_dict(), load_presets())
     return {**res, "item": _present_managed_entry(updated, ref_idx)}
+
+
+# ---------- Civitai 更新チェック・置き換え ----------
+def _local_installed_versions() -> dict[int, list[str]]:
+    """ローカルに導入済みの Civitai version_id → 相対パス一覧（台帳があれば高速に参照）"""
+    found: dict[int, list[str]] = {}
+    if not model_registry.is_empty():
+        for e in model_registry.list_entries():
+            vid = (e.get("info") or {}).get("version_id")
+            if vid is not None:
+                try:
+                    found.setdefault(int(vid), []).append(f"{e.get('root_label') or ''} / {e['name']}".lstrip(" /"))
+                except (TypeError, ValueError):
+                    pass
+        return found
+    for pid, prof in CFG["profiles"].items():
+        for key in ("checkpoint_dir", "lora_dir"):
+            items, _ = scan_items(key, pid)
+            for it in items:
+                vid = (it.get("info") or {}).get("version_id")
+                if vid is not None:
+                    try:
+                        found.setdefault(int(vid), []).append(f"{prof.get('label') or pid} / {it['name']}")
+                    except (TypeError, ValueError):
+                        pass
+    return found
+
+
+def _resolve_update_target(
+    entry_id: str | None = None,
+    kind: str | None = None,
+    rel: str | None = None,
+    profile: str | None = None,
+) -> dict:
+    """台帳 ID または (kind, rel, profile) から対象モデルの実体とメタ情報を解決する"""
+    entry: dict | None = None
+    root: Path | None = None
+    model_file: Path | None = None
+    resolved_rel = ""
+    resolved_kind = (kind or "").strip()
+    resolved_profile = (profile or "").strip()
+
+    if entry_id:
+        entry = model_registry.get(entry_id)
+        if not entry:
+            raise HTTPException(404, tr("server.modelsManage.modelNotFoundModelRegistry"))
+        resolved_kind = entry["kind"]
+        root = Path(entry["root"])
+        model_file = safe_join(root, entry["name"])
+        if not model_file or not model_file.is_file():
+            raise HTTPException(404, tr("server.modelsManage.modelFileNotFoundTry"))
+        resolved_rel = entry["name"]
+        profs = list(entry.get("profiles") or [])
+        resolved_profile = resolved_profile or (profs[0] if profs else active_profile_id())
+    else:
+        if not (resolved_kind and rel):
+            raise HTTPException(400, tr("server.modelsManage.noModelSpecified"))
+        root, model_file = model_path(resolved_kind, rel, profile)
+        if not root or not model_file or not model_file.is_file():
+            raise HTTPException(404, tr("server.models.modelNotFound"))
+        resolved_rel = model_file.relative_to(root.resolve()).as_posix()
+        resolved_profile = resolved_profile or active_profile_id()
+        eid = modelmgr.entry_id_of(resolved_kind, root, resolved_rel)
+        entry = model_registry.get(eid)
+
+    stem = str(model_file.with_suffix(""))
+    sides = {sc: Path(stem + sc) for sc in modelinfo.SIDECARS if Path(stem + sc).is_file()}
+    info = modelinfo.sidecar_info(sides)
+    fs: dict | None = None
+    try:
+        fs = modelmgr.collect_fileset(root, resolved_rel, resolved_kind)
+        total_size = int(fs["total_size"])
+        sidecar_count = len(fs["meta_files"]) + len(fs["preview_files"])
+    except modelmgr.ModelManagerError:
+        total_size = model_file.stat().st_size if model_file.is_file() else 0
+        sidecar_count = 0
+
+    sha256 = str((entry or {}).get("sha256") or "").lower()
+    if not sha256 and fs is not None:
+        sha256 = modelmgr._existing_sha256(fs) or ""
+
+    # 手動確定されたベースモデルのみ最優先し、それ以外はサイドカーの正確な値を優先（header 推定の SDXL に引っ張られないように）
+    entry_base = str((entry or {}).get("base_model") or "").strip()
+    info_base = str(info.get("base_model") or "").strip()
+    if (entry or {}).get("base_source") == "manual" and entry_base:
+        base_model = entry_base
+    else:
+        base_model = info_base or entry_base
+    profiles = list((entry or {}).get("profiles") or ([resolved_profile] if resolved_profile else []))
+    return {
+        "entry": entry,
+        "entry_id": entry["id"] if entry else modelmgr.entry_id_of(resolved_kind, root, resolved_rel),
+        "kind": resolved_kind,
+        "root": root,
+        "file": model_file,
+        "rel": resolved_rel,
+        "filename": model_file.name,
+        "folder": model_file.parent.relative_to(root.resolve()).as_posix() if model_file.parent.resolve() != root.resolve() else "",
+        "profile": resolved_profile,
+        "profiles": profiles,
+        "info": info,
+        "base_model": base_model,
+        "sha256": sha256,
+        "total_size": total_size,
+        "sidecar_count": sidecar_count,
+    }
+
+
+def _refs_for_target(kind: str, rel: str, version_id: int | None, profiles: list[str] | None = None) -> dict[str, list[str]]:
+    if kind == "lora":
+        idx = modelmgr.build_lora_ref_index(pstore().load_dict(), load_presets())
+        r = idx.get(modelmgr._model_stem_norm(rel), {"dict": [], "presets": []})
+        return {"dict": list(r.get("dict") or []), "presets": list(r.get("presets") or []), "param_presets": []}
+    if kind == "ckpt":
+        return {"dict": [], "presets": [], "param_presets": modelupdate.find_ckpt_param_preset_refs(rel, version_id, profiles=profiles)}
+    return {"dict": [], "presets": [], "param_presets": []}
+
+
+@router.get("/api/models/update-check")
+async def model_update_check(
+    id: str | None = None,
+    kind: str | None = None,
+    rel: str | None = None,
+    profile: str | None = None,
+    force: bool = False,
+):
+    """対象モデルの Civitai 新バージョン有無を確認する（30 分キャッシュ・force=true で再取得）"""
+    target = await run_in_threadpool(_resolve_update_target, id, kind, rel, profile)
+    info = target["info"]
+    mid = modelmgr._int_or_none(info.get("model_id"))
+    vid = modelmgr._int_or_none(info.get("version_id"))
+
+    entry = target["entry"] or {}
+    local_meta = {
+        "entry_id": target["entry_id"],
+        "kind": target["kind"],
+        "rel": target["rel"],
+        "filename": target["filename"],
+        "folder": target["folder"],
+        "profile": target["profile"],
+        "total_size": target["total_size"],
+        "sidecar_count": target["sidecar_count"],
+        "has_memo": bool(str(entry.get("memo") or "").strip()),
+        "has_manual_base": entry.get("base_source") == "manual" and bool(entry.get("base_model")),
+    }
+
+    if not mid:
+        return {
+            "status": "no_civitai_id",
+            "can_enrich": True,
+            "local": local_meta,
+        }
+
+    cached = False
+    checked_at = 0.0
+    model_data = None
+    if not force:
+        hit = modelupdate.model_cache.get(mid)
+        if hit:
+            checked_at, model_data = hit
+            cached = True
+
+    if model_data is None:
+        try:
+            model_data = await civitai.get_json(http, f"models/{mid}", api_key=civitai_api_key())
+        except civitai.CivitaiError as e:
+            raise HTTPException(e.status_code, str(e))
+        checked_at = modelupdate.model_cache.set(mid, model_data)
+
+    installed = await run_in_threadpool(_local_installed_versions)
+    refs = await run_in_threadpool(_refs_for_target, target["kind"], target["rel"], vid, target["profiles"])
+    analysis = modelupdate.analyze_versions(
+        model_data,
+        current_version_id=vid,
+        current_base_model=target["base_model"],
+        current_sha256=target["sha256"],
+        current_trained_words=info.get("trained_words") or [],
+        expected_kind=target["kind"],
+        installed_versions=installed,
+        host_hint=info.get("host"),
+    )
+    return {
+        **analysis,
+        "cached": cached,
+        "checked_at": checked_at,
+        "local": local_meta,
+        "refs": refs,
+        "key_set": bool(civitai_api_key()),
+    }
+
+
+class ModelReplaceReq(BaseModel):
+    entry_id: str | None = None
+    kind: str | None = None
+    rel: str | None = None
+    profile: str | None = None
+    version_id: int
+    file_id: int
+    delete_old: bool = True
+    update_refs: bool = True
+    overwrite: bool = False
+    filename: str = ""
+
+
+@router.post("/api/models/replace")
+async def model_replace(req: ModelReplaceReq):
+    """新しいバージョンを同じフォルダへダウンロードし、完了後にメモ引き継ぎ・参照書き換え・旧版削除を行う"""
+    selfupdate.ensure_not_updating()
+    target = await run_in_threadpool(_resolve_update_target, req.entry_id, req.kind, req.rel, req.profile)
+
+    try:
+        v = await civitai.get_json(http, f"model-versions/{req.version_id}", api_key=civitai_api_key())
+    except civitai.CivitaiError as e:
+        raise HTTPException(e.status_code, str(e))
+    f = next((x for x in v.get("files") or [] if x.get("id") == req.file_id), None)
+    if not f:
+        raise HTTPException(404, tr("server.common.fileNotFound"))
+    url = str(f.get("downloadUrl") or "").strip()
+    try:
+        parsed_url = httpx.URL(url)
+    except httpx.InvalidURL:
+        raise HTTPException(400, tr("server.downloads.onlyCivitaiDownloadsSupported"))
+    if parsed_url.scheme != "https" or parsed_url.host not in civdl.CIVITAI_HOSTS:
+        raise HTTPException(400, tr("server.downloads.onlyCivitaiDownloadsSupported"))
+
+    mid = modelmgr._int_or_none(v.get("modelId"))
+    if not mid:
+        raise HTTPException(400, tr("server.modelmgr.couldNotDetermineModelID"))
+    target_mid = modelmgr._int_or_none(target["info"].get("model_id"))
+    if target_mid is not None and mid != target_mid:
+        raise HTTPException(400, tr("server.modelUpdate.modelIdMismatch"))
+
+    try:
+        m = await civitai.get_json(http, f"models/{mid}", api_key=civitai_api_key())
+    except civitai.CivitaiError as e:
+        raise HTTPException(e.status_code, str(e))
+    modelupdate.model_cache.set(mid, m)
+
+    fk = modelupdate.file_kind_of(f, m.get("type"))
+    if fk != target["kind"]:
+        raise HTTPException(400, tr("server.downloads.fileTypeDoesNotMatch"))
+
+    orig = str(f.get("name") or "")
+    if not modelupdate.is_supported_model_filename(orig, target["kind"]):
+        raise HTTPException(400, tr("server.modelmgr.notSupportedModelFile"))
+    ext = Path(orig).suffix or ".safetensors"
+    name = civdl.safe_name(req.filename or orig)
+    if not name:
+        raise HTTPException(400, tr("server.downloads.enterFileName"))
+    if not name.lower().endswith(ext.lower()):
+        name += ext
+    if not modelupdate.is_supported_model_filename(name, target["kind"]):
+        raise HTTPException(400, tr("server.modelmgr.notSupportedModelFile"))
+
+    base = target["root"].resolve()
+    sub = target["folder"]
+    dest = safe_join(base, f"{sub}/{name}" if sub else name)
+    if not dest:
+        raise HTTPException(400, tr("server.downloads.invalidSaveLocation"))
+
+    same_as_old = dest.resolve() == target["file"].resolve()
+    # 別ファイルとの衝突、または delete_old=False（旧版を残す）なのに同名衝突する場合は 409 で確認を求める
+    if dest.exists() and not req.overwrite and (not same_as_old or not req.delete_old):
+        raise HTTPException(
+            409,
+            {"code": "file_exists", "message": tr("server.downloads.fileSameNameAlreadyExists", path=dest.relative_to(base).as_posix())},
+        )
+
+    dest_norm = os.path.normcase(str(dest.resolve()))
+    target_old_norm = os.path.normcase(str(target["file"].resolve()))
+    for existing_task in downloader.tasks.values():
+        if existing_task.get("status") not in ("pending", "downloading", "verifying"):
+            continue
+        if os.path.normcase(str(Path(existing_task.get("dest") or "").resolve())) == dest_norm:
+            raise HTTPException(409, tr("server.downloads.fileAlreadyDownloading"))
+        rep = existing_task.get("_replace")
+        if isinstance(rep, dict):
+            if rep.get("entry_id") and rep.get("entry_id") == target["entry_id"]:
+                raise HTTPException(409, tr("server.modelUpdate.replaceAlreadyRunning"))
+            rep_root = str(rep.get("old_root") or "").strip()
+            rep_rel = str(rep.get("old_rel") or "").strip()
+            if rep_root and rep_rel and rep.get("kind") == target["kind"]:
+                if os.path.normcase(str((Path(rep_root) / rep_rel).resolve())) == target_old_norm:
+                    raise HTTPException(409, tr("server.modelUpdate.replaceAlreadyRunning"))
+
+    img = next((i for i in v.get("images") or [] if (i.get("type") or "image") == "image"), None)
+    entry = target["entry"] or {}
+    replace_meta = {
+        "entry_id": target["entry_id"],
+        "old_root": str(target["root"]),
+        "old_rel": target["rel"],
+        "kind": target["kind"],
+        "profile": target["profile"],
+        "profiles": target["profiles"],
+        "delete_old": bool(req.delete_old),
+        "carry_meta": True,
+        "update_refs": bool(req.update_refs),
+        "old_memo": str(entry.get("memo") or ""),
+        "old_base_model": str(entry.get("base_model") or ""),
+        "old_base_source": str(entry.get("base_source") or ""),
+        "old_version_id": modelmgr._int_or_none(target["info"].get("version_id")),
+    }
+    selfupdate.ensure_not_updating()
+    task = await downloader.add(
+        url=url,
+        dest=dest,
+        model=m,
+        version=v,
+        file=f,
+        preview_url=modelupdate._civ_thumb(img["url"], 450) if img else None,
+        profile=target["profile"],
+        kind=target["kind"],
+        host=target["info"].get("host"),
+        replace=replace_meta,
+    )
+    return task

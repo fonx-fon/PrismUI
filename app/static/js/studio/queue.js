@@ -116,8 +116,8 @@ function onMsg(m){
   else if(m.type==='xy_grid') onXyGrid(d);
   else if(m.type==='update') window.dispatchEvent(new CustomEvent('hub:update', {detail: d}));
   else if(m.type==='dl') dlUpdate(d);
-  else if(m.type==='dl_removed'){ dl.tasks = dl.tasks.filter(tx => tx.id !== d.id); dlRender(); }
-  else if(m.type==='dl_list'){ dl.tasks = m.data || []; dlRender(); }
+  else if(m.type==='dl_removed'){ dl.tasks = dl.tasks.filter(tx => tx.id !== d.id); dlRender(); window.dispatchEvent(new CustomEvent('hub:dl-progress')); }
+  else if(m.type==='dl_list'){ dl.tasks = m.data || []; dlRender(); window.dispatchEvent(new CustomEvent('hub:dl-progress')); }
   else if(m.type==='progress' && runningId && (!d.prompt_id || d.prompt_id===runningId)){
     const st = d.stage ? `${d.stage} ` : '';
     runProgress(d.value/d.max, restTag() + st + `${d.value} / ${d.max}`);
