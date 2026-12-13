@@ -1,13 +1,13 @@
 import { t } from '../core/i18n.js';
 import { $, el, store, toast } from '../core/dom.js';
-import { dictItems, wildItems } from '../core/menus.js';
+import { wildItems } from '../core/menus.js';
 import { appState } from '../core/state.js';
 import { DICT_TOKEN, DNAME, WILD_TOKEN, isCursorInComment, maskComments, replaceRange } from './highlight.js';
 import { displayName, fmtCount, formatTag, hasJp, hideAlias, loadTagIndex, removeAlias, searchJp, searchTags, segments, tagIndexOff, tagIndexReady, tagKey, tagKeysIn } from './tagindex.js';
-import { dictNames, globRe, loraByStem, sz, wildExists, wildNames } from './sozai-core.js';
+import { DICT_MAX_DEPTH, dictCat, dictChildren, dictLeaf, dictNames, globRe, loraByStem, refsOf, sz, wildExists, wildNames } from './sozai-core.js';
 import { openDetail } from '../studio/detail.js';
 import { LORA_RE } from '../studio/models.js';
-import { openSozai, setMode, trySelect } from '../views/sozai.js';
+import { createSozai, openSozai } from '../views/sozai.js';
 
 export async function tryExpand(){
   $('xprev').hidden = false; $('xList').innerHTML = '<div>…</div>';
@@ -75,14 +75,34 @@ function acToken(ta){
   if(ta.selectionStart !== ta.selectionEnd) return null;
   if(isCursorInComment(ta.value, ta.selectionStart)) return null;
   const before = ta.value.slice(0, ta.selectionStart);
-  let m = before.match(new RegExp(`(?:^|[^$\\w])(\\$([${DNAME}]*)(?::([${DNAME}]*))?)$`));
-  if(m) return {kind: 'dict', start: before.length - m[1].length, q: (m[3] !== undefined ? m[3] : m[2]).toLowerCase(), cat: m[3] !== undefined ? m[2] : null};
+  // $名前 / $分類:名前 / $親/子（$ミク/ まで打ったら、その親の子だけを出す）
+  let m = before.match(new RegExp(`(?:^|[^$\\w])(\\$((?:[${DNAME}]+\\/){0,${DICT_MAX_DEPTH - 1}})([${DNAME}]*)(?::([${DNAME}]*))?)$`));
+  if(m){
+    const parent = m[2].replace(/\/$/, ''), colon = m[4] !== undefined;
+    if(parent && colon) return null;
+    return {kind: 'dict', start: before.length - m[1].length, q: (colon ? m[4] : m[3]).toLowerCase(), cat: colon ? m[3] : null, parent};
+  }
   const wildBefore = before.replace(WILD_TOKEN, s => ' '.repeat(s.length));
   m = wildBefore.match(/(__([\w\-\/぀-ヿ㐀-鿿]*))$/);
   if(m) return {kind: 'wild', start: before.length - m[1].length, q: m[2].toLowerCase()};
   if(!tagAutoOn() && acManual !== ta) return null;
   if(tagIndexOff()) return null;
   return tagToken(ta);
+}
+// 辞書の候補。親子があるので、打っている段の名前だけを出す（$ → 一番上の親、$ミク/ → ミクの子）
+function dictAcItems(ta, tok){
+  const v = ta.value, e = ta.selectionStart;
+  const used = new Set(refsOf(v.slice(0, tok.start) + ' '.repeat(e - tok.start) + v.slice(e)).dict);
+  const list = tok.parent
+    ? dictChildren(tok.parent)
+    : sz.dict.filter(x => !x.name.includes('/') && (!tok.cat || (dictCat(x) || '') === tok.cat));
+  const items = list.filter(x => dictLeaf(x.name).toLowerCase().includes(tok.q)).map(x => {
+    const n = dictChildren(x.name).length;
+    const sub = [n ? t('prompt.assist.childCount', {n}) : '', used.has(x.name) ? t('prompt.assist.inPrompt') : '', x.memo || x.content || ''].filter(Boolean).join('　');
+    return {kind: 'dict', label: '$' + x.name, value: '$' + x.name, sub, used: used.has(x.name)};
+  });
+  // すでに書いてあるものは下に回す
+  return [...items.filter(i => !i.used), ...items.filter(i => i.used)].slice(0, 12);
 }
 function usedTagKeys(ta, tok){
   // コメントと、いま打っている語は除いて数える
@@ -135,10 +155,8 @@ function acUpdate(ta){
   const tk = acToken(ta); if(!tk){ acClose(); return; }
   let items;
   if(tk.kind === 'tag') items = tagItems(ta, tk);
-  else {
-    items = tk.kind === 'dict' ? dictItems().filter(i => !tk.cat || (i.group || '') === tk.cat) : wildItems();
-    items = items.filter(i => i.label.toLowerCase().includes(tk.q)).slice(0, 12);
-  }
+  else if(tk.kind === 'dict') items = dictAcItems(ta, tk);
+  else items = wildItems().filter(i => i.label.toLowerCase().includes(tk.q)).slice(0, 12);
   if(!items.length){ acClose(); return; }
   if(!acState || acState.ta !== ta){
     acClose(); const box = el('div', 'pop ac-pop'); box.style.width = '360px'; box.style.maxHeight = '320px';
@@ -259,8 +277,8 @@ export const tokExists = tk => tk.type === 'dict' ? dictNames().has(tk.name) : w
 export function openToken(tk){
   if(!tk) return;
   if(/[*?]/.test(tk.name)){ toast(t('prompt.assist.openFolderWildcardsTreePrompts')); return; }
-  if(tokExists(tk)) openSozai(tk.type, tk.name);
-  else { setMode('sozai'); trySelect({type: tk.type, name: '', isNew: true, newName: tk.name}); toast((tk.type === 'dict' ? `$${tk.name}` : `__${tk.name}__`) + t('prompt.assist.doesnTExistYetCreating'), 2500); }
+  if(tokExists(tk)){ openSozai(tk.type, tk.name); return; }
+  createSozai(tk.type, tk.name, {switchMode: true, toastNew: true});
 }
 export const wcPeekCache = new Map();
 async function peekText(tk){

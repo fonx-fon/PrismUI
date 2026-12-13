@@ -12,6 +12,20 @@ import { renderSzEmpty, renderSzTree } from '../views/sozai.js';
 // ======================================================================
 export const sz = {dict: [], wildcards: [], loaded: false};
 export const dictNames = () => new Set(sz.dict.map(e => e.name));
+// ---- 辞書の親子（$親/子/孫。docs/dict-hierarchy.md）----
+export const DICT_MAX_DEPTH = 3;
+export const dictDepth = name => name.split('/').length;
+export const dictParentOf = name => name.includes('/') ? name.slice(0, name.lastIndexOf('/')) : '';
+export const dictLeaf = name => name.slice(name.lastIndexOf('/') + 1);
+export const dictTop = name => name.split('/')[0];
+export const dictAncestors = name => { const p = name.split('/'); return p.slice(0, -1).map((_, i) => p.slice(0, i + 1).join('/')); };
+// 直下の子（孫は含まない）
+export const dictChildren = name => sz.dict.filter(e => dictParentOf(e.name) === name);
+// 分類を持つのは一番上の親だけ。子・孫は一番上の親の分類で並ぶ
+export const dictCat = e => {
+  if(!e.name.includes('/')) return e.category || '';
+  return sz.dict.find(x => x.name === dictTop(e.name))?.category || '';
+};
 export const wildNames = () => sz.wildcards.map(w => w.name);
 export const globRe = g => new RegExp('^' + g.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$');
 export const wildExists = n => /[*?]/.test(n) ? wildNames().some(x => globRe(n).test(x)) : wildNames().includes(n);

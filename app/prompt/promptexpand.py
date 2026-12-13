@@ -4,6 +4,7 @@
   // ...              行末まで無効（コメント）
   /* ... */           範囲を無効（複数行も可）
   $name               辞書の中身に置き換える（この画面独自）
+  $親/子              辞書の親子（3 段まで）。祖先の中身も入り、祖先は 1 つのプロンプトに 1 回だけ（docs/dict-hierarchy.md）
   __name__            ワイルドカード（txt は1行1候補 / yaml は入れ子のキーを / でつなぐ）
   __chara/*__         フォルダ指定（* ? が使える）
   {a|b|c}             1つ選ぶ
@@ -20,8 +21,14 @@ from pathlib import Path
 from core.util import atomic_write_json
 from core.i18n import tr
 
+# 辞書の名前の 1 段ぶんに使える文字。親子は段を / でつなぐ（DICT_NAME）。/ をここに入れないのは、
+# $ミク//メモ や $ミク/*メモ*/ のコメントを名前に取り込まないため（画面側 highlight.js の DNAME・DICT_NAME と揃える）
 NAME_CH = r"\w\-぀-ヿ㐀-鿿＀-￯"
-DICT_RE = re.compile(rf"(?<![\$\w])\$([{NAME_CH}]+)")
+DICT_NAME = rf"[{NAME_CH}]+(?:/[{NAME_CH}]+)*"
+DICT_RE = re.compile(rf"(?<![\$\w])\$({DICT_NAME})")
+DICT_MAX_DEPTH = 3
+# 親の中身を入れる場所の印（私用領域の文字で囲んだ番号）。展開が全部終わってから、左から 1 回だけ中身に置き換える
+_MARK_RE = re.compile("\ue000(\\d+)\ue001")
 # ワイルドカード名。/ で始まらず、// と、/* … */ の形（ブロックコメント）を含まない（コメントを名前に取り込まないため）。
 # __chara/*__ や __chara*/*__ のような * の使い方はできる。画面側（static/js/prompt/highlight.js の WILD_NAME）と揃える
 _WILD_CH = r"[\w\-/\*\?\.぀-ヿ㐀-鿿]"
@@ -177,6 +184,17 @@ def _yaml_walk(node, path):
 
 
 # ---------- 展開 ----------
+def dict_ancestors(name: str) -> list[str]:
+    """$a/b/c の祖先（["a", "a/b"]）"""
+    parts = name.split("/")
+    return ["/".join(parts[:i]) for i in range(1, len(parts))]
+
+
+def dict_parents(names) -> set[str]:
+    """子を持つ辞書の名前（どれかの名前の祖先になっているもの）"""
+    return {a for n in names for a in dict_ancestors(n)}
+
+
 def _pick_variant(body: str, rng: random.Random) -> str:
     count = (1, 1)
     sep = ", "
@@ -218,23 +236,71 @@ def _pick_variant(body: str, rng: random.Random) -> str:
 
 
 def expand(text: str, store: Store, rng: random.Random | None = None):
-    """展開したテキストと警告の一覧を返す"""
+    """展開したテキストと警告の一覧を返す
+
+    辞書の親子: $a/b は祖先 $a の中身と $a/b の中身に展開する。子を持つ辞書（親）の中身は、
+    1 つのプロンプトの中で、展開し終わった結果の並びで最初に出てきたところに 1 回だけ入れる。
+    {a|b} で選ばれなかった側の子が親を使ってしまわないよう、親はその場では入れずに印を置き、
+    {a|b}・ワイルドカード・ほかの辞書の展開が全部終わってから、印を左から見て置き換える。
+    """
     rng = rng or random.Random()
     dmap = store.dict_map()
+    parents = dict_parents(dmap)
+    marks: list[str] = []   # 印の番号 → 親の名前
+    placed: set[str] = set()  # もう中身を入れた親
     wc = None
     warnings: list[str] = []
+
+    def warn(w):
+        if w not in warnings:
+            warnings.append(w)
+
+    def mark(name):
+        marks.append(name)
+        return f"\ue000{len(marks) - 1}\ue001"
+
+    def body(e):
+        # 辞書の中身はコメントを除いてから入れる（末尾の // が、後ろに続く子や語を巻き込まないように）
+        return strip_comments(e.get("content", "")).strip()
+
+    def place_marks(text):
+        """親の印を左から 1 つずつ中身に置き換える。中身にまだ展開が要る親を入れたら、そこで止める
+        （その中身から出てくる親が、右にある印より先に入るように。残りの印は次の周で置き換える）"""
+        out, pos = [], 0
+        for m in _MARK_RE.finditer(text):
+            out.append(text[pos:m.start()])
+            pos = m.end()
+            name = marks[int(m.group(1))]
+            if name in placed:
+                continue
+            placed.add(name)
+            e = dmap.get(name)
+            if e is None:
+                warn(tr("server.expand.notDictionary", name=name))
+                continue
+            content = body(e)
+            out.append(content)
+            if has_dynamic(content):
+                break
+        out.append(text[pos:])
+        return "".join(out)
+
+    # 入力に印と同じ形の文字（私用領域）が紛れていても、親の印と取り違えないよう先に除く
+    text = _MARK_RE.sub("", text or "")
+
     for _ in range(MAX_ROUNDS):
         before = text
         text = strip_comments(text)
 
         def rep_dict(m):
-            e = dmap.get(m.group(1))
+            name = m.group(1)
+            e = dmap.get(name)
             if e is None:
-                w = tr("server.expand.notDictionary", name=m.group(1))
-                if w not in warnings:
-                    warnings.append(w)
+                warn(tr("server.expand.notDictionary", name=name))
                 return m.group(0)
-            return e.get("content", "")
+            pieces = [mark(a) for a in dict_ancestors(name)]
+            pieces.append(mark(name) if name in parents else body(e))
+            return ", ".join(pieces)
 
         text = DICT_RE.sub(rep_dict, text)
 
@@ -256,11 +322,18 @@ def expand(text: str, store: Store, rng: random.Random | None = None):
         text = WILD_RE.sub(rep_wild, text)
         text = BRACE_RE.sub(lambda m: _pick_variant(m.group(1), rng), text)
         if text == before:
-            break
+            # ほかに展開するものがなくなったら、親の印を中身に置き換える（中身にまだ展開が要れば、もう一度回る）
+            text = place_marks(text)
+            if text == before:
+                break
     else:
         warnings.append(tr("server.expand.expansionWentTooDeepStopped"))
+        text = _MARK_RE.sub("", text)
     text = strip_comments(text)
     text = re.sub(r"\s*,\s*(,\s*)+", ", ", text)
+    # 中身が空の親を入れたあとに残る、括弧のすぐ内側のカンマ（($ミク/服装1:1.2) で親が空のとき など）
+    text = re.sub(r"([(\[])\s*,\s*", r"\1", text)
+    text = re.sub(r"\s*,\s*([)\]])", r"\1", text)
     text = re.sub(r"[ \t]{2,}", " ", text)
     text = re.sub(r"^[\s,]+|[\s,]+$", "", text)
     return text, warnings

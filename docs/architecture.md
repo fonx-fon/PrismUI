@@ -63,7 +63,7 @@ PrismUI/                    # リポジトリの直下 = 配布 zip の直下（
     │   └── gallery.py          # 出力画像（output_dir）・一時画像（temp_dir）・ボツ箱（_trash）の索引と PNG Info 読取
     │
     ├── prompt/                 # プロンプト
-    │   ├── promptexpand.py     # プロンプト展開（辞書 $name・ワイルドカード __name__・{a|b}・コメント除去）
+    │   ├── promptexpand.py     # プロンプト展開（辞書 $name・親子 $親/子・ワイルドカード __name__・{a|b}・コメント除去）
     │   ├── llm.py              # LLM 機能（Ollama：タグ→自然文・説明文から作る・プロンプト整理。設定と履歴の保存・Ollama への依頼。API は routes/llm.py）
     │   └── tagdb.py            # Danbooru タグ補完の語彙（同梱版 / Hugging Face から更新・日本語別名）
     │

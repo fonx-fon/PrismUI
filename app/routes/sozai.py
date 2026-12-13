@@ -47,26 +47,52 @@ class DictEntry(BaseModel):
     old_name: str | None = None
 
 
+def _check_dict_name(name: str, old: str | None, names: set[str]):
+    """辞書の名前の決まり（docs/dict-hierarchy.md 2 章）。合わなければ HTTPException"""
+    parts = name.split("/")
+    if not all(re.fullmatch(rf"[{pexp.NAME_CH}]+", p) for p in parts):
+        raise HTTPException(400, tr("server.sozai.namesCanUseLettersDigits"))
+    if len(parts) > pexp.DICT_MAX_DEPTH:
+        raise HTTPException(400, tr("server.sozai.dictTooDeep"))
+    parent = "/".join(parts[:-1])
+    if old is not None and (old.rsplit("/", 1)[0] if "/" in old else "") != parent:
+        raise HTTPException(400, tr("server.sozai.dictParentChanged"))
+    if parent and parent not in names:
+        raise HTTPException(400, tr("server.sozai.dictNoParent", name=parent))
+
+
 @router.put("/api/dict")
 async def put_dict(e: DictEntry):
     name = e.name.strip().lstrip("$")
-    if not re.fullmatch(rf"[{pexp.NAME_CH}]+", name):
-        raise HTTPException(400, tr("server.sozai.namesCanUseLettersDigits"))
     st = pstore()
     entries = st.load_dict()
-    old = (e.old_name or "").lstrip("$") or None
-    if name != old and any(x["name"] == name for x in entries):
+    names = {x["name"] for x in entries}
+    old = (e.old_name or "").strip().lstrip("$") or None
+    if old not in names:
+        old = None
+    _check_dict_name(name, old, names)
+    if name != old and name in names:
         raise HTTPException(409, tr("server.sozai.alreadyExists", name=name))
-    entries = [x for x in entries if x["name"] != (old or name)]
-    entries.append({"name": name, "category": e.category.strip(), "content": e.content.strip(), "memo": e.memo.strip()})
-    st.save_dict(entries)
+    # 子と孫は分類を持たない（一番上の親の分類で並ぶ）
+    category = "" if "/" in name else e.category.strip()
+    out = []
+    for x in entries:
+        n = x["name"]
+        if n == (old or name):
+            continue
+        if old and old != name and n.startswith(old + "/"):
+            x = {**x, "name": name + n[len(old):]}   # 親を改名したら子・孫の名前もまとめて変える
+        out.append(x)
+    out.append({"name": name, "category": category, "content": e.content.strip(), "memo": e.memo.strip()})
+    st.save_dict(out)
     return {"ok": True, "name": name}
 
 
-@router.delete("/api/dict/{name}")
+@router.delete("/api/dict/{name:path}")
 async def delete_dict(name: str):
+    """辞書を消す。親を消したら子・孫も消える"""
     st = pstore()
-    st.save_dict([x for x in st.load_dict() if x["name"] != name])
+    st.save_dict([x for x in st.load_dict() if x["name"] != name and not x["name"].startswith(name + "/")])
     return {"ok": True}
 
 

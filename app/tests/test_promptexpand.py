@@ -147,3 +147,114 @@ def test_star_in_folder_part_is_still_a_wildcard(name):
     text = f"__{name}__, solo /* x */"
     assert pe.strip_comments(text) == f"__{name}__, solo "
     assert pe.refs_of(text) == ([], [name])
+
+
+# ---------- 辞書の親子（docs/dict-hierarchy.md 2 章の例） ----------
+@pytest.fixture
+def family(tmp_path):
+    d = tmp_path / "dict.json"
+    d.write_text(json.dumps({"entries": [
+        {"name": "ミク", "content": "<lora:miku:0.8>, miku, aqua hair"},
+        {"name": "ミク/服装1", "content": "school uniform"},
+        {"name": "ミク/服装2", "content": "white dress"},
+        {"name": "ミク/髪飾り", "content": "hair ribbon"},
+        {"name": "セット", "content": "$ミク/服装1"},
+        {"name": "hoge", "content": "<lora:hoge:0.8>"},
+        {"name": "hoge/A", "content": "chara_a"},
+        {"name": "hoge/A/私服", "content": "casual"},
+        {"name": "hoge/B", "content": "chara_b"},
+        {"name": "空", "content": ""},
+        {"name": "空/子", "content": "child"},
+        {"name": "q", "content": "masterpiece"},
+    ]}), encoding="utf-8")
+    return pe.Store(d, None)
+
+
+PARENT = "<lora:miku:0.8>, miku, aqua hair"
+
+
+@pytest.mark.parametrize("text, want", [
+    ("$ミク/服装1, $ミク/髪飾り", f"{PARENT}, school uniform, hair ribbon"),
+    ("$ミク/服装1, $ミク", f"{PARENT}, school uniform"),
+    ("$ミク, $ミク", PARENT),
+    ("$ミク", PARENT),
+    ("$セット, $ミク/髪飾り", f"{PARENT}, school uniform, hair ribbon"),
+    ("$hoge/A/私服", "<lora:hoge:0.8>, chara_a, casual"),
+    ("$hoge/A/私服, $hoge/B", "<lora:hoge:0.8>, chara_a, casual, chara_b"),
+    ("$空/子", "child"),
+    ("1girl, $空/子, solo", "1girl, child, solo"),
+    ("$q, $q", "masterpiece, masterpiece"),  # 親子でない辞書は今のまま
+])
+def test_dict_family_expands_parent_once(family, text, want):
+    text, warns = pe.expand(text, family, random.Random(0))
+    assert text == want and warns == []
+
+
+def test_dict_family_unchosen_branch_does_not_use_parent(family):
+    seen = set()
+    for i in range(30):
+        text, warns = pe.expand("{$ミク/服装1|$ミク/服装2}, $ミク/髪飾り", family, random.Random(i))
+        assert warns == []
+        assert text in (f"{PARENT}, school uniform, hair ribbon", f"{PARENT}, white dress, hair ribbon")
+        seen.add(text)
+    assert len(seen) == 2
+
+
+def test_dict_family_child_content_naming_parent(tmp_path):
+    d = tmp_path / "dict.json"
+    d.write_text(json.dumps([
+        {"name": "p", "content": "P, $p/c"},   # 親の中身に自分の子が書いてあっても止まる（親は 1 回だけ）
+        {"name": "p/c", "content": "$p, C"},
+    ]), encoding="utf-8")
+    text, warns = pe.expand("$p/c", pe.Store(d, None), random.Random(0))
+    assert text == "P, C, C" and warns == []
+
+
+def test_dict_family_empty_parent_in_weight(family):
+    assert pe.expand("($空/子:1.2)", family)[0] == "(child:1.2)"
+
+
+def test_dict_family_missing_child_warns(family):
+    text, warns = pe.expand("$ミク/服装9", family)
+    assert text == "$ミク/服装9" and len(warns) == 1
+
+
+@pytest.mark.parametrize("text, names", [
+    ("$a/b/c, x", ["a/b/c"]),
+    ("$ミク//メモ", ["ミク"]),
+    ("$ミク/*メモ*/", ["ミク"]),
+    ("$ミク/", ["ミク"]),
+])
+def test_dict_name_with_slashes(text, names):
+    assert [m.group(1) for m in pe.DICT_RE.finditer(text)] == names
+
+
+def _store(tmp_path, entries):
+    d = tmp_path / "dict.json"
+    d.write_text(json.dumps([{"name": k, "content": v} for k, v in entries.items()]), encoding="utf-8")
+    return pe.Store(d, None)
+
+
+@pytest.mark.parametrize("entries, text, want", [
+    # 親の中身に別の親子があっても、展開し終わった並びで親が最初に出たところに入る
+    ({"A": "$B/x", "A/c": "c", "B": "B", "B/x": "x", "B/y": "y"}, "$A/c, $B/y", "B, x, c, y"),
+    # 親の中身に自分の子があるとき、親の中身は親を書いたところに入る
+    ({"A": "$A/B", "A/B": "B_body", "A/B/x": "x"}, "$A, other, $A/B/x", "B_body, other, x"),
+])
+def test_dict_family_parent_with_dynamic_content(tmp_path, entries, text, want):
+    assert pe.expand(text, _store(tmp_path, entries), random.Random(0)) == (want, [])
+
+
+@pytest.mark.parametrize("entries, text, want", [
+    # 親の中身の末尾の // が、後ろに続く子の中身を巻き込まない
+    ({"ミク": "<lora:miku:0.8>, miku\n// old_tag", "ミク/服装1": "<lora:u:0.7>, school uniform"}, "$ミク/服装1",
+     "<lora:miku:0.8>, miku, <lora:u:0.7>, school uniform"),
+    # 親子でない辞書でも同じ
+    ({"q": "best\n// old"}, "$q, cat", "best, cat"),
+])
+def test_dict_content_trailing_comment(tmp_path, entries, text, want):
+    assert pe.expand(text, _store(tmp_path, entries), random.Random(0)) == (want, [])
+
+
+def test_private_use_marker_in_input_is_ignored(tmp_path):
+    assert pe.expand("a \ue00099\ue001 b, \ue0000\ue001c", _store(tmp_path, {}), random.Random(0)) == ("a b, c", [])
