@@ -17,7 +17,7 @@ from backends import BackendError
 from gen.jobs import model_sig
 from modellib.modelscan import estimate_model_bytes
 from services import engine_pending, get_backend, hub, input_store
-from core.settings import CFG, adetailer_dirs, backend_enabled, get_profile, pstore, sam_dirs
+from core.settings import CFG, PROFILE_DEFS, adetailer_dirs, backend_enabled, get_profile, pstore, sam_dirs
 from core.i18n import tr
 
 router = APIRouter()
@@ -46,6 +46,17 @@ class GenReq(BaseModel):
     adetailer: dict | None = None
     xyplot: dict | None = None
     spectrum: dict | None = None  # Spectrum（高速化）。spectrum.normalize で範囲内に収める
+    clip_skip: int | None = None  # A1111 と同じ数え方（1 = 最後の層）。使えないプロファイルでは捨てる
+
+
+def normalize_clip_skip(value, pid: str) -> int | None:
+    """ClipSkip を 1〜12 に収める。CLIP を使わないプロファイル（Anima）や値がないときは None（送らない・書かない）"""
+    if not PROFILE_DEFS.get(pid, {}).get("clip_skip") or value is None:
+        return None
+    try:
+        return max(1, min(12, int(value)))
+    except (TypeError, ValueError):
+        return None
 
 
 @router.get("/api/outpaint/method")
@@ -90,6 +101,7 @@ async def generate(req: GenReq, request: Request):
     base.pop("backend", None)
     base.pop("profile", None)
     base["spectrum"] = spectrum_mod.normalize(base.get("spectrum"))
+    base["clip_skip"] = normalize_clip_skip(base.get("clip_skip"), pid)
     if not base.get("workflow"):
         base["workflow"] = prof.get("comfy_workflow") or "txt2img"
 
@@ -267,7 +279,7 @@ async def generate(req: GenReq, request: Request):
             k: p.get(k)
             for k in (
                 "positive", "negative", "width", "height", "steps", "cfg",
-                "sampler_name", "scheduler", "batch_size", "checkpoint", "seed", "spectrum",
+                "sampler_name", "scheduler", "batch_size", "checkpoint", "seed", "spectrum", "clip_skip",
             )
         }
         saved_params.update(
@@ -402,6 +414,7 @@ async def generate(req: GenReq, request: Request):
                     "checkpoint",
                     "seed",
                     "spectrum",
+                    "clip_skip",
                 )
             }
             params.update(

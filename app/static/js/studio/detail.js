@@ -7,7 +7,7 @@ import { applyForm, save } from './form.js';
 import { restoreHiresParams } from './hires.js';
 import { restoreSpectrumParams } from './spectrum.js';
 import { openPpSave } from './param-presets.js';
-import { LORA_RE, browsers, fixLoraNames, loraTags, markCkpt, renderChips, setSubPane, stemOf, toggleLora } from './models.js';
+import { LORA_RE, browsers, clipSkipUsable, fixLoraNames, parseClipSkip, loraTags, markCkpt, renderChips, setSubPane, stemOf, toggleLora } from './models.js';
 import { cv, cvRender } from '../views/downloads.js';
 import { openSozai } from '../views/sozai.js';
 
@@ -214,7 +214,12 @@ function planMeta(m0, ctx = {}){
     row('Model', L('model'), !!hit, L('whyNotLocal'));
   }
   row('VAE', L('vae'), false, L('whyNotTarget'));
-  row('Clip skip', L('clipSkip'), false, L('whyNoSetting'));
+  // 書かれていなければ 1（A1111 と同じ）。使えないプロファイル（Anima）では合わせない。
+  // 0 は 1 として合わせる（Forge はモデルごとの下限に引き上げるので 1 と同じ絵。表には書かれた 0 のまま出す）。ほかの 1〜12 でない値は合わせない
+  const csRaw = m['Clip skip'], csNone = csRaw == null || csRaw === '';
+  const cs = /^\s*0+\s*$/.test(String(csRaw ?? '')) ? 1 : parseClipSkip(csRaw);
+  if(clipSkipUsable() && (csNone || cs)) f.clipSkip = cs || 1;
+  row('Clip skip', L('clipSkip'), clipSkipUsable() && (csNone || !!cs), clipSkipUsable() ? L('whyClipSkipRange') : L('whyNotProfile'));
   let hr = null;
   if(m['Hires upscaler'] || m['Hires upscale'] != null){
     hr = {upscaler: m['Hires upscaler'] || 'Lanczos', scale: m['Hires upscale'], steps: m['Hires steps'],

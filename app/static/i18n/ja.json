@@ -1394,9 +1394,10 @@
         "whyCannotUse": "このままでは使えない名前です",
         "whyNotLocal": "手元にないため、今のチェックポイントのまま",
         "whyNotTarget": "今の選択のままにします",
-        "whyNoSetting": "PrismUI には設定する項目がありません",
         "schedAuto": "Automatic は Normal として反映します",
-        "schedMissing": "画像に記載がないため Normal にします"
+        "schedMissing": "画像に記載がないため Normal にします",
+        "whyNotProfile": "今のプロファイルでは使えません（Text Encoder が CLIP ではない）",
+        "whyClipSkipRange": "0〜12 の整数ではないので合わせません"
       },
       "modelIsnTAvailableLocally": "モデル「{Model}」は手元にないので、今のチェックポイントのまま",
       "name": "$名前",
@@ -1975,7 +1976,10 @@
       "gradual": "段階的に広げる（時間がかかります）",
       "gradualHint": "大きく広げるとき、何回かに分けて広げて崩れにくくします",
       "gradualSteps": "{n} 回に分けて生成"
-    }
+    },
+    "clipSkipHint": "CLIP の最後から何層目の出力を使うか（A1111 と同じ数え方。1 = 最後の層）。SDXL は 1 と 2 が同じ絵になります",
+    "decreaseClipSkip": "Clip skip を減らす",
+    "increaseClipSkip": "Clip skip を増やす"
   },
   "setup": {
     "title": "かんたん設定",

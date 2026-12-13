@@ -131,12 +131,16 @@
 .stepper input::-webkit-outer-spin-button,
 .stepper input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 
-/* サンプリング塊（広幅時は4列1行、狭幅時は2×2） */
+/* サンプリング塊（広幅時は1行、狭幅時はサンプラー・スケジューラーで1行・数値で1行）。
+   Clip skip が使えないプロファイル（Anima）では隠して4列に戻す */
 .samp-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1.1fr) minmax(94px, .82fr) minmax(94px, .82fr);
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1.1fr) minmax(94px, .82fr) minmax(94px, .82fr) minmax(86px, .7fr);
   gap: 8px 10px;
   align-items: end;
+}
+.samp-grid:has(> #clipSkipF[hidden]) {
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1.1fr) minmax(94px, .82fr) minmax(94px, .82fr);
 }
 /* シード・バッチ塊（広幅時は3列1行、狭幅時は2段） */
 .run-grid {
@@ -150,7 +154,10 @@
 .seedrow .sq { min-height: 30px; width: 30px; padding: 0; font-size: 13.5px; flex: none; }
 
 @container param (max-width: 560px) {
-  .samp-grid { grid-template-columns: 1fr 1fr; }
+  .samp-grid, .samp-grid:has(> #clipSkipF[hidden]) { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .samp-grid > * { grid-column: span 2; }
+  .samp-grid > :nth-child(-n+2) { grid-column: span 3; }
+  .samp-grid:has(> #clipSkipF[hidden]) > .stf { grid-column: span 3; }
   .run-grid { grid-template-columns: 1fr 1fr; }
   .run-grid .seed-f { grid-column: 1 / -1; }
   .pgrid3 { grid-template-columns: 1fr 1fr; }

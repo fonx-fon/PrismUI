@@ -431,6 +431,9 @@ class ForgeBackend(Backend):
         override: dict = {}
         if forge_ckpt:
             override["sd_model_checkpoint"] = forge_ckpt
+        # ClipSkip は設定として残る（生成のあと戻さない）ので、使えるプロファイルでは 1 のときも毎回送る
+        if params.get("clip_skip") is not None:
+            override["CLIP_stop_at_last_layers"] = int(params["clip_skip"])
         preset = ((profile or {}).get("forge_preset") or "").strip()
         if preset:
             override["forge_preset"] = preset

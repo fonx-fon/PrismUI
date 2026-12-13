@@ -4,13 +4,13 @@ import { closePop } from '../core/menus.js';
 import { appState } from '../core/state.js';
 import { showPanel } from '../prompt/presets.js';
 import { applyForm, save } from './form.js';
-import { browsers, markCkpt, rememberCkpt, rememberGen, stemOf } from './models.js';
+import { browsers, clipSkipUsable, markCkpt, rememberCkpt, rememberGen, stemOf } from './models.js';
 
 // ======================================================================
-// パラメータプリセット（モデル・サンプラー・スケジューラー・ステップ・CFG・画像サイズ）
+// パラメータプリセット（モデル・サンプラー・スケジューラー・ステップ・CFG・画像サイズ・Clip skip）
 //   プロファイルごと。保存した項目だけを適用時に切り替える
 // ======================================================================
-const KEYS = ['ckpt', 'sampler', 'scheduler', 'steps', 'cfg', 'w', 'h'];
+const KEYS = ['ckpt', 'sampler', 'scheduler', 'steps', 'cfg', 'w', 'h', 'clipSkip'];
 // 保存するかを選ぶ単位（サイズは幅と高さをまとめて1つ）
 const PARTS = [
   {id: 'ckpt', keys: ['ckpt'], label: () => t('studio.model')},
@@ -19,6 +19,7 @@ const PARTS = [
   {id: 'steps', keys: ['steps'], label: () => t('studio.steps')},
   {id: 'cfg', keys: ['cfg'], label: () => 'CFG'},
   {id: 'size', keys: ['w', 'h'], label: () => t('studio.paramPresets.size')},
+  {id: 'clipSkip', keys: ['clipSkip'], label: () => 'Clip skip'},
 ];
 
 let items = [], lastApplied = null;
@@ -37,7 +38,8 @@ const same = (k, a, b) => {
   return ['sampler', 'scheduler'].includes(k) ? String(a) === String(b) : +a === +b;
 };
 const matchesForm = p => {
-  const entries = Object.entries(p.values || {});
+  // 使えないプロファイルでは Clip skip を見ない（隠れた欄の値で一致・不一致が変わらないように）
+  const entries = Object.entries(p.values || {}).filter(([k]) => k !== 'clipSkip' || clipSkipUsable());
   return entries.length > 0 && entries.every(([k, v]) => $(k) && same(k, v, $(k).value));
 };
 
@@ -48,6 +50,7 @@ export function ppSummary(v){
   if(v.steps) out.push(t('studio.paramPresets.stepsN', {n: v.steps}));
   if(v.cfg) out.push('CFG ' + v.cfg);
   if(v.w && v.h) out.push(`${v.w}×${v.h}`);
+  if(v.clipSkip) out.push('Clip skip ' + v.clipSkip);
   return out.join(' · ');
 }
 
@@ -59,6 +62,7 @@ export async function loadParamPresets(){
 export function applyParamPreset(p){
   const vals = p.values || {};
   const {ckpt, ...rest} = vals;
+  if(!clipSkipUsable()) delete rest.clipSkip;
   let missingCkpt = false;
   if(ckpt){
     const hit = findCkptOption(ckpt);
@@ -154,6 +158,7 @@ export function openPpSave(anchor, {model = null} = {}){
   const grid = el('div', 'ppchk');
   for(const part of PARTS){
     if(part.id === 'ckpt' && !vals.ckpt) continue;
+    if(part.id === 'clipSkip' && !clipSkipUsable()) continue;
     const lb = el('label', part.id === 'ckpt' ? 'full' : null), c = el('input'); c.type = 'checkbox'; c.checked = true;
     const shown = part.id === 'size' ? `${vals.w}×${vals.h}` : (part.id === 'ckpt' ? stemOf(vals.ckpt) : vals[part.keys[0]]);
     lb.append(c, document.createTextNode(part.label() + ' '), el('code', null, shown));

@@ -161,6 +161,8 @@ function comfySettings(promptJson){
   while(Array.isArray(ref) && guard++ < 10){ const n = g[ref[0]]; if(!n) break;
     if(n.inputs?.width !== undefined && !Array.isArray(n.inputs.width)){ out.Size = `${n.inputs.width}x${n.inputs.height}`; break; }
     ref = n.inputs?.samples ?? n.inputs?.latent_image ?? n.inputs?.pixels; }
+  const cs = Object.values(g).find(n => n?.class_type === 'CLIPSetLastLayer' && typeof n.inputs?.stop_at_clip_layer === 'number');
+  if(cs && cs.inputs.stop_at_clip_layer <= -2) out['Clip skip'] = -cs.inputs.stop_at_clip_layer;
   const ck = Object.values(g).find(n => n?.inputs?.ckpt_name || n?.inputs?.unet_name);
   if(ck) out.Model = stemOf(ck.inputs.ckpt_name || ck.inputs.unet_name);
   return Object.fromEntries(Object.entries(out).filter(([, v]) => v !== undefined && v !== null));
@@ -214,7 +216,7 @@ async function readInfo(file){
       piMeta = {prompt: r.pos || (r.extra || [])[0] || '', negativePrompt: r.neg || '', ...comfySettings(r.raw.prompt)};
       $('piText').textContent = [piMeta.prompt, piMeta.negativePrompt && 'Negative prompt: ' + piMeta.negativePrompt,
         [['Steps', piMeta.steps], ['Sampler', A1111_SAMPLER[piMeta.sampler] || piMeta.sampler], ['Schedule type', A1111_SCHED[piMeta['Schedule type']] || piMeta['Schedule type']],
-         ['CFG scale', piMeta.cfgScale], ['Seed', piMeta.seed], ['Size', piMeta.Size], ['Model', piMeta.Model]].filter(([, v]) => v !== undefined).map(([k, v]) => `${k}: ${v}`).join(', ')].filter(Boolean).join('\n')
+         ['CFG scale', piMeta.cfgScale], ['Seed', piMeta.seed], ['Size', piMeta.Size], ['Model', piMeta.Model], ['Clip skip', piMeta['Clip skip']]].filter(([, v]) => v !== undefined).map(([k, v]) => `${k}: ${v}`).join(', ')].filter(Boolean).join('\n')
         + ((!r.pos && r.extra?.length > 1) ? t('studio.pngInfo.multipleTextsCanTIdentified') + r.extra.join('\n---\n') : '');
     } else {
       piMeta = {prompt: r.pos, negativePrompt: r.neg};
