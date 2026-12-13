@@ -31,6 +31,7 @@ from core.settings import (
     WORKFLOW_DIRS,
     active_profile_id,
     adetailer_dirs,
+    backend_enabled,
     civitai_api_key,
     comfy_url,
     forge_url,
@@ -388,5 +389,24 @@ async def engine_pending(b, request) -> bool:
         return True
     return await m.ensure_started(b.id)
 
+_bg_tasks: set[asyncio.Task] = set()
+
+
+async def _after_download_done(task):
+    """LoRA を入れたら Forge Neo に一覧を読み直させる（呼ばないと Forge からは見えない）。
+    読み直しは時間がかかることがあるので、完了の知らせを待たせずに裏で行う。
+    Forge が動いていない・生成中で読み直せなかったときは、次に一覧を取るときに読み直させる"""
+    if task.get("kind") != "lora":
+        return
+    forge_backend.mark_loras_stale()
+    if not (backend_enabled("forge") and forge_backend.url()):
+        return  # 使わない設定なら、印だけ付けておく（あとで使うようにしたときに読み直す）
+    # Forge が生成中なら refresh_loras が送らずに戻る（印が残り、次に一覧を取るときに読み直す）
+    t = asyncio.create_task(forge_backend.refresh_loras())
+    _bg_tasks.add(t)
+    t.add_done_callback(_bg_tasks.discard)
+
+
 downloader = civdl.Downloader(hub.broadcast, lambda: civitai_api_key() or None,
-                              ROOT / ".cache" / "downloads.json", on_done=_on_download_done)
+                              ROOT / ".cache" / "downloads.json", on_done=_on_download_done,
+                              after_done=_after_download_done)
