@@ -282,6 +282,8 @@ def mask(text: str) -> tuple[str, list[str]]:
         toks.append(m.group(0))
         return f"⟦{len(toks) - 1}⟧"
     t = pexp.WILD_RE.sub(rep, t)
+    # $親/* は /* まで 1 つにまとめる（$親 だけを隠して /* が LLM に渡らないように）
+    t = pexp.DICT_PICK_RE.sub(rep, t)
     t = pexp.DICT_RE.sub(rep, t)
     return t, toks
 

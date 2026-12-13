@@ -1,6 +1,6 @@
 import { t } from '../core/i18n.js';
 import { $ } from '../core/dom.js';
-import { dictNames, sz, wildExists } from './sozai-core.js';
+import { dictChildren, dictNames, sz, wildExists } from './sozai-core.js';
 import { LORA_RE, known, loras } from '../studio/models.js';
 
 // ---------- 構文ハイライト & Ctrl+↑↓ 重み調整 & Ctrl+/ コメント切替（生成画面 & 素材画面で共通利用） ----------
@@ -13,8 +13,13 @@ export const DICT_NAME = `[${DNAME}]+(?:\\/[${DNAME}]+)*`;
 // （コメントを名前に取り込まないため）。__chara/*__ や __chara*/*__ のような * の使い方はできる
 const WILD_CH = String.raw`[\p{L}\p{M}\p{N}_\-\/*?.]`;
 const WILD_NAME = String.raw`(?!\/)(?:(?!\/\/|\/\*${WILD_CH}*?\*\/)${WILD_CH})+?`;
-// コメントを探す。__chara/*__ の /* をコメントの始まりと取り違えないよう、ワイルドカード（1番目のグループ）は先に読んで飛ばす
-const COMMENT_RE = new RegExp(String.raw`(__${WILD_NAME}__)|\/\*[\s\S]*?(?:\*\/|$)|\/\/[^\r\n]*`, 'gu');
+// $親/* （すぐ下の子のどれか 1 つ）。* のあとに空白・タブだけを挟んで、決まった記号・次のコメントの書き始め・
+// 行末・終わりが来るときだけこう読む。それ以外の /* はコメントの始まり（サーバーの promptexpand.py の DICT_PICK_RE と揃える）
+const PICK_END = String.raw`(?=[ \t]*(?:[,|}:)\]]|\/\/|\/\*|\r|\n|$))`;
+const PICK_SRC = String.raw`(?<![$\w])\$${DICT_NAME}\/\*${PICK_END}`;
+// コメントを探す。__chara/*__ や $親/* の /* をコメントの始まりと取り違えないよう、
+// ワイルドカードと $親/*（1番目のグループ）は先に読んで飛ばす
+const COMMENT_RE = new RegExp(String.raw`(__${WILD_NAME}__|${PICK_SRC})|\/\*[\s\S]*?(?:\*\/|$)|\/\/[^\r\n]*`, 'gu');
 export const DICT_TOKEN = new RegExp(`(?<![$\\w])\\$(${DICT_NAME})`, 'g');
 export const WILD_TOKEN = new RegExp(`__(${WILD_NAME})__`, 'gu');
 export const escHtml = tx => tx.replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -50,12 +55,16 @@ function isMissingToken(m){
     const lm = m[2].match(/^<lora:([^:>]+)/i);
     return !!(lm && loras.length && typeof known === 'function' && !known(lm[1]));
   }
-  if(m[3]) return !!(typeof sz !== 'undefined' && sz.loaded && !dictNames().has(m[3].slice(1)));
+  if(m[3]){
+    if(typeof sz === 'undefined' || !sz.loaded) return false;
+    // $親/* は子があるか、$名前 は辞書にあるか
+    return m[3].endsWith('/*') ? !dictChildren(m[3].slice(1, -2)).length : !dictNames().has(m[3].slice(1));
+  }
   if(m[4]) return !!(typeof sz !== 'undefined' && sz.loaded && !wildExists(m[4].slice(2, -2)));
   return false;
 }
 export function highlight(tx){
-  const re = new RegExp(`(\\/\\*[\\s\\S]*?(?:\\*\\/|$)|\\/\\/[^\\r\\n]*)|(<lora:[^>]*>)|((?<![$\\w])\\$${DICT_NAME})|(__${WILD_NAME}__)|([{}|])`, 'gu');
+  const re = new RegExp(`(\\/\\*[\\s\\S]*?(?:\\*\\/|$)|\\/\\/[^\\r\\n]*)|(<lora:[^>]*>)|((?<![$\\w])\\$${DICT_NAME}(?:\\/\\*${PICK_END})?)|(__${WILD_NAME}__)|([{}|])`, 'gu');
   let out = '', last = 0;
   for(const m of tx.matchAll(re)){
     out += escHtml(tx.slice(last, m.index));

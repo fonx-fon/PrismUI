@@ -1,5 +1,6 @@
 import json
 import random
+import re
 
 import pytest
 
@@ -258,3 +259,92 @@ def test_dict_content_trailing_comment(tmp_path, entries, text, want):
 
 def test_private_use_marker_in_input_is_ignored(tmp_path):
     assert pe.expand("a \ue00099\ue001 b, \ue0000\ue001c", _store(tmp_path, {}), random.Random(0)) == ("a b, c", [])
+
+
+# ---------- $親/* （すぐ下の子のどれか 1 つ） ----------
+MIKU_KIDS = ["school uniform", "white dress", "hair ribbon"]
+
+
+@pytest.mark.parametrize("text, tail", [
+    ("$ミク/*", ""),
+    ("$ミク/*, $q", ", masterpiece"),
+    ("$ミク/*  , $q", ", masterpiece"),
+    ("$ミク/*\t\n$q", "\nmasterpiece"),
+    ("$ミク/* //コメント", ""),
+    ("$ミク/*//コメント", ""),
+    ("$ミク/* /* メモ */", ""),
+    ("$ミク/* /* メモ */, $q", ", masterpiece"),
+])
+def test_dict_pick_child_forms(family, text, tail):
+    for seed in range(10):
+        out, warns = pe.expand(text, family, random.Random(seed))
+        # カンマ・改行の前に残る空白は、ふつうの辞書と同じ扱い（ここでは比べない）
+        out = re.sub(r"[ \t]+([,\n])", r"\1", out)
+        assert warns == [] and out in {f"{PARENT}, {k}{tail}" for k in MIKU_KIDS}, out
+
+
+def test_dict_pick_child_covers_all_and_varies(family):
+    seen = {pe.expand("$ミク/*", family, random.Random(s))[0] for s in range(60)}
+    assert seen == {f"{PARENT}, {k}" for k in MIKU_KIDS}
+
+
+@pytest.mark.parametrize("text", [
+    "{$ミク/* | $ミク/*}",
+    "{$ミク/*|$ミク/*}",
+    "($ミク/*:1.2)",
+    "($ミク/*)",
+    "[$ミク/*]",
+])
+def test_dict_pick_child_inside_syntax(family, text):
+    out, warns = pe.expand(text, family, random.Random(1))
+    assert warns == [] and "/*" not in out and "$" not in out
+    assert PARENT in out and any(k in out for k in MIKU_KIDS)
+
+
+def test_dict_pick_child_weight_keeps_parent_once(family):
+    out, _ = pe.expand("($ミク/*:1.2), $ミク/髪飾り", family, random.Random(0))
+    assert out.count("miku,") == 1 and out.startswith(f"({PARENT}, ") and out.endswith(":1.2), hair ribbon")
+
+
+def test_dict_pick_child_no_grandchildren(family):
+    seen = {pe.expand("$hoge/*", family, random.Random(s))[0] for s in range(40)}
+    assert seen == {"<lora:hoge:0.8>, chara_a", "<lora:hoge:0.8>, chara_b"}
+
+
+def test_dict_pick_child_middle_level(family):
+    assert pe.expand("$hoge/A/*", family, random.Random(0)) == ("<lora:hoge:0.8>, chara_a, casual", [])
+
+
+@pytest.mark.parametrize("text, want", [
+    ("$ミク/* メモ */", PARENT),
+    ("$ミク/*メモ*/", PARENT),
+    ("$ミク/* メモ */, $q", f"{PARENT}, masterpiece"),
+    ("$ミク/*x\n*/, $q", f"{PARENT}, masterpiece"),
+])
+def test_dict_pick_child_stays_comment(family, text, want):
+    assert pe.expand(text, family, random.Random(0)) == (want, [])
+
+
+def test_dict_pick_child_then_comment_on_next_line(family):
+    # 1 行目の $ミク/* の /* から、次の行の */ までを 1 つのコメントにしない
+    text = "$ミク/*\n/* メモ */ q"
+    assert pe.strip_comments(text) == "$ミク/*\nq"
+    out, warns = pe.expand("$ミク/*\n/* メモ */ $q", family, random.Random(0))
+    assert warns == [] and out.endswith("\nmasterpiece") and out.split("\n")[0][len(PARENT) + 2:] in MIKU_KIDS
+
+
+def test_dict_pick_child_in_dict_content(family, tmp_path):
+    st = _store(tmp_path, {"p": "P", "p/a": "A", "p/b": "B", "s": "$p/* // memo"})
+    assert pe.expand("$s", st, random.Random(0))[0] in ("P, A", "P, B")
+
+
+@pytest.mark.parametrize("text", ["$q/*", "$なし/*, x"])
+def test_dict_pick_child_without_children_warns(family, text):
+    out, warns = pe.expand(text, family, random.Random(0))
+    assert out.startswith(text.split(",")[0]) and len(warns) == 1
+
+
+def test_dict_pick_refs_and_has_comments():
+    assert pe.has_comments("$a/*, b") is False
+    assert pe.has_comments("$a/* b */") is True
+    assert pe.refs_of("$a/b/*, $c") == (["a/b", "c"], [])

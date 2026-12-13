@@ -5,6 +5,8 @@
   /* ... */           範囲を無効（複数行も可）
   $name               辞書の中身に置き換える（この画面独自）
   $親/子              辞書の親子（3 段まで）。祖先の中身も入り、祖先は 1 つのプロンプトに 1 回だけ（docs/dict-hierarchy.md）
+  $親/*               すぐ下の子のどれか 1 つ（* のあとに空白だけを挟んで , | } : ) ] // /* か行末が来るときだけ。
+                      それ以外は今までどおり /* … */ のコメント）
   __name__            ワイルドカード（txt は1行1候補 / yaml は入れ子のキーを / でつなぐ）
   __chara/*__         フォルダ指定（* ? が使える）
   {a|b|c}             1つ選ぶ
@@ -27,6 +29,10 @@ NAME_CH = r"\w\-぀-ヿ㐀-鿿＀-￯"
 DICT_NAME = rf"[{NAME_CH}]+(?:/[{NAME_CH}]+)*"
 DICT_RE = re.compile(rf"(?<![\$\w])\$({DICT_NAME})")
 DICT_MAX_DEPTH = 3
+# $親/* （すぐ下の子のどれか 1 つ）。* のあとに空白・タブだけを挟んで、決まった記号・次のコメントの書き始め・
+# 行末・終わりが来るときだけこう読む。それ以外の /* はコメントの始まり（画面側 highlight.js の DICT_PICK と揃える）
+_PICK_END = r"(?=[ \t]*(?:[,|}:)\]]|//|/\*|\r|\n|\Z))"
+DICT_PICK_RE = re.compile(rf"(?<![\$\w])\$({DICT_NAME})/\*{_PICK_END}")
 # 親の中身を入れる場所の印（私用領域の文字で囲んだ番号）。展開が全部終わってから、左から 1 回だけ中身に置き換える
 _MARK_RE = re.compile("\ue000(\\d+)\ue001")
 # ワイルドカード名。/ で始まらず、// と、/* … */ の形（ブロックコメント）を含まない（コメントを名前に取り込まないため）。
@@ -34,13 +40,14 @@ _MARK_RE = re.compile("\ue000(\\d+)\ue001")
 _WILD_CH = r"[\w\-/\*\?\.぀-ヿ㐀-鿿]"
 WILD_RE = re.compile(rf"__((?!/)(?:(?!//|/\*{_WILD_CH}*?\*/){_WILD_CH})+?)__")
 BRACE_RE = re.compile(r"\{([^{}]*)\}")
-# コメントを探す。__chara/*__ の /* をコメントの始まりと取り違えないよう、ワイルドカードは先に読んで飛ばす
-_COMMENT_SCAN = re.compile(WILD_RE.pattern + r"|/\*[\s\S]*?(?:\*/|$)|//[^\r\n]*")
+# コメントを探す。__chara/*__ や $親/* の /* をコメントの始まりと取り違えないよう、ワイルドカードと $親/* は先に読んで飛ばす
+_COMMENT_SCAN = re.compile(WILD_RE.pattern + "|" + DICT_PICK_RE.pattern + r"|/\*[\s\S]*?(?:\*/|$)|//[^\r\n]*")
 MAX_ROUNDS = 30
 
 
 def _comments(text: str) -> list[re.Match]:
-    return [m for m in _COMMENT_SCAN.finditer(text or "") if m.group(1) is None]
+    # ワイルドカード（__…__）と $親/* は飛ばし、/ で始まるもの（コメント）だけを返す
+    return [m for m in _COMMENT_SCAN.finditer(text or "") if m.group(0).startswith("/")]
 
 
 def has_comments(text: str) -> bool:
@@ -195,6 +202,12 @@ def dict_parents(names) -> set[str]:
     return {a for n in names for a in dict_ancestors(n)}
 
 
+def dict_children(names, parent: str) -> list[str]:
+    """parent のすぐ下の子（孫は入れない）。名前の順"""
+    pre = parent + "/"
+    return sorted(n for n in names if n.startswith(pre) and "/" not in n[len(pre):])
+
+
 def _pick_variant(body: str, rng: random.Random) -> str:
     count = (1, 1)
     sep = ", "
@@ -292,7 +305,20 @@ def expand(text: str, store: Store, rng: random.Random | None = None):
         before = text
         text = strip_comments(text)
 
+        def rep_pick(m):
+            # $親/* はすぐ下の子のどれか 1 つの $親/子 に書き換え、続く DICT_RE で祖先ごと展開する
+            kids = dict_children(dmap, m.group(1))
+            if not kids:
+                warn(tr("server.expand.notDictionary", name=m.group(1) + "/*"))
+                return m.group(0)
+            return "$" + rng.choice(kids)
+
+        text = DICT_PICK_RE.sub(rep_pick, text)
+
         def rep_dict(m):
+            # 子のない $親/* は書いたまま残す（$親 だけを展開して /* を残さないように）
+            if DICT_PICK_RE.match(m.string, m.start()):
+                return m.group(0)
             name = m.group(1)
             e = dmap.get(name)
             if e is None:

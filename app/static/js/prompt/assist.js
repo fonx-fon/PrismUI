@@ -101,8 +101,13 @@ function dictAcItems(ta, tok){
     const sub = [n ? t('prompt.assist.childCount', {n}) : '', used.has(x.name) ? t('prompt.assist.inPrompt') : '', x.memo || x.content || ''].filter(Boolean).join('　');
     return {kind: 'dict', label: '$' + x.name, value: '$' + x.name, sub, used: used.has(x.name)};
   });
+  // $親/ まで打ったら、先頭に $親/*（すぐ下の子のどれか 1 つ）を出す（子があるときだけ）
+  const pick = [];
+  if(tok.parent && !tok.q && list.length){
+    pick.push({kind: 'dict', label: `$${tok.parent}/*`, value: `$${tok.parent}/*`, sub: t('prompt.assist.pickChild', {n: list.length})});
+  }
   // すでに書いてあるものは下に回す
-  return [...items.filter(i => !i.used), ...items.filter(i => i.used)].slice(0, 12);
+  return [...pick, ...items.filter(i => !i.used), ...items.filter(i => i.used)].slice(0, 12);
 }
 function usedTagKeys(ta, tok){
   // コメントと、いま打っている語は除いて数える
