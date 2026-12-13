@@ -5,7 +5,7 @@ import { acClose, openToken, tokExists, tokenAt, tryExpand } from '../prompt/ass
 import { adjustWeight, findCommentAt, findTagRangeAt, replaceRange, toggleBlockComment, toggleLineComment } from '../prompt/highlight.js';
 import { llmCtxItems } from '../prompt/llm-assist.js';
 import { openPrSave } from '../prompt/presets.js';
-import { insertAt, loraByStem, sz, thumbUrl } from '../prompt/sozai-core.js';
+import { dictCat, insertAt, loraByStem, sz, thumbUrl } from '../prompt/sozai-core.js';
 import { applyMeta, openDetail } from '../studio/detail.js';
 import { editItem, isI2iFamilyMode, migrateTargetKey, syncTargetFromStage } from '../studio/i2i-canvas.js';
 import { LORA_RE, browsers, stemOf } from '../studio/models.js';
@@ -49,10 +49,15 @@ export function pick(anchor, items, onPick, opts = {}){
   };
   draw(); q.focus();
 }
-export const dictItems = (filterCat) => sz.dict.filter(e => !filterCat || (e.category || t('core.menus.uncategorized')) === filterCat).map(e => {
-  const lm = (e.content || '').match(/<lora:([^:>]+)/); const li = lm ? loraByStem(lm[1].split(/[\\/]/).pop()) : null;
-  return {label: '$' + e.name, value: '$' + e.name, sub: e.memo || e.content, group: filterCat ? null : (e.category || t('core.menus.uncategorized')), thumb: lm ? thumbUrl('lora', li) : undefined};
-});
+// 子・孫は一番上の親の分類で、親のすぐ後ろに並ぶ（名前順で ミク → ミク/服装1 になる）
+const dictCatLabel = e => dictCat(e) || t('core.menus.uncategorized');
+export const dictItems = (filterCat) => sz.dict.filter(e => !filterCat || dictCatLabel(e) === filterCat)
+  .map(e => ({e, g: dictCatLabel(e)}))
+  .sort((a, b) => a.g.localeCompare(b.g, 'ja') || (a.e.name < b.e.name ? -1 : a.e.name > b.e.name ? 1 : 0))
+  .map(({e, g}) => {
+    const lm = (e.content || '').match(/<lora:([^:>]+)/); const li = lm ? loraByStem(lm[1].split(/[\\/]/).pop()) : null;
+    return {label: '$' + e.name, value: '$' + e.name, sub: e.memo || e.content, group: filterCat ? null : g, thumb: lm ? thumbUrl('lora', li) : undefined};
+  });
 export const wildSampleText = (w, max = 3) => (w.samples || []).slice(0, max).join(' / ');
 export const wildItems = () => sz.wildcards.map(w => {
   const smp = wildSampleText(w, 3);
@@ -291,7 +296,7 @@ function buildPromptCtxItems(ta, x, y, opts = {}){
     // 3) 挿入（右クリック座標のすぐ横にピッカーを開く）
     if(sz.dict.length){
       const counts = new Map();
-      for(const d of sz.dict){ const c = d.category || t('core.menus.uncategorized'); counts.set(c, (counts.get(c) || 0) + 1); }
+      for(const d of sz.dict){ const c = dictCatLabel(d); counts.set(c, (counts.get(c) || 0) + 1); }
       const cats = [...counts.keys()].sort((a, b) => a.localeCompare(b, 'ja'));
       const sub = [
         {label: t('core.menus.searchEverything'), action: () => pick(anchor, dictItems(), it => insertAt(ta, it.value, sepComma), {placeholder: t('core.menus.pickDictionary')})},

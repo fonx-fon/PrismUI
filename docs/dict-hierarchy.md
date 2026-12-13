@@ -1,6 +1,8 @@
 # 辞書の親子（設計メモ）
 
 > いつ読むか: 辞書（`$名前`）の親子・入れ子を実装・レビューするとき。LoRA キャラシート（`docs/lora-sheet.md`）の下書きを辞書に保存するところを作るときも読む。
+>
+> 状態: 実装済み（`feature/dict-hierarchy`）。展開は `prompt/promptexpand.py`（親に印を置き、ほかの展開が落ち着いてから左から 1 回だけ中身を入れる）、名前の検査・子孫ごとの改名・削除は `routes/sozai.py`、画面は `static/js/views/sozai.js`・`static/js/prompt/assist.js`。
 
 ## 1. 何を解決するか
 
