@@ -133,7 +133,7 @@ def _extract_version_files(v: dict[str, Any], model_type: str | None, expected_k
         fname = str(f.get("name") or "")
         ftype_norm = re.sub(r"[^a-z]", "", str(f.get("type") or "").lower())
         # Training Data / Config / Archive などの非モデルファイルを除外する
-        if ftype_norm in ("trainingdata", "config", "archive", "negative", "pruned"):
+        if ftype_norm in ("trainingdata", "config", "archive", "negative"):
             continue
         fk = file_kind_of(f, model_type)
         if expected_kind and fk != expected_kind:
@@ -210,9 +210,6 @@ def analyze_versions(
         is_current = current_version_id is not None and vid == int(current_version_id)
         early_access = str(v.get("availability") or "") == "EarlyAccess"
         files = _extract_version_files(v, model_type, expected_kind)
-        if not files and expected_kind:
-            # モデル種別メタが特殊な場合のみ、拡張子検証を維持しつつ種別フィルタを外す
-            files = _extract_version_files(v, model_type, None)
 
         # 現在版より新しいかの判定
         if is_current:

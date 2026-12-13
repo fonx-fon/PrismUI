@@ -344,6 +344,40 @@ def test_analyze_excludes_training_data_and_malformed_entries():
     assert [f["name"] for f in v2["files"]] == ["ok_v2.safetensors"]
     assert v2["files"][0]["size_kb"] == 0.0
 
+    # Checkpoint モデルで VAE のみの版は更新候補にならず、Pruned タイプは残る
+    m_ckpt = {
+        "id": 1000,
+        "name": "Ckpt Edge",
+        "type": "Checkpoint",
+        "nsfw": False,
+        "modelVersions": [
+            {
+                "id": 500,
+                "name": "v2 vae-only",
+                "baseModel": "SDXL 1.0",
+                "publishedAt": "2026-12-01T00:00:00Z",
+                "files": [{"id": 5001, "name": "fix.safetensors", "type": "VAE", "primary": True}],
+            },
+            {
+                "id": 400,
+                "name": "v1",
+                "baseModel": "SDXL 1.0",
+                "publishedAt": "2026-06-01T00:00:00Z",
+                "files": [{"id": 4001, "name": "base_pruned.safetensors", "type": "Pruned", "primary": True}],
+            },
+        ],
+    }
+    res_ckpt = modelupdate.analyze_versions(
+        m_ckpt,
+        current_version_id=400,
+        current_base_model="SDXL",
+        expected_kind="ckpt",
+    )
+    assert res_ckpt["status"] == "up_to_date"
+    assert res_ckpt["newer_same_base"] == []
+    v400 = next(v for v in res_ckpt["versions"] if v["id"] == 400)
+    assert [f["name"] for f in v400["files"]] == ["base_pruned.safetensors"]
+
 
 def test_rewrite_ckpt_param_presets_respects_subfolder_and_profile(tmp_path, monkeypatch):
     pp_path = tmp_path / "param_presets.json"

@@ -1135,7 +1135,7 @@ export function initModelsMgr() {
     if (!mm.loaded && !isModelsTabOpen()) return;
     if (e.detail?.sync) await syncManagedModels({ silent: true });
     else await loadManagedModels({ silent: true });
-    if (followId && mm.selId === prevSel && itemById(followId)) {
+    if (followId && (mm.selId === prevSel || mm.selId === null) && itemById(followId)) {
       mm.selId = followId;
       renderAll();
     }
