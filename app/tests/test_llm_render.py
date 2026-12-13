@@ -99,3 +99,31 @@ def test_sheet_tries_next(monkeypatch, tmp_path):
     monkeypatch.setenv("PRISMUI_SHEET_LLM", "agy")
     monkeypatch.setattr(llm.shutil, "which", lambda name: None)
     assert not llm.sheet_enabled()
+
+
+@pytest.mark.parametrize("text, want", [
+    ("$ミク/*, 1girl, smile", ["$ミク/*", "1girl", "smile"]),
+    ("$ミク/*, 1girl, /* メモ */ smile", ["$ミク/*", "1girl", "/* メモ */ smile"]),
+    ("{$a/* | $b/*}, x", ["{$a/* | $b/*}", "x"]),
+])
+def test_split_items_keeps_dict_pick(text, want):
+    assert [it["text"] for it in llm.split_items(text)] == want
+
+
+def test_norm_and_ask_text_keep_dict_pick():
+    assert llm._norm("$ミク/* /* メモ */ 1girl") == "$ミク/* 1girl"
+    assert llm._drop_comments("/* メモ */ smile").strip() == "smile"
+
+
+@pytest.mark.parametrize("text, want", [
+    ("⟦0⟧ standing", "$ミク/*,  standing"),
+    ("⟦0⟧, standing", "$ミク/*, standing"),
+    ("a ⟦0⟧", "a $ミク/*"),
+])
+def test_unmask_separates_dict_pick(text, want):
+    assert llm.unmask(text, ["$ミク/*"])[0] == want
+
+
+def test_mask_keeps_dict_pick_whole():
+    masked, toks = llm.mask("$ミク/*, 1girl")
+    assert masked == "⟦0⟧, 1girl" and toks == ["$ミク/*"]

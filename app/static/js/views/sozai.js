@@ -59,6 +59,7 @@ function szShowHelpPop(anchor){
     ['tk-l', t('sozai.loraNameWeight'), t('sozai.loraTag')],
     ['tk-d', t('sozai.name'), t('sozai.expandsDictionaryEntry')],
     ['tk-d', t('sozai.nameChild'), t('sozai.expandsDictionaryChild')],
+    ['tk-d', t('sozai.namePick'), t('sozai.expandsDictionaryPick')],
     ['tk-w', t('sozai.name2'), t('sozai.expandsRandomLineWildcard')],
     ['tk-v', '{a|b|c}', t('sozai.expandsRandomChoice')],
     ['tk-c', '// … / /* … */', t('sozai.disabledNotesToggleCtrl')],
@@ -744,9 +745,8 @@ export function renderSzRight(type, name, text, previewText, dParent = ''){
   if(name && type !== 'preset'){
     const self = (type === 'dict' ? 'd:' : 'w:') + name;
     // $親/* は、すぐ下の子のどれにもつながるものとして数える（自分を選びうる書き方も堂々巡りとして見つける）
-    // まだ保存していない子（作成中）も、自分の親の子として数える
-    const pickTo = ps => (ps || []).flatMap(p => [...new Set([...dictChildren(p).map(c => 'd:' + c.name),
-      ...(type === 'dict' && dictParentOf(name) === p ? [self] : [])])]);
+    // 堂々巡りのチェックは保存済みの項目だけで動く（作成中は name が空）ので、自分も dictChildren に入っている
+    const pickTo = ps => (ps || []).flatMap(p => dictChildren(p).map(c => 'd:' + c.name));
     const next = id => { const [tt, n] = [id.slice(0, 1), id.slice(2)];
       if(tt === 'd'){ const e = id === self && type === 'dict' ? {content: text} : sz.dict.find(x => x.name === n); if(!e) return []; const r = refsOf(e.content); return [...r.dict.map(x => 'd:' + x), ...pickTo(r.pick), ...r.wild.map(x => 'w:' + x)]; }
       const w = id === self && type === 'wild' ? {uses_dict: refsOf(text).dict, uses_pick: refsOf(text).pick, uses_wild: refsOf(text).wild} : sz.wildcards.find(x => x.name === n); if(!w) return [];

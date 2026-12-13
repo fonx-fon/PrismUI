@@ -31,8 +31,17 @@ DICT_RE = re.compile(rf"(?<![\$\w])\$({DICT_NAME})")
 DICT_MAX_DEPTH = 3
 # $親/* （すぐ下の子のどれか 1 つ）。* のあとに空白・タブだけを挟んで、決まった記号・次のコメントの書き始め・
 # 行末・終わりが来るときだけこう読む。それ以外の /* はコメントの始まり（画面側 highlight.js の DICT_PICK と揃える）
-_PICK_END = r"(?=[ \t]*(?:[,|}:)\]]|//|/\*|\r|\n|\Z))"
+# PICK_SEP: $親/* の直後のコメントを取り除いたあとに、カンマのない語が続くときに置く印（私用領域の文字）。
+# 取り除いたあとも $親/* と読めるようにするため（$ミク/* /* メモ */ 1girl → $ミク/*<印> 1girl）。展開の最後に消す
+PICK_SEP = "\ue002"
+_PICK_END_CH = rf"[ \t]*(?:[,|}}:)\]]|//|/\*|\r|\n|\Z|{PICK_SEP})"
+_PICK_END = rf"(?={_PICK_END_CH})"
 DICT_PICK_RE = re.compile(rf"(?<![\$\w])\$({DICT_NAME})/\*{_PICK_END}")
+_PICK_END_AT = re.compile(_PICK_END_CH)
+# $親/* の形で、後ろに決まった記号などが来ていないもの（LLM の返事に戻したあとで区切りを足すのに使う）
+DICT_PICK_UNSEP_RE = re.compile(rf"((?<![\$\w])\$(?:{DICT_NAME})/\*)(?!{_PICK_END_CH})")
+# コメントの直前が $親/*（あいだは空白・タブだけ）か
+_PICK_TAIL_RE = re.compile(rf"(?<![\$\w])\$(?:{DICT_NAME})/\*[ \t]*\Z")
 # 親の中身を入れる場所の印（私用領域の文字で囲んだ番号）。展開が全部終わってから、左から 1 回だけ中身に置き換える
 _MARK_RE = re.compile("\ue000(\\d+)\ue001")
 # ワイルドカード名。/ で始まらず、// と、/* … */ の形（ブロックコメント）を含まない（コメントを名前に取り込まないため）。
@@ -81,6 +90,10 @@ def strip_comments(text: str) -> str:
                 j += 2 if (text[j] == "\r" and j + 1 < n and text[j + 1] == "\n") else 1
             pos = j
             continue
+        # $親/* のすぐ後ろのコメントを取り除いて、あとにカンマのない語が続くなら印を置く
+        # （置かないと $親/* と読めなくなり、/* から後ろがコメントになる）
+        if not _PICK_END_AT.match(text, e) and _PICK_TAIL_RE.search("".join(out)[-512:]):
+            out.append(PICK_SEP)
         pos = e
     out.append(text[pos:])
     res = "".join(out)
@@ -299,7 +312,7 @@ def expand(text: str, store: Store, rng: random.Random | None = None):
         return "".join(out)
 
     # 入力に印と同じ形の文字（私用領域）が紛れていても、親の印と取り違えないよう先に除く
-    text = _MARK_RE.sub("", text or "")
+    text = _MARK_RE.sub("", text or "").replace(PICK_SEP, "")
 
     for _ in range(MAX_ROUNDS):
         before = text
@@ -355,7 +368,8 @@ def expand(text: str, store: Store, rng: random.Random | None = None):
     else:
         warnings.append(tr("server.expand.expansionWentTooDeepStopped"))
         text = _MARK_RE.sub("", text)
-    text = strip_comments(text)
+    # $親/* の後ろに置いた印は、展開が終わったら要らない
+    text = strip_comments(text).replace(PICK_SEP, "")
     text = re.sub(r"\s*,\s*(,\s*)+", ", ", text)
     # 中身が空の親を入れたあとに残る、括弧のすぐ内側のカンマ（($ミク/服装1:1.2) で親が空のとき など）
     text = re.sub(r"([(\[])\s*,\s*", r"\1", text)

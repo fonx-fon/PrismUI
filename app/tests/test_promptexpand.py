@@ -365,3 +365,38 @@ def test_sozai_api_lists_pick_in_wildcards(tmp_path, monkeypatch):
     monkeypatch.setattr(rs, "wildcard_root", lambda: wc)
     w = asyncio.run(rs.sozai())["wildcards"][0]
     assert w["uses_pick"] == ["hoge"] and w["uses_dict"] == ["hoge", "q", "x"]
+
+
+# ---------- $親/* のすぐ後ろのコメント（R1-1） ----------
+@pytest.mark.parametrize("text, tail", [
+    ("$ミク/* /* メモ */ 1girl", " 1girl"),
+    ("$ミク/* /* メモ */ $q", " masterpiece"),
+    ("$ミク/* /* メモ */ 1girl\nsmile", " 1girl\nsmile"),
+    ("$ミク/* /* m */ /* n */ 1girl", " 1girl"),
+    ("$ミク/*/* メモ */1girl", "1girl"),
+])
+def test_dict_pick_child_then_comment_then_word(family, text, tail):
+    for seed in range(5):
+        out, warns = pe.expand(text, family, random.Random(seed))
+        assert warns == [] and out in {f"{PARENT}, {k}{tail}" for k in MIKU_KIDS}, out
+
+
+def test_dict_pick_missing_then_comment_then_word(family):
+    assert pe.expand("$なし/* /* メモ */ 1girl, x", family, random.Random(0)) == (
+        "$なし/* 1girl, x", [pe.tr("server.expand.notDictionary", name="なし/*")])
+
+
+def test_strip_comments_marks_pick_only_when_needed():
+    assert pe.strip_comments("$a/* /* m */ x") == "$a/* " + pe.PICK_SEP + " x"
+    assert pe.strip_comments("$a/* /* m */, x") == "$a/* , x"
+    assert pe.strip_comments("b /* m */ x") == "b  x"
+    assert pe.pick_refs_of("$a/* /* m */ x") == ["a"]
+
+
+def test_dict_pick_needs_boundary_before_dollar(family):
+    # 各国の文字のすぐ後ろの $ は辞書と読まない（画面の highlight.js も同じ）
+    assert pe.expand("あ$ミク/*, 1girl", family, random.Random(0)) == ("あ$ミク", [])
+
+
+def test_pick_sep_in_input_is_ignored(family):
+    assert pe.expand("a" + pe.PICK_SEP + "b", family, random.Random(0)) == ("ab", [])

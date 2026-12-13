@@ -102,3 +102,8 @@ def test_target_default_pattern_counts_up(tmp_path):
 def test_prompt_words_keeps_words_after_folder_wildcard():
     v = savename.values({"positive": "__chara/*__, 1girl, /* memo */ solo"}, now=NOW)
     assert v["prompt_words"] == "1girl solo"
+
+
+def test_prompt_words_drops_dict_pick():
+    assert savename._prompt_words("1girl, $ミク/*, smile") == "1girl smile"
+    assert savename._prompt_words("1girl, $ミク/* /* メモ */ smile") == "1girl smile"

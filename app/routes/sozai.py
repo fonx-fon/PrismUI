@@ -30,7 +30,7 @@ async def sozai():
             "file": v["file"],
             "editable": v["editable"],
             "count": len(v["lines"]),
-            "samples": [ln[:60] for ln in v["lines"][:5]],
+            "samples": [ln.replace(pexp.PICK_SEP, "")[:60] for ln in v["lines"][:5]],
             "uses_dict": sorted(ud),
             "uses_wild": sorted(uw),
             # $親/* の親（画面の堂々巡りのチェックで、子のどれにもつながるものとして数える）
