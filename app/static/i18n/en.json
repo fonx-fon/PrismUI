@@ -827,7 +827,8 @@
       "cancelled": "LLM stopped",
       "truncated": "The reply was too long and was cut off. The result may be incomplete",
       "freedForLlm": "Freed {label} memory to make room in VRAM for the LLM",
-      "funcSheet": "Character sheet"
+      "funcSheet": "Character sheet",
+      "sheetTryNext": "{name} was not usable, so trying the next one ({reason})"
     },
     "modelmgr": {
       "cannotConnectCivArchive": "Cannot connect to CivArchive: {name}",
@@ -2035,6 +2036,7 @@
       "openInPrompts": "Open in Prompts",
       "canTSave": "Couldn't save: ",
       "making": "Splitting with the LLM…",
+      "llmPick": "LLM used to split",
       "byLlm": "Split with {model} ({s} s). Tags that aren't in the materials were left out.",
       "noLlm": "Split without the LLM, by trigger word groups and how often tags appear.",
       "noLlmReason": "(Why the LLM wasn't used: {reason})",

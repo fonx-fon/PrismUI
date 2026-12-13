@@ -9,6 +9,10 @@ import { openSozai } from '../views/sozai.js';
 // 読み込みの順番（import の輪）で DICT_NAME がまだないことがあるので、使うときに作る
 const segOk = s => new RegExp(`^${DICT_NAME}$`).test(s) && !s.includes('/');
 
+// 使える問い合わせ先（2 つ以上あれば選ぶ欄を出す）。選んだものは詳細を閉じても覚えておく
+let choices = [], picked = '';
+fetch('/api/lora-sheet/status').then(r => r.json()).then(j => { choices = j.choices || []; }).catch(() => {});
+
 // 下書きを作る。作者のサンプル（あれば）と、貼り付けたプロンプトから
 async function fetchDraft(ctx, pasted){
   let images = [], trained = ctx.trainedWords || [], description = '', versionName = '', versions = [];
@@ -24,7 +28,7 @@ async function fetchDraft(ctx, pasted){
     }catch{}
   }
   const r = await fetch('/api/lora-sheet/draft', {method: 'POST', headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({images, prompts: pasted, trained_words: trained, description, version_name: versionName, versions, version_id: ctx.versionId || null, lora_stem: ctx.stem})});
+    body: JSON.stringify({images, prompts: pasted, trained_words: trained, description, version_name: versionName, versions, version_id: ctx.versionId || null, lora_stem: ctx.stem, use: picked || null})});
   const j = await r.json(); if(!r.ok) throw new Error(j.detail || r.statusText);
   return j;
 }
@@ -99,7 +103,12 @@ export function createSheet(ctx){
   const note = el('div', 'ls-note'); note.hidden = true;
   const bRe = el('button', null, t('studio.sheet.remake')); bRe.type = 'button'; bRe.title = t('studio.sheet.remakeTitle');
   const bSave = el('button', 'go', t('studio.sheet.save')); bSave.type = 'button';
-  bar.append(stat, bRe, bSave);
+  const pick = el('select', 'ls-pick'); pick.title = t('studio.sheet.llmPick'); pick.setAttribute('aria-label', t('studio.sheet.llmPick'));
+  for(const c of choices) pick.append(new Option(c, c));
+  pick.hidden = choices.length < 2;
+  if(choices.includes(picked)) pick.value = picked; else picked = pick.value;
+  pick.onchange = () => { picked = pick.value; };
+  bar.append(stat, pick, bRe, bSave);
 
   const main = el('div', 'ls-main');
   const side = el('div', 'ls-side');
@@ -169,10 +178,10 @@ export function createSheet(ctx){
   };
 
   const make = async () => {
-    stat.textContent = t('studio.sheet.making'); note.hidden = true; bRe.disabled = bSave.disabled = true;
+    stat.textContent = t('studio.sheet.making'); note.hidden = true; bRe.disabled = bSave.disabled = pick.disabled = true;
     try{ fill(await fetchDraft(ctx, splitPasted(pasted = pta.value))); }
     catch(e){ stat.textContent = t('studio.sheet.failed') + e.message; }
-    finally{ bRe.disabled = bSave.disabled = false; }
+    finally{ bRe.disabled = bSave.disabled = pick.disabled = false; }
   };
   bRe.onclick = async () => {
     // 直した分は消える（作り直しで上書きする）。消えると困る操作なので確かめる

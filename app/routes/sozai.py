@@ -124,11 +124,13 @@ class SheetDraftReq(BaseModel):
     version_id: int | None = None
     lora_stem: str
     use_llm: bool = True
+    use: str | None = None   # 先に使う問い合わせ先（/api/lora-sheet/status の choices の 1 つ）
 
 
 @router.get("/api/lora-sheet/status")
 async def lora_sheet_status():
-    return {"enabled": llm.sheet_enabled()}
+    ch = llm.sheet_choices()
+    return {"enabled": bool(ch), "choices": ch}
 
 
 @router.post("/api/lora-sheet/draft")
@@ -143,12 +145,12 @@ async def lora_sheet_draft(r: SheetDraftReq):
     if r.use_llm:
         try:
             res = await llm.sheet(lorasheet.build_materials(prompts, r.trained_words, r.description,
-                                                              version_name=r.version_name, versions=r.versions))
+                                                              version_name=r.version_name, versions=r.versions), use=r.use)
             if res["answer"].get("characters"):
                 d = lorasheet.from_llm(res["answer"], prompts, r.trained_words, r.description,
                                        lora_stem=r.lora_stem, strength=strength)
                 return {**d, "llm": True, "model": res["model"], "ms": res["ms"], "warnings": res["warnings"]}
-            reason = tr("server.sozai.sheetLlmNoAnswer")
+            reason = "\n".join(res["warnings"] + [tr("server.sozai.sheetLlmNoAnswer")])
         except HTTPException as e:
             reason = str(e.detail)
     d = lorasheet.make_draft(prompts, r.trained_words, lora_stem=r.lora_stem, strength=strength)

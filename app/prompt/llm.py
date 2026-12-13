@@ -587,26 +587,35 @@ _SHEET_SCHEMA = {
 }
 
 
-def _sheet_setting() -> tuple[str, str]:
-    """キャラシートの問い合わせ先（種類, モデル）。userdata/sheet_llm.txt の 1 行目（環境変数 PRISMUI_SHEET_LLM があればそちら）。
-    書式は claude[:モデル] / agy[:モデル] / ollama。毎回読むので、書き換えれば起動し直さずに切り替わる"""
+def _sheet_settings() -> list[tuple[str, str]]:
+    """キャラシートの問い合わせ先の候補（種類, モデル）を書いた順に。userdata/sheet_llm.txt（環境変数 PRISMUI_SHEET_LLM があればそちら）の
+    行かカンマで区切った claude[:モデル] / agy[:モデル] / ollama[:モデル]。毎回読むので、書き換えれば起動し直さずに切り替わる"""
     val = os.environ.get("PRISMUI_SHEET_LLM", "").strip()
     if not val and _ctx.get("sheet_path"):
         try:
-            val = (_ctx["sheet_path"].read_text(encoding="utf-8-sig").strip().splitlines() or [""])[0].strip()
+            val = _ctx["sheet_path"].read_text(encoding="utf-8-sig")
         except OSError:
             val = ""
-    kind, _, model = val.partition(":")
-    return kind.strip().lower(), model.strip()
+    out = []
+    for item in re.split(r"[,\r\n]+", val):
+        kind, _, model = item.strip().partition(":")
+        x = (kind.strip().lower(), model.strip())
+        if x[0] in ("claude", "agy", "ollama") and x not in out:
+            out.append(x)
+    return out
 
 
-def _sheet_cli() -> tuple[str, str, str] | None:
-    """claude / agy が選ばれていて、その CLI が見つかるときだけ CLI で問い合わせる。返す形: (種類, 実行ファイル, モデル)"""
-    kind, model = _sheet_setting()
-    if kind not in ("claude", "agy"):
-        return None
-    exe = shutil.which(kind)
-    return (kind, exe, model) if exe else None
+def _choice_name(kind: str, model: str) -> str:
+    return f"{kind}:{model}" if model else kind
+
+
+def sheet_choices() -> list[str]:
+    """使える候補の名前（CLI が見つからないものは除く）。空ならキャラシートは出さない"""
+    return [_choice_name(k, m) for k, m in _sheet_settings() if k == "ollama" or shutil.which(k)]
+
+
+def sheet_enabled() -> bool:
+    return bool(sheet_choices())
 
 
 def _hidden_console() -> dict:
@@ -618,11 +627,6 @@ def _hidden_console() -> dict:
     si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
     si.wShowWindow = 0  # SW_HIDE
     return {"startupinfo": si, "creationflags": subprocess.CREATE_NEW_CONSOLE}
-
-
-def sheet_enabled() -> bool:
-    """キャラシートを使えるか。claude / agy（その CLI がある）か ollama が選ばれているときだけ"""
-    return _sheet_setting()[0] == "ollama" or _sheet_cli() is not None
 
 
 def _run_cli(args: list[str], *, input: str | None, cwd: str, label: str) -> subprocess.CompletedProcess:
@@ -642,8 +646,10 @@ def _parse_answer(obj, text: str) -> dict:
     return obj if isinstance(obj, dict) else {}
 
 
-async def _sheet_by_cli(cli: tuple[str, str, str], system: str, materials: str) -> dict:
-    kind, exe, model = cli
+async def _sheet_by_cli(kind: str, model: str, system: str, materials: str) -> dict:
+    exe = shutil.which(kind)
+    if not exe:
+        raise HTTPException(400, f"{kind}: not found")
     schema = json.dumps(_SHEET_SCHEMA)
     t0 = time.perf_counter()
     if kind == "claude":
@@ -686,15 +692,40 @@ async def _sheet_by_cli(cli: tuple[str, str, str], system: str, materials: str) 
             "tokens": (j.get("usage") or {}).get("output_tokens"), "warnings": []}
 
 
-async def sheet(materials: str) -> dict:
-    """LoRA キャラシート: 材料をまとめて渡し、分け方の JSON を受け取る。
+async def sheet(materials: str, use: str | None = None) -> dict:
+    """LoRA キャラシート: 材料をまとめて渡し、分け方の JSON を受け取る。use: 先に使う候補の名前（sheet_choices の 1 つ）。
+    候補を順に試し、失敗したり答えにキャラがなかったりしたら次へ回す。
     返す形: {answer: dict（読めなければ {}）, model, ms, tokens, warnings}"""
+    cands = [(k, m) for k, m in _sheet_settings() if k == "ollama" or shutil.which(k)]
+    cands.sort(key=lambda x: _choice_name(*x) != use)   # 選ばれたものを先に（ほかは書いた順のまま）
+    if not cands:
+        raise HTTPException(404)
+    notes: list[str] = []
+    res = None
+    for i, (kind, model) in enumerate(cands):
+        last = i == len(cands) - 1
+        try:
+            res = await _sheet_one(kind, model, materials)
+        except HTTPException as e:
+            if last:
+                e.detail = "\n".join(notes + [str(e.detail)])
+                raise
+            notes.append(tr("server.llm.sheetTryNext", name=_choice_name(kind, model), reason=str(e.detail)))
+            continue
+        if res["answer"].get("characters") or last:
+            break
+        notes.append(tr("server.llm.sheetTryNext", name=_choice_name(kind, model), reason=tr("server.sozai.sheetLlmNoAnswer")))
+    res["warnings"] = notes + res["warnings"]
+    return res
+
+
+async def _sheet_one(kind: str, model: str, materials: str) -> dict:
     cfg = load_cfg()
     fc = cfg["funcs"]["sheet"]
     preset = next((p for p in fc["presets"] if p["id"] == fc["active"]), fc["presets"][0])
-    if cli := _sheet_cli():
-        return await _sheet_by_cli(cli, _render(preset["system"], lang=_lang_name()), materials)
-    model = preset.get("model") or ""
+    if kind in ("claude", "agy"):
+        return await _sheet_by_cli(kind, model, _render(preset["system"], lang=_lang_name()), materials)
+    model = model or preset.get("model") or ""
     if not model:
         # 選んでいなければ「整理する」のモデルを使う（タグを分ける点が近い。一覧の先頭は埋め込み用のモデルのことがある）
         oc = cfg["funcs"]["organize"]

@@ -827,7 +827,8 @@
       "cancelled": "LLM を停止しました",
       "truncated": "返事が長すぎたので途中で止めました。結果が欠けているかもしれません",
       "freedForLlm": "LLM の VRAM を空けるため {label} のメモリを解放しました",
-      "funcSheet": "キャラシート"
+      "funcSheet": "キャラシート",
+      "sheetTryNext": "{name} が使えなかったので次で分けます（{reason}）"
     },
     "modelmgr": {
       "cannotConnectCivArchive": "CivArchive に接続できません: {name}",
@@ -2035,6 +2036,7 @@
       "openInPrompts": "プロンプト管理で開く",
       "canTSave": "保存できませんでした: ",
       "making": "LLM で分けています…",
+      "llmPick": "分けるのに使う LLM",
       "byLlm": "{model} で分けました（{s} 秒）。材料にないタグは入れていません。",
       "noLlm": "LLM を使わずに、トリガーワードの塊と出てくる割合で分けました。",
       "noLlmReason": "（LLM を使えなかった理由: {reason}）",
