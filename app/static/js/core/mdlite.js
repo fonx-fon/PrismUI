@@ -109,16 +109,27 @@ export function renderMarkdown(src, {headingBase = 4} = {}){
 }
 
 // 「注意」の節（見出しに 注意 / Caution / Important / Warning を含む）を囲んで目立たせる。
-// renderMarkdown の結果を、見出しごとの節（section）に分けて返す
+// renderMarkdown の結果を、見出しごとの節（section）に分けて返す。
+// 注意の節の中の小見出し（注意の見出しより深いもの）は、節を切らずに同じ囲みに入れる
 export function renderNotes(src, opts){
   const frag = renderMarkdown(src, opts);
   const out = document.createDocumentFragment();
   let sec = null;
+  let warnLevel = 0;   // 開いている注意の節の見出しの深さ（0 = 開いていない）
   for(const node of [...frag.childNodes]){
     if(node.classList?.contains('md-h')){
+      const lv = Number(node.tagName[1]);
+      if(warnLevel && lv > warnLevel){
+        sec.append(node);
+        continue;
+      }
+      warnLevel = 0;
       sec = document.createElement('section');
       sec.className = 'md-sec';
-      if(/注意|caution|important|warning/i.test(node.textContent)) sec.classList.add('md-warn');
+      if(/注意|caution|important|warning/i.test(node.textContent)){
+        sec.classList.add('md-warn');
+        warnLevel = lv;
+      }
       out.append(sec);
     }
     (sec || out).append(node);

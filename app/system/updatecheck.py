@@ -82,7 +82,9 @@ async def _fetch(http: httpx.AsyncClient) -> dict:
         items = r.json()
     except ValueError:
         return {"checked_at": time.time(), "ok": False}
-    rels = _releases(items if isinstance(items, list) else [])
+    if not isinstance(items, list):  # 想定外の答え（プロキシなど）。覚えている最新版を空で上書きしない
+        return {"checked_at": time.time(), "ok": False}
+    rels = _releases(items)
     if not rels:  # まだリリースがない
         return {"checked_at": time.time(), "ok": True, "latest": "", "url": RELEASES_URL, "releases": []}
     top = rels[0]
@@ -106,7 +108,8 @@ def _releases(items: list) -> list[dict]:
         if not v:
             continue
         out.append({"version": v, "url": str(d.get("html_url") or ""),
-                    "body": trim_notes(str(d.get("body") or "")), "assets": d.get("assets") or []})
+                    "body": trim_notes(str(d.get("body") or "")),
+                    "assets": d["assets"] if isinstance(d.get("assets"), list) else []})
     out.sort(key=lambda x: _ver_tuple(x["version"]), reverse=True)
     return out
 

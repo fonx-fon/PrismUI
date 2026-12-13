@@ -84,6 +84,8 @@ function notesView(list){
 
 // 設定の「変更点を見る」で出すもの：新しい版があればその分、なければ今の版の分
 function notesToShow(j){
+  // 1 つだけならその版の番号を題に出す（本文には版の見出しを付けないので）
+  if(j?.newer && j.notes?.length === 1) return {list: j.notes, title: t('update.notesTitle', {v: j.notes[0].version})};
   if(j?.newer && j.notes?.length) return {list: j.notes, title: t('update.notesSince', {cur: j.current})};
   if(j?.current_notes) return {list: [j.current_notes], title: t('update.notesTitle', {v: j.current})};
   return null;
