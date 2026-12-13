@@ -2067,6 +2067,9 @@
     "increaseClipSkip": "Increase Clip skip",
     "sheet": {
       "lead": "Sends the sample prompts, trigger words and description to the LLM together and builds a dictionary draft split into LoRA, characters and outfits. Edit it, then save it as nested dictionary entries ($LoRA/character/outfit).",
+      "make": "Build draft",
+      "makeTitle": "Build a draft from the samples, trigger words, description and pasted prompts",
+      "ready": "Press Build draft to have the LLM split the materials into a draft.",
       "remake": "Rebuild",
       "remakeTitle": "Rebuild the draft, including the pasted prompts",
       "remakeConfirm": "Rebuild the draft?\nYour edits will be lost.",
@@ -2088,7 +2091,7 @@
       "chipTitle": "Add to the last picked field",
       "pickFieldFirst": "Pick the field to add the tag to first",
       "addPrompts": "Add prompts",
-      "addPromptsHint": "Add prompts you tried and liked. Separate them with a blank line. Then press Rebuild.",
+      "addPromptsHint": "Add prompts you tried and liked. Separate them with a blank line. They are included the next time you build the draft.",
       "addPromptsPh": "1girl, miku, school uniform, ...",
       "stat": "{samples} samples · {bundles} groups",
       "failed": "Couldn't build the draft: ",

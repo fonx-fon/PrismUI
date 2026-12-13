@@ -120,8 +120,11 @@ export function createSheet(ctx){
   const bar = el('div', 'ls-bar');
   const stat = el('span', 'hint');
   const note = el('div', 'ls-note'); note.hidden = true;
-  const bRe = el('button', null, t('studio.sheet.remake')); bRe.type = 'button'; bRe.title = t('studio.sheet.remakeTitle');
-  const bSave = el('button', 'go', t('studio.sheet.save')); bSave.type = 'button';
+  // 開いただけでは問い合わせない（使う LLM を選んでから押す）。1 回作ったら「作り直す」に変わる
+  let made = false;
+  const bRe = el('button', null, t('studio.sheet.make')); bRe.type = 'button'; bRe.title = t('studio.sheet.makeTitle');
+  const bSave = el('button', 'go', t('studio.sheet.save')); bSave.type = 'button'; bSave.disabled = true;
+  stat.textContent = t('studio.sheet.ready');
   const pick = el('select', 'ls-pick'); pick.title = t('studio.sheet.llmPick'); pick.setAttribute('aria-label', t('studio.sheet.llmPick'));
   for(const c of choices) pick.append(new Option(c, c));
   pick.hidden = choices.length < 2;
@@ -206,13 +209,16 @@ export function createSheet(ctx){
 
   const make = async () => {
     stat.textContent = t('studio.sheet.making'); note.hidden = true; bRe.disabled = bSave.disabled = pick.disabled = true;
-    try{ fill(await fetchDraft(ctx, splitPasted(pasted = pta.value))); }
+    try{
+      fill(await fetchDraft(ctx, splitPasted(pasted = pta.value)));
+      if(!made){ made = true; bRe.textContent = t('studio.sheet.remake'); bRe.title = t('studio.sheet.remakeTitle'); }
+    }
     catch(e){ stat.textContent = t('studio.sheet.failed') + e.message; }
-    finally{ bRe.disabled = bSave.disabled = pick.disabled = false; }
+    finally{ bRe.disabled = pick.disabled = false; bSave.disabled = !made; }
   };
   bRe.onclick = async () => {
-    // 直した分は消える（作り直しで上書きする）。消えると困る操作なので確かめる
-    if(!await askConfirm({title: t('studio.sheet.remake'), message: t('studio.sheet.remakeConfirm'), okLabel: t('studio.sheet.remake')})) return;
+    // 直した分は消える（作り直しで上書きする）。消えると困る操作なので確かめる。まだ作っていなければ消えるものはない
+    if(made && !await askConfirm({title: t('studio.sheet.remake'), message: t('studio.sheet.remakeConfirm'), okLabel: t('studio.sheet.remake')})) return;
     make();
   };
 
@@ -262,6 +268,5 @@ export function createSheet(ctx){
     }catch(e){ toast(t('studio.sheet.canTSave') + e.message, 5000); }
   };
 
-  make();
   return root;
 }
