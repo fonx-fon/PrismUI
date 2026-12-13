@@ -224,10 +224,15 @@ async def generate(req: GenReq, request: Request):
                 continue
             t_models = await tb.list_models(prof) if used_ckpts else None
             if used_ckpts:
+                t_models = await tb.ensure_models(used_ckpts, prof, t_models)  # 入れたばかりのチェックポイントも見せる
                 if t_models is None:
                     raise HTTPException(502, tr("server.generate.cannotConnectCheckRunningURL", label=tb.label))
                 for ck in used_ckpts:
                     if not tb.resolve_model(ck, t_models):
+                        if tb.models_stale:
+                            # 入れたばかりで、生成中のため読み直させられなかった → 流すときに読み直して引き当てる
+                            t_models = None
+                            break
                         raise HTTPException(
                             400,
                             tr("server.generate.cannotSeeCheckModelFolder", label=tb.label, checkpoint=ck),
@@ -350,7 +355,11 @@ async def generate(req: GenReq, request: Request):
     if needs_diffusion and (managed or use_pipeline) and req.checkpoint and not pending:
         if avail_models is None:
             raise HTTPException(502, tr("server.generate.cannotConnectCheckRunningURL", label=b.label))
-        if not b.resolve_model(req.checkpoint, avail_models):
+        avail_models = await b.ensure_models([req.checkpoint], prof, avail_models)  # 入れたばかりのチェックポイントも見せる
+        if b.models_stale and not b.resolve_model(req.checkpoint, avail_models):
+            # 入れたばかりで、生成中のため読み直させられなかった → 流すときに読み直して引き当てる
+            avail_models = None
+        elif not b.resolve_model(req.checkpoint, avail_models):
             raise HTTPException(
                 400,
                 tr("server.generate.cannotSeeCheckModelFolder", label=b.label, checkpoint=req.checkpoint),

@@ -162,7 +162,7 @@ async def checkpoints(profile: str | None = None, backend: str | None = None):
     pid, prof = get_profile(profile)
     b = get_backend(backend)
     items, err = scan_items("checkpoint_dir", pid)
-    b_models = await b.list_models(prof)
+    b_models = await b.ensure_models([it["name"] for it in items], prof, await b.list_models(prof))
     for it in items:
         resolved = b.resolve_model(it["name"], b_models) if b_models is not None else None
         it["backend_name"] = resolved

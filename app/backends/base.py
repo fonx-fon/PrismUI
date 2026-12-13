@@ -65,6 +65,22 @@ class Backend(ABC):
     def resolve_model(self, rel: str, backend_models) -> str | None:
         """ローカルの相対パスをバックエンド側モデル名へ変換"""
 
+    async def ensure_models(self, rels, profile: dict, models, *, prefetched: bool = False):
+        """rels のどれかが models に見つからないとき、バックエンドに読み直させた一覧を返す。
+        自分で読み直すバックエンド（ComfyUI）では何もしない"""
+        return models
+
+    @property
+    def models_stale(self) -> bool:
+        """チェックポイントを入れた・消したあと、まだバックエンドに読み直させていない（自分で読み直すバックエンドは常に False）"""
+        return False
+
+    def mark_loras_stale(self):
+        """LoRA を入れた・消したあとに呼ぶ。自分で読み直すバックエンドでは何もしない"""
+
+    def mark_models_stale(self):
+        """チェックポイントを入れた・消したあとに呼ぶ。自分で読み直すバックエンドでは何もしない"""
+
     @abstractmethod
     async def list_loras(self):
         """バックエンド側で見えている LoRA 一覧"""
