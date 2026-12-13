@@ -45,18 +45,33 @@ export function maskComments(tx){
     out += tx.slice(last, m.index);
     let mask = m[0].replace(/[^\r\n]/g, ' ');
     const end = m.index + m[0].length;
-    PICK_END_AT.lastIndex = end;
-    if(!PICK_END_AT.test(tx) && PICK_TAIL.test(out.slice(-512))) mask = PICK_SEP + mask.slice(1);
+    if(pickNeedsSep(tx, end, out)) mask = PICK_SEP + mask.slice(1);
     out += mask;
     last = end;
   }
   return out + tx.slice(last);
 }
+// out（ここまでの結果）が $親/* で終わり、tx の end から後ろが $親/* の後ろに来てよいものでないか
+function pickNeedsSep(tx, end, out){
+  PICK_END_AT.lastIndex = end;
+  return !PICK_END_AT.test(tx) && PICK_TAIL.test(out.slice(-512));
+}
 function stripComments(tx){
   return replaceComments(tx, () => '').replace(/\s*,\s*(,\s*)+/g, ', ').replace(/[ \t]{2,}/g, ' ').replace(/^[\s,]+|[\s,]+$/g, '');
 }
+// コメントを取り除く（行の数はそのまま）。$親/* のすぐ後ろのコメントのあとにカンマのない語が続くときは、
+// サーバーに送っても $親/* と読めるよう、空のコメント /**/ を残す（ワイルドカードの展開プレビュー）
 export function stripCommentsKeepLines(tx){
-  return replaceComments(tx, m => m.includes('\n') ? '\n'.repeat((m.match(/\n/g) || []).length) : '');
+  tx = tx || '';
+  let out = '', last = 0;
+  for(const m of tx.matchAll(COMMENT_RE)){
+    if(m[1]) continue;
+    out += tx.slice(last, m.index);
+    const end = m.index + m[0].length;
+    out += m[0].includes('\n') ? '\n'.repeat((m[0].match(/\n/g) || []).length) : pickNeedsSep(tx, end, out) ? '/**/' : '';
+    last = end;
+  }
+  return out + tx.slice(last);
 }
 export function findCommentAt(v, pos){
   for(const m of (v || '').matchAll(COMMENT_RE)){

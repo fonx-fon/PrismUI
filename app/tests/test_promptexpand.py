@@ -400,3 +400,39 @@ def test_dict_pick_needs_boundary_before_dollar(family):
 
 def test_pick_sep_in_input_is_ignored(family):
     assert pe.expand("a" + pe.PICK_SEP + "b", family, random.Random(0)) == ("ab", [])
+
+
+# ---------- 入れたものが $親/* で終わるとき（R2-1） ----------
+@pytest.mark.parametrize("text", ["$alias 1girl", "$pp 1girl", "__w__ 1girl", "{$ミク/*|$ミク/*} 1girl"])
+def test_dict_pick_at_end_of_inserted_text(tmp_path, text):
+    wc = tmp_path / "wc"
+    wc.mkdir()
+    (wc / "w.txt").write_text("$ミク/*\n", encoding="utf-8")
+    d = tmp_path / "d.json"
+    d.write_text(json.dumps([{"name": "ミク", "content": "P"}, {"name": "ミク/a", "content": "A"},
+                             {"name": "alias", "content": "$ミク/* // memo"}, {"name": "pp", "content": "$ミク/*"},
+                             {"name": "pp/c", "content": "C"}]), encoding="utf-8")
+    assert pe.expand(text, pe.Store(d, wc), random.Random(0)) == ("P, A 1girl", [])
+
+
+def test_dict_pick_missing_from_brace_then_word(family):
+    assert pe.expand("{$なし/*} 1girl", family, random.Random(0)) == (
+        "$なし/* 1girl", [pe.tr("server.expand.notDictionary", name="なし/*")])
+
+
+def test_wildcard_preview_form_keeps_dict_pick(family):
+    # プロンプト管理のワイルドカードの展開プレビューは、$親/* の後ろのコメントを /**/ にして送る（R2-3）
+    out, warns = pe.expand("{$ミク/* /**/ 1girl|$ミク/* /**/ 1girl}", family, random.Random(0))
+    assert warns == [] and out in {f"{PARENT}, {k} 1girl" for k in MIKU_KIDS}
+
+
+def test_get_wildcard_lines_drop_pick_sep(tmp_path, monkeypatch):
+    import asyncio
+    from routes import sozai as rs
+    wc = tmp_path / "wildcards"
+    wc.mkdir()
+    (wc / "who.txt").write_text("$hoge/* /* メモ */ 1girl\n", encoding="utf-8")
+    st = pe.Store(tmp_path / "dict.json", wc)
+    monkeypatch.setattr(rs, "pstore", lambda: st)
+    assert st.wildcards()["who"]["lines"] == ["$hoge/* " + pe.PICK_SEP + " 1girl"]
+    assert asyncio.run(rs.get_wildcard("who"))["lines"] == ["$hoge/*  1girl"]

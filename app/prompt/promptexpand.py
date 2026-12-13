@@ -285,9 +285,14 @@ def expand(text: str, store: Store, rng: random.Random | None = None):
         marks.append(name)
         return f"\ue000{len(marks) - 1}\ue001"
 
+    def seal(s):
+        # 入れるもの（辞書の中身・ワイルドカードの行・{a|b} で選んだもの）が $親/* で終わるなら印を添える
+        # （後ろにカンマのない語が続いても $親/* と読めるように。印は展開の最後に消す）
+        return s + PICK_SEP if _PICK_TAIL_RE.search(s) else s
+
     def body(e):
         # 辞書の中身はコメントを除いてから入れる（末尾の // が、後ろに続く子や語を巻き込まないように）
-        return strip_comments(e.get("content", "")).strip()
+        return seal(strip_comments(e.get("content", "")).strip())
 
     def place_marks(text):
         """親の印を左から 1 つずつ中身に置き換える。中身にまだ展開が要る親を入れたら、そこで止める
@@ -356,10 +361,10 @@ def expand(text: str, store: Store, rng: random.Random | None = None):
                 if w not in warnings:
                     warnings.append(w)
                 return m.group(0)
-            return rng.choice(lines)
+            return seal(rng.choice(lines))
 
         text = WILD_RE.sub(rep_wild, text)
-        text = BRACE_RE.sub(lambda m: _pick_variant(m.group(1), rng), text)
+        text = BRACE_RE.sub(lambda m: seal(_pick_variant(m.group(1), rng)), text)
         if text == before:
             # ほかに展開するものがなくなったら、親の印を中身に置き換える（中身にまだ展開が要れば、もう一度回る）
             text = place_marks(text)

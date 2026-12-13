@@ -175,7 +175,9 @@ async def get_wildcard(name: str):
     if not v:
         raise HTTPException(404, tr("server.sozai.wildcardNotFound"))
     raw = st.wildcard_raw(name) if v.get("editable") else None
-    return {"name": name, **v, **({"raw": raw.rstrip("\r\n")} if raw is not None else {})}
+    # lines には $親/* の後ろの印（PICK_SEP）が入ることがあるので、画面に出す前に除く
+    lines = [ln.replace(pexp.PICK_SEP, "") for ln in v["lines"]]
+    return {"name": name, **v, "lines": lines, **({"raw": raw.rstrip("\r\n")} if raw is not None else {})}
 
 
 class WildText(BaseModel):
