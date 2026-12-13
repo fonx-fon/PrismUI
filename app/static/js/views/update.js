@@ -3,16 +3,20 @@
 // アプリ内アップデート（docs/self-update.md 6 章）：「更新する」でサーバーがダウンロード・照合・展開し、
 // 起動し直す。画面はサーバーが戻るのを待って自分で読み込み直す（新しいタブは開かない）
 // リリースノート：サーバーが GitHub のリリース本文を覚えておき（notes = 今より新しい版・current_notes = 今の版）、
-// 「更新する」の確認と設定の「変更点を見る」で画面の中に出す
+// 「更新する」の確認と設定の「変更点を見る」で画面の中に出す。
+// 更新のあとの最初の起動では、ステータスバーに「vX に更新しました · 変更点」を出し、押すと今の版のノートを開く
+// （トーストは押せないので、× で閉じるまでステータスバーに残す。同じタブで読み込み直しても残す）
 import { $, store, toast, askConfirm } from '../core/dom.js';
 import { t } from '../core/i18n.js';
 import { renderNotes } from '../core/mdlite.js';
 
 const RECHECK_MS = 6 * 3600 * 1000;
 const DONE_KEY = 'prismUpdateTarget';   // 読み込み直したあとに「更新しました」を出すため（sessionStorage）
+const UPDATED_KEY = 'prismUpdatedTo';   // 更新した版。ステータスバーの「変更点」を × で閉じるまで出す（sessionStorage）
 let last = null;
 let waiting = false;                    // 起動し直しを待っている
 let sending = false;                    // 「更新する」を送っている（連打を止める）
+let badgeMode = '';                     // ステータスバーに出しているもの（'busy' / 'newer' / 'updated' / ''）
 let wsSeen = false;                     // 送ったあとに WebSocket で進み具合が届いた（POST の応答で戻さないため）
 const BUSY = ['prepare', 'download', 'verify', 'extract', 'restart'];
 
@@ -45,17 +49,39 @@ function render(){
   // 送っているあいだ（サーバーはまだ idle）は「準備しています」、起動し直しを待つあいだは「起動し直しています」
   const label = progressText(p) || (waiting ? t('update.phaseRestart') : t('update.phasePrepare'));
   if(cfgState && busy) cfgState.textContent = label;
-  const show = busy || !!(last?.enabled && last.newer && store.get('updDismissed', '') !== last.latest);
+  const newer = !!(last?.enabled && last.newer && store.get('updDismissed', '') !== last.latest);
+  // 更新したばかり（新しい版の知らせがあればそちらを先に出す）
+  const ju = justUpdated();
+  const updated = !busy && !newer && !!ju && ju === last?.current;
+  const show = busy || newer || updated;
+  badgeMode = busy ? 'busy' : newer ? 'newer' : updated ? 'updated' : '';
   b.hidden = !show;
   if(!show) return;
   const a = $('updLink');
+  const x = $('updX');
+  const btn = $('updApply');
+  if(updated){
+    a.href = last.current_notes?.url || last.url || '#';
+    a.textContent = t('update.doneBadge', {v: last.current});
+    a.title = t('update.doneBadgeTitle', {v: last.current});
+    btn.hidden = true;
+    x.hidden = false;
+    x.title = t('common.close');
+    x.setAttribute('aria-label', x.title);
+    return;
+  }
   a.href = last?.url || '#';
   a.textContent = busy ? label : t('update.badge', {v: last.latest});
   a.title = busy ? '' : t('update.badgeTitle', {cur: last.current, v: last.latest});
-  const btn = $('updApply');
   btn.hidden = busy || !last?.can_apply;
   btn.title = last?.latest ? t('update.applyTitle', {v: last.latest}) : '';
-  $('updX').hidden = busy;
+  x.hidden = busy;
+  x.title = t('update.dismiss');
+  x.setAttribute('aria-label', x.title);
+}
+
+function justUpdated(){
+  return sessionStorage.getItem(UPDATED_KEY) || '';
 }
 
 // リリースノートの表示。版が 2 つ以上なら版ごとに見出しを付ける（新しい順）
@@ -91,8 +117,11 @@ function notesToShow(j){
   return null;
 }
 
-export function showNotes(){
-  const n = notesToShow(last);
+// which: 'current' なら今の版のノート（更新のあとの知らせから）。省くと notesToShow のとおり
+export function showNotes(which){
+  const n = which === 'current'
+    ? (last?.current_notes ? {list: [last.current_notes], title: t('update.notesTitle', {v: last.current})} : null)
+    : notesToShow(last);
   if(!n) return;
   const url = n.list[0]?.url || last?.url;
   askConfirm({
@@ -108,6 +137,8 @@ export function showNotes(){
 export async function checkUpdate(force = false){
   try{ last = await fetch('/api/update' + (force ? '?force=1' : '')).then(r => r.json()); }
   catch{ return null; }
+  // 覚えた「更新しました」の版が今の版と違う（そのあと別の版にした）なら、もう出さないので片付ける
+  if(last?.current && justUpdated() && justUpdated() !== last.current) sessionStorage.removeItem(UPDATED_KEY);
   render();
   return last;
 }
@@ -141,6 +172,7 @@ export async function applyUpdate(){
   sending = true;
   wsSeen = false;
   sessionStorage.setItem(DONE_KEY, last.latest);
+  sessionStorage.removeItem(UPDATED_KEY);   // 次の更新を始めたので、前の「更新しました」はもう出さない
   render();
   const r = await fetch('/api/update/apply', {method: 'POST'}).catch(() => null);
   const j = r ? await r.json().catch(() => ({})) : {};
@@ -202,9 +234,17 @@ async function waitForRestart(){
 export function initUpdate(){
   $('updX').onclick = e => {
     e.preventDefault();
-    if(last?.latest) store.set('updDismissed', last.latest);
+    if(badgeMode === 'updated') sessionStorage.removeItem(UPDATED_KEY);   // 「更新しました」を閉じる
+    else if(last?.latest) store.set('updDismissed', last.latest);
     render();
   };
+  // 「更新しました · 変更点」：今の版のノートがあれば画面の中で開く（なければリリースページへ）
+  $('updLink').addEventListener('click', e => {
+    if(badgeMode === 'updated' && last?.current_notes){
+      e.preventDefault();
+      showNotes('current');
+    }
+  });
   $('updApply').onclick = e => { e.preventDefault(); applyUpdate(); };
   window.addEventListener('hub:update', e => { wsSeen = true; onProgress(e.detail || {}); });
   const target = sessionStorage.getItem(DONE_KEY);
@@ -212,9 +252,17 @@ export function initUpdate(){
     // 更新の途中で読み込み直したときは、結果はまだ分からないので覚えたまま待つ
     if(target && j && !BUSY.includes(j.progress?.phase)){
       sessionStorage.removeItem(DONE_KEY);
-      if(j.current === target) toast(t('update.done', {v: target}), 5000);
-      else if(j.progress?.phase === 'error') showFailure(j.progress.error);   // ダウンロード・照合などで失敗した
-      else showFailure(t('update.notApplied', {v: target}));   // 入れ替えに失敗して前の版のまま起動し直した
+      if(j.current === target){
+        toast(t('update.done', {v: target}), 5000);
+        sessionStorage.setItem(UPDATED_KEY, target);
+        render();
+      }
+      else{
+        sessionStorage.removeItem(UPDATED_KEY);   // 失敗の直後に前の「更新しました」を出さない
+        render();
+        if(j.progress?.phase === 'error') showFailure(j.progress.error);   // ダウンロード・照合などで失敗した
+        else showFailure(t('update.notApplied', {v: target}));   // 入れ替えに失敗して前の版のまま起動し直した
+      }
     }
     if(j?.progress?.phase === 'restart') waitForRestart();
   });
