@@ -51,7 +51,8 @@ function render(){
   if(cfgState && busy) cfgState.textContent = label;
   const newer = !!(last?.enabled && last.newer && store.get('updDismissed', '') !== last.latest);
   // 更新したばかり（新しい版の知らせがあればそちらを先に出す）
-  const updated = !busy && !newer && justUpdated() === last?.current;
+  const ju = justUpdated();
+  const updated = !busy && !newer && !!ju && ju === last?.current;
   const show = busy || newer || updated;
   badgeMode = busy ? 'busy' : newer ? 'newer' : updated ? 'updated' : '';
   b.hidden = !show;
@@ -136,6 +137,8 @@ export function showNotes(which){
 export async function checkUpdate(force = false){
   try{ last = await fetch('/api/update' + (force ? '?force=1' : '')).then(r => r.json()); }
   catch{ return null; }
+  // 覚えた「更新しました」の版が今の版と違う（そのあと別の版にした）なら、もう出さないので片付ける
+  if(last?.current && justUpdated() && justUpdated() !== last.current) sessionStorage.removeItem(UPDATED_KEY);
   render();
   return last;
 }
@@ -169,6 +172,7 @@ export async function applyUpdate(){
   sending = true;
   wsSeen = false;
   sessionStorage.setItem(DONE_KEY, last.latest);
+  sessionStorage.removeItem(UPDATED_KEY);   // 次の更新を始めたので、前の「更新しました」はもう出さない
   render();
   const r = await fetch('/api/update/apply', {method: 'POST'}).catch(() => null);
   const j = r ? await r.json().catch(() => ({})) : {};
@@ -253,8 +257,12 @@ export function initUpdate(){
         sessionStorage.setItem(UPDATED_KEY, target);
         render();
       }
-      else if(j.progress?.phase === 'error') showFailure(j.progress.error);   // ダウンロード・照合などで失敗した
-      else showFailure(t('update.notApplied', {v: target}));   // 入れ替えに失敗して前の版のまま起動し直した
+      else{
+        sessionStorage.removeItem(UPDATED_KEY);   // 失敗の直後に前の「更新しました」を出さない
+        render();
+        if(j.progress?.phase === 'error') showFailure(j.progress.error);   // ダウンロード・照合などで失敗した
+        else showFailure(t('update.notApplied', {v: target}));   // 入れ替えに失敗して前の版のまま起動し直した
+      }
     }
     if(j?.progress?.phase === 'restart') waitForRestart();
   });
