@@ -227,3 +227,34 @@ def test_dict_family_missing_child_warns(family):
 ])
 def test_dict_name_with_slashes(text, names):
     assert [m.group(1) for m in pe.DICT_RE.finditer(text)] == names
+
+
+def _store(tmp_path, entries):
+    d = tmp_path / "dict.json"
+    d.write_text(json.dumps([{"name": k, "content": v} for k, v in entries.items()]), encoding="utf-8")
+    return pe.Store(d, None)
+
+
+@pytest.mark.parametrize("entries, text, want", [
+    # 親の中身に別の親子があっても、展開し終わった並びで親が最初に出たところに入る
+    ({"A": "$B/x", "A/c": "c", "B": "B", "B/x": "x", "B/y": "y"}, "$A/c, $B/y", "B, x, c, y"),
+    # 親の中身に自分の子があるとき、親の中身は親を書いたところに入る
+    ({"A": "$A/B", "A/B": "B_body", "A/B/x": "x"}, "$A, other, $A/B/x", "B_body, other, x"),
+])
+def test_dict_family_parent_with_dynamic_content(tmp_path, entries, text, want):
+    assert pe.expand(text, _store(tmp_path, entries), random.Random(0)) == (want, [])
+
+
+@pytest.mark.parametrize("entries, text, want", [
+    # 親の中身の末尾の // が、後ろに続く子の中身を巻き込まない
+    ({"ミク": "<lora:miku:0.8>, miku\n// old_tag", "ミク/服装1": "<lora:u:0.7>, school uniform"}, "$ミク/服装1",
+     "<lora:miku:0.8>, miku, <lora:u:0.7>, school uniform"),
+    # 親子でない辞書でも同じ
+    ({"q": "best\n// old"}, "$q, cat", "best, cat"),
+])
+def test_dict_content_trailing_comment(tmp_path, entries, text, want):
+    assert pe.expand(text, _store(tmp_path, entries), random.Random(0)) == (want, [])
+
+
+def test_private_use_marker_in_input_is_ignored(tmp_path):
+    assert pe.expand("a \ue00099\ue001 b, \ue0000\ue001c", _store(tmp_path, {}), random.Random(0)) == ("a b, c", [])

@@ -4,10 +4,10 @@ import { wildItems } from '../core/menus.js';
 import { appState } from '../core/state.js';
 import { DICT_TOKEN, DNAME, WILD_TOKEN, isCursorInComment, maskComments, replaceRange } from './highlight.js';
 import { displayName, fmtCount, formatTag, hasJp, hideAlias, loadTagIndex, removeAlias, searchJp, searchTags, segments, tagIndexOff, tagIndexReady, tagKey, tagKeysIn } from './tagindex.js';
-import { DICT_MAX_DEPTH, dictAncestors, dictCat, dictChildren, dictDepth, dictLeaf, dictNames, globRe, loraByStem, refsOf, sz, wildExists, wildNames } from './sozai-core.js';
+import { DICT_MAX_DEPTH, dictCat, dictChildren, dictLeaf, dictNames, globRe, loraByStem, refsOf, sz, wildExists, wildNames } from './sozai-core.js';
 import { openDetail } from '../studio/detail.js';
 import { LORA_RE } from '../studio/models.js';
-import { openSozai, setMode, trySelect } from '../views/sozai.js';
+import { createSozai, openSozai } from '../views/sozai.js';
 
 export async function tryExpand(){
   $('xprev').hidden = false; $('xList').innerHTML = '<div>…</div>';
@@ -278,13 +278,7 @@ export function openToken(tk){
   if(!tk) return;
   if(/[*?]/.test(tk.name)){ toast(t('prompt.assist.openFolderWildcardsTreePrompts')); return; }
   if(tokExists(tk)){ openSozai(tk.type, tk.name); return; }
-  // 子は親から作る。親（祖先）がまだなければ、ない中でいちばん上の段から作る
-  const missing = tk.type === 'dict' ? dictAncestors(tk.name).find(a => !dictNames().has(a)) : null;
-  if(missing && dictDepth(tk.name) <= DICT_MAX_DEPTH){
-    setMode('sozai'); trySelect({type: 'dict', name: '', isNew: true, newName: missing});
-    toast(t('prompt.assist.parentFirst', {name: '$' + missing}), 2500); return;
-  }
-  setMode('sozai'); trySelect({type: tk.type, name: '', isNew: true, newName: tk.name}); toast((tk.type === 'dict' ? `$${tk.name}` : `__${tk.name}__`) + t('prompt.assist.doesnTExistYetCreating'), 2500);
+  createSozai(tk.type, tk.name, {switchMode: true, toastNew: true});
 }
 export const wcPeekCache = new Map();
 async function peekText(tk){

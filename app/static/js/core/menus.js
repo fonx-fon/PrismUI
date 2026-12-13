@@ -50,10 +50,16 @@ export function pick(anchor, items, onPick, opts = {}){
   draw(); q.focus();
 }
 // 子・孫は一番上の親の分類で、親のすぐ後ろに並ぶ（名前順で ミク → ミク/服装1 になる）
+// 辞書名の並べ方: / で分けた段ごとに比べ、先に終わる方（親）を前にする（miku-alt が miku と miku/x の間に入らないように）
+const dictNameCmp = (a, b) => {
+  const x = a.split('/'), y = b.split('/');
+  for(let i = 0; i < Math.min(x.length, y.length); i++) if(x[i] !== y[i]) return x[i] < y[i] ? -1 : 1;
+  return x.length - y.length;
+};
 const dictCatLabel = e => dictCat(e) || t('core.menus.uncategorized');
 export const dictItems = (filterCat) => sz.dict.filter(e => !filterCat || dictCatLabel(e) === filterCat)
   .map(e => ({e, g: dictCatLabel(e)}))
-  .sort((a, b) => a.g.localeCompare(b.g, 'ja') || (a.e.name < b.e.name ? -1 : a.e.name > b.e.name ? 1 : 0))
+  .sort((a, b) => a.g.localeCompare(b.g, 'ja') || dictNameCmp(a.e.name, b.e.name))
   .map(({e, g}) => {
     const lm = (e.content || '').match(/<lora:([^:>]+)/); const li = lm ? loraByStem(lm[1].split(/[\\/]/).pop()) : null;
     return {label: '$' + e.name, value: '$' + e.name, sub: e.memo || e.content, group: filterCat ? null : g, thumb: lm ? thumbUrl('lora', li) : undefined};

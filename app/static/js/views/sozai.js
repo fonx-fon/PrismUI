@@ -58,7 +58,7 @@ function szShowHelpPop(anchor){
   const rows = [
     ['tk-l', t('sozai.loraNameWeight'), t('sozai.loraTag')],
     ['tk-d', t('sozai.name'), t('sozai.expandsDictionaryEntry')],
-    ['tk-d', '$name/child', t('sozai.expandsDictionaryChild')],
+    ['tk-d', t('sozai.nameChild'), t('sozai.expandsDictionaryChild')],
     ['tk-w', t('sozai.name2'), t('sozai.expandsRandomLineWildcard')],
     ['tk-v', '{a|b|c}', t('sozai.expandsRandomChoice')],
     ['tk-c', '// … / /* … */', t('sozai.disabledNotesToggleCtrl')],
@@ -117,10 +117,16 @@ const dictDeleteMsg = name => t('sozai.deleteCanTUndone', {label: '$' + name}) +
 const isSelUnder = (type, name) => appState.szSel?.type === type && (appState.szSel.name === name || (type === 'dict' && appState.szSel.name?.startsWith(name + '/')));
 // 新しい辞書の子を作る（親の名前を固定して、自分の段だけを入力する）
 export const newDictChild = parent => trySelect({type: 'dict', name: '', isNew: true, parent});
-// まだない $親/子 を作るとき、親（祖先）がなければ、ない中でいちばん上の段から作る
-function trySelectNew(type, name){
+// まだない辞書・ワイルドカードを作る画面を開く。$親/子 で親（祖先）がなければ、ない中でいちばん上の段から作る。
+// 3 段を超える名前は保存できないので開かない
+export function createSozai(type, name, {switchMode = false, toastNew = false} = {}){
+  if(type === 'dict' && dictDepth(name) > DICT_MAX_DEPTH){ toast(t('sozai.dictTooDeepCreate', {name: '$' + name}), 3500); return false; }
   const missing = type === 'dict' ? dictAncestors(name).find(a => !dictNames().has(a)) : null;
-  return trySelect({type, name: '', isNew: true, newName: missing || name});
+  if(switchMode) setMode('sozai');
+  if(!trySelect({type, name: '', isNew: true, newName: missing || name})) return false;
+  if(missing) toast(t('prompt.assist.parentFirst', {name: '$' + missing}), 2500);
+  else if(toastNew) toast((type === 'dict' ? `$${name}` : `__${name}__`) + t('prompt.assist.doesnTExistYetCreating'), 2500);
+  return true;
 }
 
 async function szDeleteItem(type, name){
@@ -316,9 +322,9 @@ export function renderSzTree(){
     T.append(row);
   };
 
-  const addGroupNode = (label, count, closed, onclick) => {
+  const addGroupNode = (label, count, closed, onclick, pad = 8) => {
     const n = el('div', 'szn is-grp');
-    n.style.paddingLeft = '8px';
+    n.style.paddingLeft = pad + 'px';
     n.append(el('span', 'tw', closed ? '▸' : '▾'));
     const body = el('div', 'szn-body');
     const top = el('div', 'szn-top');
@@ -405,33 +411,45 @@ export function renderSzTree(){
   if(szFilter === 'all' || szFilter === 'wild'){
     addSecHead(t('sozai.wildcards'), 'w', hitW.length, 'wild');
     T.append(wildFolderRow());
-    const folders = {}; for(const x of hitW){ const parts = x.name.split('/'); const f = parts.slice(0, -1).join('/'); (folders[f] ??= []).push(x); }
-    for(const f of Object.keys(folders).sort()){
-      let pad = 10;
-      if(f){
-        const key = 'w:' + f, closed = szClosed.has(key) && !w; pad = 22;
-        addGroupNode(f + '/', folders[f].length, closed, () => { closed ? szClosed.delete(key) : szClosed.add(key); store.set('szClosed', [...szClosed]); renderSzTree(); });
-        if(closed) continue;
+    // フォルダは辞書の親子と同じやり方で入れ子に並べる（段の数に上限はない）。各フォルダの中は、項目が先・サブフォルダが後
+    const root = {dirs: new Map(), items: []};
+    for(const x of hitW){
+      let node = root;
+      for(const seg of x.name.split('/').slice(0, -1)){
+        if(!node.dirs.has(seg)) node.dirs.set(seg, {dirs: new Map(), items: []});
+        node = node.dirs.get(seg);
       }
-      for(const x of folders[f]){
-        const isSel = appState.szSel?.type === 'wild' && appState.szSel.name === x.name;
-        const n = el('div', 'szn t-wild' + (isSel ? ' sel' : ''));
-        n.style.paddingLeft = pad + 'px';
-        const body = el('div', 'szn-body');
-        const top = el('div', 'szn-top');
-        const k = el('span', 'k');
-        k.append(el('span', 'sym-w', '__'), document.createTextNode(x.name.split('/').pop()), el('span', 'sym-w', '__'));
-        top.append(k, el('span', 'n', String(x.count)));
-        body.append(top);
-        const smp = wildSampleText(x, 3);
-        if(smp) body.append(el('span', 'sub', smp));
-        n.append(body);
-        n.title = t('sozai.options', {name: x.name, count: x.count}) + (smp ? '\n' + (x.samples || []).join(' / ') : '');
-        n.onclick = () => trySelect({type: 'wild', name: x.name});
-        n.oncontextmenu = e => szItemCtx(e, 'wild', x);
-        T.append(n);
-      }
+      node.items.push(x);
     }
+    const countW = node => node.items.length + [...node.dirs.values()].reduce((a, d) => a + countW(d), 0);
+    const addWildNode = (x, pad) => {
+      const isSel = appState.szSel?.type === 'wild' && appState.szSel.name === x.name;
+      const n = el('div', 'szn t-wild' + (isSel ? ' sel' : ''));
+      n.style.paddingLeft = pad + 'px';
+      const body = el('div', 'szn-body');
+      const top = el('div', 'szn-top');
+      const k = el('span', 'k');
+      k.append(el('span', 'sym-w', '__'), document.createTextNode(x.name.split('/').pop()), el('span', 'sym-w', '__'));
+      top.append(k, el('span', 'n', String(x.count)));
+      body.append(top);
+      const smp = wildSampleText(x, 3);
+      if(smp) body.append(el('span', 'sub', smp));
+      n.append(body);
+      n.title = t('sozai.options', {name: x.name, count: x.count}) + (smp ? '\n' + (x.samples || []).join(' / ') : '');
+      n.onclick = () => trySelect({type: 'wild', name: x.name});
+      n.oncontextmenu = e => szItemCtx(e, 'wild', x);
+      T.append(n);
+    };
+    const addWildDir = (node, path, depth) => {
+      for(const x of node.items) addWildNode(x, depth ? 8 + 14 * depth : 10);
+      for(const seg of [...node.dirs.keys()].sort()){
+        const d = node.dirs.get(seg), full = path ? path + '/' + seg : seg;
+        const key = 'w:' + full, closed = szClosed.has(key) && !w;
+        addGroupNode(seg + '/', countW(d), closed, () => { closed ? szClosed.delete(key) : szClosed.add(key); store.set('szClosed', [...szClosed]); renderSzTree(); }, 8 + 14 * depth);
+        if(!closed) addWildDir(d, full, depth + 1);
+      }
+    };
+    addWildDir(root, '', 0);
     if(!hitW.length) T.append(el('div', 'szn-hint', w ? t('sozai.noMatches') : (sz.dir_ok === false ? t('sozai.folderNotFoundSettings') : t('sozai.nothingYet'))));
   }
 }
@@ -588,7 +606,7 @@ export async function renderSzEditor(){
     if(dParent){
       // 子・孫は分類を持たない。一番上の親の分類を見せるだけ
       cat.value = dictCat({name: fullName('_')}); cat.disabled = true; cat.placeholder = t('sozai.uncategorized');
-      fCat.append(el('label', null, `${t('common.category')}（${t('sozai.sameAsParent')}）`), cat);
+      fCat.append(el('label', null, t('sozai.categorySameAsParent')), cat);
     } else {
       cat.value = data.category || '';
       fCat.append(el('label', null, t('common.category')), cat);
@@ -714,11 +732,12 @@ export function renderSzRight(type, name, text, previewText, dParent = ''){
   const probs = [];
   // 辞書の子: 祖先の中身も入るので、展開プレビューと使っている LoRA は祖先から数える
   const ancs = type === 'dict' && dParent ? [...dictAncestors(dParent), dParent] : [];
-  const ancText = ancs.map(a => sz.dict.find(x => x.name === a)?.content || '').join(', ');
+  // つなぐのは改行（祖先の中身の末尾の // コメントが、後ろの中身を巻き込まないように）
+  const ancText = ancs.map(a => sz.dict.find(x => x.name === a)?.content || '').join('\n');
   if(ancs.length && previewText == null) previewText = ancs.map(a => '$' + a).join(', ') + ', ' + text;
   for(const d of new Set(rf.dict)) if(!dn.has(d)) probs.push({msg: t('sozai.isnTDictionary', {d}), create: {type: 'dict', name: d}});
   for(const w of new Set(rf.wild)) if(!wildExists(w)) probs.push({msg: t('sozai.wildcardDoesnTExist', {w}), create: /[*?]/.test(w) ? null : {type: 'wild', name: w}});
-  const loraStems = [...new Set([...maskComments(ancText + ', ' + text).matchAll(LORA_RE)].map(m => m[1].split(/[\\/]/).pop()))];
+  const loraStems = [...new Set([...maskComments(ancText + '\n' + text).matchAll(LORA_RE)].map(m => m[1].split(/[\\/]/).pop()))];
   for(const m of loraStems) if(browsers.lora.items().length && !loraByStem(m)) probs.push({msg: t('sozai.loraIsnTAvailableLocally', {m})});
   if(name && type !== 'preset'){
     const self = (type === 'dict' ? 'd:' : 'w:') + name;
@@ -742,7 +761,7 @@ export function renderSzRight(type, name, text, previewText, dParent = ''){
       row.append(el('span', null, p.msg));
       if(p.create){
         const a = el('a', null, t('common.create'));
-        a.onclick = () => trySelectNew(p.create.type, p.create.name);
+        a.onclick = () => createSozai(p.create.type, p.create.name);
         row.append(a);
       }
       st.append(row);
@@ -827,12 +846,14 @@ export function renderSzRight(type, name, text, previewText, dParent = ''){
     a.title = exists ? t('sozai.clickOpen') : t('sozai.doesnTExistYetClick');
     a.onclick = () => {
       if(exists) trySelect({type: r.type, name: r.name});
-      else if(!/[*?]/.test(r.name)) trySelectNew(r.type, r.name);
+      else if(!/[*?]/.test(r.name)) createSozai(r.type, r.name);
       else toast(t('sozai.openFolderWildcardsTree'));
     };
     return a;
   };
-  const uses = [...new Set(rf.dict)].map(n => ({type: 'dict', name: n})).concat([...new Set(rf.wild)].map(n => ({type: 'wild', name: n})));
+  // 「この中で使っている」は、祖先の中身から入るものも含める
+  const rfAll = ancs.length ? refsOf(ancText + '\n' + text) : rf;
+  const uses = [...new Set(rfAll.dict)].map(n => ({type: 'dict', name: n})).concat([...new Set(rfAll.wild)].map(n => ({type: 'wild', name: n})));
   const g1 = el('div', 'sz-ref-grp');
   g1.append(el('div', 'hint', t('sozai.uses')));
   const u1 = el('div', 'refl');

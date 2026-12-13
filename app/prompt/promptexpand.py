@@ -259,16 +259,34 @@ def expand(text: str, store: Store, rng: random.Random | None = None):
         marks.append(name)
         return f"\ue000{len(marks) - 1}\ue001"
 
-    def rep_mark(m):
-        name = marks[int(m.group(1))]
-        if name in placed:
-            return ""
-        placed.add(name)
-        e = dmap.get(name)
-        if e is None:
-            warn(tr("server.expand.notDictionary", name=name))
-            return ""
-        return e.get("content", "")
+    def body(e):
+        # 辞書の中身はコメントを除いてから入れる（末尾の // が、後ろに続く子や語を巻き込まないように）
+        return strip_comments(e.get("content", "")).strip()
+
+    def place_marks(text):
+        """親の印を左から 1 つずつ中身に置き換える。中身にまだ展開が要る親を入れたら、そこで止める
+        （その中身から出てくる親が、右にある印より先に入るように。残りの印は次の周で置き換える）"""
+        out, pos = [], 0
+        for m in _MARK_RE.finditer(text):
+            out.append(text[pos:m.start()])
+            pos = m.end()
+            name = marks[int(m.group(1))]
+            if name in placed:
+                continue
+            placed.add(name)
+            e = dmap.get(name)
+            if e is None:
+                warn(tr("server.expand.notDictionary", name=name))
+                continue
+            content = body(e)
+            out.append(content)
+            if has_dynamic(content):
+                break
+        out.append(text[pos:])
+        return "".join(out)
+
+    # 入力に印と同じ形の文字（私用領域）が紛れていても、親の印と取り違えないよう先に除く
+    text = _MARK_RE.sub("", text or "")
 
     for _ in range(MAX_ROUNDS):
         before = text
@@ -281,7 +299,7 @@ def expand(text: str, store: Store, rng: random.Random | None = None):
                 warn(tr("server.expand.notDictionary", name=name))
                 return m.group(0)
             pieces = [mark(a) for a in dict_ancestors(name)]
-            pieces.append(mark(name) if name in parents else e.get("content", ""))
+            pieces.append(mark(name) if name in parents else body(e))
             return ", ".join(pieces)
 
         text = DICT_RE.sub(rep_dict, text)
@@ -305,7 +323,7 @@ def expand(text: str, store: Store, rng: random.Random | None = None):
         text = BRACE_RE.sub(lambda m: _pick_variant(m.group(1), rng), text)
         if text == before:
             # ほかに展開するものがなくなったら、親の印を中身に置き換える（中身にまだ展開が要れば、もう一度回る）
-            text = _MARK_RE.sub(rep_mark, text)
+            text = place_marks(text)
             if text == before:
                 break
     else:
