@@ -127,41 +127,109 @@ def test_find_lora_looks_at_folder_and_alias_only_items():
     assert asyncio.run(b.find_lora(outpaint.is_extend_lora)) == "Extend Image Anima"
 
 
-def _lora_payload(b, positive, available):
-    _ep, payload, _seed, missing = asyncio.run(b._build_payload(
-        {"positive": positive, "negative": ""}, {"forge_preset": "xl"},
-        available_loras=available, available_modules=[],
-    ))
-    return payload["prompt"], missing
+
+class _RefreshHttp:
+    """/sdapi/v1/loras は lists を順に返す。refresh-loras の POST を数える"""
+
+    def __init__(self, lists, *, busy=False, fail=False, on_post=None):
+        self.lists, self.busy, self.fail, self.on_post = lists, busy, fail, on_post
+        self.posted = 0
+
+    async def get(self, url, timeout=None, params=None):
+        if url.endswith("/loras"):
+            return _Resp(self.lists.pop(0) if len(self.lists) > 1 else self.lists[0])
+        if url.endswith("/progress"):
+            return _Resp({"state": {"job_count": 1 if self.busy else 0}})
+        return _Resp({})
+
+    async def post(self, url, json=None, timeout=None):
+        assert url.endswith("/refresh-loras")
+        self.posted += 1
+        await asyncio.sleep(0)
+        if self.on_post:
+            self.on_post()
+        if self.fail:
+            raise OSError("down")
+        return _Resp({})
 
 
-def test_unknown_lora_makes_forge_reread_once():
-    # 生成の前に取った一覧にない LoRA → Forge に読み直させてから引き直す（置いたばかりの LoRA が外れない）
-    b, posted = _lora_backend([[{"name": "new"}], [{"name": "new"}]])
+def _refresh_backend(lists, **kw):
+    b = ForgeBackend(_RefreshHttp(lists, **kw), lambda: "http://forge", hub=None)
     b._raw_samplers = ["Euler"]
+    return b
+
+
+def _lora_payload(b, positive, available):
+    async def run():
+        _ep, payload, _seed, missing = await b._build_payload(
+            {"positive": positive, "negative": ""}, {"forge_preset": "xl"},
+            available_loras=available, available_modules=[],
+        )
+        return payload["prompt"], missing
+    return asyncio.run(run())
+
+
+def test_unknown_lora_rereads_and_later_steps_use_current_list():
+    # 手で置いた LoRA: 前もって取った一覧にも今の一覧にもない → 読み直させて見つける
+    b = _refresh_backend([[{"name": "old"}], [{"name": "old"}, {"name": "new"}]])
     prompt, missing = _lora_payload(b, "<lora:new:0.8>, 1girl", [{"name": "old"}])
-    assert "<lora:new:0.8>" in prompt and missing == []
-    assert posted == ["http://forge/sdapi/v1/refresh-loras"]
-    # 本当にない LoRA で、生成のたびに読み直させない（1 回だけ）
-    _prompt, missing = _lora_payload(b, "<lora:ghost:1>", [{"name": "new"}])
-    assert missing == ["ghost"] and len(posted) == 2
-    _prompt, missing = _lora_payload(b, "<lora:ghost:1>", [{"name": "new"}])
-    assert missing == ["ghost"] and len(posted) == 2
+    assert "<lora:new:0.8>" in prompt and missing == [] and b.http.posted == 1
+    # 2 枚目・後段のステップは、古い一覧を渡されても今の一覧で引き直す（読み直しはしない・外さない）
+    prompt, missing = _lora_payload(b, "<lora:new:0.8>, 1girl", [{"name": "old"}])
+    assert "<lora:new:0.8>" in prompt and missing == [] and b.http.posted == 1
+    assert b._lora_retried == set()
+
+
+def test_missing_lora_rereads_only_once():
+    b = _refresh_backend([[{"name": "a"}]])
+    b.LORA_REFRESH_INTERVAL = 0
+    _prompt, missing = _lora_payload(b, "<lora:ghost:1>", [{"name": "a"}])
+    assert missing == ["ghost"] and b.http.posted == 1
+    _prompt, missing = _lora_payload(b, "<lora:ghost:1>", [{"name": "a"}])
+    assert missing == ["ghost"] and b.http.posted == 1  # 生成のたびに読み直させない
+
+
+def test_failed_reread_is_tried_again_later():
+    b = _refresh_backend([[{"name": "a"}]], fail=True)
+    b.LORA_REFRESH_INTERVAL = 0
+    _lora_payload(b, "<lora:ghost:1>", [{"name": "a"}])
+    assert b._lora_retried == set()  # 読み直せなかった名前は覚えない
+    _lora_payload(b, "<lora:ghost:1>", [{"name": "a"}])
+    assert b.http.posted == 2
 
 
 def test_known_lora_does_not_reread():
-    b, posted = _lora_backend([])
-    b._raw_samplers = ["Euler"]
-    prompt, missing = _lora_payload(b, "<lora:a:1>", [{"name": "a"}])
-    assert missing == [] and posted == []
+    b = _refresh_backend([[{"name": "a"}]])
+    _prompt, missing = _lora_payload(b, "<lora:a:1>", [{"name": "a"}])
+    assert missing == [] and b.http.posted == 0
 
 
-def test_stale_after_download_rereads_before_listing():
+def test_stale_after_download_rereads_once_before_listing():
     # LoRA を入れたあとは、前もって取った一覧を使わず、読み直させてから取り直す
-    b, posted = _lora_backend([[{"name": "a"}, {"name": "dl"}]])
-    b._raw_samplers = ["Euler"]
+    b = _refresh_backend([[{"name": "a"}, {"name": "dl"}]])
     b.mark_loras_stale()
-    prompt, missing = _lora_payload(b, "<lora:dl:1>", [{"name": "a"}])
-    assert "<lora:dl:1>" in prompt and missing == []
-    assert posted == ["http://forge/sdapi/v1/refresh-loras"]
-    assert b._loras_stale is False
+    prompt, missing = _lora_payload(b, "<lora:dl:1>, <lora:ghost:1>", [{"name": "a"}])
+    assert "<lora:dl:1>" in prompt and missing == ["ghost"]
+    assert b.http.posted == 1  # ない LoRA があっても、読み直したばかりなので重ねて送らない
+    assert not b.loras_stale
+
+
+def test_concurrent_refresh_sends_once_and_keeps_new_mark():
+    b = _refresh_backend([[]])
+
+    async def run():
+        b.mark_loras_stale()
+        return await asyncio.gather(b.refresh_loras(), b.refresh_loras())
+    assert asyncio.run(run()) == [True, True] and b.http.posted == 1  # 並んで頼まれても 1 本
+    # 読み直しのあいだに別の LoRA が入ったら、印は消さない
+    b2 = _refresh_backend([[]])
+    b2.http.on_post = b2.mark_loras_stale
+    b2.mark_loras_stale()
+    assert asyncio.run(b2.refresh_loras()) and b2.loras_stale
+
+
+def test_no_refresh_while_forge_generates():
+    b = _refresh_backend([[]], busy=True)
+    b.mark_loras_stale()
+    assert asyncio.run(b.refresh_loras()) is False and b.http.posted == 0
+    assert b.loras_stale  # 印は残し、あとで読み直す

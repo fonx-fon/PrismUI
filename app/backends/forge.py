@@ -79,8 +79,11 @@ class ForgeBackend(Backend):
         self._interrupted: set[str] = set()
         self._seq = int(time.time() * 1000)
         # Forge Neo は LoRA の一覧を自分からは読み直さない（/sdapi/v1/refresh-loras を呼ぶまで、置いたばかりの LoRA が見えない）
-        self._loras_stale = False          # PrismUI で LoRA を入れたあと、まだ読み直させていない
-        self._lora_retried: set[str] = set()  # 見つからず一度読み直させた名前（同じ名前で生成のたびに読み直させない）
+        self._lora_mark = 0                # LoRA を入れるたびに 1 増やす
+        self._lora_clean = 0               # 読み直しを始めた時点の _lora_mark（そこまでの分は Forge に見えている）
+        self._lora_last_try: tuple[float, bool, int] | None = None  # 最後に読み直しを送った (時刻, 成否, その時の _lora_mark)
+        self._lora_lock = asyncio.Lock()   # 読み直しは 1 本ずつ（Forge は一覧を空にしてから作り直すため）
+        self._lora_retried: set[str] = set()  # 読み直しても見つからなかった名前（同じ名前で生成のたびに読み直させない）
         self._raw_samplers: list[str] = []
         self._ref_keys: dict[str, set[str]] = {}  # URL → その Forge にある参考画像の設定名
         self._raw_schedulers: list[dict] = []
@@ -268,23 +271,45 @@ class ForgeBackend(Backend):
             return None
         return match_forge_model(rel, backend_models)
 
+    # 続けて読み直しを頼まれたとき、これより短い間隔なら送らずに前の結果を使う
+    LORA_REFRESH_INTERVAL = 10.0
+
+    @property
+    def loras_stale(self) -> bool:
+        """PrismUI で LoRA を入れたあと、まだ Forge に読み直させていない"""
+        return self._lora_mark > self._lora_clean
+
     def mark_loras_stale(self):
-        """LoRA を入れた・消したあとに呼ぶ（次に一覧を取るとき、先に Forge に読み直させる）。スレッドから呼んでもよい"""
-        self._loras_stale = True
+        """LoRA を入れた・消したあとに呼ぶ（次に一覧を取るとき、先に Forge に読み直させる）。イベントループから呼ぶ"""
+        self._lora_mark += 1
+        self._lora_retried.clear()  # 見つからなかった名前が、入れた LoRA かもしれない
 
     async def refresh_loras(self) -> bool:
-        """Forge に LoRA の一覧を読み直させる。読み直せたら True"""
-        try:
-            r = await self.http.post(f"{self.url()}/sdapi/v1/refresh-loras", json={}, timeout=60)
-            r.raise_for_status()
-        except Exception:
+        """Forge に LoRA の一覧を読み直させる。読み直せた（読み直したばかりだった）ら True。
+        Forge が生成中なら送らずに False（読み直しは生成中の LoRA の引き当てとぶつかるため。印は残り、あとで読み直す）"""
+        if not self.url():
             return False
-        self._loras_stale = False
-        self._lora_retried.clear()
-        return True
+        async with self._lora_lock:
+            last = self._lora_last_try
+            if last and last[2] == self._lora_mark and time.monotonic() - last[0] < self.LORA_REFRESH_INTERVAL:
+                return last[1]  # 読み直した（試した）ばかりで、そのあと LoRA を入れていない
+            if await self.is_busy():
+                return False
+            mark = self._lora_mark
+            try:
+                r = await self.http.post(f"{self.url()}/sdapi/v1/refresh-loras", json={}, timeout=60)
+                r.raise_for_status()
+                ok = True
+            except Exception:
+                ok = False
+            self._lora_last_try = (time.monotonic(), ok, mark)
+            if ok:
+                # 読み直しのあいだに入った LoRA の分は残す
+                self._lora_clean = max(self._lora_clean, mark)
+            return ok
 
     async def list_loras(self):
-        if self._loras_stale:
+        if self.loras_stale:
             await self.refresh_loras()
         try:
             r = await self.http.get(f"{self.url()}/sdapi/v1/loras", timeout=15)
@@ -437,21 +462,29 @@ class ForgeBackend(Backend):
             except Exception:
                 pass
 
+        def apply_loras(items):
+            pos, miss_pos = rewrite_forge_loras(params.get("positive", ""), items)
+            neg, miss_neg = rewrite_forge_loras(params.get("negative", ""), items)
+            return pos, neg, list(dict.fromkeys(miss_pos + miss_neg))
+
+        async def relist(old):
+            new = await self.list_loras()
+            return new if new is not None else old
+
         # 前もって取った一覧は、そのあと LoRA を入れていたら使わない
-        fresh = available_loras is not None and not self._loras_stale
-        loras = available_loras if fresh else await self.list_loras()
-        pos_prompt, missing_pos = rewrite_forge_loras(params.get("positive", ""), loras)
-        neg_prompt, missing_neg = rewrite_forge_loras(params.get("negative", ""), loras)
-        missing = list(dict.fromkeys(missing_pos + missing_neg))
+        prefetched = available_loras is not None and not self.loras_stale
+        loras = available_loras if prefetched else await self.list_loras()
+        pos_prompt, neg_prompt, missing = apply_loras(loras)
+        if missing and prefetched:
+            # 前もって取った一覧は、そのあと（前のステップなどで）読み直す前のものかもしれない。今の一覧で引き直す（軽い）
+            loras = await relist(loras)
+            pos_prompt, neg_prompt, missing = apply_loras(loras)
         if missing and loras is not None and set(missing) - self._lora_retried:
-            # Forge が知らない LoRA がある → 手で置いた・入れたばかりかもしれないので、一度だけ読み直させてから引き直す
-            tried = set(missing)
+            # Forge が知らない LoRA がある → 手で置いた・入れたばかりかもしれないので、読み直させてから引き直す
             if await self.refresh_loras():
-                loras = await self.list_loras()
-                pos_prompt, missing_pos = rewrite_forge_loras(params.get("positive", ""), loras)
-                neg_prompt, missing_neg = rewrite_forge_loras(params.get("negative", ""), loras)
-                missing = list(dict.fromkeys(missing_pos + missing_neg))
-            self._lora_retried.update(tried)  # 読み直しで消えるので、そのあとで覚える
+                loras = await relist(loras)
+                pos_prompt, neg_prompt, missing = apply_loras(loras)
+                self._lora_retried.update(missing)  # 読み直しても見つからなかった名前だけ覚える
 
         seed = params.get("seed")
         if seed is None or seed < 0:
