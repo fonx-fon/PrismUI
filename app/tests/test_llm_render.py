@@ -32,23 +32,36 @@ def test_render_keeps_default_system_prompts_intact(func):
     assert llm._render(tpl) == tpl
 
 
-def test_sheet_cli_only_with_env(monkeypatch):
-    # 環境変数がなければ Ollama のまま
+def test_sheet_cli_only_when_chosen(monkeypatch, tmp_path):
+    # ファイルも環境変数もなければ Ollama のまま
+    f = tmp_path / "sheet_llm.txt"
+    monkeypatch.setitem(llm._ctx, "sheet_path", f)
     monkeypatch.delenv("PRISMUI_SHEET_LLM", raising=False)
     assert llm._sheet_cli() is None
-    monkeypatch.setenv("PRISMUI_SHEET_LLM", "claude:sonnet")
+    f.write_text("claude:sonnet\n", encoding="utf-8")
     monkeypatch.setattr(llm.shutil, "which", lambda name: None)
     assert llm._sheet_cli() is None
     monkeypatch.setattr(llm.shutil, "which", lambda name: f"C:/x/{name}.exe")
     assert llm._sheet_cli() == ("claude", "C:/x/claude.exe", "sonnet")
-    monkeypatch.setenv("PRISMUI_SHEET_LLM", "agy")
+    f.write_text("\ufeff agy \n", encoding="utf-8")   # BOM・空白があっても読める
     assert llm._sheet_cli() == ("agy", "C:/x/agy.exe", "")
+    monkeypatch.setenv("PRISMUI_SHEET_LLM", "claude")    # 環境変数が先
+    assert llm._sheet_cli() == ("claude", "C:/x/claude.exe", "")
     monkeypatch.setenv("PRISMUI_SHEET_LLM", "ollama")
     assert llm._sheet_cli() is None
 
 
-def test_sheet_enabled_only_with_env(monkeypatch):
+def test_sheet_enabled_only_when_chosen(monkeypatch, tmp_path):
+    f = tmp_path / "sheet_llm.txt"
+    monkeypatch.setitem(llm._ctx, "sheet_path", f)
     monkeypatch.delenv("PRISMUI_SHEET_LLM", raising=False)
+    assert not llm.sheet_enabled()
+    f.write_text("ollama", encoding="utf-8")
+    assert llm.sheet_enabled()
+    f.write_text("agy", encoding="utf-8")
+    monkeypatch.setattr(llm.shutil, "which", lambda name: None)
+    assert not llm.sheet_enabled()
+    f.unlink()
     assert not llm.sheet_enabled()
     monkeypatch.setenv("PRISMUI_SHEET_LLM", "ollama")
     assert llm.sheet_enabled()

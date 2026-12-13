@@ -35,7 +35,7 @@ def setup(*, http: httpx.AsyncClient, ollama_url: Callable[[], str], userdata: P
     """keep_alive: Ollama にモデルを置いておく時間（"" は Ollama の既定）。
     before_run: 実行の前に呼ぶ async (model) -> None（自動 VRAM で画像側のメモリを空けるのに使う）"""
     _ctx.update(http=http, url=ollama_url, cfg_path=userdata / "llm.json",
-                hist_path=userdata / "llm_history.json", profile_kind=profile_kind,
+                hist_path=userdata / "llm_history.json", sheet_path=userdata / "sheet_llm.txt", profile_kind=profile_kind,
                 keep_alive=keep_alive, before_run=before_run)
 
 
@@ -587,14 +587,26 @@ _SHEET_SCHEMA = {
 }
 
 
+def _sheet_setting() -> tuple[str, str]:
+    """キャラシートの問い合わせ先（種類, モデル）。userdata/sheet_llm.txt の 1 行目（環境変数 PRISMUI_SHEET_LLM があればそちら）。
+    書式は claude[:モデル] / agy[:モデル] / ollama。毎回読むので、書き換えれば起動し直さずに切り替わる"""
+    val = os.environ.get("PRISMUI_SHEET_LLM", "").strip()
+    if not val and _ctx.get("sheet_path"):
+        try:
+            val = (_ctx["sheet_path"].read_text(encoding="utf-8-sig").strip().splitlines() or [""])[0].strip()
+        except OSError:
+            val = ""
+    kind, _, model = val.partition(":")
+    return kind.strip().lower(), model.strip()
+
+
 def _sheet_cli() -> tuple[str, str, str] | None:
-    """環境変数 PRISMUI_SHEET_LLM=claude[:モデル] / agy[:モデル] があり、その CLI が見つかるときだけ、
-    キャラシートを Claude Code CLI / Antigravity CLI で問い合わせる。返す形: (種類, 実行ファイル, モデル)"""
-    kind, _, model = os.environ.get("PRISMUI_SHEET_LLM", "").strip().partition(":")
+    """claude / agy が選ばれていて、その CLI が見つかるときだけ CLI で問い合わせる。返す形: (種類, 実行ファイル, モデル)"""
+    kind, model = _sheet_setting()
     if kind not in ("claude", "agy"):
         return None
     exe = shutil.which(kind)
-    return (kind, exe, model.strip()) if exe else None
+    return (kind, exe, model) if exe else None
 
 
 def _hidden_console() -> dict:
@@ -609,9 +621,8 @@ def _hidden_console() -> dict:
 
 
 def sheet_enabled() -> bool:
-    """キャラシートを使えるか。環境変数 PRISMUI_SHEET_LLM が claude / agy（その CLI がある）か ollama のときだけ"""
-    kind = os.environ.get("PRISMUI_SHEET_LLM", "").strip().partition(":")[0]
-    return kind == "ollama" or _sheet_cli() is not None
+    """キャラシートを使えるか。claude / agy（その CLI がある）か ollama が選ばれているときだけ"""
+    return _sheet_setting()[0] == "ollama" or _sheet_cli() is not None
 
 
 def _run_cli(args: list[str], *, input: str | None, cwd: str, label: str) -> subprocess.CompletedProcess:
