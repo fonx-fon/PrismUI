@@ -6,6 +6,7 @@ import { browsers, loadCheckpoints, loadComponents, loadLoras, loraTags, stemOf,
 import { refreshOutpaintMethod } from '../studio/outpaint.js';
 import { openLb } from '../studio/stage.js';
 import { cv, cvEnsureBrowse, cvRender } from './downloads.js';
+import { clearUpdateCache, mountUpdateBox } from './model-update.js';
 
 const KIND_SHORT = { ckpt: 'CKPT', lora: 'LoRA', vae: 'VAE', te: 'TE' };
 const KIND_FULL = { ckpt: 'Checkpoint', lora: 'LoRA', vae: 'VAE', te: 'Text Encoder' };
@@ -611,6 +612,17 @@ function renderSide() {
   acts.append(revBtn);
   S.append(acts);
 
+  // Civitai 更新チェック（model_id があるモデルのみ自動確認・キャッシュ利用。スクロール不要で見える位置に配置）
+  if (it.info?.model_id) {
+    const updSlot = el('div');
+    S.append(updSlot);
+    const targetId = it.id;
+    mountUpdateBox(updSlot, { id: targetId }, {
+      isCurrent: () => mm.selId === targetId,
+      compact: false,
+    });
+  }
+
   // 台帳・分類カード（ベースモデル手動確定＆メモ）
   const regCard = el('div', 'mmr-card');
   const regH = el('h3', null, t('common.category'));
@@ -907,6 +919,7 @@ function applyUpdatedItem(oldIt, newIt) {
   if (idx >= 0) mm.items[idx] = newIt;
   mm.detailCache.delete(oldIt.id);
   mm.thumbBust.set(oldIt.id, Date.now());
+  clearUpdateCache({ id: oldIt.id });
 }
 
 // ---------- 未取得モデルの一括補完（上書きなし・中断可） ----------
@@ -1106,9 +1119,17 @@ export function initModelsMgr() {
     const targets = [...mm.checked].map(itemById).filter(Boolean);
     confirmAndDelete(targets);
   };
-  window.addEventListener('hub:models-changed', e => {
+  window.addEventListener('hub:models-changed', async e => {
+    const rr = e.detail?.replace_result;
+    const followId = (rr && mm.selId && (mm.selId === rr.old_entry_id || (rr.old_rel && itemById(mm.selId)?.name === rr.old_rel)))
+      ? rr.new_entry_id
+      : null;
     if (!mm.loaded && !isModelsTabOpen()) return;
-    if (e.detail?.sync) syncManagedModels({ silent: true });
-    else loadManagedModels({ silent: true });
+    if (e.detail?.sync) await syncManagedModels({ silent: true });
+    else await loadManagedModels({ silent: true });
+    if (followId && itemById(followId)) {
+      mm.selId = followId;
+      renderAll();
+    }
   });
 }

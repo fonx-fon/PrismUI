@@ -9,6 +9,7 @@ import { restoreSpectrumParams } from './spectrum.js';
 import { openPpSave } from './param-presets.js';
 import { LORA_RE, browsers, clipSkipUsable, fixLoraNames, parseClipSkip, loraTags, markCkpt, renderChips, setSubPane, stemOf, toggleLora } from './models.js';
 import { cv, cvRender } from '../views/downloads.js';
+import { mountUpdateBox } from '../views/model-update.js';
 import { openSozai } from '../views/sozai.js';
 
 // ---------- モデル詳細（Civitai・学習タグ・辞書登録） ----------
@@ -28,7 +29,8 @@ function tagList(words, withCount){
 }
 function section(title, body, extra){ const d = el('div'); const h = el('h3', null, title); if(extra) h.append(extra); d.append(h, body); return d; }
 export async function openDetail(kind, it){
-  det = {kind, it, gtab:'samples'}; reg = null; updRegBtn();
+  const curDet = {kind, it, gtab:'samples'};
+  det = curDet; reg = null; updRegBtn();
   const info0 = it.info || {};
   $('dTitle').textContent = info0.model_name || stemOf(it.name);
   $('dSub').textContent = [info0.version_name, info0.base_model, it.name].filter(Boolean).join(' · ');
@@ -52,6 +54,7 @@ export async function openDetail(kind, it){
   let d;
   try{ d = await (await fetch(`/api/model-detail/${kind}/` + it.name.split('/').map(encodeURIComponent).join('/') + '?profile=' + encodeURIComponent(appState.curProfile))).json(); }
   catch{ d = {info:info0, training:{}}; }
+  if(det !== curDet || !$('det').open) return;
   det.info = d.info || info0;
   setDLink(det.info);
   const L = $('dLeft'); L.innerHTML = '';
@@ -59,6 +62,15 @@ export async function openDetail(kind, it){
     const im = el('img', 'pv'); im.src = `/api/thumb/${kind}/` + it.preview.split('/').map(encodeURIComponent).join('/') + '?profile=' + encodeURIComponent(appState.curProfile);
     if(det.info?.nsfw){ im.dataset.nsfw = '1'; im.classList.toggle('blur', !nsfwOk()); im.onclick = () => { if(im.classList.contains('blur')) im.classList.remove('blur'); }; }
     L.append(im);
+  }
+  if(det.info?.model_id){
+    const updSlot = el('div');
+    L.append(updSlot);
+    const curProf = appState.curProfile;
+    mountUpdateBox(updSlot, { kind, rel: it.name, profile: curProf }, {
+      isCurrent: () => $('det').open && det?.kind === kind && det?.it?.name === it.name,
+      compact: true,
+    });
   }
   const tw = det.info.trained_words || [];
   if(tw.length){ const all = el('button', 'ghost', t('studio.detail.addAll')); all.type = 'button'; all.onclick = () => addToPrompt(tw.join(', '));
@@ -333,4 +345,14 @@ export function initDetail() {
     openReg();
   };
   $('det').addEventListener('close', () => { reg = null; });
+  window.addEventListener('hub:models-changed', e => {
+    const rr = e.detail?.replace_result;
+    if(!rr || !$('det').open || !det) return;
+    if(e.detail.kind !== det.kind || rr.old_rel !== det.it?.name) return;
+    const targetKind = det.kind;
+    const list = browsers[targetKind]?.items?.() || [];
+    const hit = list.find(x => x.name === rr.new_rel);
+    if(hit) openDetail(targetKind, hit);
+    else $('det').close();
+  });
 }

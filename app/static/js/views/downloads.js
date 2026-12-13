@@ -3,7 +3,10 @@ import { $, askConfirm, el, store, toast } from '../core/dom.js';
 import { appState } from '../core/state.js';
 import { addToPrompt, civModelUrl, isAdult, nsfwOk } from '../studio/detail.js';
 import { loadCheckpoints, loadComponents, loadLoras } from '../studio/models.js';
+import { loadParamPresets } from '../studio/param-presets.js';
 import { openLb } from '../studio/stage.js';
+import { loadPresets } from '../prompt/presets.js';
+import { loadSozai } from '../prompt/sozai-core.js';
 import { setMode } from './sozai.js';
 
 // ---------- ダウンロード（Civitai） ----------
@@ -437,16 +440,36 @@ export function dlUpdate(tx){
   if(old){ if(old.status !== 'completed' && tx.status === 'completed') dlFinished(tx); Object.assign(old, tx); }
   else dl.tasks.unshift(tx);
   dlRender();
+  window.dispatchEvent(new CustomEvent('hub:dl-progress', { detail: tx }));
 }
-function dlFinished(tx){
-  toast(t('downloads.downloaded') + tx.name, 3500);
+async function dlFinished(tx){
+  const rr = tx.replace_result;
+  if(rr){
+    const parts = [];
+    if(rr.old_deleted) parts.push(t('modelUpdate.toastOldDeleted'));
+    const refCnt = (rr.refs_updated?.dict?.length || 0) + (rr.refs_updated?.presets?.length || 0) + (rr.refs_updated?.param_presets?.length || 0);
+    if(refCnt > 0) parts.push(t('modelUpdate.toastRefsUpdated', { n: refCnt }));
+    const msg = parts.length
+      ? t('modelUpdate.toastReplacedDetail', { name: tx.name, detail: parts.join(' · ') })
+      : t('modelUpdate.toastReplaced', { name: tx.name });
+    toast(msg, rr.warnings?.length ? 6000 : 4000);
+    if(rr.refs_updated?.dict?.length) loadSozai();
+    if(rr.refs_updated?.presets?.length) loadPresets();
+    if(rr.refs_updated?.param_presets?.length) loadParamPresets();
+  } else {
+    toast(t('downloads.downloaded') + tx.name, 3500);
+  }
   if(tx.model_id){
     const hit = cvSearch.items.find(x => x.id === tx.model_id);
     if(hit) hit.installed = true;
   }
   if(cv.model && tx.version_id){ (cv.model.installed[tx.version_id] ||= []).push(tx.name); }
   if(!$('dlv').hidden) cvRender();
-  if(tx.profile === appState.curProfile){ if(tx.kind === 'ckpt') loadCheckpoints(); else if(tx.kind === 'lora') loadLoras(); else loadComponents(); }
+  if(tx.profile === appState.curProfile){
+    if(tx.kind === 'ckpt') await loadCheckpoints();
+    else if(tx.kind === 'lora') await loadLoras();
+    else await loadComponents();
+  }
   window.dispatchEvent(new CustomEvent('hub:models-changed', { detail: tx }));
 }
 export function dlRender(){

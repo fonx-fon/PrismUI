@@ -14,6 +14,7 @@ from modellib import civdl
 from system import engines
 from prompt import llm
 from modellib import modelmgr
+from modellib import modelupdate
 from prompt import promptexpand as pexp
 from system import vram
 from backends import ComfyBackend, ForgeBackend
@@ -252,6 +253,9 @@ def _on_download_done(task):
             return
         roots = configured_model_roots()
         dest_res = dest.resolve()
+        new_root: Path | None = None
+        new_rel: str | None = None
+        new_entry_id: str | None = None
         for spec in roots:
             if spec["kind"] != kind:
                 continue
@@ -259,7 +263,7 @@ def _on_download_done(task):
             if rpath in dest_res.parents:
                 rel = dest_res.relative_to(rpath).as_posix()
                 sha = ((task.get("_info") or {}).get("Hashes") or {}).get("SHA256") or ""
-                model_registry.upsert_single(
+                entry = model_registry.upsert_single(
                     kind=kind,
                     root=Path(spec["root"]),
                     rel=rel,
@@ -267,7 +271,33 @@ def _on_download_done(task):
                     root_label=spec["root_label"],
                     sha256=sha.lower() or None,
                 )
+                new_root = Path(spec["root"])
+                new_rel = rel
+                new_entry_id = entry.get("id")
                 break
+        replace_meta = task.get("_replace")
+        if replace_meta:
+            if not new_root or not new_rel:
+                # 念のため old_root から相対パスを組み立てる
+                old_root = Path(replace_meta.get("old_root") or "")
+                try:
+                    new_rel = dest_res.relative_to(old_root.resolve()).as_posix()
+                    new_root = old_root
+                except Exception:
+                    new_root = dest.parent
+                    new_rel = dest.name
+            res = modelupdate.finalize_replacement(
+                registry=model_registry,
+                replace_meta=replace_meta,
+                new_root=new_root,
+                new_rel=new_rel,
+                new_entry_id=new_entry_id,
+                new_version_id=task.get("version_id"),
+            )
+            task["replace_result"] = res
+            if res.get("warnings"):
+                extra = " / ".join(res["warnings"])
+                task["warning"] = f"{task['warning']} / {extra}" if task.get("warning") else extra
     except Exception:
         pass
 

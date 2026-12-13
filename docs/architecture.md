@@ -31,7 +31,7 @@ PrismUI/                    # リポジトリの直下 = 配布 zip の直下（
     │   ├── system.py           # 状態・バックエンド/プロファイル切替（使わないバックエンドは除く）・/api/view・中断・VRAM 解放・/ws
     │   ├── models.py           # チェックポイント/LoRA/VAE/TE 一覧・モデル詳細・プレビューサムネ
     │   ├── downloads.py        # Civitai（サンプル・ギャラリー・モデル情報）とダウンロードキュー
-    │   ├── models_manage.py    # モデル管理タブ（台帳・同期・編集・削除・情報補完）
+    │   ├── models_manage.py    # モデル管理タブ（台帳・同期・編集・削除・情報補完・Civitai 更新チェック＆置き換え）
     │   ├── inputs_ad.py        # 入力画像/マスクと After Detailer（検出モデル・マスク下書き・実行前の検出プレビュー）
     │   ├── generate.py         # 生成リクエスト・キュー操作
     │   ├── sozai.py            # 辞書・ワイルドカード・プリセット・展開プレビュー
@@ -71,6 +71,7 @@ PrismUI/                    # リポジトリの直下 = 配布 zip の直下（
     │   ├── modelscan.py        # プロファイルのモデルフォルダ走査（scan_items・model_path・必要容量見積もり）
     │   ├── modelinfo.py        # サイドカー（.cm-info.json 等）および safetensors ヘッダの学習タグ情報読取
     │   ├── modelmgr.py         # モデル管理台帳（ModelRegistry・差分同期・初回ヘッダ判定・参照チェック・削除・Civitai/CivArchive情報補完）
+    │   ├── modelupdate.py      # Civitai 更新チェック（model_id 単位キャッシュ・ベースモデル別バージョン比較）と置き換え後処理（メモ引き継ぎ・参照書き換え・旧版削除）
     │   ├── civdl.py            # Civitai ダウンロードキュー（Range 4分割並列・SHA256検証・.cm-info.json/preview 保存）
     │   ├── civitai.py          # Civitai API 呼び出し共通（APIキー付与・エラーの日本語化。CivitaiError）
     │   └── organize.py         # Civitai ベースモデル・タグからの保存先フォルダ推測ルール（RULES）
@@ -154,6 +155,7 @@ PrismUI/                    # リポジトリの直下 = 配布 zip の直下（
                 ├── sozai.js        # プロンプト管理ビュー（辞書・ワイルドカード編集・参照ジャンプ・循環チェック）
                 ├── gallery.js      # ギャラリービュー（検索/絞り込み・キーボード操作・ボツ箱・一時画像昇格）
                 ├── models-mgr.js   # モデル管理ビュー（一覧・フィルタ・容量集計・削除・Civitai/CivArchive情報補完・DLサブビュー統合）
+                ├── model-update.js # Civitai モデル更新チェックボックス＆置き換え確認ダイアログ（モデル詳細・モデル管理共通）
                 ├── downloads.js    # Civitai ダウンロードサブビュー（URL解析・保存先推測・進捗管理）
                 ├── settings.js     # 設定モーダル（基本・画像の保存・モデル/フォルダ・タグ補完・各バックエンド・VRAM/自動起動）
                 ├── gallery-compare.js # ギャラリーで選んだ画像を並べて比較（同期ズーム・設定やタグの違いを表示）

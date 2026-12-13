@@ -172,7 +172,7 @@ class Downloader:
             self._runner.cancel()
 
     async def add(self, *, url: str, dest: Path, model: dict, version: dict, file: dict, preview_url: str | None,
-                  profile: str, kind: str, host: str | None = None) -> dict:
+                  profile: str, kind: str, host: str | None = None, replace: dict | None = None) -> dict:
         tid = uuid.uuid4().hex[:12]
         nsfw = bool(model.get("nsfw"))
         resolved_host = resolve_host(host, nsfw)
@@ -188,6 +188,15 @@ class Downloader:
             "_url": url, "_sha256": ((file.get("hashes") or {}).get("SHA256") or "").lower(),
             "_info": cm_info(model, version, file, host=resolved_host),
         }
+        if replace:
+            t["_replace"] = dict(replace)
+            t["replace_target"] = {
+                "entry_id": replace.get("entry_id"),
+                "old_rel": replace.get("old_rel"),
+                "kind": replace.get("kind"),
+                "delete_old": bool(replace.get("delete_old", True)),
+                "update_refs": bool(replace.get("update_refs", True)),
+            }
         self.tasks[tid] = t
         self._persist()
         await self._emit(t, True)
@@ -279,13 +288,13 @@ class Downloader:
                 except OSError:
                     pass
             t["speed"] = 0
+            if t["status"] == "completed" and self.on_done:
+                try:
+                    await asyncio.to_thread(self.on_done, t)
+                except Exception:
+                    pass
             self._persist()
             await self._emit(t, True)
-        if t["status"] == "completed" and self.on_done:
-            try:
-                self.on_done(t)
-            except Exception:
-                pass
 
     async def _resolve(self, client: httpx.AsyncClient, url: str):
         """リダイレクト先（CDN の署名付きURL）・大きさ・Range 対応を調べる"""
@@ -395,6 +404,14 @@ class Downloader:
                 r.raise_for_status()
             ct = r.headers.get("content-type", "")
             ext = ".png" if "png" in ct else ".webp" if "webp" in ct else ".jpeg"
+            # 同名上書き時に別拡張子の旧プレビューが残らないよう片付けてから保存する
+            for old_ext in (".png", ".jpg", ".jpeg", ".webp", ".gif"):
+                old_p = Path(str(stem) + ".preview" + old_ext)
+                if old_p != Path(str(stem) + ".preview" + ext):
+                    try:
+                        old_p.unlink(missing_ok=True)
+                    except OSError:
+                        pass
             Path(str(stem) + ".preview" + ext).write_bytes(r.content)
         except Exception:
             pass  # プレビューが取れなくてもモデルは使える
