@@ -21,6 +21,8 @@ const PICK_SRC = String.raw`(?<![$\w])\$${DICT_NAME}\/\*${PICK_END}`;
 // ワイルドカードと $親/*（1番目のグループ）は先に読んで飛ばす
 const COMMENT_RE = new RegExp(String.raw`(__${WILD_NAME}__|${PICK_SRC})|\/\*[\s\S]*?(?:\*\/|$)|\/\/[^\r\n]*`, 'gu');
 export const DICT_TOKEN = new RegExp(`(?<![$\\w])\\$(${DICT_NAME})`, 'g');
+// $親/* （1番目のグループが親の名前）。m.index は DICT_TOKEN と同じく $ の位置
+export const DICT_PICK = new RegExp(String.raw`(?<![$\w])\$(${DICT_NAME})\/\*${PICK_END}`, 'gu');
 export const WILD_TOKEN = new RegExp(`__(${WILD_NAME})__`, 'gu');
 export const escHtml = tx => tx.replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const replaceComments = (tx, fn) => (tx || '').replace(COMMENT_RE, (m, wild) => wild ? m : fn(m));

@@ -381,6 +381,11 @@ def refs_of(text: str):
             [m.group(1) for m in WILD_RE.finditer(clean)])
 
 
+def pick_refs_of(text: str) -> list[str]:
+    """テキストの $親/* の親の名前（コメント内は除く）。refs_of では $親/* は親の名前で数える"""
+    return [m.group(1) for m in DICT_PICK_RE.finditer(strip_comments(text or ""))]
+
+
 # ---------- お試し用 ----------
 STARTER = {
     "hair_color": "black hair\nbrown hair\nblonde hair\nsilver hair\nwhite hair\npink hair\nred hair\nblue hair\npurple hair\ngreen hair\naqua hair\norange hair\nmulticolored hair\ngradient hair\nstreaked hair",

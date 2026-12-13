@@ -3,7 +3,7 @@ import { $, el, toast } from '../core/dom.js';
 import { attachPromptCtx } from '../core/menus.js';
 import { appState } from '../core/state.js';
 import { attachAutocomplete } from './assist.js';
-import { DICT_TOKEN, WILD_TOKEN, attachWeightKeys, highlight, maskComments, syncPromptHl } from './highlight.js';
+import { DICT_PICK, DICT_TOKEN, WILD_TOKEN, attachWeightKeys, highlight, maskComments, syncPromptHl } from './highlight.js';
 import { browsers, findLoraName, renderChips } from '../studio/models.js';
 import { renderSzEmpty, renderSzTree } from '../views/sozai.js';
 
@@ -29,7 +29,8 @@ export const dictCat = e => {
 export const wildNames = () => sz.wildcards.map(w => w.name);
 export const globRe = g => new RegExp('^' + g.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$');
 export const wildExists = n => /[*?]/.test(n) ? wildNames().some(x => globRe(n).test(x)) : wildNames().includes(n);
-export const refsOf = tx => { const c = maskComments(tx); return {dict: [...c.matchAll(DICT_TOKEN)].map(m => m[1]), wild: [...c.matchAll(WILD_TOKEN)].map(m => m[1])}; };
+// dict: $名前（$親/* は親の名前で数える）、pick: $親/* の親の名前、wild: __名前__
+export const refsOf = tx => { const c = maskComments(tx); return {dict: [...c.matchAll(DICT_TOKEN)].map(m => m[1]), pick: [...c.matchAll(DICT_PICK)].map(m => m[1]), wild: [...c.matchAll(WILD_TOKEN)].map(m => m[1])}; };
 export const loraByStem = stem => { const hit = findLoraName(stem); return hit ? browsers.lora.items().find(i => i.name === hit) : undefined; };
 export const thumbUrl = (kind, it) => it?.preview ? `/api/thumb/${kind}/` + it.preview.split('/').map(encodeURIComponent).join('/') + '?profile=' + encodeURIComponent(appState.curProfile) : null;
 

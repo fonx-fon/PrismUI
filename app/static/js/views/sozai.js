@@ -736,15 +736,21 @@ export function renderSzRight(type, name, text, previewText, dParent = ''){
   const ancText = ancs.map(a => sz.dict.find(x => x.name === a)?.content || '').join('\n');
   if(ancs.length && previewText == null) previewText = ancs.map(a => '$' + a).join(', ') + ', ' + text;
   for(const d of new Set(rf.dict)) if(!dn.has(d)) probs.push({msg: t('sozai.isnTDictionary', {d}), create: {type: 'dict', name: d}});
+  // $親/* で親はあるのに子がない（親がないときは上で出している）
+  for(const p of new Set(rf.pick)) if(dn.has(p) && !dictChildren(p).length) probs.push({msg: t('sozai.noChildrenToPick', {d: p})});
   for(const w of new Set(rf.wild)) if(!wildExists(w)) probs.push({msg: t('sozai.wildcardDoesnTExist', {w}), create: /[*?]/.test(w) ? null : {type: 'wild', name: w}});
   const loraStems = [...new Set([...maskComments(ancText + '\n' + text).matchAll(LORA_RE)].map(m => m[1].split(/[\\/]/).pop()))];
   for(const m of loraStems) if(browsers.lora.items().length && !loraByStem(m)) probs.push({msg: t('sozai.loraIsnTAvailableLocally', {m})});
   if(name && type !== 'preset'){
     const self = (type === 'dict' ? 'd:' : 'w:') + name;
+    // $親/* は、すぐ下の子のどれにもつながるものとして数える（自分を選びうる書き方も堂々巡りとして見つける）
+    // まだ保存していない子（作成中）も、自分の親の子として数える
+    const pickTo = ps => (ps || []).flatMap(p => [...new Set([...dictChildren(p).map(c => 'd:' + c.name),
+      ...(type === 'dict' && dictParentOf(name) === p ? [self] : [])])]);
     const next = id => { const [tt, n] = [id.slice(0, 1), id.slice(2)];
-      if(tt === 'd'){ const e = id === self && type === 'dict' ? {content: text} : sz.dict.find(x => x.name === n); if(!e) return []; const r = refsOf(e.content); return [...r.dict.map(x => 'd:' + x), ...r.wild.map(x => 'w:' + x)]; }
-      const w = id === self && type === 'wild' ? {uses_dict: refsOf(text).dict, uses_wild: refsOf(text).wild} : sz.wildcards.find(x => x.name === n); if(!w) return [];
-      return [...w.uses_dict.map(x => 'd:' + x), ...w.uses_wild.flatMap(x => /[*?]/.test(x) ? wildNames().filter(y => globRe(x).test(y)).map(y => 'w:' + y) : ['w:' + x])]; };
+      if(tt === 'd'){ const e = id === self && type === 'dict' ? {content: text} : sz.dict.find(x => x.name === n); if(!e) return []; const r = refsOf(e.content); return [...r.dict.map(x => 'd:' + x), ...pickTo(r.pick), ...r.wild.map(x => 'w:' + x)]; }
+      const w = id === self && type === 'wild' ? {uses_dict: refsOf(text).dict, uses_pick: refsOf(text).pick, uses_wild: refsOf(text).wild} : sz.wildcards.find(x => x.name === n); if(!w) return [];
+      return [...w.uses_dict.map(x => 'd:' + x), ...pickTo(w.uses_pick), ...w.uses_wild.flatMap(x => /[*?]/.test(x) ? wildNames().filter(y => globRe(x).test(y)).map(y => 'w:' + y) : ['w:' + x])]; };
     const seen = new Set(), stack = [[self, [self]]]; let loop = null;
     while(stack.length && !loop){ const [id, path] = stack.pop(); for(const nx of next(id)){ if(nx === self){ loop = [...path, nx]; break; } if(!seen.has(nx)){ seen.add(nx); stack.push([nx, [...path, nx]]); } } }
     if(loop) probs.push({msg: t('sozai.circularReference') + loop.map(x => x[0] === 'd' ? '$' + x.slice(2) : `__${x.slice(2)}__`).join(' → ')});

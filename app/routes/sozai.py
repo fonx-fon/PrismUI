@@ -19,11 +19,12 @@ async def sozai():
     st = pstore()
     wcs = []
     for name, v in st.wildcards().items():
-        ud, uw = set(), set()
+        ud, uw, up = set(), set(), set()
         for ln in v["lines"]:
             d, w = pexp.refs_of(ln)
             ud.update(d)
             uw.update(w)
+            up.update(pexp.pick_refs_of(ln))
         wcs.append({
             "name": name,
             "file": v["file"],
@@ -32,6 +33,8 @@ async def sozai():
             "samples": [ln[:60] for ln in v["lines"][:5]],
             "uses_dict": sorted(ud),
             "uses_wild": sorted(uw),
+            # $親/* の親（画面の堂々巡りのチェックで、子のどれにもつながるものとして数える）
+            "uses_pick": sorted(up),
         })
     return {
         "dict": st.load_dict(),
