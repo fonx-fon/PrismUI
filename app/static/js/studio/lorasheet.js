@@ -78,14 +78,15 @@ export function createSheet(ctx){
     const nm = field('nmin', t('studio.sheet.charaName'), ch.name || t('studio.sheet.charaN', {n: idx + 1}));
     const head = el('div', 'ls-head');
     const pre = el('span', 'ls-pre');
-    const add = el('button', 'ghost', t('studio.sheet.addOutfit')); add.type = 'button';
+    const add = el('button', 'ghost ls-addo', t('studio.sheet.addOutfit')); add.type = 'button';
     const x = el('button', 'ghost', '×'); x.type = 'button'; x.title = t('studio.sheet.removeChara');
     head.append(pre, nm, add, x);
     const ta = area(ch.content);
     const outs = el('div', 'ls-outs');
     c.append(head, ta, outs);
     c.relabel = () => {
-      const base = (loraName.value.trim() || '?') + '/' + (nm.value.trim() || '?') + '/';
+      // 1 人だけの形では、衣装は LoRA の段の直下（$LoRA/衣装）
+      const base = (loraName.value.trim() || '?') + '/' + (c.classList.contains('solo') ? '' : (nm.value.trim() || '?') + '/');
       for(const o of outs.children) o._pre.textContent = '$' + base;
     };
     nm.addEventListener('input', c.relabel);
@@ -94,8 +95,24 @@ export function createSheet(ctx){
     (ch.outfits || []).forEach((o, i) => outs.append(outfitCard(o, c, i)));
     c._get = () => ({name: nm.value.trim(), content: ta.value, input: nm, outfits: [...outs.children].map(o => o._get())});
     c._pre = pre;
+    c._nm = nm; c._ta = ta;
     return c;
   }
+
+  // キャラが 1 人のときは 2 段（$LoRA = LoRA タグ・トリガー・特徴、$LoRA/衣装）にする。
+  // キャラのカードは名前と特徴の欄を隠し、衣装を並べるだけにする
+  const isSolo = () => charas.children.length === 1 && charas.firstElementChild.classList.contains('solo');
+  // 1 人の形をやめて 3 段に戻す（キャラを足したとき）。LoRA の欄の LoRA タグ以外をキャラの特徴に移す
+  const unSolo = () => {
+    const c = charas.firstElementChild;
+    if(!c?.classList.contains('solo')) return;
+    const tags = loraTa.value.split(',').map(s => s.trim()).filter(Boolean);
+    const isLora = s => /^<lora:/i.test(s);
+    loraTa.value = tags.filter(isLora).join(', '); fit(loraTa);
+    c._ta.value = tags.filter(s => !isLora(s)).join(', '); requestAnimationFrame(() => fit(c._ta));
+    c._nm.value = loraName.value.trim();
+    c.classList.remove('solo');
+  };
 
   // ---- 組み立て ----
   const bar = el('div', 'ls-bar');
@@ -128,7 +145,7 @@ export function createSheet(ctx){
   const lh = el('div', 'ls-head'); lh.append(nameRow('', loraName), loraCat);
   loraCard.append(lh, loraTa);
   const addChara = el('button', 'ghost ls-addc', t('studio.sheet.addChara')); addChara.type = 'button';
-  addChara.onclick = () => { charas.append(charaCard({name: '', content: '', outfits: [{name: '', content: ''}]}, charas.children.length)); relabel(); };
+  addChara.onclick = () => { unSolo(); charas.append(charaCard({name: '', content: '', outfits: [{name: '', content: ''}]}, charas.children.length)); relabel(); };
   main.append(loraCard, charas, addChara);
 
   // 保留・残さない: タグを押すと、最後に選んだ欄の末尾に入る
@@ -165,6 +182,14 @@ export function createSheet(ctx){
     loraTa.value = d.lora?.content || '';
     charas.innerHTML = '';
     (d.chars || []).forEach((ch, i) => charas.append(charaCard(ch, i)));
+    if(d.chars?.length === 1){
+      // 1 人: キャラの特徴は LoRA の段へ、仮の名前はキャラ名にする
+      const ch = d.chars[0];
+      loraTa.value = [loraTa.value, ch.content].map(s => (s || '').trim()).filter(Boolean).join(', ');
+      if(ch.name) loraName.value = ch.name;
+      charas.firstElementChild.classList.add('solo');
+    }
+    requestAnimationFrame(() => fit(loraTa));
     relabel();
     pend.fill(d.pending || []); drop.fill(d.dropped || []);
     stat.textContent = t('studio.sheet.stat', {samples: d.stats?.samples ?? 0, bundles: d.stats?.bundles ?? 0});
@@ -199,21 +224,27 @@ export function createSheet(ctx){
     if(dictNames().has(top)) return ng(loraName, t('studio.sheet.nameTaken', {name: '$' + top}));
     const entries = [{name: top, category: loraCat.value, content: loraTa.value}];
     const seenC = new Set();
-    for(const c of charas.children){
+    const pushOutfits = (outfits, base) => {
+      const seenO = new Set();
+      for(const o of outfits){
+        if(!o.name) return ng(o.input, t('studio.sheet.nameEmpty'));
+        if(!segOk(o.name)) return ng(o.input, t('studio.sheet.nameBad', {name: o.name}));
+        if(seenO.has(o.name)) return ng(o.input, t('studio.sheet.nameDup', {name: o.name}));
+        seenO.add(o.name);
+        entries.push({name: `${base}/${o.name}`, content: o.content});
+      }
+      return true;
+    };
+    if(isSolo()){
+      if(!pushOutfits(charas.firstElementChild._get().outfits, top)) return;
+    }else for(const c of charas.children){
       const ch = c._get();
       if(!ch.name) return ng(ch.input, t('studio.sheet.nameEmpty'));
       if(!segOk(ch.name)) return ng(ch.input, t('studio.sheet.nameBad', {name: ch.name}));
       if(seenC.has(ch.name)) return ng(ch.input, t('studio.sheet.nameDup', {name: ch.name}));
       seenC.add(ch.name);
       entries.push({name: `${top}/${ch.name}`, content: ch.content});
-      const seenO = new Set();
-      for(const o of ch.outfits){
-        if(!o.name) return ng(o.input, t('studio.sheet.nameEmpty'));
-        if(!segOk(o.name)) return ng(o.input, t('studio.sheet.nameBad', {name: o.name}));
-        if(seenO.has(o.name)) return ng(o.input, t('studio.sheet.nameDup', {name: o.name}));
-        seenO.add(o.name);
-        entries.push({name: `${top}/${ch.name}/${o.name}`, content: o.content});
-      }
+      if(!pushOutfits(ch.outfits, `${top}/${ch.name}`)) return;
     }
     try{
       const r = await fetch('/api/dict/batch', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({entries})});

@@ -816,6 +816,11 @@ dialog#gpDlg::backdrop { background: rgb(6 8 12 / .64); backdrop-filter: blur(4p
 #det .lsheet .ls-body { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 14px; align-items: start; }
 #det .lsheet .ls-main, #det .lsheet .ls-charas, #det .lsheet .ls-outs { display: flex; flex-direction: column; gap: 8px; }
 #det .lsheet .ls-outs { margin-left: 18px; }
+/* キャラが 1 人の形: キャラのカードは枠・名前・特徴の欄を出さず、衣装を並べるだけ（衣装を足すボタンは残す） */
+#det .lsheet .ls-chara.solo { border: 0; padding: 0; background: none; }
+#det .lsheet .ls-chara.solo > .ls-ta, #det .lsheet .ls-chara.solo > .ls-head > :not(.ls-addo) { display: none; }
+#det .lsheet .ls-chara.solo > .ls-head { justify-content: flex-end; }
+#det .lsheet .ls-chara.solo .ls-outs { margin-left: 0; }
 #det .lsheet .ls-card { border: 1px solid var(--line); border-radius: 9px; padding: 8px 10px; background: var(--bg); display: flex; flex-direction: column; gap: 6px; }
 #det .lsheet .ls-lora { border-color: rgb(243 181 98 / .4); }
 #det .lsheet .ls-head { display: flex; gap: 6px; align-items: center; min-width: 0; }
