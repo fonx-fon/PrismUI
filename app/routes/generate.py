@@ -229,6 +229,10 @@ async def generate(req: GenReq, request: Request):
                     raise HTTPException(502, tr("server.generate.cannotConnectCheckRunningURL", label=tb.label))
                 for ck in used_ckpts:
                     if not tb.resolve_model(ck, t_models):
+                        if tb.models_stale:
+                            # 入れたばかりで、生成中のため読み直させられなかった → 流すときに読み直して引き当てる
+                            t_models = None
+                            break
                         raise HTTPException(
                             400,
                             tr("server.generate.cannotSeeCheckModelFolder", label=tb.label, checkpoint=ck),
@@ -352,7 +356,10 @@ async def generate(req: GenReq, request: Request):
         if avail_models is None:
             raise HTTPException(502, tr("server.generate.cannotConnectCheckRunningURL", label=b.label))
         avail_models = await b.ensure_models([req.checkpoint], prof, avail_models)  # 入れたばかりのチェックポイントも見せる
-        if not b.resolve_model(req.checkpoint, avail_models):
+        if b.models_stale and not b.resolve_model(req.checkpoint, avail_models):
+            # 入れたばかりで、生成中のため読み直させられなかった → 流すときに読み直して引き当てる
+            avail_models = None
+        elif not b.resolve_model(req.checkpoint, avail_models):
             raise HTTPException(
                 400,
                 tr("server.generate.cannotSeeCheckModelFolder", label=b.label, checkpoint=req.checkpoint),

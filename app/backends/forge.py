@@ -65,10 +65,11 @@ def _forge_error(r) -> str:
 class _ListRefresher:
     """Forge Neo に一覧（LoRA・チェックポイント）を読み直させる。
     - 入れた・消したら mark_stale()（世代を 1 増やす）。読み直しが消すのは、読み直しを始めた時点の世代まで
-    - 読み直しは 1 本ずつ（Forge は一覧を空にしてから作り直すため）。続けて頼まれたら、間隔が短ければ前の結果を使う
+    - 読み直しは 1 本ずつ（Forge は一覧を空にしてから作り直すため）。読み直しのあいだは一覧を取らない（before_list）
+    - 続けて頼まれたら、間隔が短ければ送らない（そのときは False。「読み直した」とは扱わない）
     - Forge が生成中なら送らない（生成中の引き当てとぶつかるため。印は残り、あとで読み直す）"""
 
-    INTERVAL = 10.0  # 続けて頼まれたとき、これより短い間隔なら送らずに前の結果を使う
+    INTERVAL = 10.0  # 続けて頼まれたとき、これより短い間隔なら送らない
 
     def __init__(self, backend, endpoint: str):
         self.backend = backend
@@ -76,7 +77,8 @@ class _ListRefresher:
         self.interval = self.INTERVAL
         self.mark = 0                      # 入れた・消したたびに 1 増やす
         self.clean = 0                     # 読み直しを始めた時点の mark（そこまでの分は Forge に見えている）
-        self.last_try: tuple[float, bool, int] | None = None  # 最後に送った (時刻, 成否, その時の mark)
+        self.sent = 0                      # 送り始めた読み直しの数
+        self.last_try: tuple[float, bool, int, int] | None = None  # 最後に送った (時刻, 成否, その時の mark, その時の sent)
         self.lock = asyncio.Lock()
         self.retried: set[str] = set()     # 読み直しても見つからなかった名前（同じ名前で生成のたびに読み直させない）
 
@@ -89,25 +91,38 @@ class _ListRefresher:
         self.mark += 1
         self.retried.clear()  # 見つからなかった名前が、入れたものかもしれない
 
+    async def before_list(self):
+        """一覧を取る前に呼ぶ。印があれば読み直させ、読み直しの途中ならそれが終わるまで待つ（作り直し中の一覧を読まない）"""
+        if self.stale:
+            await self.refresh()
+        elif self.lock.locked():
+            async with self.lock:
+                pass
+
     async def refresh(self) -> bool:
-        """読み直させる。読み直せた（読み直したばかりだった）ら True。生成中・URL なし・失敗は False"""
+        """読み直させる。この呼び出しのあとに始まった読み直しが成功したら True
+        （自分で送ったか、待っているあいだに別の呼び出しが送ったもの）。
+        間隔が短くて送らなかったとき・生成中・URL なし・失敗は False（見つからない名前を覚える根拠にしない）"""
         b = self.backend
         if not b.url():
             return False
+        entered = self.sent
         async with self.lock:
             last = self.last_try
             if last and last[2] == self.mark and time.monotonic() - last[0] < self.interval:
-                return last[1]  # 読み直した（試した）ばかりで、そのあと入れた・消したものはない
+                # 読み直した（試した）ばかりで、そのあと入れた・消したものはない → 送らない
+                return last[1] and last[3] > entered  # 待っているあいだに始まった読み直しなら、それに合流
             if await b.is_busy():
                 return False
             mark = self.mark
+            self.sent += 1
             try:
                 r = await b.http.post(f"{b.url()}/sdapi/v1/{self.endpoint}", json={}, timeout=60)
                 r.raise_for_status()
                 ok = True
             except Exception:
                 ok = False
-            self.last_try = (time.monotonic(), ok, mark)
+            self.last_try = (time.monotonic(), ok, mark, self.sent)
             if ok:
                 self.clean = max(self.clean, mark)  # 読み直しのあいだに入った分は残す
             return ok
@@ -306,8 +321,7 @@ class ForgeBackend(Backend):
         return spectrum_mod.FORGE_SCRIPT.lower() in [str(n).lower() for n in names]
 
     async def list_models(self, profile: dict):
-        if self._models.stale:
-            await self._models.refresh()
+        await self._models.before_list()
         try:
             r = await self.http.get(f"{self.url()}/sdapi/v1/sd-models", timeout=15)
             r.raise_for_status()
@@ -343,30 +357,30 @@ class ForgeBackend(Backend):
     async def refresh_models(self) -> bool:
         return await self._models.refresh()
 
-    async def ensure_models(self, rels, profile: dict, models):
-        """rels のどれかが models に見つからなければ、今の一覧を取り直し、それでもなければ Forge に読み直させて取り直す。
-        使う一覧を返す（取れなかったら渡された models のまま）"""
+    async def ensure_models(self, rels, profile: dict, models, *, prefetched: bool = False):
+        """rels のどれかが models に見つからなければ、Forge に読み直させて取り直した一覧を返す
+        （取れなかったら渡された models のまま）。prefetched は、models が前もって取った（古いかもしれない）一覧のとき。
+        そのときは読み直す前に、まず今の一覧で引き直す"""
         rels = [r for r in rels if r]
 
         def missing(ms):
             return [r for r in rels if not self.resolve_model(r, ms)]
 
-        async def relist(old):
-            new = await self.list_models(profile)  # 印があれば、先に読み直させてから取る
-            return new if new is not None else old
-
         if models is None or not missing(models):
             return models
-        models = await relist(models)
+        if prefetched:
+            new = await self.list_models(profile)  # 印があれば、先に読み直させてから取る
+            models = new if new is not None else models
         miss = missing(models)
         if miss and set(miss) - self._models.retried and await self._models.refresh():
-            models = await relist(models)
-            self._models.retried.update(missing(models))  # 読み直しても見つからなかった名前だけ覚える
+            new = await self.list_models(profile)
+            if new is not None:
+                models = new
+                self._models.retried.update(missing(models))  # 読み直しても見つからなかった名前だけ覚える
         return models
 
     async def list_loras(self):
-        if self._loras.stale:
-            await self._loras.refresh()
+        await self._loras.before_list()
         try:
             r = await self.http.get(f"{self.url()}/sdapi/v1/loras", timeout=15)
             if r.status_code == 200 and isinstance(r.json(), list):
@@ -507,7 +521,7 @@ class ForgeBackend(Backend):
             models = available_models if prefetched else await self.list_models(profile)
             if models is None:
                 raise BackendError(tr("server.forge.cannotConnectForgeNeoCheck"), 502)
-            models = await self.ensure_models([params["checkpoint"]], profile, models)
+            models = await self.ensure_models([params["checkpoint"]], profile, models, prefetched=prefetched)
             forge_ckpt = self.resolve_model(params["checkpoint"], models)
             if not forge_ckpt:
                 raise BackendError(
@@ -541,9 +555,11 @@ class ForgeBackend(Backend):
         if missing and loras is not None and set(missing) - self._loras.retried:
             # Forge が知らない LoRA がある → 手で置いた・入れたばかりかもしれないので、読み直させてから引き直す
             if await self.refresh_loras():
-                loras = await relist(loras)
-                pos_prompt, neg_prompt, missing = apply_loras(loras)
-                self._loras.retried.update(missing)  # 読み直しても見つからなかった名前だけ覚える
+                new = await self.list_loras()
+                if new is not None:
+                    loras = new
+                    pos_prompt, neg_prompt, missing = apply_loras(loras)
+                    self._loras.retried.update(missing)  # 読み直しても見つからなかった名前だけ覚える
 
         seed = params.get("seed")
         if seed is None or seed < 0:

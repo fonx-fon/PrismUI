@@ -70,6 +70,11 @@ class Backend(ABC):
         自分で読み直すバックエンド（ComfyUI）では何もしない"""
         return models
 
+    @property
+    def models_stale(self) -> bool:
+        """チェックポイントを入れた・消したあと、まだバックエンドに読み直させていない（自分で読み直すバックエンドは常に False）"""
+        return False
+
     def mark_loras_stale(self):
         """LoRA を入れた・消したあとに呼ぶ。自分で読み直すバックエンドでは何もしない"""
 

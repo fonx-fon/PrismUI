@@ -136,11 +136,13 @@ class _RefreshHttp:
         self.lists, self.models, self.busy, self.fail, self.on_post = lists, models or [[]], busy, fail, on_post
         self.posted = 0
         self.posted_models = 0
+        self.got_models = 0
 
     async def get(self, url, timeout=None, params=None):
         if url.endswith("/loras"):
             return _Resp(self.lists.pop(0) if len(self.lists) > 1 else self.lists[0])
         if url.endswith("/sd-models"):
+            self.got_models += 1
             return _Resp(self.models.pop(0) if len(self.models) > 1 else self.models[0])
         if url.endswith("/progress"):
             return _Resp({"state": {"job_count": 1 if self.busy else 0}})
@@ -227,7 +229,8 @@ def test_concurrent_refresh_sends_once_and_keeps_new_mark():
     async def run():
         b.mark_loras_stale()
         return await asyncio.gather(b.refresh_loras(), b.refresh_loras())
-    assert asyncio.run(run()) == [True, True] and b.http.posted == 1  # 並んで頼まれても 1 本
+    # 並んで頼まれても 1 本。送り始めたあとに頼まれた側は、自分のあとの読み直しではないので False（送りもしない）
+    assert asyncio.run(run()) == [True, False] and b.http.posted == 1
     # 読み直しのあいだに別の LoRA が入ったら、印は消さない
     b2 = _refresh_backend([[]])
     b2.http.on_post = b2.mark_loras_stale
@@ -257,9 +260,10 @@ def _ckpt(rel):
 def test_unknown_checkpoint_rereads_once_and_is_found():
     # 手で置いたチェックポイント: 今の一覧にもない → Forge に読み直させて見つける
     old, new = [_ckpt("a.safetensors")], [_ckpt("a.safetensors"), _ckpt("new.safetensors")]
-    b = _refresh_backend([[]], models=[old, new])
+    b = _refresh_backend([[]], models=[new])
     models = asyncio.run(b.ensure_models(["new.safetensors"], {}, old))
     assert b.resolve_model("new.safetensors", models) and b.http.posted_models == 1
+    assert b.http.got_models == 1  # 取ったばかりの一覧なら、読み直す前に取り直さない
     # 本当にないものは 1 回だけ読み直させ、そのあとは読み直さない
     b._models.interval = 0
     asyncio.run(b.ensure_models(["ghost.safetensors"], {}, new))
@@ -295,3 +299,38 @@ def test_checkpoint_refresh_waits_while_forge_generates():
     b.mark_models_stale()
     assert asyncio.run(b.refresh_models()) is False and b.http.posted_models == 0
     assert b.models_stale
+
+
+
+def test_skipped_refresh_does_not_remember_missing_names():
+    # 読み直したばかりで送らなかったときは、見つからない名前を覚えない（あとで読み直せば見つかるかもしれない）
+    a = [_ckpt("a.safetensors")]
+    b = _refresh_backend([[]], models=[a])
+    assert asyncio.run(b.refresh_models()) and b.http.posted_models == 1
+    asyncio.run(b.ensure_models(["new.safetensors"], {}, a))
+    assert b.http.posted_models == 1 and b._models.retried == set()
+    b._models.interval = 0  # 間隔があいたら読み直す
+    asyncio.run(b.ensure_models(["new.safetensors"], {}, a))
+    assert b.http.posted_models == 2 and b._models.retried == {"new.safetensors"}
+
+
+def test_failed_relist_after_refresh_does_not_remember_missing_names():
+    a = [_ckpt("a.safetensors")]
+    b = _refresh_backend([[]], models=[{}])  # 読み直したあとの一覧が取れない
+    assert asyncio.run(b.ensure_models(["new.safetensors"], {}, a)) is a
+    assert b.http.posted_models == 1 and b._models.retried == set()
+
+
+def test_list_waits_while_refreshing():
+    # 読み直しの途中は一覧を取らない（Forge は一覧を空にしてから作り直す）
+    b = _refresh_backend([[]], models=[[_ckpt("a.safetensors")]])
+
+    async def run():
+        await b._models.lock.acquire()
+        t = asyncio.create_task(b.list_models({}))
+        await asyncio.sleep(0.01)
+        got_while_locked = b.http.got_models
+        b._models.lock.release()
+        await t
+        return got_while_locked
+    assert asyncio.run(run()) == 0 and b.http.got_models == 1
