@@ -372,7 +372,7 @@
     "moreVersions": "ほか {n} 件",
     "noCivitaiId": "Civitai ID 未登録のため更新確認できません",
     "otherBaseAvailable": "別ベース版あり: {bases}",
-    "paramPresetPrefix": "推奨設定: ",
+    "paramPresetItem": "推奨設定: {name}",
     "recheck": "Civitai から再確認する",
     "redownloadReplace": "再ダウンロードして置き換え",
     "sameFilenameOverwrite": "同じファイル名のため、ダウンロード完了後に安全に上書き差し替えします。",
@@ -385,10 +385,13 @@
     "switchVersion": "他バージョン",
     "tagCurrent": "現在",
     "tagInstalled": "導入済み",
+    "toastAdded": "新しいバージョン「{name}」を追加しました",
+    "toastAddedDetail": "新しいバージョン「{name}」を追加しました（{detail}）",
     "toastOldDeleted": "旧版削除",
     "toastRefsUpdated": "参照 {n} 件更新",
     "toastReplaced": "「{name}」に置き換えました",
     "toastReplacedDetail": "「{name}」に置き換えました（{detail}）",
+    "toastWithWarning": "{msg}（注意: {warn}）",
     "triggerDiff": "トリガーワードの変更点",
     "updateAvailable": "新しいバージョンあり",
     "updateReplace": "アップデート / 置き換え",
@@ -902,8 +905,11 @@
       "saveFailed": "保存失敗: {e}"
     },
     "modelUpdate": {
+      "modelIdMismatch": "指定したバージョンは別のモデルに属しているため置き換えできません",
       "oldDeleteFailed": "旧版の削除に失敗しました（新版は保存済みです）: {e}",
-      "refUpdateFailed": "参照の更新に失敗しました: {e}"
+      "postProcessFailed": "置き換え後の処理に失敗しました（新版は保存済みです）: {e}",
+      "refUpdateFailed": "参照の更新に失敗しました: {e}",
+      "replaceAlreadyRunning": "このモデルの置き換えダウンロードはすでに進行中です"
     },
     "models": {
       "kindCkpt": "チェックポイント",

@@ -223,7 +223,9 @@ export function mountUpdateBox(container, target, { isCurrent = () => true, comp
   };
 
   const key = targetKey(target);
+  let reqGen = 0;
   const runCheck = async (force = false) => {
+    const myGen = ++reqGen;
     const cached = !force ? clientCache.get(key) : null;
     if (cached && Date.now() - cached.at < CLIENT_CACHE_TTL_MS) {
       state.data = cached.data;
@@ -238,21 +240,24 @@ export function mountUpdateBox(container, target, { isCurrent = () => true, comp
     try {
       const r = await fetch(buildQuery(target, force));
       const j = await r.json();
-      if (!isCurrent() || !box.isConnected) return;
+      if (myGen !== reqGen || !isCurrent() || !box.isConnected) return;
       if (!r.ok) throw new Error(j.detail || r.statusText);
       state.data = j;
       clientCache.set(key, { at: Date.now(), data: j });
     } catch (e) {
-      if (!isCurrent() || !box.isConnected) return;
+      if (myGen !== reqGen || !isCurrent() || !box.isConnected) return;
       state.error = e.message;
     } finally {
-      if (isCurrent() && box.isConnected) {
+      if (myGen === reqGen && isCurrent() && box.isConnected) {
         state.loading = false;
         render();
       }
     }
   };
 
+  for (const old of [...activeBoxes]) {
+    if (!old.box.isConnected) activeBoxes.delete(old);
+  }
   const entry = { render, runCheck, box };
   activeBoxes.add(entry);
   runCheck(false);
@@ -265,7 +270,18 @@ let dlgState = null;
 function pickedVersion() {
   if (!dlgState) return null;
   const vs = dlgState.data.versions || [];
-  return vs.find(v => v.id === dlgState.vid) || vs[0] || null;
+  const hit = vs.find(v => v.id === dlgState.vid && v.has_files);
+  return hit || vs.find(v => v.has_files) || vs[0] || null;
+}
+
+function finalSaveFilename(inputName, origFileName) {
+  const orig = (origFileName || '').trim();
+  const dot = orig.lastIndexOf('.');
+  const ext = dot > 0 ? orig.slice(dot) : '.safetensors';
+  let name = (inputName || orig).trim();
+  if (!name) return '';
+  if (!name.toLowerCase().endsWith(ext.toLowerCase())) name += ext;
+  return name;
 }
 
 function pickedFile(v) {
@@ -432,7 +448,7 @@ function renderReplaceDialog() {
     const rChips = el('div', 'upd-ref-chips');
     for (const dn of refs.dict || []) rChips.append(el('span', 'mmr-refchip', dn));
     for (const pn of refs.presets || []) rChips.append(el('span', 'mmr-refchip pr', t('modelsMgr.preset') + pn));
-    for (const pp of refs.param_presets || []) rChips.append(el('span', 'mmr-refchip pr', t('modelUpdate.paramPresetPrefix') + pp));
+    for (const pp of refs.param_presets || []) rChips.append(el('span', 'mmr-refchip pr', t('modelUpdate.paramPresetItem', { name: pp })));
     refWrap.append(rChips);
     opts.append(refWrap);
   }
@@ -446,9 +462,9 @@ function renderReplaceDialog() {
   B.append(opts);
 
   const updateSummaryAndButton = () => {
-    const cleanName = (dlgState.filename || f?.name || '').trim();
-    const sameFile = cleanName.toLowerCase() === (local.filename || '').toLowerCase();
-    destDd.textContent = (local.folder ? `${local.folder}/` : '') + (cleanName || '?');
+    const finalName = finalSaveFilename(dlgState.filename, f?.name);
+    const sameFile = !!finalName && finalName.toLowerCase() === (local.filename || '').toLowerCase();
+    destDd.textContent = (local.folder ? `${local.folder}/` : '') + (finalName || '?');
     delWrap.hidden = sameFile;
     sameNote.hidden = !sameFile;
     delSpan.textContent = t('modelUpdate.deleteOldOption', {
@@ -474,32 +490,34 @@ async function submitReplace(forceOverwrite = false) {
   const f = pickedFile(v);
   if (!v || !f) return;
 
-  dlgState.busy = true;
+  const curState = dlgState;
+  curState.busy = true;
   renderReplaceDialog();
   try {
     const payload = {
-      entry_id: dlgState.target.id || dlgState.data.local?.entry_id || null,
-      kind: dlgState.target.kind || dlgState.data.local?.kind || null,
-      rel: dlgState.target.rel || dlgState.data.local?.rel || null,
-      profile: dlgState.target.profile || dlgState.data.local?.profile || null,
+      entry_id: curState.target.id || curState.data.local?.entry_id || null,
+      kind: curState.target.kind || curState.data.local?.kind || null,
+      rel: curState.target.rel || curState.data.local?.rel || null,
+      profile: curState.target.profile || curState.data.local?.profile || null,
       version_id: v.id,
       file_id: f.id,
-      delete_old: dlgState.deleteOld,
-      update_refs: dlgState.updateRefs,
+      delete_old: curState.deleteOld,
+      update_refs: curState.updateRefs,
       overwrite: forceOverwrite,
-      filename: (dlgState.filename || '').trim(),
+      filename: (curState.filename || '').trim(),
     };
     const r = await postJSON('/api/models/replace', payload);
     const j = await r.json();
+    if (dlgState !== curState) return;
     if (r.status === 409 && j.detail?.code === 'file_exists' && !forceOverwrite) {
-      dlgState.busy = false;
+      curState.busy = false;
       renderReplaceDialog();
       const ok = await askConfirm({
         title: t('downloads.overwriteExistingFile'),
         message: t('downloads.overwriteExistingModelFileDownload', { detail: j.detail.message }),
         okLabel: t('downloads.overwriteDownload'),
       });
-      if (ok) await submitReplace(true);
+      if (ok && dlgState === curState) await submitReplace(true);
       return;
     }
     if (!r.ok) {
@@ -508,20 +526,23 @@ async function submitReplace(forceOverwrite = false) {
     }
     dlUpdate(j);
     toast(t('downloads.downloadStarted') + j.name, 2200);
+    curState.busy = false;
     if ($('updDlg').open) $('updDlg').close();
     for (const b of activeBoxes) b.render();
   } catch (e) {
     toast(t('downloads.canTDownload') + e.message, 6000);
   } finally {
-    if (dlgState) {
-      dlgState.busy = false;
-      if ($('updDlg').open) renderReplaceDialog();
-    }
+    curState.busy = false;
+    if (dlgState === curState && $('updDlg').open) renderReplaceDialog();
   }
 }
 
 export function openReplaceDialog(checkData, target) {
-  const rec = (checkData.versions || []).find(v => v.id === checkData.recommended_version_id) || checkData.versions?.[0] || null;
+  const vs = checkData.versions || [];
+  const rec = vs.find(v => v.id === checkData.recommended_version_id && v.has_files)
+    || vs.find(v => v.has_files)
+    || vs[0]
+    || null;
   const f0 = rec?.files?.[0] || null;
   dlgState = {
     data: checkData,
@@ -541,10 +562,14 @@ export function openReplaceDialog(checkData, target) {
 export function initModelUpdate() {
   const dlg = $('updDlg');
   if (!dlg) return;
-  const close = () => { if (dlg.open) dlg.close(); };
+  const close = () => {
+    if (dlgState?.busy) return;
+    if (dlg.open) dlg.close();
+  };
   $('updClose').onclick = close;
   $('updCancel').onclick = close;
   $('updGo').onclick = () => submitReplace(false);
+  dlg.oncancel = e => { if (dlgState?.busy) e.preventDefault(); };
   dlg.onclick = e => { if (e.target === dlg) close(); };
   dlg.addEventListener('close', () => { dlgState = null; });
 

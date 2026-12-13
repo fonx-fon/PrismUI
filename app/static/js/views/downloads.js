@@ -437,10 +437,12 @@ const DL_ST = {pending: [t('downloads.waiting'), 'run'], downloading: [t('downlo
 const dlActive = tx => ['pending', 'downloading', 'verifying'].includes(tx.status);
 export function dlUpdate(tx){
   const old = dl.tasks.find(x => x.id === tx.id);
-  if(old){ if(old.status !== 'completed' && tx.status === 'completed') dlFinished(tx); Object.assign(old, tx); }
+  const justFinished = !!(old && old.status !== 'completed' && tx.status === 'completed');
+  if(old) Object.assign(old, tx);
   else dl.tasks.unshift(tx);
   dlRender();
-  window.dispatchEvent(new CustomEvent('hub:dl-progress', { detail: tx }));
+  if(justFinished) dlFinished(tx);
+  else window.dispatchEvent(new CustomEvent('hub:dl-progress', { detail: tx }));
 }
 async function dlFinished(tx){
   const rr = tx.replace_result;
@@ -449,10 +451,16 @@ async function dlFinished(tx){
     if(rr.old_deleted) parts.push(t('modelUpdate.toastOldDeleted'));
     const refCnt = (rr.refs_updated?.dict?.length || 0) + (rr.refs_updated?.presets?.length || 0) + (rr.refs_updated?.param_presets?.length || 0);
     if(refCnt > 0) parts.push(t('modelUpdate.toastRefsUpdated', { n: refCnt }));
-    const msg = parts.length
-      ? t('modelUpdate.toastReplacedDetail', { name: tx.name, detail: parts.join(' · ') })
-      : t('modelUpdate.toastReplaced', { name: tx.name });
-    toast(msg, rr.warnings?.length ? 6000 : 4000);
+    const isAddOnly = tx.replace_target?.delete_old === false && !rr.same_path;
+    let msg = isAddOnly
+      ? (parts.length
+        ? t('modelUpdate.toastAddedDetail', { name: tx.name, detail: parts.join(' · ') })
+        : t('modelUpdate.toastAdded', { name: tx.name }))
+      : (parts.length
+        ? t('modelUpdate.toastReplacedDetail', { name: tx.name, detail: parts.join(' · ') })
+        : t('modelUpdate.toastReplaced', { name: tx.name }));
+    if(rr.warnings?.length) msg = t('modelUpdate.toastWithWarning', { msg, warn: rr.warnings[0] });
+    toast(msg, rr.warnings?.length ? 7000 : 4000);
     if(rr.refs_updated?.dict?.length) loadSozai();
     if(rr.refs_updated?.presets?.length) loadPresets();
     if(rr.refs_updated?.param_presets?.length) loadParamPresets();
@@ -471,6 +479,7 @@ async function dlFinished(tx){
     else await loadComponents();
   }
   window.dispatchEvent(new CustomEvent('hub:models-changed', { detail: tx }));
+  window.dispatchEvent(new CustomEvent('hub:dl-progress', { detail: tx }));
 }
 export function dlRender(){
   const n = dl.tasks.filter(dlActive).length;
@@ -537,5 +546,5 @@ export function initDownloads() {
   $('cvNsfw').onchange = () => { cvSearch.nsfw = $('cvNsfw').checked; store.set('cv:nsfw', cvSearch.nsfw); cvRunSearch(true); };
   $('cvRefresh').onclick = () => cvRunSearch(true);
   $('cvqClear').onclick = () => fetch('/api/downloads/clear', {method: 'POST'});
-  fetch('/api/downloads').then(r => r.json()).then(j => { dl.tasks = j.tasks || []; dlRender(); }).catch(() => {});
+  fetch('/api/downloads').then(r => r.json()).then(j => { dl.tasks = j.tasks || []; dlRender(); window.dispatchEvent(new CustomEvent('hub:dl-progress')); }).catch(() => {});
 }

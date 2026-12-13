@@ -278,12 +278,16 @@ def _on_download_done(task):
         replace_meta = task.get("_replace")
         if replace_meta:
             if not new_root or not new_rel:
-                # 念のため old_root から相対パスを組み立てる
-                old_root = Path(replace_meta.get("old_root") or "")
-                try:
-                    new_rel = dest_res.relative_to(old_root.resolve()).as_posix()
-                    new_root = old_root
-                except Exception:
+                old_root_str = str(replace_meta.get("old_root") or "").strip()
+                if old_root_str:
+                    old_root = Path(old_root_str)
+                    try:
+                        new_rel = dest_res.relative_to(old_root.resolve()).as_posix()
+                        new_root = old_root
+                    except Exception:
+                        new_root = dest.parent
+                        new_rel = dest.name
+                else:
                     new_root = dest.parent
                     new_rel = dest.name
             res = modelupdate.finalize_replacement(
@@ -298,8 +302,22 @@ def _on_download_done(task):
             if res.get("warnings"):
                 extra = " / ".join(res["warnings"])
                 task["warning"] = f"{task['warning']} / {extra}" if task.get("warning") else extra
-    except Exception:
-        pass
+    except Exception as e:
+        if task.get("_replace"):
+            msg = tr("server.modelUpdate.postProcessFailed", e=e)
+            task["warning"] = f"{task['warning']} / {msg}" if task.get("warning") else msg
+            task.setdefault("replace_result", {
+                "old_rel": str(task["_replace"].get("old_rel") or ""),
+                "new_rel": Path(task.get("dest") or "").name,
+                "old_entry_id": task["_replace"].get("entry_id"),
+                "new_entry_id": None,
+                "same_path": False,
+                "old_deleted": False,
+                "freed_bytes": 0,
+                "meta_carried": False,
+                "refs_updated": {"dict": [], "presets": [], "param_presets": []},
+                "warnings": [msg],
+            })
 
 
 # ---------- ギャラリーの「この設定を使う」用：モデル名 → チェックポイントの対応表 ----------

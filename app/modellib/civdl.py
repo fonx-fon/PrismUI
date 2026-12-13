@@ -393,6 +393,13 @@ class Downloader:
 
     async def _write_sidecars(self, t: dict, dest: Path):
         stem = dest.with_suffix("")
+        if t.get("_replace"):
+            # 同名上書き置き換え時に旧形式サイドカーの古い値が混入しないよう整理する
+            for old_sc in (".civitai.info", ".metadata.json"):
+                try:
+                    Path(str(stem) + old_sc).unlink(missing_ok=True)
+                except OSError:
+                    pass
         info_p = Path(str(stem) + ".cm-info.json")
         info_p.write_text(json.dumps(t["_info"], ensure_ascii=False, indent=2), encoding="utf-8")
         url = t.get("preview")
@@ -404,15 +411,17 @@ class Downloader:
                 r.raise_for_status()
             ct = r.headers.get("content-type", "")
             ext = ".png" if "png" in ct else ".webp" if "webp" in ct else ".jpeg"
-            # 同名上書き時に別拡張子の旧プレビューが残らないよう片付けてから保存する
+            dst_pv = Path(str(stem) + ".preview" + ext)
+            # 同名上書き時に旧プレビュー（.preview.* および優先される .png 等）が残らないよう片付けてから保存する
             for old_ext in (".png", ".jpg", ".jpeg", ".webp", ".gif"):
-                old_p = Path(str(stem) + ".preview" + old_ext)
-                if old_p != Path(str(stem) + ".preview" + ext):
-                    try:
-                        old_p.unlink(missing_ok=True)
-                    except OSError:
-                        pass
-            Path(str(stem) + ".preview" + ext).write_bytes(r.content)
+                for suf in (".preview" + old_ext, old_ext):
+                    old_p = Path(str(stem) + suf)
+                    if old_p != dst_pv:
+                        try:
+                            old_p.unlink(missing_ok=True)
+                        except OSError:
+                            pass
+            dst_pv.write_bytes(r.content)
         except Exception:
             pass  # プレビューが取れなくてもモデルは使える
 

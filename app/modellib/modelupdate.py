@@ -104,21 +104,48 @@ def diff_trained_words(old_words: list[str], new_words: list[str]) -> dict[str, 
     return {"added": added, "removed": removed}
 
 
+def _float_or_zero(v: Any) -> float:
+    try:
+        return float(v or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def is_supported_model_filename(filename: str, kind: str | None) -> bool:
+    """対象種別として配置・管理可能なモデル拡張子か判定する（Training Data の .zip 等を除外）"""
+    suf = Path(filename or "").suffix.lower()
+    if not suf:
+        return False
+    if kind and kind in modelmgr.MODEL_EXTS_BY_KIND:
+        return suf in modelmgr.MODEL_EXTS_BY_KIND[kind]
+    all_exts = {e for exts in modelmgr.MODEL_EXTS_BY_KIND.values() for e in exts}
+    return suf in all_exts
+
+
 def _extract_version_files(v: dict[str, Any], model_type: str | None, expected_kind: str | None) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for f in v.get("files") or []:
-        if not isinstance(f, dict) or not f.get("id"):
+        if not isinstance(f, dict):
+            continue
+        fid = modelmgr._int_or_none(f.get("id"))
+        if not fid:
+            continue
+        fname = str(f.get("name") or "")
+        ftype_norm = re.sub(r"[^a-z]", "", str(f.get("type") or "").lower())
+        # Training Data / Config / Archive などの非モデルファイルを除外する
+        if ftype_norm in ("trainingdata", "config", "archive", "negative", "pruned"):
             continue
         fk = file_kind_of(f, model_type)
-        # 置き換え対象と同種のファイル（または種別判定不能なモデル本体）を残す
-        if expected_kind and fk and fk != expected_kind:
+        if expected_kind and fk != expected_kind:
             continue
-        meta = f.get("metadata") or {}
-        hashes = f.get("hashes") or {}
+        if not is_supported_model_filename(fname, expected_kind or fk):
+            continue
+        meta = f.get("metadata") if isinstance(f.get("metadata"), dict) else {}
+        hashes = f.get("hashes") if isinstance(f.get("hashes"), dict) else {}
         out.append({
-            "id": int(f["id"]),
-            "name": str(f.get("name") or ""),
-            "size_kb": float(f.get("sizeKB") or 0),
+            "id": fid,
+            "name": fname,
+            "size_kb": _float_or_zero(f.get("sizeKB")),
             "type": str(f.get("type") or ""),
             "kind": fk or expected_kind,
             "format": meta.get("format"),
@@ -148,7 +175,10 @@ def analyze_versions(
     installed = installed_versions or {}
     cur_sha = (current_sha256 or "").strip().lower()
     cur_words = modelinfo._words(current_trained_words or [])
-    raw_versions = [v for v in (model_data.get("modelVersions") or []) if isinstance(v, dict) and v.get("id") is not None]
+    raw_versions = [
+        v for v in (model_data.get("modelVersions") or [])
+        if isinstance(v, dict) and modelmgr._int_or_none(v.get("id")) is not None
+    ]
     model_type = str(model_data.get("type") or "")
 
     # 現在版がリストにあるか探す
@@ -156,7 +186,7 @@ def analyze_versions(
     cur_raw: dict[str, Any] | None = None
     if current_version_id is not None:
         for i, v in enumerate(raw_versions):
-            if int(v["id"]) == int(current_version_id):
+            if modelmgr._int_or_none(v.get("id")) == int(current_version_id):
                 cur_idx = i
                 cur_raw = v
                 break
@@ -170,7 +200,9 @@ def analyze_versions(
     file_replaced = False
 
     for i, v in enumerate(raw_versions):
-        vid = int(v["id"])
+        vid = modelmgr._int_or_none(v.get("id"))
+        if vid is None:
+            continue
         v_base_raw = str(v.get("baseModel") or "").strip()
         v_base_norm = modelmgr.normalize_base_model(v_base_raw)
         pub = str(v.get("publishedAt") or v.get("createdAt") or "")
@@ -179,7 +211,7 @@ def analyze_versions(
         early_access = str(v.get("availability") or "") == "EarlyAccess"
         files = _extract_version_files(v, model_type, expected_kind)
         if not files and expected_kind:
-            # フィルタで空になったら全ファイルから拾う（モデル種別が特殊なケースの保険）
+            # モデル種別メタが特殊な場合のみ、拡張子検証を維持しつつ種別フィルタを外す
             files = _extract_version_files(v, model_type, None)
 
         # 現在版より新しいかの判定
@@ -204,7 +236,7 @@ def analyze_versions(
             if known_shas and cur_sha not in known_shas:
                 file_replaced = True
 
-        same_base = bool(not cur_base_norm or not v_base_norm or v_base_norm == cur_base_norm)
+        same_base = bool(not cur_base_norm or not v_base_norm or v_base_norm.lower() == cur_base_norm.lower())
         words = modelinfo._words(v.get("trainedWords") or [])
         inst_paths = list(installed.get(vid) or [])
         img = next(
@@ -262,8 +294,9 @@ def analyze_versions(
         recommended_id = cand["id"]
     else:
         status = "up_to_date"
-        if versions:
-            recommended_id = versions[0]["id"]
+        with_files = [v for v in versions if v["has_files"]]
+        if with_files:
+            recommended_id = with_files[0]["id"]
 
     nsfw = bool(model_data.get("nsfw"))
     return {
@@ -302,26 +335,47 @@ def _save_param_presets(items: list[dict[str, Any]]) -> None:
     atomic_write_json(PARAM_PRESETS_PATH, {"presets": items})
 
 
-def find_ckpt_param_preset_refs(rel: str, version_id: int | None = None) -> list[str]:
+def _ckpt_ref_matches(ref_name: str, target_rel: str) -> bool:
+    """チェックポイント参照の一致判定。双方にサブフォルダ階層がある場合は相対パス完全一致を要求し、
+    別フォルダの同名モデル誤書き換えを防ぐ。ファイル名のみの場合は stem 一致にフォールバックする。"""
+    ref_norm = (ref_name or "").replace("\\", "/").strip().lower()
+    target_norm = (target_rel or "").replace("\\", "/").strip().lower()
+    if not ref_norm or not target_norm:
+        return False
+    if ref_norm == target_norm:
+        return True
+    if "/" in ref_norm and "/" in target_norm:
+        return False
+    return modelmgr._model_stem_norm(ref_norm) == modelmgr._model_stem_norm(target_norm)
+
+
+def find_ckpt_param_preset_refs(
+    rel: str,
+    version_id: int | None = None,
+    *,
+    profiles: list[str] | None = None,
+) -> list[str]:
     """指定チェックポイントを参照しているパラメータプリセット名一覧を返す"""
-    rel_norm = rel.replace("\\", "/").lower()
-    stem_norm = modelmgr._model_stem_norm(rel)
+    prof_set = {p.strip() for p in (profiles or []) if p and p.strip()}
+    vid_int = modelmgr._int_or_none(version_id)
     found: list[str] = []
     for p in _load_param_presets():
+        if prof_set and p.get("profile") and p.get("profile") not in prof_set:
+            continue
         name = str(p.get("name") or "").strip()
         if not name:
             continue
         matched = False
-        ckpt_v = str((p.get("values") or {}).get("ckpt") or "").replace("\\", "/").lower()
-        if ckpt_v and (ckpt_v == rel_norm or modelmgr._model_stem_norm(ckpt_v) == stem_norm):
+        ckpt_v = str((p.get("values") or {}).get("ckpt") or "")
+        if _ckpt_ref_matches(ckpt_v, rel):
             matched = True
         if not matched:
             for m in p.get("models") or []:
-                mname = str((m or {}).get("name") or "").replace("\\", "/").lower()
-                mvid = (m or {}).get("version_id")
-                if (mname and (mname == rel_norm or modelmgr._model_stem_norm(mname) == stem_norm)) or (
-                    version_id is not None and mvid is not None and int(mvid) == int(version_id)
-                ):
+                if not isinstance(m, dict):
+                    continue
+                mname = str(m.get("name") or "")
+                mvid = modelmgr._int_or_none(m.get("version_id"))
+                if _ckpt_ref_matches(mname, rel) or (vid_int is not None and mvid is not None and mvid == vid_int):
                     matched = True
                     break
         if matched and name not in found:
@@ -335,42 +389,41 @@ def rewrite_ckpt_param_presets(
     *,
     old_version_id: int | None = None,
     new_version_id: int | None = None,
+    profiles: list[str] | None = None,
 ) -> list[str]:
     """パラメータプリセット内のチェックポイント参照を新ファイル・新 version_id に更新する"""
-    old_norm = old_rel.replace("\\", "/").lower()
-    old_stem = modelmgr._model_stem_norm(old_rel)
+    prof_set = {p.strip() for p in (profiles or []) if p and p.strip()}
+    old_vid = modelmgr._int_or_none(old_version_id)
+    new_vid = modelmgr._int_or_none(new_version_id)
     new_rel_posix = new_rel.replace("\\", "/")
     items = _load_param_presets()
     touched: list[str] = []
 
     for p in items:
+        if prof_set and p.get("profile") and p.get("profile") not in prof_set:
+            continue
         changed = False
         vals = p.get("values")
         if isinstance(vals, dict):
             ckpt_v = str(vals.get("ckpt") or "")
-            if ckpt_v:
-                ckpt_low = ckpt_v.replace("\\", "/").lower()
-                if ckpt_low == old_norm or modelmgr._model_stem_norm(ckpt_low) == old_stem:
-                    if vals["ckpt"] != new_rel_posix:
-                        vals["ckpt"] = new_rel_posix
-                        changed = True
+            if _ckpt_ref_matches(ckpt_v, old_rel):
+                if vals["ckpt"] != new_rel_posix:
+                    vals["ckpt"] = new_rel_posix
+                    changed = True
         models = p.get("models")
         if isinstance(models, list):
             for m in models:
                 if not isinstance(m, dict):
                     continue
                 mname = str(m.get("name") or "")
-                mlow = mname.replace("\\", "/").lower()
-                mvid = m.get("version_id")
-                hit = (mlow and (mlow == old_norm or modelmgr._model_stem_norm(mlow) == old_stem)) or (
-                    old_version_id is not None and mvid is not None and int(mvid) == int(old_version_id)
-                )
+                mvid = modelmgr._int_or_none(m.get("version_id"))
+                hit = _ckpt_ref_matches(mname, old_rel) or (old_vid is not None and mvid is not None and mvid == old_vid)
                 if hit:
                     if m.get("name") != new_rel_posix:
                         m["name"] = new_rel_posix
                         changed = True
-                    if new_version_id is not None and m.get("version_id") != new_version_id:
-                        m["version_id"] = int(new_version_id)
+                    if new_vid is not None and m.get("version_id") != new_vid:
+                        m["version_id"] = new_vid
                         changed = True
         if changed:
             nm = str(p.get("name") or "").strip()
@@ -466,13 +519,17 @@ def finalize_replacement(
     3. 旧ファイル一式の削除（任意・新旧が別パスの場合のみ）
     """
     kind = str(replace_meta.get("kind") or "")
-    old_root = Path(replace_meta.get("old_root") or "")
-    old_rel = str(replace_meta.get("old_rel") or "")
+    old_root_str = str(replace_meta.get("old_root") or "").strip()
+    old_root = Path(old_root_str) if old_root_str else None
+    old_rel = str(replace_meta.get("old_rel") or "").strip()
     old_entry_id = str(replace_meta.get("entry_id") or "") or None
     delete_old = bool(replace_meta.get("delete_old", True))
     update_refs = bool(replace_meta.get("update_refs", True))
     carry_meta = bool(replace_meta.get("carry_meta", True))
     old_version_id = replace_meta.get("old_version_id")
+    target_profiles = list(replace_meta.get("profiles") or [])
+    if not target_profiles and replace_meta.get("profile"):
+        target_profiles = [str(replace_meta["profile"])]
 
     warnings: list[str] = []
     meta_carried = False
@@ -480,7 +537,7 @@ def finalize_replacement(
     freed_bytes = 0
     refs_updated: dict[str, list[str]] = {"dict": [], "presets": [], "param_presets": []}
 
-    old_path = (old_root / old_rel).resolve() if old_root and old_rel else None
+    old_path = (old_root / old_rel).resolve() if (old_root and old_rel) else None
     new_path = (new_root / new_rel).resolve()
     same_path = bool(old_path and old_path == new_path)
 
@@ -514,12 +571,17 @@ def finalize_replacement(
                     new_rel,
                     old_version_id=old_version_id,
                     new_version_id=new_version_id,
+                    profiles=target_profiles or None,
                 )
             except Exception as e:
                 warnings.append(tr("server.modelUpdate.refUpdateFailed", e=e))
 
     # 3. 旧ファイル削除（新旧が別パスのときのみ。失敗しても新版はそのまま生かす）
-    if delete_old and not same_path and old_root and old_rel:
+    if same_path:
+        # Windows で大文字小文字違いにより同一ファイルだが別エントリ ID になった場合は旧エントリを掃除する
+        if old_entry_id and new_entry_id and old_entry_id != new_entry_id:
+            registry.remove([old_entry_id])
+    elif delete_old and old_root and old_rel:
         try:
             del_res = modelmgr.delete_fileset(old_root, old_rel, kind, include_sidecars=True)
             old_deleted = True

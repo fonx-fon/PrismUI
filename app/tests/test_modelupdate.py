@@ -303,3 +303,233 @@ def test_finalize_replacement_same_path_does_not_delete_new_file(tmp_path, monke
     assert res["refs_updated"]["param_presets"] == ["Rec"]
     saved_pp = json.loads(pp_path.read_text(encoding="utf-8"))["presets"][0]
     assert saved_pp["models"][0]["version_id"] == 200
+
+
+def test_analyze_excludes_training_data_and_malformed_entries():
+    m = {
+        "id": 999,
+        "name": "Edge Case",
+        "type": "LORA",
+        "nsfw": False,
+        "modelVersions": [
+            {"id": "bad-id", "name": "broken", "files": []},
+            {
+                "id": 300,
+                "name": "v3 zip only",
+                "baseModel": "Illustrious",
+                "publishedAt": "2026-12-01T00:00:00Z",
+                "files": [{"id": 3001, "name": "dataset.zip", "type": "Training Data", "sizeKB": "bad", "primary": True}],
+            },
+            {
+                "id": 200,
+                "name": "v2",
+                "baseModel": "illustrious",
+                "publishedAt": "2026-10-01T00:00:00Z",
+                "files": [
+                    {"id": 2001, "name": "train.zip", "type": "Training Data", "sizeKB": 500},
+                    {"id": 2002, "name": "ok_v2.safetensors", "type": "Model", "sizeKB": "bad", "primary": True},
+                ],
+            },
+        ],
+    }
+    res = modelupdate.analyze_versions(
+        m,
+        current_version_id=200,
+        current_base_model="Illustrious",
+        expected_kind="lora",
+    )
+    assert res["status"] == "up_to_date"
+    assert res["recommended_version_id"] == 200
+    v2 = next(v for v in res["versions"] if v["id"] == 200)
+    assert [f["name"] for f in v2["files"]] == ["ok_v2.safetensors"]
+    assert v2["files"][0]["size_kb"] == 0.0
+
+
+def test_rewrite_ckpt_param_presets_respects_subfolder_and_profile(tmp_path, monkeypatch):
+    pp_path = tmp_path / "param_presets.json"
+    pp_path.write_text(json.dumps({"presets": [
+        {
+            "name": "IL_Preset",
+            "profile": "sdxl",
+            "values": {"ckpt": "Illustrious/base_v1.safetensors", "steps": 25},
+            "models": [{"name": "Illustrious/base_v1.safetensors", "version_id": "invalid"}],
+        },
+        {
+            "name": "Pony_Preset",
+            "profile": "sdxl",
+            "values": {"ckpt": "Pony/base_v1.safetensors", "steps": 25},
+            "models": [{"name": "Pony/base_v1.safetensors", "version_id": 555}],
+        },
+        {
+            "name": "Anima_Preset",
+            "profile": "anima",
+            "values": {"ckpt": "base_v1.safetensors", "steps": 28},
+            "models": [{"name": "base_v1.safetensors"}],
+        },
+    ]}), encoding="utf-8")
+    monkeypatch.setattr(modelupdate, "PARAM_PRESETS_PATH", pp_path)
+
+    refs = modelupdate.find_ckpt_param_preset_refs("Illustrious/base_v1.safetensors", profiles=["sdxl"])
+    assert refs == ["IL_Preset"]
+
+    touched = modelupdate.rewrite_ckpt_param_presets(
+        "Illustrious/base_v1.safetensors",
+        "Illustrious/base_v2.safetensors",
+        old_version_id=100,
+        new_version_id=200,
+        profiles=["sdxl"],
+    )
+    assert touched == ["IL_Preset"]
+    saved = {p["name"]: p for p in json.loads(pp_path.read_text(encoding="utf-8"))["presets"]}
+    assert saved["IL_Preset"]["values"]["ckpt"] == "Illustrious/base_v2.safetensors"
+    assert saved["IL_Preset"]["models"][0]["version_id"] == 200
+    assert saved["Pony_Preset"]["values"]["ckpt"] == "Pony/base_v1.safetensors"
+    assert saved["Anima_Preset"]["values"]["ckpt"] == "base_v1.safetensors"
+
+
+def test_finalize_replacement_keep_old_empty_root_and_delete_error(tmp_path, monkeypatch):
+    root = tmp_path / "Lora"
+    root.mkdir()
+    old_f = root / "m_v1.safetensors"
+    old_f.write_bytes(b"old")
+    new_f = root / "m_v2.safetensors"
+    new_f.write_bytes(b"new")
+    reg = modelmgr.ModelRegistry(tmp_path / "reg.json")
+    old_e = reg.upsert_single(kind="lora", root=root, rel="m_v1.safetensors", profiles=["sdxl"])
+    new_e = reg.upsert_single(kind="lora", root=root, rel="m_v2.safetensors", profiles=["sdxl"])
+
+    # delete_old=False: 旧版が残る
+    res_keep = modelupdate.finalize_replacement(
+        registry=reg,
+        replace_meta={
+            "entry_id": old_e["id"], "old_root": str(root), "old_rel": "m_v1.safetensors",
+            "kind": "lora", "delete_old": False, "update_refs": False,
+        },
+        new_root=root, new_rel="m_v2.safetensors", new_entry_id=new_e["id"], new_version_id=2,
+    )
+    assert res_keep["old_deleted"] is False
+    assert old_f.exists()
+
+    # old_root="" でも安全に削除をスキップ
+    res_empty = modelupdate.finalize_replacement(
+        registry=reg,
+        replace_meta={
+            "entry_id": old_e["id"], "old_root": "", "old_rel": "m_v1.safetensors",
+            "kind": "lora", "delete_old": True, "update_refs": False,
+        },
+        new_root=root, new_rel="m_v2.safetensors", new_entry_id=new_e["id"], new_version_id=2,
+    )
+    assert res_empty["old_deleted"] is False
+
+    # delete_fileset がロック等で失敗しても警告を返し新版は残る
+    def _boom(*_a, **_kw):
+        raise modelmgr.ModelManagerError("file locked", 409)
+
+    monkeypatch.setattr(modelmgr, "delete_fileset", _boom)
+    res_err = modelupdate.finalize_replacement(
+        registry=reg,
+        replace_meta={
+            "entry_id": old_e["id"], "old_root": str(root), "old_rel": "m_v1.safetensors",
+            "kind": "lora", "delete_old": True, "update_refs": False,
+        },
+        new_root=root, new_rel="m_v2.safetensors", new_entry_id=new_e["id"], new_version_id=2,
+    )
+    assert res_err["old_deleted"] is False
+    assert len(res_err["warnings"]) == 1
+    assert new_f.exists()
+
+
+def test_model_replace_route_validations_and_base_priority(tmp_path, monkeypatch):
+    import asyncio
+    import pytest
+    from fastapi import HTTPException
+    from routes import models_manage
+
+    root = tmp_path / "Lora"
+    root.mkdir()
+    old_f = root / "alice.safetensors"
+    old_f.write_bytes(b"old")
+    (root / "alice.cm-info.json").write_text(
+        json.dumps({"ModelId": 100, "VersionId": 1000, "BaseModel": "Illustrious"}), encoding="utf-8"
+    )
+    reg = modelmgr.ModelRegistry(tmp_path / "reg.json")
+    entry = reg.upsert_single(kind="lora", root=root, rel="alice.safetensors", profiles=["sdxl"])
+    # header 推定の SDXL に書き換えてもサイドカーの Illustrious が優先されることを確認
+    reg.entries[entry["id"]]["base_model"] = "SDXL"
+    reg.entries[entry["id"]]["base_source"] = "header"
+    monkeypatch.setattr(models_manage, "model_registry", reg)
+
+    resolved = models_manage._resolve_update_target(entry_id=entry["id"])
+    assert resolved["base_model"] == "Illustrious"
+    reg.entries[entry["id"]]["base_model"] = "CustomBase"
+    reg.entries[entry["id"]]["base_source"] = "manual"
+    assert models_manage._resolve_update_target(entry_id=entry["id"])["base_model"] == "CustomBase"
+
+    # ダミーダウンローダー＆Civitai レスポンス
+    class _DummyDL:
+        def __init__(self):
+            self.tasks = {}
+
+        async def add(self, **kw):
+            return {"id": "t1", "name": kw["dest"].name, "dest": str(kw["dest"]), "status": "pending"}
+
+    dl = _DummyDL()
+    monkeypatch.setattr(models_manage, "downloader", dl)
+    monkeypatch.setattr(models_manage.selfupdate, "ensure_not_updating", lambda: None)
+
+    mock_ver = {
+        "id": 2000,
+        "modelId": 100,
+        "name": "v2",
+        "files": [
+            {"id": 1, "name": "alice.safetensors", "type": "Model", "downloadUrl": "https://civitai.com/api/download/models/2000"},
+            {"id": 2, "name": "dataset.zip", "type": "Training Data", "downloadUrl": "https://civitai.com/api/download/models/2000?type=Training%20Data"},
+        ],
+    }
+    mock_model = {"id": 100, "name": "Alice", "type": "LORA", "nsfw": False}
+
+    async def _fake_get_json(_client, path, **_kw):
+        if path == "model-versions/2000":
+            return mock_ver
+        if path == "model-versions/9999":
+            return {**mock_ver, "id": 9999, "modelId": 999}
+        if path == "models/100":
+            return mock_model
+        raise AssertionError(f"unexpected path: {path}")
+
+    monkeypatch.setattr(models_manage.civitai, "get_json", _fake_get_json)
+
+    # 1. delete_old=False で拡張子省略の同名入力 → 409 (file_exists)
+    with pytest.raises(HTTPException) as exc1:
+        asyncio.run(models_manage.model_replace(models_manage.ModelReplaceReq(
+            entry_id=entry["id"], version_id=2000, file_id=1, delete_old=False, overwrite=False, filename="alice",
+        )))
+    assert exc1.value.status_code == 409
+    assert exc1.value.detail["code"] == "file_exists"
+
+    # 2. 非モデル拡張子 (.zip) → 400
+    with pytest.raises(HTTPException) as exc2:
+        asyncio.run(models_manage.model_replace(models_manage.ModelReplaceReq(
+            entry_id=entry["id"], version_id=2000, file_id=2, delete_old=True,
+        )))
+    assert exc2.value.status_code == 400
+
+    # 3. 別モデルの version_id → 400
+    with pytest.raises(HTTPException) as exc3:
+        asyncio.run(models_manage.model_replace(models_manage.ModelReplaceReq(
+            entry_id=entry["id"], version_id=9999, file_id=1, delete_old=True,
+        )))
+    assert exc3.value.status_code == 400
+
+    # 4. 同一モデルの置き換え進行中に別名で二重置き換え → 409
+    dl.tasks["busy1"] = {
+        "status": "downloading",
+        "dest": str(root / "alice_v2.safetensors"),
+        "_replace": {"entry_id": entry["id"], "old_root": str(root), "old_rel": "alice.safetensors", "kind": "lora"},
+    }
+    with pytest.raises(HTTPException) as exc4:
+        asyncio.run(models_manage.model_replace(models_manage.ModelReplaceReq(
+            entry_id=entry["id"], version_id=2000, file_id=1, delete_old=True, filename="alice_v3.safetensors",
+        )))
+    assert exc4.value.status_code == 409
+

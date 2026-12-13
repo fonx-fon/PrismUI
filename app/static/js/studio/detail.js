@@ -16,6 +16,7 @@ import { openSozai } from '../views/sozai.js';
 const civHost = (host, nsfw) => host === 'civitai.red' ? 'civitai.red' : nsfw ? 'civitai.red' : (host === 'civitai.green' ? 'civitai.green' : 'civitai.com');
 export const civModelUrl = (mid, vid, host, nsfw) => `https://${civHost(host, nsfw)}/models/${mid}` + (vid ? `?modelVersionId=${vid}` : '');
 let det = null;
+let thumbBust = 0;
 export function addToPrompt(text){
   const ta = $('pos'), v = ta.value.replace(/\s+$/, '');
   ta.value = v + (v && !/,$/.test(v) ? ', ' : (v ? ' ' : '')) + text; renderChips(); syncPromptHl(); save(); browsers.lora.mark(); toast(t('studio.detail.added') + text, 1200);
@@ -59,7 +60,7 @@ export async function openDetail(kind, it){
   setDLink(det.info);
   const L = $('dLeft'); L.innerHTML = '';
   if(it.preview){
-    const im = el('img', 'pv'); im.src = `/api/thumb/${kind}/` + it.preview.split('/').map(encodeURIComponent).join('/') + '?profile=' + encodeURIComponent(appState.curProfile);
+    const im = el('img', 'pv'); im.src = `/api/thumb/${kind}/` + it.preview.split('/').map(encodeURIComponent).join('/') + '?profile=' + encodeURIComponent(appState.curProfile) + (thumbBust ? '&v=' + thumbBust : '');
     if(det.info?.nsfw){ im.dataset.nsfw = '1'; im.classList.toggle('blur', !nsfwOk()); im.onclick = () => { if(im.classList.contains('blur')) im.classList.remove('blur'); }; }
     L.append(im);
   }
@@ -347,6 +348,7 @@ export function initDetail() {
   $('det').addEventListener('close', () => { reg = null; });
   window.addEventListener('hub:models-changed', e => {
     const rr = e.detail?.replace_result;
+    if(rr) thumbBust = Date.now();
     if(!rr || !$('det').open || !det) return;
     if(e.detail.kind !== det.kind || rr.old_rel !== det.it?.name) return;
     const targetKind = det.kind;

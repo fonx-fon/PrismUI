@@ -179,6 +179,7 @@ export async function syncManagedModels({ silent = false } = {}) {
       if (s.removed) parts.push(t('modelsMgr.missing', {removed: s.removed}));
       toast(parts.length ? t('modelsMgr.registrySynced', {parts: parts.join(' · ')}) : t('modelsMgr.noChangesTotal', {n: s.total ?? mm.items.length}), 2600);
     }
+    if ((s.added || s.removed || s.updated) > 0) clearUpdateCache();
     if ((s.added || s.removed) > 0) await syncStudioLists(null, null);
   } catch (e) {
     toast(t('modelsMgr.canTSyncRegistry') + e.message, 4500);
@@ -919,7 +920,7 @@ function applyUpdatedItem(oldIt, newIt) {
   if (idx >= 0) mm.items[idx] = newIt;
   mm.detailCache.delete(oldIt.id);
   mm.thumbBust.set(oldIt.id, Date.now());
-  clearUpdateCache({ id: oldIt.id });
+  clearUpdateCache();
 }
 
 // ---------- 未取得モデルの一括補完（上書きなし・中断可） ----------
@@ -1056,6 +1057,7 @@ async function confirmAndDelete(targets) {
     renderAll();
 
     if (j.deleted?.length) {
+      clearUpdateCache();
       await syncStudioLists(touchedKinds, touchedProfiles);
       toast(t('modelsMgr.deletedModelsFreed', {n: j.deleted.length, freed_bytes: fmtBytes(j.freed_bytes)}), 3500);
     }
@@ -1121,13 +1123,19 @@ export function initModelsMgr() {
   };
   window.addEventListener('hub:models-changed', async e => {
     const rr = e.detail?.replace_result;
-    const followId = (rr && mm.selId && (mm.selId === rr.old_entry_id || (rr.old_rel && itemById(mm.selId)?.name === rr.old_rel)))
+    const prevSel = mm.selId;
+    const followId = (rr && prevSel && (prevSel === rr.old_entry_id || (rr.old_rel && itemById(prevSel)?.name === rr.old_rel)))
       ? rr.new_entry_id
       : null;
+    if (rr) {
+      const now = Date.now();
+      if (rr.new_entry_id) mm.thumbBust.set(rr.new_entry_id, now);
+      if (rr.old_entry_id) mm.thumbBust.set(rr.old_entry_id, now);
+    }
     if (!mm.loaded && !isModelsTabOpen()) return;
     if (e.detail?.sync) await syncManagedModels({ silent: true });
     else await loadManagedModels({ silent: true });
-    if (followId && itemById(followId)) {
+    if (followId && mm.selId === prevSel && itemById(followId)) {
       mm.selId = followId;
       renderAll();
     }

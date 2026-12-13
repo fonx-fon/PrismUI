@@ -1,4 +1,5 @@
 """モデル管理（管理台帳・差分同期・編集・削除・Civitai 情報補完・更新チェック＆置き換え）"""
+import os
 from pathlib import Path
 
 import httpx
@@ -347,6 +348,7 @@ def _resolve_update_target(
     stem = str(model_file.with_suffix(""))
     sides = {sc: Path(stem + sc) for sc in modelinfo.SIDECARS if Path(stem + sc).is_file()}
     info = modelinfo.sidecar_info(sides)
+    fs: dict | None = None
     try:
         fs = modelmgr.collect_fileset(root, resolved_rel, resolved_kind)
         total_size = int(fs["total_size"])
@@ -356,14 +358,17 @@ def _resolve_update_target(
         sidecar_count = 0
 
     sha256 = str((entry or {}).get("sha256") or "").lower()
-    if not sha256:
-        try:
-            fs_meta = modelmgr.collect_fileset(root, resolved_rel, resolved_kind)
-            sha256 = modelmgr._existing_sha256(fs_meta) or ""
-        except modelmgr.ModelManagerError:
-            sha256 = ""
+    if not sha256 and fs is not None:
+        sha256 = modelmgr._existing_sha256(fs) or ""
 
-    base_model = str((entry or {}).get("base_model") or info.get("base_model") or "").strip()
+    # 手動確定されたベースモデルのみ最優先し、それ以外はサイドカーの正確な値を優先（header 推定の SDXL に引っ張られないように）
+    entry_base = str((entry or {}).get("base_model") or "").strip()
+    info_base = str(info.get("base_model") or "").strip()
+    if (entry or {}).get("base_source") == "manual" and entry_base:
+        base_model = entry_base
+    else:
+        base_model = info_base or entry_base
+    profiles = list((entry or {}).get("profiles") or ([resolved_profile] if resolved_profile else []))
     return {
         "entry": entry,
         "entry_id": entry["id"] if entry else modelmgr.entry_id_of(resolved_kind, root, resolved_rel),
@@ -374,6 +379,7 @@ def _resolve_update_target(
         "filename": model_file.name,
         "folder": model_file.parent.relative_to(root.resolve()).as_posix() if model_file.parent.resolve() != root.resolve() else "",
         "profile": resolved_profile,
+        "profiles": profiles,
         "info": info,
         "base_model": base_model,
         "sha256": sha256,
@@ -382,13 +388,13 @@ def _resolve_update_target(
     }
 
 
-def _refs_for_target(kind: str, rel: str, version_id: int | None) -> dict[str, list[str]]:
+def _refs_for_target(kind: str, rel: str, version_id: int | None, profiles: list[str] | None = None) -> dict[str, list[str]]:
     if kind == "lora":
         idx = modelmgr.build_lora_ref_index(pstore().load_dict(), load_presets())
         r = idx.get(modelmgr._model_stem_norm(rel), {"dict": [], "presets": []})
         return {"dict": list(r.get("dict") or []), "presets": list(r.get("presets") or []), "param_presets": []}
     if kind == "ckpt":
-        return {"dict": [], "presets": [], "param_presets": modelupdate.find_ckpt_param_preset_refs(rel, version_id)}
+        return {"dict": [], "presets": [], "param_presets": modelupdate.find_ckpt_param_preset_refs(rel, version_id, profiles=profiles)}
     return {"dict": [], "presets": [], "param_presets": []}
 
 
@@ -444,7 +450,7 @@ async def model_update_check(
         checked_at = modelupdate.model_cache.set(mid, model_data)
 
     installed = await run_in_threadpool(_local_installed_versions)
-    refs = await run_in_threadpool(_refs_for_target, target["kind"], target["rel"], vid)
+    refs = await run_in_threadpool(_refs_for_target, target["kind"], target["rel"], vid, target["profiles"])
     analysis = modelupdate.analyze_versions(
         model_data,
         current_version_id=vid,
@@ -491,27 +497,42 @@ async def model_replace(req: ModelReplaceReq):
     f = next((x for x in v.get("files") or [] if x.get("id") == req.file_id), None)
     if not f:
         raise HTTPException(404, tr("server.common.fileNotFound"))
-    url = f.get("downloadUrl") or ""
-    if httpx.URL(url).host not in civdl.CIVITAI_HOSTS:
+    url = str(f.get("downloadUrl") or "").strip()
+    try:
+        parsed_url = httpx.URL(url)
+    except httpx.InvalidURL:
         raise HTTPException(400, tr("server.downloads.onlyCivitaiDownloadsSupported"))
-    mid = v.get("modelId")
+    if parsed_url.scheme != "https" or parsed_url.host not in civdl.CIVITAI_HOSTS:
+        raise HTTPException(400, tr("server.downloads.onlyCivitaiDownloadsSupported"))
+
+    mid = modelmgr._int_or_none(v.get("modelId"))
+    if not mid:
+        raise HTTPException(400, tr("server.modelmgr.couldNotDetermineModelID"))
+    target_mid = modelmgr._int_or_none(target["info"].get("model_id"))
+    if target_mid is not None and mid != target_mid:
+        raise HTTPException(400, tr("server.modelUpdate.modelIdMismatch"))
+
     try:
         m = await civitai.get_json(http, f"models/{mid}", api_key=civitai_api_key())
     except civitai.CivitaiError as e:
         raise HTTPException(e.status_code, str(e))
-    modelupdate.model_cache.set(int(mid), m)
+    modelupdate.model_cache.set(mid, m)
 
     fk = modelupdate.file_kind_of(f, m.get("type"))
-    if fk and fk != target["kind"]:
+    if fk != target["kind"]:
         raise HTTPException(400, tr("server.downloads.fileTypeDoesNotMatch"))
 
-    orig = f.get("name") or "model.safetensors"
+    orig = str(f.get("name") or "")
+    if not modelupdate.is_supported_model_filename(orig, target["kind"]):
+        raise HTTPException(400, tr("server.modelmgr.notSupportedModelFile"))
     ext = Path(orig).suffix or ".safetensors"
     name = civdl.safe_name(req.filename or orig)
     if not name:
         raise HTTPException(400, tr("server.downloads.enterFileName"))
     if not name.lower().endswith(ext.lower()):
         name += ext
+    if not modelupdate.is_supported_model_filename(name, target["kind"]):
+        raise HTTPException(400, tr("server.modelmgr.notSupportedModelFile"))
 
     base = target["root"].resolve()
     sub = target["folder"]
@@ -520,18 +541,29 @@ async def model_replace(req: ModelReplaceReq):
         raise HTTPException(400, tr("server.downloads.invalidSaveLocation"))
 
     same_as_old = dest.resolve() == target["file"].resolve()
-    if dest.exists() and not same_as_old and not req.overwrite:
+    # 別ファイルとの衝突、または delete_old=False（旧版を残す）なのに同名衝突する場合は 409 で確認を求める
+    if dest.exists() and not req.overwrite and (not same_as_old or not req.delete_old):
         raise HTTPException(
             409,
             {"code": "file_exists", "message": tr("server.downloads.fileSameNameAlreadyExists", path=dest.relative_to(base).as_posix())},
         )
 
-    busy = [
-        t for t in downloader.tasks.values()
-        if t["dest"] == str(dest) and t["status"] in ("pending", "downloading", "verifying")
-    ]
-    if busy:
-        raise HTTPException(409, tr("server.downloads.fileAlreadyDownloading"))
+    dest_norm = os.path.normcase(str(dest.resolve()))
+    target_old_norm = os.path.normcase(str(target["file"].resolve()))
+    for existing_task in downloader.tasks.values():
+        if existing_task.get("status") not in ("pending", "downloading", "verifying"):
+            continue
+        if os.path.normcase(str(Path(existing_task.get("dest") or "").resolve())) == dest_norm:
+            raise HTTPException(409, tr("server.downloads.fileAlreadyDownloading"))
+        rep = existing_task.get("_replace")
+        if isinstance(rep, dict):
+            if rep.get("entry_id") and rep.get("entry_id") == target["entry_id"]:
+                raise HTTPException(409, tr("server.modelUpdate.replaceAlreadyRunning"))
+            rep_root = str(rep.get("old_root") or "").strip()
+            rep_rel = str(rep.get("old_rel") or "").strip()
+            if rep_root and rep_rel and rep.get("kind") == target["kind"]:
+                if os.path.normcase(str((Path(rep_root) / rep_rel).resolve())) == target_old_norm:
+                    raise HTTPException(409, tr("server.modelUpdate.replaceAlreadyRunning"))
 
     img = next((i for i in v.get("images") or [] if (i.get("type") or "image") == "image"), None)
     entry = target["entry"] or {}
@@ -541,6 +573,7 @@ async def model_replace(req: ModelReplaceReq):
         "old_rel": target["rel"],
         "kind": target["kind"],
         "profile": target["profile"],
+        "profiles": target["profiles"],
         "delete_old": bool(req.delete_old),
         "carry_meta": True,
         "update_refs": bool(req.update_refs),
