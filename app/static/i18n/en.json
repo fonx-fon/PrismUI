@@ -1394,9 +1394,9 @@
         "whyCannotUse": "This name can't be used as is",
         "whyNotLocal": "Not available locally; keeping the current checkpoint",
         "whyNotTarget": "Keeps the current selection",
-        "whyNoSetting": "PrismUI has no setting for this",
         "schedAuto": "Automatic is applied as Normal",
-        "schedMissing": "Not in the image; set to Normal"
+        "schedMissing": "Not in the image; set to Normal",
+        "whyNotProfile": "Not available for the current profile (its text encoder is not CLIP)"
       },
       "modelIsnTAvailableLocally": "Model \"{Model}\" isn't available locally, keeping the current checkpoint",
       "name": "$name",
@@ -1975,7 +1975,10 @@
       "gradual": "Extend gradually (takes longer)",
       "gradualHint": "When extending a lot, splits it into several passes so it holds together",
       "gradualSteps": "{n} passes"
-    }
+    },
+    "clipSkipHint": "Which CLIP layer from the end to use (counted like A1111: 1 = the last layer). On SDXL, 1 and 2 give the same image",
+    "decreaseClipSkip": "Decrease Clip skip",
+    "increaseClipSkip": "Increase Clip skip"
   },
   "setup": {
     "title": "Quick setup",

@@ -11,3 +11,4 @@
 - [ ] **プロンプト管理（素材）の強化**: 分類ごとの排他入れ替え（「1つだけ」分類）、総当たり組み合わせ生成、LLM によるワイルドカード生成
 - [ ] **リージョナルプロンプト**: Regional Prompter 互換の記法サポート
 - [ ] **モデルごとの設定記憶**: チェックポイントごとに使用する VAE を自動記憶
+- [x] **Clip skip**: SDXL プロファイルで指定できる（Anima は Text Encoder が CLIP ではないので出さない）。数え方は A1111 と同じ（1 = 最後の層）で、PNG には 1 以外のときだけ `Clip skip: N` と書く。Forge Neo は `CLIP_stop_at_last_layers`（生成のあとも戻らないので毎回送る）、ComfyUI は 2 以上のとき `CLIPSetLastLayer(-N)` を LoRA の後ろに挟む。同じシードで試すと、SDXL は両方とも 1 と 2 が同じ絵になり（もともと最後から 2 番目の層を使う）、ComfyUI に -1 を挟むと真っ黒になった。XYZ Plot の軸・ADetailer のユニットごとの値は未対応

@@ -45,8 +45,10 @@ PROFILE_DEFS = {
         "needs_components": False,
         "default_vae": "",
         "default_text_encoder": "",
+        # ClipSkip を使えるか（CLIP の Text Encoder を使うモデルだけ。Anima は Qwen なので意味がない）
+        "clip_skip": True,
         # プロファイルを初めて使うときの生成設定（以後は最後に使った値を画面側で覚える）
-        "gen_defaults": {"sampler": "euler_ancestral", "scheduler": "normal", "cfg": 6, "steps": 25},
+        "gen_defaults": {"sampler": "euler_ancestral", "scheduler": "normal", "cfg": 6, "steps": 25, "clipSkip": 1},
     },
     "anima": {
         "label": "Anima",
@@ -55,6 +57,7 @@ PROFILE_DEFS = {
         "needs_components": True,
         "default_vae": "qwen_image_vae.safetensors",
         "default_text_encoder": "qwen_3_06b_base.safetensors",
+        "clip_skip": False,
         "gen_defaults": {"sampler": "er_sde", "scheduler": "simple", "cfg": 4, "steps": 28},
     },
 }

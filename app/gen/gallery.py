@@ -108,6 +108,8 @@ def parse_params(text: str) -> dict:
          "negative_template": settings.get("Negative Template") or None}
     if settings.get("Denoising strength") is not None:
         p["denoise"] = _num(settings.get("Denoising strength"), float)
+    if settings.get("Clip skip") is not None:
+        p["clip_skip"] = _num(settings.get("Clip skip"), int)
     gt = _num(str(settings.get("Generation time") or "").rstrip("s"), float)
     if gt is not None:
         p["gen_time"] = gt

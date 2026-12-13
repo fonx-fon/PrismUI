@@ -161,6 +161,8 @@ function comfySettings(promptJson){
   while(Array.isArray(ref) && guard++ < 10){ const n = g[ref[0]]; if(!n) break;
     if(n.inputs?.width !== undefined && !Array.isArray(n.inputs.width)){ out.Size = `${n.inputs.width}x${n.inputs.height}`; break; }
     ref = n.inputs?.samples ?? n.inputs?.latent_image ?? n.inputs?.pixels; }
+  const cs = Object.values(g).find(n => n?.class_type === 'CLIPSetLastLayer' && typeof n.inputs?.stop_at_clip_layer === 'number');
+  if(cs && cs.inputs.stop_at_clip_layer <= -2) out['Clip skip'] = -cs.inputs.stop_at_clip_layer;
   const ck = Object.values(g).find(n => n?.inputs?.ckpt_name || n?.inputs?.unet_name);
   if(ck) out.Model = stemOf(ck.inputs.ckpt_name || ck.inputs.unet_name);
   return Object.fromEntries(Object.entries(out).filter(([, v]) => v !== undefined && v !== null));

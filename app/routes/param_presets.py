@@ -16,7 +16,7 @@ router = APIRouter()
 
 PATH = USERDATA_DIR / "param_presets.json"
 # 画面の入力欄の id と型
-VALUE_KEYS = {"ckpt": str, "sampler": str, "scheduler": str, "steps": int, "cfg": float, "w": int, "h": int}
+VALUE_KEYS = {"ckpt": str, "sampler": str, "scheduler": str, "steps": int, "cfg": float, "w": int, "h": int, "clipSkip": int}
 
 
 def load_items() -> list[dict]:

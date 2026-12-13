@@ -7,7 +7,7 @@ import { applyForm, save } from './form.js';
 import { restoreHiresParams } from './hires.js';
 import { restoreSpectrumParams } from './spectrum.js';
 import { openPpSave } from './param-presets.js';
-import { LORA_RE, browsers, fixLoraNames, loraTags, markCkpt, renderChips, setSubPane, stemOf, toggleLora } from './models.js';
+import { LORA_RE, browsers, clipSkipUsable, fixLoraNames, loraTags, markCkpt, renderChips, setSubPane, stemOf, toggleLora } from './models.js';
 import { cv, cvRender } from '../views/downloads.js';
 import { openSozai } from '../views/sozai.js';
 
@@ -214,7 +214,9 @@ function planMeta(m0, ctx = {}){
     row('Model', L('model'), !!hit, L('whyNotLocal'));
   }
   row('VAE', L('vae'), false, L('whyNotTarget'));
-  row('Clip skip', L('clipSkip'), false, L('whyNoSetting'));
+  // 書かれていなければ 1（A1111 と同じ）。使えないプロファイル（Anima）では合わせない
+  if(clipSkipUsable()){ const cs = parseInt(m['Clip skip'], 10); f.clipSkip = cs >= 1 ? Math.min(cs, 12) : 1; }
+  row('Clip skip', L('clipSkip'), clipSkipUsable(), L('whyNotProfile'));
   let hr = null;
   if(m['Hires upscaler'] || m['Hires upscale'] != null){
     hr = {upscaler: m['Hires upscaler'] || 'Lanczos', scale: m['Hires upscale'], steps: m['Hires steps'],

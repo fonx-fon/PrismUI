@@ -16,7 +16,7 @@ export function collect(modeOverride = null, {includeXy = true} = {}){
   const tabMode = effMode === 'inpaint' ? 'img2img' : effMode;
   const base = {
     positive:$('pos').value, negative:$('neg').value, width:+$('w').value, height:+$('h').value,
-    steps:+$('steps').value, cfg:+$('cfg').value, seed:+$('seed').value,
+    steps:+$('steps').value, cfg:+$('cfg').value, seed:+$('seed').value, clip_skip:+$('clipSkip').value || 1,
     sampler_name:$('sampler').value, scheduler:$('scheduler').value, batch_size:+$('bsize').value||1,
     checkpoint:$('ckpt').value, save_mode:saveMode, mode: effMode,
   };

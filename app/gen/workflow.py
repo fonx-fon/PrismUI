@@ -338,6 +338,23 @@ def build_workflow(template, p, available_loras):
                     elif clip_ref and val == clip_ref:
                         v["inputs"][key] = cur_c
 
+    # ClipSkip: POSITIVE の clip 入力の手前に CLIPSetLastLayer を挟む（LoRA の後ろ）。A1111 の N は -N 層。
+    # 1 は挟まない（SDXL は ComfyUI も A1111 系も、もともと最後から 2 番目の層を使う。-1 を挟むと SDXL は真っ黒になる）
+    clip_skip = int(p.get("clip_skip") or 1)
+    cs_ref = wf[pos_id]["inputs"].get("clip")
+    if clip_skip >= 2 and isinstance(cs_ref, list):
+        cs_ref = list(cs_ref)
+        for v in wf.values():
+            ins = v.get("inputs") or {}
+            for key, val in ins.items():
+                if val == cs_ref:
+                    ins[key] = ["hub_clip_skip", 0]
+        wf["hub_clip_skip"] = {
+            "class_type": "CLIPSetLastLayer",
+            "inputs": {"clip": cs_ref, "stop_at_clip_layer": -clip_skip},
+            "_meta": {"title": "Hub Clip Skip"},
+        }
+
     # Spectrum（高速化）: SAMPLER の model 入力の手前に SpectrumSDXL を挟む（LoRA の後ろ）
     spectrum_used = False
     sp_inputs = spectrum_mod.comfy_inputs(p.get("spectrum"), int(si.get("steps") or 0)) if p.get("spectrum") else None

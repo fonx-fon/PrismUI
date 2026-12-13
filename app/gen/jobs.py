@@ -84,6 +84,8 @@ def info_text(p: dict, *, with_gen_time: bool = False) -> str:
             kv.append(("Inpaint area", "Only masked"))
             if p.get("inpaint_padding") is not None:
                 kv.append(("Masked area padding", int(p["inpaint_padding"])))
+    if (p.get("clip_skip") or 1) > 1:
+        kv.append(("Clip skip", int(p["clip_skip"])))
     if (p.get("batch_size") or 1) > 1:
         kv.append(("Batch size", p["batch_size"]))
     # Hires.fix / アップスケール（A1111 互換キー）

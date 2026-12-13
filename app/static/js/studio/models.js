@@ -115,8 +115,11 @@ export function initGenByProfile(){
   rememberGen();
 }
 
+// 今のプロファイルで Clip skip を使えるか（Anima は Text Encoder が CLIP ではないので使えない）
+export const clipSkipUsable = () => !!appState.profList.find(p => p.id === appState.curProfile)?.clip_skip;
 export function renderBackendProfileUI(){
   if(isOutpaintActive()) refreshOutpaintMethod();
+  $('clipSkipF').hidden = !clipSkipUsable();
   const en = appState.backendsEnabled || {};
   for(const b of $('backendSw').querySelectorAll('button')){
     b.classList.toggle('on', b.dataset.backend === appState.curBackend);

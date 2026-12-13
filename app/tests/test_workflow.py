@@ -143,3 +143,21 @@ def test_resolve_lora_subfolder_tail():
     avail = ["SDXL/sub/foo.safetensors", "Pony/other/foo.safetensors"]
     assert wfm.resolve_lora("sub/foo", avail) == "SDXL/sub/foo.safetensors"
     assert wfm.resolve_lora("foo", avail) is None
+
+
+def test_clip_skip_one_adds_no_node():
+    for cs in (None, 1):
+        wf, _info = build(clip_skip=cs)
+        assert "hub_clip_skip" not in wf
+        assert wf["6"]["inputs"]["clip"] == ["4", 1]
+
+
+def test_clip_skip_inserted_after_loras():
+    wf, _info = build(positive="<lora:foo:0.7>, 1girl", clip_skip=2)
+    cs = wf["hub_clip_skip"]
+    assert cs["class_type"] == "CLIPSetLastLayer"
+    assert cs["inputs"] == {"clip": ["hub_lora_0", 1], "stop_at_clip_layer": -2}
+    # ポジティブ・ネガティブの両方が CLIPSetLastLayer を通る。LoRA の鎖はそのまま
+    assert wf["6"]["inputs"]["clip"] == ["hub_clip_skip", 0]
+    assert wf["7"]["inputs"]["clip"] == ["hub_clip_skip", 0]
+    assert wf["hub_lora_0"]["inputs"]["clip"] == ["4", 1]

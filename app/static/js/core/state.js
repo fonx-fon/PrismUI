@@ -1,7 +1,7 @@
 // アプリ全体で共有する定数とミュータブルな状態
-export const DEF = {pos:'', neg:'', w:1024, h:1024, steps:25, cfg:6, seed:-1, sampler:'euler_ancestral', scheduler:'normal', bcount:1, bsize:1, ckpt:''};
-export const FIELDS = ['pos','neg','w','h','steps','cfg','seed','sampler','scheduler','bcount','bsize','ckpt'];
-export const GEN_KEYS = ['sampler', 'scheduler', 'cfg', 'steps'];
+export const DEF = {pos:'', neg:'', w:1024, h:1024, steps:25, cfg:6, seed:-1, sampler:'euler_ancestral', scheduler:'normal', bcount:1, bsize:1, ckpt:'', clipSkip:1};
+export const FIELDS = ['pos','neg','w','h','steps','cfg','seed','sampler','scheduler','bcount','bsize','ckpt','clipSkip'];
+export const GEN_KEYS = ['sampler', 'scheduler', 'cfg', 'steps', 'clipSkip'];
 export const cid = crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2);
 
 export const A1111_SAMPLER = {

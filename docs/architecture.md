@@ -53,7 +53,7 @@ PrismUI/                    # リポジトリの直下 = 配布 zip の直下（
     │   ├── jobs.py             # 共通生成キュー（Hub）・画像保存（A1111 parameters 埋め込み）・WS 配信・VRAM 自動管理制御
     │   ├── pipeline.py         # 2段階生成パイプライン（1段目: txt2img/img2img/inpaint/outpaint → 2段目: After Detailer）および X/Y/Z Plot 実行
     │   ├── xyplot.py           # X/Y/Z Plot（軸パース・実行順最適化・パラメータ適用・ラベル付きグリッド画像合成）
-    │   ├── workflow.py         # ComfyUI ワークフロー雛形への値注入・LoRA 鎖状挿入・VAE 差し替え
+    │   ├── workflow.py         # ComfyUI ワークフロー雛形への値注入・LoRA 鎖状挿入・VAE 差し替え・Clip skip（CLIPSetLastLayer）の挿入
     │   ├── cropstitch.py       # マスク前処理・パディング付きクロップ＆リサイズ・境界フェザリング合成（Inpaint / AD 共通）
     │   ├── outpaint.py         # Outpaint の下ごしらえ（広げる幅の正規化・余白の埋め方・描き直す範囲のマスク）
     │   ├── detector.py         # CPU YOLO / SAM 物体検出エンジン（ADetailer モデル自動探索・キャッシュ）
@@ -99,7 +99,7 @@ PrismUI/                    # リポジトリの直下 = 配布 zip の直下（
     │   ├── install-uv.ps1      # .tools\uv が無いとき start.bat から呼び、確認してから engines.json の版を入れる（sha256 を照合）
     │   ├── apply.ps1           # アプリ内アップデートで app/ と直下の配布ファイルを入れ替える（新しい版のものを .cache/update に写して start.bat が動かす）
     │   └── uv-isolated.toml    # start.bat が UV_CONFIG_FILE に渡す空の設定（PC 側の uv の設定を読ませない）
-    ├── tests/                  # pytest（mapping・workflow・promptexpand・llm_render・outpaint・savename・spectrum 等）
+    ├── tests/                  # pytest（mapping・workflow・promptexpand・llm_render・outpaint・savename・spectrum・clip_skip 等）
     │
     └── static/                 # フロントエンド（ビルド不要）
         ├── index.html          # 単一ページ HTML（スタジオ / プロンプト管理 / ギャラリー / モデル管理 / ダイアログ群）
