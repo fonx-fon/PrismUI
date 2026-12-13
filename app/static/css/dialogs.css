@@ -1091,3 +1091,40 @@ dialog#updDlg::backdrop { background: rgb(6 8 12 / .64); backdrop-filter: blur(4
   background: var(--bg);
 }
 .upd-foot .go { min-height: 36px; padding: 0 16px; }
+
+/* LoRA キャラシート（モデル詳細の「キャラシート」タブ） */
+#det .gal.sheet { columns: auto; padding: 14px 16px; }
+#det .lsheet { display: flex; flex-direction: column; gap: 10px; min-height: 100%; }
+#det .lsheet .ls-lead { font-size: 12.5px; }
+#det .lsheet .ls-bar { display: flex; gap: 8px; align-items: center; }
+#det .lsheet .ls-bar .hint { margin-right: auto; }
+#det .lsheet .ls-done { display: flex; gap: 10px; align-items: center; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-size: 13px; }
+#det .lsheet .ls-done button { margin-left: auto; }
+#det .lsheet .ls-body { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 14px; align-items: start; }
+#det .lsheet .ls-main, #det .lsheet .ls-charas, #det .lsheet .ls-outs { display: flex; flex-direction: column; gap: 8px; }
+#det .lsheet .ls-outs { margin-left: 18px; }
+/* キャラが 1 人の形: キャラのカードは枠・名前・特徴の欄を出さず、衣装を並べるだけ（衣装を足すボタンは残す） */
+#det .lsheet .ls-chara.solo { border: 0; padding: 0; background: none; }
+#det .lsheet .ls-chara.solo > .ls-ta, #det .lsheet .ls-chara.solo > .ls-head > :not(.ls-addo) { display: none; }
+#det .lsheet .ls-chara.solo > .ls-head { justify-content: flex-end; }
+#det .lsheet .ls-chara.solo .ls-outs { margin-left: 0; }
+#det .lsheet .ls-card { border: 1px solid var(--line); border-radius: 9px; padding: 8px 10px; background: var(--bg); display: flex; flex-direction: column; gap: 6px; }
+#det .lsheet .ls-lora { border-color: rgb(243 181 98 / .4); }
+#det .lsheet .ls-head { display: flex; gap: 6px; align-items: center; min-width: 0; }
+#det .lsheet .ls-head .nmin { flex: 1; min-width: 80px; font-family: var(--mono); }
+#det .lsheet .ls-head .hint { white-space: nowrap; font-size: 11.5px; }
+#det .lsheet .ls-name { display: flex; align-items: center; gap: 2px; flex: 1; min-width: 0; }
+#det .lsheet .ls-pre { color: var(--mute); font: 500 12.5px var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 45%; }
+#det .lsheet .ls-ta { width: 100%; resize: vertical; font: 12.5px/1.45 var(--mono); min-height: 44px; }
+#det .lsheet .ls-ta.cur { border-color: var(--acc); }
+#det .lsheet input.ng { border-color: var(--ng, #e5484d); }
+#det .lsheet .ls-addc { align-self: flex-start; }
+#det .lsheet .ls-side { display: flex; flex-direction: column; gap: 10px; position: sticky; top: 0; }
+#det .lsheet details { border: 1px solid var(--line); border-radius: 9px; padding: 8px 10px; background: var(--bg); }
+#det .lsheet summary { cursor: pointer; font-size: 12.5px; font-weight: 600; }
+#det .lsheet summary .n { color: var(--mute); font-weight: 500; }
+#det .lsheet details .hint { font-size: 11.5px; margin: 6px 0; }
+#det .lsheet details .tags { max-height: 260px; overflow-y: auto; }
+#det .lsheet .ls-paste textarea { width: 100%; font: 12px/1.4 var(--mono); resize: vertical; }
+#det .lsheet .ls-note { white-space: pre-line; font-size: 12px; color: var(--mute); padding: 6px 10px; border-radius: 8px; background: var(--surface); }
+#det .lsheet .ls-note.warn { color: var(--ink-2); border: 1px solid rgb(243 181 98 / .4); }

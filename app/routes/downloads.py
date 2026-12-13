@@ -62,6 +62,23 @@ async def civitai_samples(version_id: int):
     }
 
 
+@router.get("/api/civitai/description/{version_id}")
+async def civitai_description(version_id: int):
+    """版とモデルの説明文（HTML を外した文）と、版の名前・モデルにある版の名前の一覧。LoRA キャラシートの材料。
+    取れなかったものは空"""
+    v = await civitai_get(f"model-versions/{version_id}")
+    model, versions = "", []
+    if mid := v.get("modelId"):
+        try:
+            m = await civitai_get(f"models/{mid}")
+            model = m.get("description") or ""
+            versions = [str(x.get("name") or "") for x in m.get("modelVersions") or [] if x.get("name")]
+        except HTTPException:
+            pass
+    return {"version": modelinfo.html_to_text(v.get("description") or ""), "model": modelinfo.html_to_text(model),
+            "version_name": str(v.get("name") or ""), "versions": versions}
+
+
 @router.get("/api/civitai/gallery/{version_id}")
 async def civitai_gallery(version_id: int, cursor: str | None = None):
     """みんなの投稿（ギャラリー）。リアクションの多い順"""

@@ -113,7 +113,9 @@
   },
   "dialogs": {
     "authorSSamples": "作者のサンプル",
-    "gallery": "ギャラリー"
+    "gallery": "ギャラリー",
+    "charaSheet": "キャラシート",
+    "charaSheetTitle": "サンプルのプロンプトから、キャラ・衣装に分けた辞書の下書きを作る"
   },
   "downloads": {
     "active": "{n}件進行中 · ",
@@ -875,7 +877,9 @@
       "untitled": "無題",
       "cancelled": "LLM を停止しました",
       "truncated": "返事が長すぎたので途中で止めました。結果が欠けているかもしれません",
-      "freedForLlm": "LLM の VRAM を空けるため {label} のメモリを解放しました"
+      "freedForLlm": "LLM の VRAM を空けるため {label} のメモリを解放しました",
+      "funcSheet": "キャラシート",
+      "sheetTryNext": "{name} が使えなかったので次で分けます（{reason}）"
     },
     "modelmgr": {
       "cannotConnectCivArchive": "CivArchive に接続できません: {name}",
@@ -976,7 +980,8 @@
       "dictNoParent": "親の「${name}」がありません。子は親から作ってください",
       "dictParentChanged": "改名で変えられるのは自分の段だけです（別の親には移せません）",
       "useSavedGeneratedImageAs": "サムネイルには保存済みの生成画像を使ってください",
-      "wildcardNotFound": "ワイルドカードが見つかりません"
+      "wildcardNotFound": "ワイルドカードが見つかりません",
+      "sheetLlmNoAnswer": "LLM の答えを読めませんでした"
     },
     "system": {},
     "tags": {
@@ -2053,7 +2058,48 @@
     },
     "clipSkipHint": "CLIP の最後から何層目の出力を使うか（A1111 と同じ数え方。1 = 最後の層）。SDXL は 1 と 2 が同じ絵になります",
     "decreaseClipSkip": "Clip skip を減らす",
-    "increaseClipSkip": "Clip skip を増やす"
+    "increaseClipSkip": "Clip skip を増やす",
+    "sheet": {
+      "lead": "サンプルのプロンプト・トリガーワード・説明文をまとめて LLM に渡し、LoRA・キャラ・衣装に分けた辞書の下書きを作ります。直してから保存すると、辞書の親子（$LoRA/キャラ/衣装）になります。",
+      "remake": "作り直す",
+      "remakeTitle": "貼り付けたプロンプトも入れて、下書きを作り直す",
+      "remakeConfirm": "下書きを作り直しますか？\n直した分は消えます。",
+      "save": "辞書に保存",
+      "loraName": "LoRA の名前",
+      "charaName": "キャラの名前",
+      "outfitName": "衣装の名前",
+      "charaN": "キャラ{n}",
+      "outfitN": "衣装{n}",
+      "samplesN": "サンプル {n}",
+      "addOutfit": "＋ 衣装",
+      "addChara": "＋ キャラを足す",
+      "removeOutfit": "この衣装を外す",
+      "removeChara": "このキャラを外す",
+      "pending": "保留",
+      "pendingHint": "決めきれなかったタグ。欄を選んでからタグを押すと、その欄に入ります。残ったものは保存しません。",
+      "dropped": "残さない",
+      "droppedHint": "ポーズ・背景など、毎回ばらばらなタグ。必要なら押して欄に入れます。",
+      "chipTitle": "最後に選んだ欄に入れる",
+      "pickFieldFirst": "先に、タグを入れる欄を選んでください",
+      "addPrompts": "プロンプトを足す",
+      "addPromptsHint": "自分で試して良かったプロンプトなどを足せます。空行で区切ると 1 つずつになります。足したら「作り直す」を押します。",
+      "addPromptsPh": "1girl, miku, school uniform, ...",
+      "stat": "サンプル {samples} 件 · 束 {bundles}",
+      "failed": "下書きを作れませんでした: ",
+      "nameEmpty": "名前が空の段があります",
+      "nameBad": "「{name}」は名前に使えない文字を含んでいます（英数字・_・-・日本語だけ）",
+      "nameDup": "同じ親の下に「{name}」が 2 つあります",
+      "nameTaken": "{name} はもう辞書にあります。別の名前にしてください",
+      "saved": "{name} として {n} 件を辞書に保存しました",
+      "openInPrompts": "プロンプト管理で開く",
+      "canTSave": "保存できませんでした: ",
+      "making": "LLM で分けています…",
+      "llmPick": "分けるのに使う LLM",
+      "byLlm": "{model} で分けました（{s} 秒）。材料にないタグは入れていません。",
+      "noLlm": "LLM を使わずに、トリガーワードの塊と出てくる割合で分けました。",
+      "noLlmReason": "（LLM を使えなかった理由: {reason}）",
+      "llmDropped": "LLM の答えのうち、どの材料にもない語 {n} 個は入れませんでした。"
+    }
   },
   "setup": {
     "title": "かんたん設定",
