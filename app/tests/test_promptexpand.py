@@ -442,6 +442,7 @@ def test_get_wildcard_lines_drop_pick_sep(tmp_path, monkeypatch):
 def _sheet_store(tmp_path, sheets):
     st = pe.Store(tmp_path / "dict.json", tmp_path / "wc", tmp_path / "sheets.json")
     st.save_sheets(sheets)
+    pe.use_sheet_file(st.sheet_path)   # シートを使っている状態にする
     return st
 
 
@@ -554,6 +555,20 @@ def test_sheet_warnings_and_email_ignored(tmp_path):
 
 def test_at_is_plain_text_without_sheets(store):
     # キャラシートを使っていない（シートが 1 つもない）ときの @ はただの文字。警告も出さない
-    text, warns = pe.expand("1girl, @artist, @nope/x(a), @pick/*", store, random.Random(0))
-    assert text == "1girl, @artist, @nope/x(a), @pick/*"
+    text, warns = pe.expand("1girl, @artist, @nope/x(a)", store, random.Random(0))
+    assert text == "1girl, @artist, @nope/x(a)"
     assert warns == []
+    # @名前/* の /* は今までどおりコメントの始まり
+    assert pe.strip_comments("@artist/*, old */ 1girl") == "@artist 1girl"
+    assert pe.expand("@pick/*, old */, 1girl", store, random.Random(0)) == ("@pick, 1girl", [])
+    assert not pe.has_dynamic("1girl, @artist")
+
+
+def test_at_is_syntax_when_sheets_exist(tmp_path):
+    # シートが 1 つでもあれば @ は記法（@名前/* の /* はコメントではない）
+    _sheet_store(tmp_path, [EMA_SHEET])
+    assert pe.has_dynamic("1girl, @artist")
+    assert pe.strip_comments("@artist/*, old */ 1girl") == "@artist/*, old */ 1girl"
+    # シートを全部消したら、ただの文字に戻る
+    _sheet_store(tmp_path, [])
+    assert not pe.has_dynamic("1girl, @artist")

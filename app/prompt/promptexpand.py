@@ -47,6 +47,7 @@ SHEET_PICK_RE = re.compile(rf"(?<![@\w])@({DICT_NAME})/\*{_PICK_END}")
 SHEET_PICK_UNSEP_RE = re.compile(rf"((?<![@\w])@(?:{DICT_NAME})/\*)(?!{_PICK_END_CH})")
 # コメントの直前が $親/* または @親/*（あいだは空白・タブだけ）か
 _PICK_TAIL_RE = re.compile(rf"(?:(?<![\$\w])\$(?:{DICT_NAME})|(?<![@\w])@(?:{DICT_NAME}))/\*[ \t]*\Z")
+_DICT_PICK_TAIL_RE = re.compile(rf"(?<![\$\w])\$(?:{DICT_NAME})/\*[ \t]*\Z")
 # 親の中身を入れる場所の印（私用領域の文字で囲んだ番号）。展開が全部終わってから、左から 1 回だけ中身に置き換える
 _MARK_RE = re.compile("\ue000(\\d+)\ue001")
 # ワイルドカード名。/ で始まらず、// と、/* … */ の形（ブロックコメント）を含まない（コメントを名前に取り込まないため）。
@@ -58,12 +59,44 @@ BRACE_RE = re.compile(r"\{([^{}]*)\}")
 _COMMENT_SCAN = re.compile(
     WILD_RE.pattern + "|" + DICT_PICK_RE.pattern + "|" + SHEET_PICK_RE.pattern + r"|/\*[\s\S]*?(?:\*/|$)|//[^\r\n]*"
 )
+_COMMENT_SCAN_NO_SHEET = re.compile(WILD_RE.pattern + "|" + DICT_PICK_RE.pattern + r"|/\*[\s\S]*?(?:\*/|$)|//[^\r\n]*")
 MAX_ROUNDS = 30
+
+# ---- キャラシートを使っているか ----
+# キャラシートは隠し機能。シートが 1 つもないときの @ はただの文字として扱い、@名前 も @親/* も記法として読まない
+# （コメントの判定・has_dynamic・保存名・LLM の記法の保護も今までどおりにする）。ファイルは core/settings.py が use_sheet_file で教える
+_sheet_file: Path | None = None
+_sheet_seen: tuple = (None, False)   # ((更新時刻, 大きさ), シートがあるか)
+
+
+def use_sheet_file(path: Path | None):
+    global _sheet_file, _sheet_seen
+    _sheet_file, _sheet_seen = path, (None, False)
+
+
+def sheets_on() -> bool:
+    global _sheet_seen
+    p = _sheet_file
+    if not p:
+        return False
+    try:
+        st = p.stat()
+        mt = (st.st_mtime_ns, st.st_size)
+    except OSError:
+        return False
+    if _sheet_seen[0] != mt:
+        _sheet_seen = (mt, bool(Store(Path(), None, p).load_sheets()))
+    return _sheet_seen[1]
+
+
+def _pick_tail_re() -> re.Pattern:
+    return _PICK_TAIL_RE if sheets_on() else _DICT_PICK_TAIL_RE
 
 
 def _comments(text: str) -> list[re.Match]:
-    # ワイルドカード（__…__）と $親/* は飛ばし、/ で始まるもの（コメント）だけを返す
-    return [m for m in _COMMENT_SCAN.finditer(text or "") if m.group(0).startswith("/")]
+    # ワイルドカード（__…__）と $親/*・@親/* は飛ばし、/ で始まるもの（コメント）だけを返す
+    scan = _COMMENT_SCAN if sheets_on() else _COMMENT_SCAN_NO_SHEET
+    return [m for m in scan.finditer(text or "") if m.group(0).startswith("/")]
 
 
 def has_comments(text: str) -> bool:
@@ -99,7 +132,7 @@ def strip_comments(text: str) -> str:
             continue
         # $親/* のすぐ後ろのコメントを取り除いて、あとにカンマのない語が続くなら印を置く
         # （置かないと $親/* と読めなくなり、/* から後ろがコメントになる）
-        if not _PICK_END_AT.match(text, e) and _PICK_TAIL_RE.search("".join(out)[-512:]):
+        if not _PICK_END_AT.match(text, e) and _pick_tail_re().search("".join(out)[-512:]):
             out.append(PICK_SEP)
         pos = e
     out.append(text[pos:])
@@ -433,7 +466,7 @@ def expand(text: str, store: Store, rng: random.Random | None = None):
     def seal(s):
         # 入れるもの（辞書の中身・ワイルドカードの行・{a|b} で選んだもの）が $親/* や @親/* で終わるなら印を添える
         # （後ろにカンマのない語が続いても /* までと読めるように。印は展開の最後に消す）
-        return s + PICK_SEP if _PICK_TAIL_RE.search(s) else s
+        return s + PICK_SEP if _pick_tail_re().search(s) else s
 
     def body_text(s: str) -> str:
         return seal(strip_comments(s or "").strip())
@@ -583,7 +616,7 @@ def has_dynamic(text: str) -> bool:
     return bool(
         has_comments(text)
         or DICT_RE.search(text or "")
-        or SHEET_RE.search(text or "")
+        or (sheets_on() and SHEET_RE.search(text or ""))
         or WILD_RE.search(text or "")
         or BRACE_RE.search(text or "")
     )

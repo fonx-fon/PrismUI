@@ -331,8 +331,9 @@ def mask(text: str) -> tuple[str, list[str]]:
     # $親/*・@親/* は /* まで、@名前/衣装(パーツ) は括弧まで 1 つにまとめる
     t = pexp.DICT_PICK_RE.sub(rep, t)
     t = pexp.DICT_RE.sub(rep, t)
-    t = pexp.SHEET_PICK_RE.sub(rep, t)
-    t = pexp.SHEET_RE.sub(rep, t)
+    if pexp.sheets_on():   # キャラシートを使っていないときの @ はただの文字
+        t = pexp.SHEET_PICK_RE.sub(rep, t)
+        t = pexp.SHEET_RE.sub(rep, t)
     return t, toks
 
 
@@ -351,7 +352,8 @@ def unmask(text: str, toks: list[str]) -> tuple[str, list[str]]:
     t = PH_RE.sub(rep, text)
     # $親/*・@親/* の後ろにカンマのない語が来ると /* がコメントの始まりになるので、区切りを足す
     t = pexp.DICT_PICK_UNSEP_RE.sub(r"\1, ", t)
-    t = pexp.SHEET_PICK_UNSEP_RE.sub(r"\1, ", t)
+    if pexp.sheets_on():
+        t = pexp.SHEET_PICK_UNSEP_RE.sub(r"\1, ", t)
     missing = [toks[i] for i in range(len(toks)) if i not in used]
     return t, missing
 
@@ -378,6 +380,7 @@ def split_items(text: str) -> list[dict]:
     """トップレベルのカンマ・改行でタグに分ける。// 行コメントは独立項目、/* */ はタグの一部として扱う"""
     items: list[dict] = []
     buf, depth, i, n = [], 0, 0, len(text)
+    sheets = pexp.sheets_on()   # キャラシートを使っていないときの @ はただの文字
 
     def flush():
         s = "".join(buf).strip()
@@ -388,7 +391,7 @@ def split_items(text: str) -> list[dict]:
         ch = text[i]
         if ch == "\\" and i + 1 < n:
             buf.append(text[i:i + 2]); i += 2; continue
-        if ch in "$@":
+        if ch == "$" or (ch == "@" and sheets):
             # $親/*・@親/* の /* をコメントの始まりと取り違えない
             pm = (pexp.DICT_PICK_RE if ch == "$" else pexp.SHEET_PICK_RE).match(text, i)
             if pm:
