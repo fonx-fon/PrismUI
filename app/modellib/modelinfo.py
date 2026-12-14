@@ -82,6 +82,81 @@ def html_to_text(s: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", s).strip()
 
 
+_CIV_URL_RE = re.compile(
+    r"https?://(?:www\.)?civitai\.(?:com|red|green)/models/(\d+)(?:/([^\s\"'<>?#]+))?(?:[^\s\"'<>]*)",
+    re.I,
+)
+_CIV_A_RE = re.compile(
+    r"<a\b[^>]*\bhref\s*=\s*([\"'])(https?://(?:www\.)?civitai\.(?:com|red|green)/models/\d+[^\"']*)\1[^>]*>([\s\S]*?)</a>",
+    re.I,
+)
+_CIV_VID_RE = re.compile(r"[?&]modelVersionId=(\d+)", re.I)
+
+
+def parse_civitai_model_url(url: str) -> tuple[int | None, int | None]:
+    """Civitai のモデル URL（com / red / green）または数値 ID から (model_id, version_id) を取り出す"""
+    u = html.unescape((url or "").strip())
+    if u.isdigit():
+        return int(u), None
+    m = _CIV_URL_RE.search(u)
+    if not m:
+        return None, None
+    mid = int(m.group(1))
+    vm = _CIV_VID_RE.search(m.group(0))
+    return mid, (int(vm.group(1)) if vm else None)
+
+
+def _link_label(url: str, raw_label: str, before_html: str = "") -> str:
+    """画面で何のモデルか一目で分かる短い表示名を作る（生 URL のまま見切れないようにする）"""
+    lbl = re.sub(r"\s+", " ", html_to_text(raw_label)).strip()
+    if lbl and not _CIV_URL_RE.match(lbl):
+        return lbl[:80]
+    m = _CIV_URL_RE.search(url)
+    mid = m.group(1) if m else ""
+    slug = (m.group(2) or "").strip("/") if m else ""
+    if slug:
+        return f"{slug.replace('-', ' ')} (#{mid})"[:80]
+    # スラッグもない URL のときは、直前の同じ行に書かれた見出し・名前を拾う（未閉じタグは除く）
+    tail = re.sub(r"<[^<>]*$", "", before_html[-200:])
+    prev = html_to_text(tail).splitlines()
+    hint = prev[-1].strip(" :：・-–—|()[]") if prev else ""
+    if hint and not _CIV_URL_RE.search(hint) and "<" not in hint and len(hint) <= 40:
+        return f"{hint} (#{mid})"
+    vm = _CIV_VID_RE.search(url)
+    return f"#{mid} (v{vm.group(1)})" if vm else f"#{mid}"
+
+
+def extract_civitai_links(raw_html: str, *, exclude_model_id: int | None = None) -> list[dict]:
+    """説明文の HTML から Civitai の他モデルへのリンク（com / red / green）を重複なく取り出す"""
+    if not raw_html:
+        return []
+    out: list[dict] = []
+    seen: dict[tuple[int, int | None], dict] = {}
+
+    def add(url: str, label: str = "", before_html: str = ""):
+        u = html.unescape(url).strip()
+        mid, vid = parse_civitai_model_url(u)
+        if not mid or (exclude_model_id is not None and mid == exclude_model_id):
+            return
+        lbl = _link_label(u, label, before_html)
+        key = (mid, vid)
+        if key in seen:
+            if lbl and seen[key]["label"].startswith("#") and not lbl.startswith("#"):
+                seen[key]["label"] = lbl
+            return
+        item = {"model_id": mid, "version_id": vid, "label": lbl, "url": u}
+        seen[key] = item
+        out.append(item)
+
+    for m in _CIV_A_RE.finditer(raw_html):
+        add(m.group(2), m.group(3), raw_html[:m.start()])
+    # <a> 内の href/テキストは処理済みなので除いてから素の URL を拾う
+    plain = _CIV_A_RE.sub(" ", raw_html)
+    for m in _CIV_URL_RE.finditer(plain):
+        add(m.group(0), "", plain[:m.start()])
+    return out
+
+
 def safetensors_meta(path: Path) -> dict:
     """safetensors のヘッダーにある __metadata__ を読む（本体は読まない）"""
     try:

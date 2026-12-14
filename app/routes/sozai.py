@@ -38,6 +38,7 @@ async def sozai():
         })
     return {
         "dict": st.load_dict(),
+        "sheets": st.load_sheets(),
         "wildcards": wcs,
         "wildcards_dir": str(wildcard_root()),
         "dir_ok": wildcard_root().is_dir(),
@@ -118,16 +119,146 @@ async def put_dict_batch(b: DictBatch):
 
 
 class SheetDraftReq(BaseModel):
-    images: list[dict] = []        # 作者のサンプル（/api/civitai/samples の images。meta.prompt を使う）
-    prompts: list[str] = []        # 利用者が貼り付けたプロンプト
+    images: list[dict] = []          # プロンプト材料にする作者サンプル（選択分。未選択なら空）
+    strength_images: list[dict] = [] # 推奨強さの推定だけに使う全サンプル meta（空なら images を使う）
+    prompts: list[str] = []          # 利用者が貼り付けたプロンプト
     trained_words: list[str] = []
-    description: str = ""          # 版とモデルの説明文（/api/civitai/description）
-    version_name: str = ""         # この LoRA の版の名前
-    versions: list[str] = []       # モデルにある版の名前（説明文がどの版の話かを読み分ける手がかり）
+    description: str = ""            # 版とモデルの説明文（/api/civitai/description）
+    linked: list[dict] = []          # 選んだリンク先モデルの情報（/api/civitai/linked-materials）
+    version_name: str = ""           # この LoRA の版の名前
+    versions: list[str] = []         # モデルにある版の名前（説明文がどの版の話かを読み分ける手がかり）
     version_id: int | None = None
     lora_stem: str
     use_llm: bool = True
     use: str | None = None   # 先に使う問い合わせ先（/api/lora-sheet/status の choices の 1 つ）
+
+
+class SheetOptionIn(BaseModel):
+    name: str
+    content: str = ""
+
+
+class SheetChoiceIn(BaseModel):
+    name: str
+    options: list[SheetOptionIn] = []
+
+
+class SheetToggleIn(BaseModel):
+    name: str
+    content: str = ""
+    default: bool = False
+
+
+class SheetOutfitIn(BaseModel):
+    name: str
+    content: str = ""
+    choices: list[SheetChoiceIn] = []
+    toggles: list[SheetToggleIn] = []
+
+
+class SheetCharIn(BaseModel):
+    name: str = ""
+    content: str = ""
+    outfits: list[SheetOutfitIn] = []
+
+
+class LoraSheetEntry(BaseModel):
+    name: str
+    lora_stem: str = ""
+    lora: str = ""
+    memo: str = ""
+    chars: list[SheetCharIn] = []
+    old_name: str | None = None
+
+
+def _check_seg(name: str):
+    if not name or not re.fullmatch(rf"[{pexp.NAME_CH}]+", name):
+        raise HTTPException(400, tr("server.sozai.namesCanUseLettersDigits"))
+
+
+@router.get("/api/lora-sheets")
+async def list_lora_sheets():
+    return {"sheets": pstore().load_sheets()}
+
+
+@router.put("/api/lora-sheets")
+async def put_lora_sheet(s: LoraSheetEntry):
+    """キャラシート（@名前）を保存する（作成・上書き・改名）"""
+    name = s.name.strip().lstrip("@")
+    _check_seg(name)
+    st = pstore()
+    sheets = st.load_sheets()
+    old = (s.old_name or "").strip().lstrip("@") or None
+    existing = {x["name"] for x in sheets}
+    if old not in existing:
+        old = None
+    if name != old and name in existing:
+        raise HTTPException(409, tr("server.sozai.alreadyExists3", name="@" + name))
+    clean_chars = []
+    seen_c: set[str] = set()
+    multi = len(s.chars) > 1
+    for c in s.chars:
+        cname = c.name.strip() if multi else (c.name.strip() or name)
+        _check_seg(cname)
+        if multi:
+            if cname in seen_c:
+                raise HTTPException(409, tr("server.sozai.alreadyExists3", name=cname))
+            seen_c.add(cname)
+        clean_outs = []
+        seen_o: set[str] = set()
+        for o in c.outfits:
+            oname = o.name.strip()
+            _check_seg(oname)
+            if oname in seen_o:
+                raise HTTPException(409, tr("server.sozai.alreadyExists3", name=oname))
+            seen_o.add(oname)
+            clean_ch = []
+            seen_g: set[str] = set()
+            for ch in o.choices:
+                gname = ch.name.strip()
+                _check_seg(gname)
+                if gname in seen_g:
+                    raise HTTPException(409, tr("server.sozai.alreadyExists3", name=gname))
+                seen_g.add(gname)
+                clean_opts = []
+                seen_op: set[str] = set()
+                for op in ch.options:
+                    opn = op.name.strip()
+                    _check_seg(opn)
+                    if opn in seen_op:
+                        raise HTTPException(409, tr("server.sozai.alreadyExists3", name=opn))
+                    seen_op.add(opn)
+                    clean_opts.append({"name": opn, "content": op.content.strip()})
+                if clean_opts:
+                    clean_ch.append({"name": gname, "options": clean_opts})
+            clean_tg = []
+            seen_t: set[str] = set()
+            for tg in o.toggles:
+                tname = tg.name.strip()
+                _check_seg(tname)
+                if tname in seen_t:
+                    raise HTTPException(409, tr("server.sozai.alreadyExists3", name=tname))
+                seen_t.add(tname)
+                clean_tg.append({"name": tname, "content": tg.content.strip(), "default": bool(tg.default)})
+            clean_outs.append({"name": oname, "content": o.content.strip(), "choices": clean_ch, "toggles": clean_tg})
+        clean_chars.append({"name": cname, "content": c.content.strip(), "outfits": clean_outs})
+    out = [x for x in sheets if x["name"] not in (old, name)]
+    out.append({
+        "name": name,
+        "lora_stem": s.lora_stem.strip(),
+        "lora": s.lora.strip(),
+        "memo": s.memo.strip(),
+        "chars": clean_chars,
+    })
+    st.save_sheets(out)
+    return {"ok": True, "name": name}
+
+
+@router.delete("/api/lora-sheets/{name}")
+async def delete_lora_sheet(name: str):
+    st = pstore()
+    st.save_sheets([x for x in st.load_sheets() if x["name"] != name])
+    return {"ok": True}
 
 
 @router.get("/api/lora-sheet/status")
@@ -143,15 +274,22 @@ async def lora_sheet_draft(r: SheetDraftReq):
     if not llm.sheet_enabled():
         raise HTTPException(404)
     prompts = [(im.get("meta") or {}).get("prompt") or "" for im in r.images] + r.prompts
-    strength = lorasheet.lora_strength(r.images + [{"meta": {"prompt": p}} for p in r.prompts], r.version_id, [r.lora_stem])
+    str_imgs = (r.strength_images or r.images) + [{"meta": {"prompt": p}} for p in r.prompts]
+    strength = lorasheet.lora_strength(str_imgs, r.version_id, [r.lora_stem])
     reason = ""
     if r.use_llm:
         try:
-            res = await llm.sheet(lorasheet.build_materials(prompts, r.trained_words, r.description,
-                                                              version_name=r.version_name, versions=r.versions), use=r.use)
+            # claude / agy は長文対応（上限なし）、ollama は既定コンテキストに収める
+            def make_mat(kind: str) -> str:
+                limit = None if kind in ("claude", "agy") else lorasheet.DESC_MAX
+                return lorasheet.build_materials(
+                    prompts, r.trained_words, r.description,
+                    version_name=r.version_name, versions=r.versions, linked=r.linked, desc_max=limit,
+                )
+            res = await llm.sheet(make_mat, use=r.use)
             if res["answer"].get("characters"):
                 d = lorasheet.from_llm(res["answer"], prompts, r.trained_words, r.description,
-                                       lora_stem=r.lora_stem, strength=strength)
+                                       lora_stem=r.lora_stem, strength=strength, linked=r.linked)
                 return {**d, "llm": True, "model": res["model"], "ms": res["ms"], "warnings": res["warnings"]}
             reason = "\n".join(res["warnings"] + [tr("server.sozai.sheetLlmNoAnswer")])
         except HTTPException as e:

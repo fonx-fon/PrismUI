@@ -248,3 +248,177 @@ def test_from_llm_trigger_from_description():
                               "outfits": [{"name": "m", "triggers": ["kqmil"], "tags": ["white coat"]}]}]}
     d = ls.from_llm(answer, _PR, _TW, "Military: kqmil, white coat, boots", lora_stem="kq", strength=1)
     assert d["chars"][0]["outfits"][0]["content"] == "kqmil, white coat"
+
+
+def test_materials_omits_samples_when_empty():
+    m = ls.build_materials([], _TW, "Keqing LoRA.")
+    assert "SAMPLE PROMPTS:" not in m
+    assert "TRIGGER WORDS:" in m and "DESCRIPTION:" in m
+
+
+def test_from_llm_choices_and_toggles_and_empty_parent():
+    desc = """
+    EmaNinja,
+    Hairstyle: long hair, streaked hair, butterfly hair ornament, or bob cut, streaked hair, butterfly hair ornament,
+    Clothing: sleeveless ninja kimono dress, detached collar, haori, detached sleeves, or sleeveless ninja kimono dress, detached collar, detached sleeves,
+    Mouth Mask: floral print ninja mask,
+    Pantyhose: pantyhose,
+    Footwear: high heel boots,
+    Katana: katana, katana behind back,
+    """
+    answer = {
+        "characters": [{
+            "name": "エマ", "triggers": [], "features": [],
+            "outfits": [{
+                "name": "忍者",
+                "triggers": ["EmaNinja"],
+                "tags": ["streaked hair", "butterfly hair ornament", "sleeveless ninja kimono dress", "detached collar", "detached sleeves"],
+                "choices": [
+                    {"name": "髪型", "options": [
+                        {"name": "ロング", "tags": ["long hair"]},
+                        {"name": "ボブ", "tags": ["bob cut"]},
+                        {"name": "幻の髪", "tags": ["nonexistent hair"]},
+                    ]},
+                    # 有効選択肢が 1 つだけの択一は基本タグへ吸収される
+                    {"name": "単一", "options": [{"name": "靴下", "tags": ["pantyhose"]}, {"name": "幻", "tags": ["fake"]}]},
+                ],
+                "toggles": [
+                    {"name": "羽織", "tags": ["haori"], "default": True},
+                    {"name": "マスク", "tags": ["floral print ninja mask"], "default": False},
+                    {"name": "靴", "tags": ["high heel boots"], "default": True},
+                    {"name": "刀", "tags": ["katana", "katana behind back"], "default": False},
+                    {"name": "幻の小物", "tags": ["invented item"], "default": False},
+                ],
+            }],
+        }],
+        "common_triggers": [],
+        "strength": None,
+    }
+    d = ls.from_llm(answer, [], ["EmaNinja"], desc, lora_stem="aizawa_ema_v2", strength=0.8)
+    assert d["lora"]["content"] == "<lora:aizawa_ema_v2:0.8>"
+    ch = d["chars"][0]
+    assert ch["name"] == "エマ" and ch["content"] == ""
+    out = ch["outfits"][0]
+    assert out["name"] == "忍者"
+    assert "EmaNinja" in out["content"] and "pantyhose" in out["content"]
+    assert out["choices"] == [{"name": "髪型", "options": [{"name": "ロング", "content": "long hair"}, {"name": "ボブ", "content": "bob cut"}]}]
+    assert out["toggles"] == [
+        {"name": "羽織", "content": "haori", "default": True},
+        {"name": "マスク", "content": "floral print ninja mask", "default": False},
+        {"name": "靴", "content": "high heel boots", "default": True},
+        {"name": "刀", "content": "katana, katana behind back", "default": False},
+    ]
+    assert d["stats"]["llm_dropped"] == 3
+
+
+def test_lora_sheet_api_crud(tmp_path, monkeypatch):
+    import asyncio
+    from routes import sozai as rs
+    from prompt import promptexpand as pe
+
+    st = pe.Store(tmp_path / "dict.json", tmp_path / "wc", tmp_path / "sheets.json")
+    monkeypatch.setattr(rs, "pstore", lambda: st)
+    entry = rs.LoraSheetEntry(
+        name="エマ",
+        lora_stem="aizawa_ema_v2",
+        lora="<lora:aizawa_ema_v2:0.8>",
+        chars=[rs.SheetCharIn(
+            name="エマ",
+            content="",
+            outfits=[rs.SheetOutfitIn(
+                name="忍者",
+                content="EmaNinja",
+                choices=[rs.SheetChoiceIn(name="髪型", options=[
+                    rs.SheetOptionIn(name="ロング", content="long hair"),
+                    rs.SheetOptionIn(name="ボブ", content="bob cut"),
+                ])],
+                toggles=[rs.SheetToggleIn(name="マスク", content="ninja mask", default=False)],
+            )],
+        )],
+    )
+    res = asyncio.run(rs.put_lora_sheet(entry))
+    assert res == {"ok": True, "name": "エマ"}
+    loaded = asyncio.run(rs.list_lora_sheets())["sheets"]
+    assert len(loaded) == 1 and loaded[0]["name"] == "エマ"
+    assert pe.expand("@エマ/忍者(ボブ, +マスク)", st) == ("<lora:aizawa_ema_v2:0.8>, EmaNinja, bob cut, ninja mask", [])
+    asyncio.run(rs.delete_lora_sheet("エマ"))
+    assert asyncio.run(rs.list_lora_sheets())["sheets"] == []
+
+
+def test_extract_civitai_links_supports_red_and_excludes_self():
+    from modellib import modelinfo
+    raw = """
+    <p>See individual pages:</p>
+    <a href="https://civitai.com/models/1001/self">Self</a>
+    <a href="https://civitai.red/models/2002/chara-a?modelVersionId=3003">Chara A</a>
+    <a href="https://civitai.green/models/4004/ichinose-uruha-lora">https://civitai.green/models/4004/ichinose-uruha-lora</a>
+    <p>藍沢エマ: <a href="https://civitai.com/models/926443?modelVersionId=10">https://civitai.com/models/926443?modelVersionId=10</a></p>
+    <p><a target="_blank" rel="ugc" href="https://civitai.com/models/777777?modelVersionId=11">https://civitai.com/models/777777?modelVersionId=11</a></p>
+    Plain: https://civitai.red/models/2002/chara-a?modelVersionId=3003 and https://civitai.com/models/5005
+    """
+    links = modelinfo.extract_civitai_links(raw, exclude_model_id=1001)
+    assert [(x["model_id"], x["version_id"], x["label"]) for x in links] == [
+        (2002, 3003, "Chara A"),
+        (4004, None, "ichinose uruha lora (#4004)"),
+        (926443, 10, "藍沢エマ (#926443)"),
+        (777777, 11, "#777777 (v11)"),
+        (5005, None, "#5005"),
+    ]
+
+
+def test_linked_materials_unlimited_desc_and_from_llm():
+    long_desc = "a" * 20000
+    assert ls._cut_desc(long_desc, None) == long_desc
+    linked = [{
+        "model_id": 2002, "name": "Chara A", "version_name": "v1",
+        "trained_words": ["charA_ninja, purple kimono"],
+        "description": "Weapon: kunai. Also has unused_extra_tag.",
+    }]
+    m = ls.build_materials([], ["pack_trigger"], "See links.", linked=linked, desc_max=None)
+    assert "LINKED MODELS" in m and "charA_ninja, purple kimono" in m and "Weapon: kunai." in m
+    answer = {
+        "characters": [{
+            "name": "CharaA", "triggers": [], "features": [],
+            "outfits": [{
+                "name": "忍者", "triggers": ["charA_ninja"], "tags": ["purple kimono"],
+                "choices": [], "toggles": [{"name": "クナイ", "tags": ["kunai"], "default": False}],
+            }],
+        }],
+        "common_triggers": [], "strength": None,
+    }
+    d = ls.from_llm(answer, [], ["pack_trigger"], "See links.", lora_stem="pack", strength=0.8, linked=linked)
+    out = d["chars"][0]["outfits"][0]
+    assert out["content"] == "charA_ninja, purple kimono"
+    assert out["toggles"] == [{"name": "クナイ", "content": "kunai", "default": False}]
+    assert d["stats"]["llm_dropped"] == 0
+    # リンク先だけの未使用タグは pending に混ざらない
+    assert "unused_extra_tag" not in d["pending"]
+
+
+def test_agy_uses_materials_file_when_prompt_is_long(monkeypatch):
+    import asyncio
+    import json
+    from pathlib import Path
+    from prompt import llm
+
+    captured = {}
+
+    def fake_run_cli(args, *, input, cwd, label):
+        captured["args"] = args
+        mat_file = Path(cwd) / "materials.txt"
+        captured["file_exists"] = mat_file.exists()
+        captured["file_len"] = len(mat_file.read_text(encoding="utf-8")) if mat_file.exists() else 0
+
+        class R:
+            returncode = 0
+            stdout = json.dumps({"status": "SUCCESS", "structured_output": {"characters": [], "common_triggers": [], "strength": None}})
+            stderr = ""
+        return R()
+
+    monkeypatch.setattr(llm.shutil, "which", lambda k: "agy.exe")
+    monkeypatch.setattr(llm, "_run_cli", fake_run_cli)
+    big = "x" * 25000
+    asyncio.run(llm._sheet_by_cli("agy", "", "SYS", big))
+    assert captured["file_exists"] is True
+    assert captured["file_len"] == 25000
+    assert len(captured["args"][-1]) < 1000 and "materials.txt" in captured["args"][-1]

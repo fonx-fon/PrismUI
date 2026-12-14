@@ -8,10 +8,87 @@ import { browsers, findLoraName, renderChips } from '../studio/models.js';
 import { renderSzEmpty, renderSzTree } from '../views/sozai.js';
 
 // ======================================================================
-// 辞書（$名前）・ワイルドカード（__名前__）
+// 辞書（$名前）・ワイルドカード（__名前__）・キャラシート（@名前）
 // ======================================================================
-export const sz = {dict: [], wildcards: [], loaded: false};
+export const sz = {dict: [], sheets: [], wildcards: [], loaded: false};
 export const dictNames = () => new Set(sz.dict.map(e => e.name));
+// キャラシートは隠し機能。問い合わせ先（userdata/sheet_llm.txt）があるか、シートが 1 つでもあるときだけ @名前 を記法として扱う。
+// どちらもないときは @ をただの文字にする（色付け・補完・未定義の表示・カーソル位置のヒントを出さない）
+export const sheetLlm = {choices: []};
+fetch('/api/lora-sheet/status').then(r => r.json()).then(j => { sheetLlm.choices = j.choices || []; if(sheetLlm.choices.length){ renderChips(); syncPromptHl(); } }).catch(() => {});
+export const sheetSyntaxOn = () => sheetLlm.choices.length > 0 || (sz.sheets || []).length > 0;
+export const sheetNames = () => new Set((sz.sheets || []).map(s => s.name));
+export const sheetByName = name => (sz.sheets || []).find(s => s.name === name) || null;
+export const sheetByStem = stem => {
+  const k = (stem || '').toLowerCase();
+  return k ? (sz.sheets || []).find(s => (s.lora_stem || '').toLowerCase() === k) || null : null;
+};
+// @パスの解決（サーバーの promptexpand.resolve_sheet と同じ）
+export function resolveSheet(path){
+  const parts = (path || '').split('/');
+  const s = sheetByName(parts[0]);
+  if(!s) return {sheet: null, char: null, outfit: null};
+  const chars = s.chars || [];
+  if(parts.length === 1) return {sheet: s, char: chars.length === 1 ? chars[0] : null, outfit: null};
+  if(parts.length === 2){
+    if(chars.length === 1){
+      const out = (chars[0].outfits || []).find(o => o.name === parts[1]) || null;
+      return out ? {sheet: s, char: chars[0], outfit: out} : {sheet: null, char: null, outfit: null};
+    }
+    const ch = chars.find(c => c.name === parts[1]) || null;
+    return ch ? {sheet: s, char: ch, outfit: null} : {sheet: null, char: null, outfit: null};
+  }
+  if(parts.length === 3 && chars.length > 1){
+    const ch = chars.find(c => c.name === parts[1]) || null;
+    const out = ch ? (ch.outfits || []).find(o => o.name === parts[2]) || null : null;
+    return out ? {sheet: s, char: ch, outfit: out} : {sheet: null, char: null, outfit: null};
+  }
+  return {sheet: null, char: null, outfit: null};
+}
+// @親/* で選べるすぐ下の候補（サーバーの promptexpand.sheet_pick_targets と同じ）
+export function sheetPickTargets(path){
+  const parts = (path || '').split('/');
+  const s = sheetByName(parts[0]);
+  if(!s) return [];
+  const chars = s.chars || [];
+  if(parts.length === 1){
+    if(chars.length === 1) return (chars[0].outfits || []).filter(o => o.name).map(o => `${parts[0]}/${o.name}`);
+    return chars.filter(c => c.name).map(c => `${parts[0]}/${c.name}`);
+  }
+  if(parts.length === 2 && chars.length > 1){
+    const ch = chars.find(c => c.name === parts[1]);
+    return ch ? (ch.outfits || []).filter(o => o.name).map(o => `${parts[0]}/${parts[1]}/${o.name}`) : [];
+  }
+  return [];
+}
+// @名前/衣装(パーツ) の 1 オプションが有効か（ハイライトの未定義チェック用）
+export function sheetOptionValid(outfit, rawTok){
+  const tok = (rawTok || '').trim();
+  if(!tok) return true;
+  if(!outfit) return false;
+  if(tok === '*') return true;
+  const choices = (outfit.choices || []).filter(c => c.options?.length);
+  const toggles = outfit.toggles || [];
+  if(/^[+\-?]/.test(tok)){
+    const nm = tok.slice(1).trim();
+    return toggles.some(t => t.name === nm);
+  }
+  const ci = tok.indexOf(':');
+  if(ci >= 0){
+    const gn = tok.slice(0, ci).trim(), on = tok.slice(ci + 1).trim();
+    const ch = choices.find(c => c.name === gn);
+    return !!ch && (on === '*' || ch.options.some(o => o.name === on));
+  }
+  return choices.some(c => c.options.some(o => o.name === tok)) || toggles.some(t => t.name === tok);
+}
+export function sheetTokenValid(path, rawOpts, isPick){
+  if(isPick) return sheetPickTargets(path).length > 0;
+  const r = resolveSheet(path);
+  if(!r.sheet) return false;
+  if(rawOpts == null || !rawOpts.trim()) return true;
+  if(!r.outfit) return false;
+  return rawOpts.split(',').every(tok => sheetOptionValid(r.outfit, tok));
+}
 // ---- 辞書の親子（$親/子/孫。docs/dict-hierarchy.md）----
 export const DICT_MAX_DEPTH = 3;
 export const dictDepth = name => name.split('/').length;

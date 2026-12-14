@@ -1,5 +1,7 @@
 """Civitai（サンプル・ギャラリー・モデル情報）とダウンロードキュー"""
+import asyncio
 import json
+import os
 import re
 from pathlib import Path
 
@@ -25,19 +27,27 @@ router = APIRouter()
 _civ_cache: dict[str, dict] = {}
 
 
-async def civ_fetch(path: str, params: dict | None = None):
+async def civ_fetch(path: str, params: dict | None = None, *, try_red: bool = False):
     """Civitai API を取る（エラーは画面に出せる文の HTTPException に）"""
     try:
         return await civitai.get_json(http, path, api_key=civitai_api_key(), params=params)
     except civitai.CivitaiError as e:
+        # civitai.red 限定モデルは .com 側で 404/403 になることがあるため、指定時は .red 側も試す
+        if try_red and e.status_code in (403, 404) and not os.environ.get("HUB_CIVITAI_API"):
+            try:
+                return await civitai.get_json(
+                    http, path, api_key=civitai_api_key(), params=params, api_base="https://civitai.red/api/v1"
+                )
+            except civitai.CivitaiError as e2:
+                raise HTTPException(e2.status_code, str(e2))
         raise HTTPException(e.status_code, str(e))
 
 
-async def civitai_get(path, params=None):
+async def civitai_get(path, params=None, *, try_red: bool = False):
     """キャッシュ付き（モデル詳細のサンプル・ギャラリー用）"""
     key = path + json.dumps(params or {}, sort_keys=True)
     if key not in _civ_cache:
-        _civ_cache[key] = await civ_fetch(path, params)
+        _civ_cache[key] = await civ_fetch(path, params, try_red=try_red)
     return _civ_cache[key]
 
 
@@ -64,19 +74,75 @@ async def civitai_samples(version_id: int):
 
 @router.get("/api/civitai/description/{version_id}")
 async def civitai_description(version_id: int):
-    """版とモデルの説明文（HTML を外した文）と、版の名前・モデルにある版の名前の一覧。LoRA キャラシートの材料。
+    """版とモデルの説明文（HTML を外した文）・版の名前一覧・説明文内の他モデルへのリンク。LoRA キャラシートの材料。
     取れなかったものは空"""
-    v = await civitai_get(f"model-versions/{version_id}")
+    v = await civitai_get(f"model-versions/{version_id}", try_red=True)
     model, versions = "", []
-    if mid := v.get("modelId"):
+    mid = v.get("modelId")
+    if mid:
         try:
-            m = await civitai_get(f"models/{mid}")
+            m = await civitai_get(f"models/{mid}", try_red=True)
             model = m.get("description") or ""
             versions = [str(x.get("name") or "") for x in m.get("modelVersions") or [] if x.get("name")]
         except HTTPException:
             pass
-    return {"version": modelinfo.html_to_text(v.get("description") or ""), "model": modelinfo.html_to_text(model),
-            "version_name": str(v.get("name") or ""), "versions": versions}
+    v_html = v.get("description") or ""
+    links = modelinfo.extract_civitai_links(v_html + "\n" + model, exclude_model_id=mid)
+    return {"version": modelinfo.html_to_text(v_html), "model": modelinfo.html_to_text(model),
+            "version_name": str(v.get("name") or ""), "versions": versions, "links": links}
+
+
+class LinkedItemReq(BaseModel):
+    model_id: int | None = None
+    version_id: int | None = None
+    url: str = ""
+
+
+class LinkedMaterialsReq(BaseModel):
+    items: list[LinkedItemReq] = []
+
+
+@router.post("/api/civitai/linked-materials")
+async def civitai_linked_materials(req: LinkedMaterialsReq):
+    """説明文内のリンク先モデル（civitai.com / red / green）の説明文・トリガーワードをまとめて取得する"""
+    targets: list[tuple[int, int | None]] = []
+    seen: set[tuple[int, int | None]] = set()
+    for it in req.items[:20]:
+        mid, vid = it.model_id, it.version_id
+        if not mid and it.url:
+            mid, vid = modelinfo.parse_civitai_model_url(it.url)
+        if mid and (mid, vid) not in seen:
+            seen.add((mid, vid))
+            targets.append((mid, vid))
+    sem = asyncio.Semaphore(4)
+    out: list[dict] = []
+    errors: list[str] = []
+
+    async def fetch_one(mid: int, vid: int | None):
+        async with sem:
+            try:
+                m = await civitai_get(f"models/{mid}", try_red=True)
+            except HTTPException as e:
+                errors.append(f"models/{mid}: {e.detail}")
+                return None
+            vers = m.get("modelVersions") or []
+            ver = next((x for x in vers if vid and x.get("id") == vid), None) or (vers[0] if vers else {})
+            v_desc = modelinfo.html_to_text(ver.get("description") or "")
+            m_desc = modelinfo.html_to_text(m.get("description") or "")
+            desc = "\n\n".join(x for x in (v_desc, m_desc) if x)
+            return {
+                "model_id": mid,
+                "version_id": ver.get("id"),
+                "name": str(m.get("name") or f"models/{mid}"),
+                "version_name": str(ver.get("name") or ""),
+                "trained_words": ver.get("trainedWords") or [],
+                "description": desc,
+            }
+
+    for res in await asyncio.gather(*(fetch_one(mid, vid) for mid, vid in targets)):
+        if res:
+            out.append(res)
+    return {"items": out, "errors": errors}
 
 
 @router.get("/api/civitai/gallery/{version_id}")

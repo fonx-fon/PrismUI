@@ -4,12 +4,14 @@ import { $, el } from '../core/dom.js';
 import { appState } from '../core/state.js';
 import { closePop } from '../core/menus.js';
 import { showPanel } from './presets.js';
+import { sheetSyntaxOn } from './sozai-core.js';
 
 // 書き方は訳さない（そのまま入力する文字列）。説明だけ辞書から引く
 const SECTIONS = [
   {key: 'weight', rows: [['(tag:1.2)', 'weightTag'], ['\\( \\)', 'weightEscape']]},
   {key: 'lora', rows: [['<lora:name:0.8>', 'loraBasic'], ['<lora:name:0.8:0.6>', 'loraTe']]},
   {key: 'dict', rows: [['$name', 'dictName'], ['$name/child', 'dictChild'], ['$name/*', 'dictPick']]},
+  {key: 'sheet', rows: [['@name', 'sheetBase'], ['@name/outfit', 'sheetOutfit'], ['@name/outfit(opt, +add, -off)', 'sheetOpt'], ['@name/*', 'sheetPick']]},
   {key: 'wildcard', rows: [['__name__', 'wildName'], ['__chara/*__', 'wildFolder']]},
   {key: 'choice', rows: [['{a|b|c}', 'choiceOne'], ['{2$$a|b|c}', 'choiceN'], ['{1-3$$a|b|c}', 'choiceRange'],
     ['{2$$ and $$a|b|c}', 'choiceSep'], ['{0.5::a|2::b}', 'choiceWeight']]},
@@ -20,6 +22,7 @@ function build(){
   const box = el('div', 'synhelp');
   box.append(el('b', 'synhelp-title', t('prompt.syntax.title')));
   for(const s of SECTIONS){
+    if(s.key === 'sheet' && !sheetSyntaxOn()) continue;   // キャラシートは隠し機能（使っているときだけ載せる）
     const sec = el('section');
     sec.append(el('h4', null, t(`prompt.syntax.sec.${s.key}`)));
     const dl = el('dl');
