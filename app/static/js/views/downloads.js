@@ -97,20 +97,29 @@ export function cvEnsureBrowse(){
   if(!cv.model && !cv.busy && !cvSearch.loaded && !cvSearch.loading) cvRunSearch(true);   // モデルを開いている途中なら一覧は後で
 }
 // 詳細を開くと履歴に 1 つ足しておき、ブラウザの戻る（マウスのサイドボタン・Alt+←）で
-// ページを離れずに一覧へ戻す。足した分は戻るで使われるまで残し、次に開くときは足さない
-let cvHistArmed = false;
+// ページを離れずに一覧へ戻す。足した分は戻るで使われるまで残し、次に開くときは足さない。
+// 読み込み直したあとも、前に足した分が残っていればそれを使う
+let cvHistArmed = !!history.state?.cvDetail;
+// 「Civitai から追加」が画面に見えているか（ほかのタブや「手元のモデル」に移っていないか）
+const cvVisible = () => !$('modelsView')?.hidden && !$('dlv')?.hidden;
+// 見えている詳細にだけ履歴を足す。ほかの画面へ移っていたら、戻ってきて描き直すときに足す
 function cvArmBack(){
-  if(cvHistArmed) return;
+  if(cvHistArmed || !cv.model || !cvVisible()) return;
   history.pushState({cvDetail: true}, '');
   cvHistArmed = true;
 }
 function cvOnPopState(){
   if(!cvHistArmed) return;
   cvHistArmed = false;
-  if(!cv.model) return;   // 詳細はもう閉じている（戻るを 1 回受け止めるだけ）
-  // 詳細の上で画像を拡大していたら、拡大だけ閉じる
-  const lb = $('lb');
-  if(lb?.open){ lb.close(); cvArmBack(); return; }
+  // 詳細はもう閉じている・ほかの画面にいる: 戻るを 1 回受け止めるだけで、見えない詳細には触らない
+  if(!cv.model || !cvVisible()) return;
+  // 詳細の上でダイアログ（拡大・確認・設定など）を開いていたら、詳細は閉じない。拡大だけは戻るで閉じる
+  if(document.querySelector('dialog[open]')){
+    const lb = $('lb');
+    if(lb?.open) lb.close();
+    cvArmBack();
+    return;
+  }
   cvBackToList();
 }
 function cvBackToList(){
@@ -237,7 +246,6 @@ async function cvFetch(ref){
     const r = await fetch('/api/civitai/model?ref=' + encodeURIComponent(ref)); const j = await r.json();
     if(!r.ok) throw new Error(j.detail || r.statusText);
     cv.model = j;
-    cvArmBack();
     const hasVid = j.versions.some(v => v.id === j.version_id);
     const vid = hasVid ? j.version_id : j.versions[0]?.id;
     const isModelUrl = /^(?:https?:\/\/)?(?:www\.)?civitai\.(com|red|green)\/models\/\d+/i.test(ref);
@@ -324,6 +332,7 @@ export function cvRender(){
   $('cvBack').hidden = !hasModel;
   $('cvFilters').hidden = hasModel;
   $('dlv').classList.toggle('cvdetail', hasModel);
+  cvArmBack();
   $('cvClear').hidden = hasModel || !($('cvUrl').value.trim() || cvSearch.q);
   // キーワード検索ではサーバーが全期間に固定するので、欄もそう見せて理由を出す（選んだ期間は覚えたまま）
   const lockPeriod = !!cvSearch.q;
