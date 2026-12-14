@@ -192,6 +192,7 @@
     "periodMonth": "This month",
     "periodYear": "This year",
     "periodAllTime": "All time",
+    "periodLockedByQuery": "The period can't be chosen for keyword searches (searches all time)",
     "includeNsfw": "Include NSFW",
     "filterByCreator": "Creator: {name}",
     "filterByTag": "Tag: #{tag}",
