@@ -29,6 +29,11 @@ const PICK_END_AT = new RegExp(PICK_END_CH, 'uy');
 const PICK_TAIL = new RegExp(String.raw`(?:${NOT_AFTER}\$${DICT_NAME}|${NOT_AFTER_AT}@${DICT_NAME})\/\*[ \t]*$`, 'u');
 // コメントを探す。__chara/*__・$親/*・@親/* の /* をコメントの始まりと取り違えないよう先に読んで飛ばす
 const COMMENT_RE = new RegExp(String.raw`(__${WILD_NAME}__|${PICK_SRC}|${SHEET_PICK_SRC})|\/\*[\s\S]*?(?:\*\/|$)|\/\/[^\r\n]*`, 'gu');
+const COMMENT_RE_NO_SHEET = new RegExp(String.raw`(__${WILD_NAME}__|${PICK_SRC})|\/\*[\s\S]*?(?:\*\/|$)|\/\/[^\r\n]*`, 'gu');
+const DICT_PICK_TAIL = new RegExp(String.raw`${NOT_AFTER}\$${DICT_NAME}\/\*[ \t]*$`, 'u');
+// キャラシートを使っていないとき（sheetSyntaxOn）の @ はただの文字。@親/* の /* も今までどおりコメントの始まりにする
+const commentRe = () => sheetSyntaxOn() ? COMMENT_RE : COMMENT_RE_NO_SHEET;
+const pickTail = () => sheetSyntaxOn() ? PICK_TAIL : DICT_PICK_TAIL;
 export const DICT_TOKEN = new RegExp(String.raw`${NOT_AFTER}\$(${DICT_NAME})`, 'gu');
 // $親/* （1番目のグループが親の名前）。m.index は DICT_TOKEN と同じく $ の位置
 export const DICT_PICK = new RegExp(String.raw`${NOT_AFTER}\$(${DICT_NAME})\/\*${PICK_END}`, 'gu');
@@ -37,14 +42,14 @@ export const SHEET_TOKEN = new RegExp(String.raw`${NOT_AFTER_AT}@(${DICT_NAME})(
 export const SHEET_PICK = new RegExp(String.raw`${NOT_AFTER_AT}@(${DICT_NAME})\/\*${PICK_END}`, 'gu');
 export const WILD_TOKEN = new RegExp(`__(${WILD_NAME})__`, 'gu');
 export const escHtml = tx => tx.replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const replaceComments = (tx, fn) => (tx || '').replace(COMMENT_RE, (m, wild) => wild ? m : fn(m));
-const hasComments = tx => [...(tx || '').matchAll(COMMENT_RE)].some(m => !m[1]);
+const replaceComments = (tx, fn) => (tx || '').replace(commentRe(), (m, wild) => wild ? m : fn(m));
+const hasComments = tx => [...(tx || '').matchAll(commentRe())].some(m => !m[1]);
 // コメントを同じ長さの空白にする（位置はそのまま）。$親/* のすぐ後ろのコメントを隠したあとにカンマのない語が続くときは、
 // 先頭の 1 文字を PICK_SEP にして $親/* と読めるままにする（サーバーの strip_comments と同じ）
 export function maskComments(tx){
   tx = tx || '';
   let out = '', last = 0;
-  for(const m of tx.matchAll(COMMENT_RE)){
+  for(const m of tx.matchAll(commentRe())){
     if(m[1]) continue;
     out += tx.slice(last, m.index);
     let mask = m[0].replace(/[^\r\n]/g, ' ');
@@ -58,7 +63,7 @@ export function maskComments(tx){
 // out（ここまでの結果）が $親/* で終わり、tx の end から後ろが $親/* の後ろに来てよいものでないか
 function pickNeedsSep(tx, end, out){
   PICK_END_AT.lastIndex = end;
-  return !PICK_END_AT.test(tx) && PICK_TAIL.test(out.slice(-512));
+  return !PICK_END_AT.test(tx) && pickTail().test(out.slice(-512));
 }
 function stripComments(tx){
   return replaceComments(tx, () => '').replace(/\s*,\s*(,\s*)+/g, ', ').replace(/[ \t]{2,}/g, ' ').replace(/^[\s,]+|[\s,]+$/g, '');
@@ -68,7 +73,7 @@ function stripComments(tx){
 export function stripCommentsKeepLines(tx){
   tx = tx || '';
   let out = '', last = 0;
-  for(const m of tx.matchAll(COMMENT_RE)){
+  for(const m of tx.matchAll(commentRe())){
     if(m[1]) continue;
     out += tx.slice(last, m.index);
     const end = m.index + m[0].length;
@@ -78,7 +83,7 @@ export function stripCommentsKeepLines(tx){
   return out + tx.slice(last);
 }
 export function findCommentAt(v, pos){
-  for(const m of (v || '').matchAll(COMMENT_RE)){
+  for(const m of (v || '').matchAll(commentRe())){
     if(m[1]) continue;
     const start = m.index, end = start + m[0].length;
     const type = m[0].startsWith('/*') ? 'block' : 'line';
@@ -116,14 +121,15 @@ function isMissingToken(m){
   return false;
 }
 export function highlight(tx){
-  const re = new RegExp(`(\\/\\*[\\s\\S]*?(?:\\*\\/|$)|\\/\\/[^\\r\\n]*)|(<lora:[^>]*>)|(${NOT_AFTER}\\$${DICT_NAME}(?:\\/\\*${PICK_END})?)|(${NOT_AFTER_AT}@${DICT_NAME}(?:\\/\\*${PICK_END}|\\([^()\\r\\n]*\\))?)|(__${WILD_NAME}__)|([{}|])`, 'gu');
+  // キャラシートを使っていないときは @ の組を何にも当たらない形にする（@名前(…)・@名前/* を 1 つに読んで、
+  // 中の記法や後ろのコメントの色を消さないため。組の番号はずらさない）
+  const sheet = sheetSyntaxOn() ? `${NOT_AFTER_AT}@${DICT_NAME}(?:\\/\\*${PICK_END}|\\([^()\\r\\n]*\\))?` : '(?!)';
+  const re = new RegExp(`(\\/\\*[\\s\\S]*?(?:\\*\\/|$)|\\/\\/[^\\r\\n]*)|(<lora:[^>]*>)|(${NOT_AFTER}\\$${DICT_NAME}(?:\\/\\*${PICK_END})?)|(${sheet})|(__${WILD_NAME}__)|([{}|])`, 'gu');
   let out = '', last = 0;
   for(const m of tx.matchAll(re)){
     out += escHtml(tx.slice(last, m.index));
     if(m[1]){
       out += `<span class="tk-c">${escHtml(m[1])}</span>`;
-    } else if(m[4] && !sheetSyntaxOn()){
-      out += escHtml(m[0]);   // キャラシートを使っていないときの @ はただの文字
     } else {
       const baseCls = m[2] ? 'tk-l' : m[3] ? 'tk-d' : m[4] ? 'tk-s' : m[5] ? 'tk-w' : 'tk-v';
       const cls = isMissingToken(m) ? baseCls + ' tk-bad' : baseCls;
