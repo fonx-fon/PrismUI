@@ -550,3 +550,10 @@ def test_sheet_warnings_and_email_ignored(tmp_path):
     assert out == "@なし/服" and warns == [pe.tr("server.expand.notSheet", name="なし/服")]
     out, warns = pe.expand("@エマ/忍者(謎パーツ)", st)
     assert "EmaNinja" in out and warns == [pe.tr("server.expand.unknownSheetOption", name="エマ/忍者", opt="謎パーツ")]
+
+
+def test_at_is_plain_text_without_sheets(store):
+    # キャラシートを使っていない（シートが 1 つもない）ときの @ はただの文字。警告も出さない
+    text, warns = pe.expand("1girl, @artist, @nope/x(a)", store, random.Random(0))
+    assert text == "1girl, @artist, @nope/x(a)"
+    assert warns == []

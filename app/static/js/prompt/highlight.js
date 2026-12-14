@@ -1,6 +1,6 @@
 import { t } from '../core/i18n.js';
 import { $ } from '../core/dom.js';
-import { dictChildren, dictNames, sheetTokenValid, sz, wildExists } from './sozai-core.js';
+import { dictChildren, dictNames, sheetSyntaxOn, sheetTokenValid, sz, wildExists } from './sozai-core.js';
 import { LORA_RE, known, loras } from '../studio/models.js';
 
 // ---------- 構文ハイライト & Ctrl+↑↓ 重み調整 & Ctrl+/ コメント切替（生成画面 & 素材画面で共通利用） ----------
@@ -122,6 +122,8 @@ export function highlight(tx){
     out += escHtml(tx.slice(last, m.index));
     if(m[1]){
       out += `<span class="tk-c">${escHtml(m[1])}</span>`;
+    } else if(m[4] && !sheetSyntaxOn()){
+      out += escHtml(m[0]);   // キャラシートを使っていないときの @ はただの文字
     } else {
       const baseCls = m[2] ? 'tk-l' : m[3] ? 'tk-d' : m[4] ? 'tk-s' : m[5] ? 'tk-w' : 'tk-v';
       const cls = isMissingToken(m) ? baseCls + ' tk-bad' : baseCls;

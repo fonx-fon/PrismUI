@@ -12,6 +12,11 @@ import { renderSzEmpty, renderSzTree } from '../views/sozai.js';
 // ======================================================================
 export const sz = {dict: [], sheets: [], wildcards: [], loaded: false};
 export const dictNames = () => new Set(sz.dict.map(e => e.name));
+// キャラシートは隠し機能。問い合わせ先（userdata/sheet_llm.txt）があるか、シートが 1 つでもあるときだけ @名前 を記法として扱う。
+// どちらもないときは @ をただの文字にする（色付け・補完・未定義の表示・カーソル位置のヒントを出さない）
+export const sheetLlm = {choices: []};
+fetch('/api/lora-sheet/status').then(r => r.json()).then(j => { sheetLlm.choices = j.choices || []; if(sheetLlm.choices.length){ renderChips(); syncPromptHl(); } }).catch(() => {});
+export const sheetSyntaxOn = () => sheetLlm.choices.length > 0 || (sz.sheets || []).length > 0;
 export const sheetNames = () => new Set((sz.sheets || []).map(s => s.name));
 export const sheetByName = name => (sz.sheets || []).find(s => s.name === name) || null;
 export const sheetByStem = stem => {

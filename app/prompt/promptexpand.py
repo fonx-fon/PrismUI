@@ -538,7 +538,9 @@ def expand(text: str, store: Store, rng: random.Random | None = None):
                         warn(tr("server.expand.unknownSheetOption", name=path, opt=tok))
             return ", ".join(pieces)
 
-        text = SHEET_RE.sub(rep_sheet, text)
+        # シートが 1 つもないとき（キャラシートを使っていない）は @ をただの文字として残す（警告も出さない）
+        if smap:
+            text = SHEET_RE.sub(rep_sheet, text)
 
         def rep_wild(m):
             nonlocal wc

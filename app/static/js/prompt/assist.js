@@ -4,7 +4,7 @@ import { wildItems } from '../core/menus.js';
 import { appState } from '../core/state.js';
 import { DICT_NAME, DICT_TOKEN, DNAME, SHEET_TOKEN, WILD_TOKEN, isCursorInComment, maskComments, replaceRange } from './highlight.js';
 import { displayName, fmtCount, formatTag, hasJp, hideAlias, loadTagIndex, removeAlias, searchJp, searchTags, segments, tagIndexOff, tagIndexReady, tagKey, tagKeysIn } from './tagindex.js';
-import { DICT_MAX_DEPTH, dictCat, dictChildren, dictLeaf, dictNames, globRe, loraByStem, refsOf, resolveSheet, sheetByName, sz, wildExists, wildNames } from './sozai-core.js';
+import { DICT_MAX_DEPTH, dictCat, dictChildren, dictLeaf, dictNames, globRe, loraByStem, refsOf, resolveSheet, sheetByName, sheetSyntaxOn, sz, wildExists, wildNames } from './sozai-core.js';
 import { openDetail } from '../studio/detail.js';
 import { LORA_RE } from '../studio/models.js';
 import { createSozai, openSozai } from '../views/sozai.js';
@@ -65,7 +65,7 @@ function tagToken(ta){
   const lt = before.lastIndexOf('<');
   if(lt >= 0 && before.indexOf('>', lt) < 0) return null;  // <lora:…> の中
   const {start, word} = tagWordAt(v, pos);
-  if(!word || word.startsWith('$') || word.startsWith('@') || word.includes('__')) return null;
+  if(!word || word.startsWith('$') || (word.startsWith('@') && sheetSyntaxOn()) || word.includes('__')) return null;
   if(/:\s*-?[\d.]*$/.test(word)) return null;              // (語:1.2) の数値部分
   const jp = hasJp(word);                                  // 日本語なら日本語の alias から引く
   if(word.replace(/\s/g, '').length < (jp ? 1 : 2)) return null;
@@ -75,8 +75,9 @@ function acToken(ta){
   if(ta.selectionStart !== ta.selectionEnd) return null;
   if(isCursorInComment(ta.value, ta.selectionStart)) return null;
   const before = ta.value.slice(0, ta.selectionStart);
-  // @名前/衣装(パーツ... の括弧内オプション補完
-  let ms = before.match(new RegExp(`(?:^|[^@\\p{L}\\p{M}\\p{N}_])@(${DICT_NAME})\\(([^()\\r\\n]*)$`, 'u'));
+  // @名前/衣装(パーツ... の括弧内オプション補完（キャラシートを使っていないときは @ に反応しない）
+  const sheetsOn = sheetSyntaxOn();
+  let ms = sheetsOn && before.match(new RegExp(`(?:^|[^@\\p{L}\\p{M}\\p{N}_])@(${DICT_NAME})\\(([^()\\r\\n]*)$`, 'u'));
   if(ms){
     const inside = ms[2], lastComma = inside.lastIndexOf(',');
     const usedRaw = lastComma >= 0 ? inside.slice(0, lastComma) : '';
@@ -85,7 +86,7 @@ function acToken(ta){
     return {kind: 'sheetOpt', path: ms[1], start: before.length - trimmed.length, q: trimmed.toLowerCase(), usedRaw};
   }
   // @名前 / @名前/衣装 / @作品/キャラ/衣装 のパス補完
-  ms = before.match(new RegExp(`(?:^|[^@\\p{L}\\p{M}\\p{N}_])(@((?:[${DNAME}]+\\/){0,2})([${DNAME}]*))$`, 'u'));
+  ms = sheetsOn && before.match(new RegExp(`(?:^|[^@\\p{L}\\p{M}\\p{N}_])(@((?:[${DNAME}]+\\/){0,2})([${DNAME}]*))$`, 'u'));
   if(ms){
     const parent = ms[2].replace(/\/$/, '');
     return {kind: 'sheet', start: before.length - ms[1].length, parent, q: ms[3].toLowerCase()};
@@ -383,6 +384,7 @@ export function attachAutocomplete(ta, opts = {}){
 export function tokenAt(ta){
   const pos = ta.selectionStart, v = ta.value;
   for(const [re, type] of [[DICT_TOKEN, 'dict'], [SHEET_TOKEN, 'sheet'], [WILD_TOKEN, 'wild']]){
+    if(type === 'sheet' && !sheetSyntaxOn()) continue;
     for(const m of v.matchAll(re)){ const s = m.index, e = m.index + m[0].length;
       if(pos >= s && pos <= e) return {type, name: m[1]}; }
   }

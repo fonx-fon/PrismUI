@@ -4,7 +4,7 @@ import { closePop, pick } from '../core/menus.js';
 import { DEF, FIELDS, GEN_KEYS, appState } from '../core/state.js';
 import { openToken } from '../prompt/assist.js';
 import { DICT_PICK, DICT_TOKEN, SHEET_PICK, SHEET_TOKEN, WILD_TOKEN, maskComments, syncPromptHl } from '../prompt/highlight.js';
-import { dictChildren, dictNames, sheetTokenValid, sz, wildExists } from '../prompt/sozai-core.js';
+import { dictChildren, dictNames, sheetSyntaxOn, sheetTokenValid, sz, wildExists } from '../prompt/sozai-core.js';
 import { nsfwOk, openDetail } from './detail.js';
 import { applyForm, ensureOpt, save, updCanvasUI } from './form.js';
 import { loadUpscalers, syncHiresOptionLists } from './hires.js';
@@ -357,7 +357,7 @@ export function renderChips(){
     c.append(el('small', null, t('studio.models.undefined')), nm, x); box.append(c);
   });
   const spicks = new Map([...masked.matchAll(SHEET_PICK)].map(m => [m.index, m]));
-  [...masked.matchAll(SHEET_TOKEN)].forEach(sm => {
+  if(sheetSyntaxOn()) [...masked.matchAll(SHEET_TOKEN)].forEach(sm => {
     const m = spicks.get(sm.index) || sm, isPick = m !== sm;
     if(sheetTokenValid(m[1], isPick ? null : m[2], isPick)) return;
     const c = el('span', 'chip');

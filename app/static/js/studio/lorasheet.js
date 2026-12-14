@@ -3,7 +3,7 @@
 import { t } from '../core/i18n.js';
 import { $, askConfirm, el, store, toast } from '../core/dom.js';
 import { DICT_NAME, syncPromptHl } from '../prompt/highlight.js';
-import { loadSozai, sheetByStem, sheetNames } from '../prompt/sozai-core.js';
+import { loadSozai, sheetByStem, sheetLlm, sheetNames } from '../prompt/sozai-core.js';
 import { browsers, renderChips } from './models.js';
 import { save } from './form.js';
 
@@ -13,10 +13,9 @@ const isAdult = n => typeof n === 'number' ? n >= 4 : /mature|x/i.test(String(n 
 const civThumb = u => (u || '').replace(/\/(width=\d+|original=true)\//, '/width=240/');
 
 // 使える問い合わせ先（2 つ以上あれば選ぶ欄を出す）。選んだものは詳細を閉じても覚えておく
-// 取得はここ 1 か所だけ（モデル詳細も sheetOn() で使う）
-let choices = [], picked = '';
-fetch('/api/lora-sheet/status').then(r => r.json()).then(j => { choices = j.choices || []; }).catch(() => {});
-export const sheetOn = () => choices.length > 0;
+// 取得は sozai-core の 1 か所だけ（@ の記法を扱うかの判定にも使う）。モデル詳細も sheetOn() で使う
+let picked = '';
+export const sheetOn = () => sheetLlm.choices.length > 0;
 
 // 欄の高さを中身に合わせる（長い衣装のタグも全部見えるように）
 const fit = ta => { if(ta.tagName !== 'TEXTAREA') return; ta.style.height = 'auto'; ta.style.height = (ta.scrollHeight + 2) + 'px'; };
@@ -202,6 +201,7 @@ export function createSheet(ctx){
   const bDel = el('button', 'ghost danger', t('studio.sheet.delete')); bDel.type = 'button'; bDel.hidden = true;
   stat.textContent = t('studio.sheet.ready');
   const pick = el('select', 'ls-pick'); pick.title = t('studio.sheet.llmPick'); pick.setAttribute('aria-label', t('studio.sheet.llmPick'));
+  const choices = sheetLlm.choices;
   for(const c of choices) pick.append(new Option(c, c));
   pick.hidden = choices.length < 2 || !sheetOn();
   bRe.hidden = !sheetOn();
