@@ -10,6 +10,15 @@ import { loadSozai } from '../prompt/sozai-core.js';
 import { setMode } from './sozai.js';
 
 // ---------- ダウンロード（Civitai） ----------
+// 種別・ベースは複数選べる（配列で保存）。前は 1 つの文字列で、"lora" は LoCon・DoRA も含んでいた
+function loadKinds(){
+  const v = store.get('cv:kind', []);
+  return Array.isArray(v) ? v : v === 'lora' ? ['lora', 'locon', 'dora'] : v ? [v] : [];
+}
+function loadBases(){
+  const v = store.get('cv:base', []);
+  return Array.isArray(v) ? v : v ? [v] : [];
+}
 export const cv = {model: null, vid: null, img: 0, fileId: null, profile: null, sub: '', name: '', armed: false, busy: false};
 export const dl = {tasks: []};
 const cvSearch = {
@@ -21,14 +30,18 @@ const cvSearch = {
   q: '',
   tag: '',
   username: '',
-  kind: store.get('cv:kind', ''),
-  base: store.get('cv:base', ''),
+  kind: loadKinds(),
+  base: loadBases(),
   sort: store.get('cv:sort', 'Most Downloaded'),
   period: store.get('cv:period', 'Week'),
   nsfw: store.get('cv:nsfw', false),
   reqId: 0,
   scrollTop: 0,
+  failed: false,
+  autoStop: false,   // 続きを読んでも 1 件も増えなかった → 自動では読まない（ボタンでは読める）
 };
+// 一覧の下の端が近づいたら続きを読む（「もっと見る」を自動で押す）
+let cvMoreObs = null;
 const fmtBytes = b => !b ? '0 B' : b >= 1e9 ? (b / 1e9).toFixed(2) + ' GB' : b >= 1e6 ? (b / 1e6).toFixed(b >= 1e8 ? 0 : 1) + ' MB' : (b / 1e3).toFixed(0) + ' KB';
 const fmtCount = n => n == null ? '' : n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'k' : String(n);
 const fmtDate = s => { const d = new Date(s || ''); return isNaN(d) ? '—' : d.toLocaleDateString('ja-JP', {year:'numeric', month:'2-digit', day:'2-digit'}); };
@@ -83,6 +96,32 @@ function renderChips(){
 export function cvEnsureBrowse(){
   if(!cv.model && !cv.busy && !cvSearch.loaded && !cvSearch.loading) cvRunSearch(true);   // モデルを開いている途中なら一覧は後で
 }
+// 詳細を開くと履歴に 1 つ足しておき、ブラウザの戻る（マウスのサイドボタン・Alt+←）で
+// ページを離れずに一覧へ戻す。足した分は戻るで使われるまで残し、次に開くときは足さない。
+// 読み込み直したあとも、前に足した分が残っていればそれを使う
+let cvHistArmed = !!history.state?.cvDetail;
+// 「Civitai から追加」が画面に見えているか（ほかのタブや「手元のモデル」に移っていないか）
+const cvVisible = () => !$('modelsView')?.hidden && !$('dlv')?.hidden;
+// 見えている詳細にだけ履歴を足す。ほかの画面へ移っていたら、戻ってきて描き直すときに足す
+function cvArmBack(){
+  if(cvHistArmed || !cv.model || !cvVisible()) return;
+  history.pushState({cvDetail: true}, '');
+  cvHistArmed = true;
+}
+function cvOnPopState(){
+  if(!cvHistArmed) return;
+  cvHistArmed = false;
+  // 詳細はもう閉じている・ほかの画面にいる: 戻るを 1 回受け止めるだけで、見えない詳細には触らない
+  if(!cv.model || !cvVisible()) return;
+  // 詳細の上でダイアログ（拡大・確認・設定など）を開いていたら、詳細は閉じない。拡大だけは戻るで閉じる
+  if(document.querySelector('dialog[open]')){
+    const lb = $('lb');
+    if(lb?.open) lb.close();
+    cvArmBack();
+    return;
+  }
+  cvBackToList();
+}
 function cvBackToList(){
   cv.model = null;
   $('cvErr').hidden = true;
@@ -113,6 +152,7 @@ function cvSearchByTag(tag){
   cvRunSearch(true);
 }
 async function cvRunSearch(reset = true){
+  if(!reset && cvSearch.loading) return;   // 続きの読み込み中にボタンを押しても二重に取りに行かない
   const reqId = ++cvSearch.reqId;
   cvSearch.loading = true;
   if(reset){
@@ -120,7 +160,13 @@ async function cvRunSearch(reset = true){
     cvSearch.nextCursor = null;
     cvSearch.nextPage = null;
     cvSearch.scrollTop = 0;
+    cvSearch.autoStop = false;
+  } else {
+    // 一覧は作り直さないので、下の「もっと見る」だけ読み込み中の表示にする
+    const more = $('cvBody').querySelector('.cvmore');
+    if(more){ more.disabled = true; more.textContent = t('downloads.loadingMore'); }
   }
+  const sentCursor = reset ? null : cvSearch.nextCursor, sentPage = reset ? null : cvSearch.nextPage;
   $('cvErr').hidden = true;
   updGoBtn();
   renderChips();
@@ -129,13 +175,13 @@ async function cvRunSearch(reset = true){
     sort: cvSearch.sort,
     period: cvSearch.period,
     nsfw: String(!!cvSearch.nsfw),
-    limit: '24',
+    limit: '48',
   });
   if(cvSearch.q) qs.set('q', cvSearch.q);
   if(cvSearch.tag) qs.set('tag', cvSearch.tag);
   if(cvSearch.username) qs.set('username', cvSearch.username);
-  if(cvSearch.kind) qs.set('kind', cvSearch.kind);
-  if(cvSearch.base) qs.set('base_model', cvSearch.base);
+  for(const k of cvSearch.kind) qs.append('kind', k);
+  for(const b of cvSearch.base) qs.append('base_model', b);
   if(!reset){
     if(cvSearch.nextCursor) qs.set('cursor', cvSearch.nextCursor);
     else if(cvSearch.nextPage) qs.set('page', String(cvSearch.nextPage));
@@ -149,13 +195,21 @@ async function cvRunSearch(reset = true){
     if(reset) cvSearch.items = got;
     else {
       const seen = new Set(cvSearch.items.map(x => x.id));
+      const before = cvSearch.items.length;
       for(const it of got) if(!seen.has(it.id)) cvSearch.items.push(it);
+      // 空のページや重複だけのページが続くと、一覧が伸びないまま自動で読み続けてしまうので止める
+      cvSearch.autoStop = cvSearch.items.length === before;
     }
     cvSearch.nextCursor = j.next_cursor || null;
     cvSearch.nextPage = j.next_page || null;
+    // 送ったのと同じカーソル・ページが返ってきたら先はないものとする（同じ要求の繰り返しを防ぐ）
+    if(!reset && cvSearch.nextCursor && cvSearch.nextCursor === sentCursor) cvSearch.nextCursor = null;
+    if(!reset && !cvSearch.nextCursor && cvSearch.nextPage && cvSearch.nextPage === sentPage) cvSearch.nextPage = null;
     cvSearch.loaded = true;
+    cvSearch.failed = false;
   }catch(e){
     if(reqId !== cvSearch.reqId) return;
+    cvSearch.failed = true;   // 失敗したら自動では取り直さない（ボタンで取り直す）
     $('cvErr').textContent = e.message; $('cvErr').hidden = false;
   }finally{
     if(reqId === cvSearch.reqId){
@@ -229,7 +283,7 @@ function renderBrowse(B){
     }
     const top = el('div', 'cvitem-top');
     const badges = el('div', 'cvitem-badges');
-    if(it.type) badges.append(el('span', 'cvitem-badge ' + (it.kind || ''), KIND_SHORT[it.kind] || it.type));
+    if(it.type) badges.append(el('span', 'cvitem-badge ' + (it.kind || ''), (it.kind === 'lora' && /^(LoCon|DoRA)$/.test(it.type) ? it.type : KIND_SHORT[it.kind] || it.type)));
     if(it.base_model) badges.append(el('span', 'cvitem-badge', it.base_model));
     top.append(badges);
     if(it.installed) top.append(el('span', 'cvitem-inst', '✓ ' + t('downloads.installedBadge')));
@@ -262,15 +316,29 @@ function renderBrowse(B){
     more.disabled = cvSearch.loading;
     more.onclick = () => cvRunSearch(false);
     B.append(more);
+    if(!cvSearch.loading && !cvSearch.failed && !cvSearch.autoStop){
+      // 画面がまだ埋まっていなければすぐ反応して続けて読む。表示し直すたびに付け替える
+      cvMoreObs = new IntersectionObserver(es => {
+        if(es.some(e => e.isIntersecting) && !cvSearch.loading && !cv.model){ cvMoreObs?.disconnect(); cvRunSearch(false); }
+      }, {root: $('dlv').querySelector('.cvm'), rootMargin: '0px 0px 800px 0px'});
+      cvMoreObs.observe(more);
+    }
   }
 }
 export function cvRender(){
+  cvMoreObs?.disconnect(); cvMoreObs = null;
   const B = $('cvBody'); B.innerHTML = '';
   const hasModel = !!cv.model;
   $('cvBack').hidden = !hasModel;
   $('cvFilters').hidden = hasModel;
+  $('dlv').classList.toggle('cvdetail', hasModel);
+  cvArmBack();
   $('cvClear').hidden = hasModel || !($('cvUrl').value.trim() || cvSearch.q);
-  $('cvPeriod').disabled = !!cvSearch.q;
+  // キーワード検索ではサーバーが全期間に固定するので、欄もそう見せて理由を出す（選んだ期間は覚えたまま）
+  const lockPeriod = !!cvSearch.q;
+  $('cvPeriod').disabled = lockPeriod;
+  $('cvPeriod').value = lockPeriod ? 'AllTime' : cvSearch.period;
+  $('cvPeriodWrap').title = lockPeriod ? t('downloads.periodLockedByQuery') : '';
   updGoBtn();
   renderChips();
   if(!hasModel){
@@ -322,7 +390,16 @@ export function cvRender(){
     big.classList.toggle('blur', !nsfwOk() && isAdult(cur.nsfw));
     im.onclick = () => { if(big.classList.contains('blur')){ big.classList.remove('blur'); return; }
       openLb(cur.url, {list: () => cvImgs().map(i => ({url: i.url})), move: (_h, i) => { cv.img = i; cvRender(); }}); };
-    big.append(im); if(imgs.length > 1) big.append(el('span', 'cnt', `${cv.img + 1} / ${imgs.length}`));
+    big.append(im);
+    if(imgs.length > 1){
+      big.append(el('span', 'cnt', `${cv.img + 1} / ${imgs.length}`));
+      // 下のサムネイルや拡大を使わずに切り替えられるよう、左右に送りボタンを出す（端は反対側へ回る）
+      for(const [cls, d, key] of [['l', -1, 'downloads.prevImage'], ['r', 1, 'downloads.nextImage']]){
+        const nb = el('button', 'nav ' + cls, d < 0 ? '‹' : '›'); nb.type = 'button'; nb.title = t(key);
+        nb.onclick = () => { cv.img = (cv.img + d + imgs.length) % imgs.length; cvRender(); };
+        big.append(nb);
+      }
+    }
   } else big.append(el('span', 'ph', t('downloads.noPreviewImages')));
   pv.append(big);
   if(imgs.length > 1){
@@ -516,15 +593,41 @@ export function dlRender(){
   }
 }
 
+// チェックで複数選ぶメニュー（<details class="cvms">）。何も選ばなければ「すべて」
+function msInit(id, key){
+  const d = $(id), sum = d.querySelector('summary');
+  const boxes = [...d.querySelectorAll('input[type=checkbox]')];
+  for(const b of boxes) b.checked = cvSearch[key].includes(b.value);
+  const sync = () => {
+    const on = boxes.filter(b => b.checked);
+    const names = on.map(b => b.parentElement.textContent.trim()).join(', ');
+    sum.querySelector('.all').hidden = on.length > 0;
+    sum.querySelector('.sel').textContent = names;
+    sum.title = names;
+    d.classList.toggle('on', on.length > 0);
+  };
+  sync();
+  d.addEventListener('change', () => {
+    cvSearch[key] = boxes.filter(b => b.checked).map(b => b.value);
+    store.set('cv:' + key, cvSearch[key]);
+    sync();
+    cvRunSearch(true);
+  });
+}
+
 export function initDownloads() {
-  $('cvKind').value = cvSearch.kind;
-  $('cvBase').value = cvSearch.base;
+  msInit('cvKind', 'kind');
+  msInit('cvBase', 'base');
+  // 開いたメニューは外を押すか Esc で閉じる
+  document.addEventListener('click', e => { for(const d of document.querySelectorAll('.cvms[open]')) if(!d.contains(e.target)) d.open = false; });
+  document.addEventListener('keydown', e => { if(e.key === 'Escape') for(const d of document.querySelectorAll('.cvms[open]')) d.open = false; });
   $('cvSort').value = cvSearch.sort;
   $('cvPeriod').value = cvSearch.period;
   $('cvNsfw').checked = !!cvSearch.nsfw;
 
   $('cvGo').onclick = () => cvSubmitInput();
   $('cvBack').onclick = () => cvBackToList();
+  window.addEventListener('popstate', cvOnPopState);
   $('cvUrl').addEventListener('input', () => {
     updGoBtn();
     $('cvClear').hidden = !!cv.model || !($('cvUrl').value.trim() || cvSearch.q);
@@ -539,8 +642,6 @@ export function initDownloads() {
     cvRunSearch(true);
     $('cvUrl').focus();
   };
-  $('cvKind').onchange = () => { cvSearch.kind = $('cvKind').value; store.set('cv:kind', cvSearch.kind); cvRunSearch(true); };
-  $('cvBase').onchange = () => { cvSearch.base = $('cvBase').value; store.set('cv:base', cvSearch.base); cvRunSearch(true); };
   $('cvSort').onchange = () => { cvSearch.sort = $('cvSort').value; store.set('cv:sort', cvSearch.sort); cvRunSearch(true); };
   $('cvPeriod').onchange = () => { cvSearch.period = $('cvPeriod').value; store.set('cv:period', cvSearch.period); cvRunSearch(true); };
   $('cvNsfw').onchange = () => { cvSearch.nsfw = $('cvNsfw').checked; store.set('cv:nsfw', cvSearch.nsfw); cvRunSearch(true); };

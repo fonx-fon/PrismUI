@@ -33,7 +33,7 @@
     <button type="button" data-mode="sozai" data-i18n="nav.prompts">プロンプト管理</button>
     <button type="button" data-mode="gallery" data-i18n="nav.gallery">ギャラリー</button>
     <button type="button" data-mode="models"><span data-i18n="nav.models">モデル管理</span><span class="tbadge" id="dlBadge" hidden>0</span></button>
-    <button type="button" class="llm-only" data-mode="llm">LLM</button>
+    <button type="button" class="llm-only llm-adv-only" data-mode="llm">LLM</button>
   </nav>
 
   <div class="seg-group" id="ctxBars">
@@ -1038,34 +1038,42 @@
         <button type="button" class="ghost" id="cvClear" title="閉じる" hidden data-i18n-title="common.close">×</button>
       </div>
       <div class="cvflt" id="cvFilters">
-        <select id="cvKind" aria-label="種別" data-i18n-aria-label="common.type">
-          <option value="" data-i18n="downloads.kindAll">すべての種別</option>
-          <option value="ckpt">Checkpoint</option>
-          <option value="lora">LoRA</option>
-          <option value="vae">VAE</option>
-        </select>
-        <select id="cvBase" aria-label="ベースモデル" data-i18n-aria-label="downloads.baseModel">
-          <option value="" data-i18n="downloads.baseAll">すべてのベース</option>
-          <option value="Illustrious">Illustrious</option>
-          <option value="NoobAI">NoobAI</option>
-          <option value="Pony">Pony</option>
-          <option value="SDXL 1.0">SDXL 1.0</option>
-          <option value="Anima">Anima</option>
-          <option value="Flux.1 D">Flux.1 D</option>
-          <option value="SD 1.5">SD 1.5</option>
-        </select>
+        <!-- 種別・ベースはチェックで複数選べる（何も選ばない＝すべて） -->
+        <details class="cvms" id="cvKind">
+          <summary aria-label="種別" data-i18n-aria-label="common.type"><span class="all" data-i18n="downloads.kindAll">すべての種別</span><span class="sel"></span></summary>
+          <div class="cvms-pop">
+            <label><input type="checkbox" value="ckpt"><span>Checkpoint</span></label>
+            <label><input type="checkbox" value="lora"><span>LoRA</span></label>
+            <label><input type="checkbox" value="locon"><span>LoCon</span></label>
+            <label><input type="checkbox" value="dora"><span>DoRA</span></label>
+            <label><input type="checkbox" value="vae"><span>VAE</span></label>
+          </div>
+        </details>
+        <details class="cvms" id="cvBase">
+          <summary aria-label="ベースモデル" data-i18n-aria-label="downloads.baseModel"><span class="all" data-i18n="downloads.baseAll">すべてのベース</span><span class="sel"></span></summary>
+          <div class="cvms-pop">
+            <label><input type="checkbox" value="Illustrious"><span>Illustrious</span></label>
+            <label><input type="checkbox" value="NoobAI"><span>NoobAI</span></label>
+            <label><input type="checkbox" value="Pony"><span>Pony</span></label>
+            <label><input type="checkbox" value="SDXL 1.0"><span>SDXL 1.0</span></label>
+            <label><input type="checkbox" value="Anima"><span>Anima</span></label>
+            <label><input type="checkbox" value="Flux.1 D"><span>Flux.1 D</span></label>
+            <label><input type="checkbox" value="SD 1.5"><span>SD 1.5</span></label>
+          </div>
+        </details>
         <select id="cvSort" aria-label="並び替え" data-i18n-aria-label="studio.sort">
           <option value="Most Downloaded" data-i18n="downloads.sortMostDownloaded">ダウンロード順</option>
           <option value="Highest Rated" data-i18n="downloads.sortHighestRated">高評価順</option>
           <option value="Newest" data-i18n="downloads.sortNewest">新着順</option>
         </select>
-        <select id="cvPeriod">
+        <!-- キーワード検索中は全期間に固定（理由はマウスを乗せると出る。押せない select には title が出ないことがあるので外側に付ける） -->
+        <span class="cvper" id="cvPeriodWrap"><select id="cvPeriod">
           <option value="Week" data-i18n="downloads.periodWeek">今週</option>
           <option value="Day" data-i18n="downloads.periodDay">今日</option>
           <option value="Month" data-i18n="downloads.periodMonth">今月</option>
           <option value="Year" data-i18n="downloads.periodYear">今年</option>
           <option value="AllTime" data-i18n="downloads.periodAllTime">全期間</option>
-        </select>
+        </select></span>
         <label class="cvnsfw"><input type="checkbox" id="cvNsfw"><span data-i18n="downloads.includeNsfw">NSFW を含む</span></label>
         <div class="cvchips" id="cvChips"></div>
         <button type="button" class="ghost cvref" id="cvRefresh" data-i18n="downloads.reload">↻ 更新</button>

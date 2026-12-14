@@ -32,6 +32,7 @@ export const appState = {
   szSel: null,
   szDirty: false,
   llmEnabled: true,      // LLM 機能（Ollama）を使うか。使わないなら .llm-only の入口を全部消す
+  llmAdvanced: false,    // LLM の詳細設定（config.json の llm_advanced）。オフなら .llm-adv-only（LLM タブ）を消す
 };
 
 export function applyLlmEnabled(on){
@@ -42,4 +43,13 @@ export function applyLlmEnabled(on){
   // LLM 画面を開いたまま使わない設定にしたら、スタジオへ戻す
   if(!on && document.body.classList.contains('mode-llm')) document.querySelector('#modeTabs button[data-mode="gen"]')?.click();
   window.dispatchEvent(new CustomEvent('llmenabledchange', {detail: on}));
+}
+
+export function applyLlmAdvanced(on){
+  on = !!on;
+  if(appState.llmAdvanced === on && document.body.classList.contains('llm-adv') === on) return;
+  appState.llmAdvanced = on;
+  document.body.classList.toggle('llm-adv', on);
+  if(!on && document.body.classList.contains('mode-llm')) document.querySelector('#modeTabs button[data-mode="gen"]')?.click();
+  window.dispatchEvent(new CustomEvent('llmadvancedchange', {detail: on}));
 }
