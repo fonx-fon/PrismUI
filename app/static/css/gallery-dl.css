@@ -96,8 +96,7 @@
 
 /* ---------- ダウンロード（Civitai・モデル管理タブ内サブビュー） ---------- */
 .tabs .tbadge { font: 600 10px var(--mono); background: var(--acc); color: #fff; border-radius: 99px; padding: 0 6px; margin-left: 5px; line-height: 16px; }
-/* 一覧は右端に固定。本体は残りの幅の中で中央に（幅は最大 1400px） */
-/* 一覧は画面の幅いっぱいに並べる。モデルの詳細だけは読みやすい幅（1400px）に収める */
+/* ダウンロードの列は右端に固定。モデルの一覧は残りの幅いっぱいに並べ、モデルの詳細だけは読みやすい幅（1400px）に収める */
 .cv { --cvpad: 24px; display: grid; grid-template-columns: minmax(0, 1fr) 360px; min-height: 0; background: var(--surface); }
 .cv > div { min-height: 0; overflow-y: auto; }
 .cvm { display: flex; flex-direction: column; }
@@ -120,7 +119,8 @@
 .cvms > summary::after { content: ''; position: absolute; right: 10px; top: 50%; width: 6px; height: 6px; margin-top: -5px; border: solid var(--mute); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
 .cvms > summary .sel { overflow: hidden; text-overflow: ellipsis; }
 .cvms.on > summary { border-color: color-mix(in srgb, var(--acc) 60%, var(--line)); color: var(--acc); }
-.cvms-pop { position: absolute; z-index: 5; top: calc(100% + 4px); left: 0; min-width: 100%; display: flex; flex-direction: column; padding: 5px; background: var(--surface); border: 1px solid var(--line); border-radius: 9px; box-shadow: 0 10px 24px rgb(0 0 0 / .28); }
+/* z-index はカードより上、上に固定した検索バー（3）より下 */
+.cvms-pop { position: absolute; z-index: 2; top: calc(100% + 4px); left: 0; min-width: 100%; display: flex; flex-direction: column; padding: 5px; background: var(--surface); border: 1px solid var(--line); border-radius: 9px; box-shadow: 0 10px 24px rgb(0 0 0 / .28); }
 .cvms-pop label { display: flex; align-items: center; gap: 8px; padding: 5px 8px; font-size: 12px; color: var(--ink-2); border-radius: 6px; cursor: pointer; white-space: nowrap; user-select: none; }
 .cvms-pop label:hover { background: var(--bg); color: var(--ink); }
 .cvms-pop input { width: 14px; height: 14px; min-height: 0; margin: 0; padding: 0; flex: none; accent-color: var(--acc); cursor: pointer; }

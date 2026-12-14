@@ -38,6 +38,7 @@ const cvSearch = {
   reqId: 0,
   scrollTop: 0,
   failed: false,
+  autoStop: false,   // 続きを読んでも 1 件も増えなかった → 自動では読まない（ボタンでは読める）
 };
 // 一覧の下の端が近づいたら続きを読む（「もっと見る」を自動で押す）
 let cvMoreObs = null;
@@ -125,6 +126,7 @@ function cvSearchByTag(tag){
   cvRunSearch(true);
 }
 async function cvRunSearch(reset = true){
+  if(!reset && cvSearch.loading) return;   // 続きの読み込み中にボタンを押しても二重に取りに行かない
   const reqId = ++cvSearch.reqId;
   cvSearch.loading = true;
   if(reset){
@@ -132,7 +134,13 @@ async function cvRunSearch(reset = true){
     cvSearch.nextCursor = null;
     cvSearch.nextPage = null;
     cvSearch.scrollTop = 0;
+    cvSearch.autoStop = false;
+  } else {
+    // 一覧は作り直さないので、下の「もっと見る」だけ読み込み中の表示にする
+    const more = $('cvBody').querySelector('.cvmore');
+    if(more){ more.disabled = true; more.textContent = t('downloads.loadingMore'); }
   }
+  const sentCursor = reset ? null : cvSearch.nextCursor, sentPage = reset ? null : cvSearch.nextPage;
   $('cvErr').hidden = true;
   updGoBtn();
   renderChips();
@@ -161,10 +169,16 @@ async function cvRunSearch(reset = true){
     if(reset) cvSearch.items = got;
     else {
       const seen = new Set(cvSearch.items.map(x => x.id));
+      const before = cvSearch.items.length;
       for(const it of got) if(!seen.has(it.id)) cvSearch.items.push(it);
+      // 空のページや重複だけのページが続くと、一覧が伸びないまま自動で読み続けてしまうので止める
+      cvSearch.autoStop = cvSearch.items.length === before;
     }
     cvSearch.nextCursor = j.next_cursor || null;
     cvSearch.nextPage = j.next_page || null;
+    // 送ったのと同じカーソル・ページが返ってきたら先はないものとする（同じ要求の繰り返しを防ぐ）
+    if(!reset && cvSearch.nextCursor && cvSearch.nextCursor === sentCursor) cvSearch.nextCursor = null;
+    if(!reset && !cvSearch.nextCursor && cvSearch.nextPage && cvSearch.nextPage === sentPage) cvSearch.nextPage = null;
     cvSearch.loaded = true;
     cvSearch.failed = false;
   }catch(e){
@@ -276,7 +290,7 @@ function renderBrowse(B){
     more.disabled = cvSearch.loading;
     more.onclick = () => cvRunSearch(false);
     B.append(more);
-    if(!cvSearch.loading && !cvSearch.failed){
+    if(!cvSearch.loading && !cvSearch.failed && !cvSearch.autoStop){
       // 画面がまだ埋まっていなければすぐ反応して続けて読む。表示し直すたびに付け替える
       cvMoreObs = new IntersectionObserver(es => {
         if(es.some(e => e.isIntersecting) && !cvSearch.loading && !cv.model){ cvMoreObs?.disconnect(); cvRunSearch(false); }
