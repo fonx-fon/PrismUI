@@ -180,6 +180,10 @@
 .cvpv .big img { max-width: 100%; max-height: 100%; object-fit: contain; display: block; cursor: zoom-in; }
 .cvpv .big.blur img { filter: blur(22px); }
 .cvpv .big .ph { color: var(--mute); font-size: 12.5px; }
+.cvpv .big .nav { position: absolute; top: 50%; transform: translateY(-50%); width: 36px; height: 56px; min-height: 0; padding: 0; border: 0; border-radius: 10px; background: rgb(0 0 0 / .42); color: #fff; font-size: 22px; line-height: 1; opacity: .7; transition: opacity .15s, background .15s; }
+.cvpv .big .nav:hover { opacity: 1; background: rgb(0 0 0 / .62); }
+.cvpv .big .nav.l { left: 8px; }
+.cvpv .big .nav.r { right: 8px; }
 .cvpv .big .cnt { position: absolute; left: 10px; bottom: 10px; background: rgb(0 0 0 / .62); color: #fff; font: 11px var(--mono); padding: 2px 7px; border-radius: 5px; }
 /* サムネイルが多いときに横スクロールせず折り返して一覧できるようにする */
 .cvthumbs { display: flex; flex-wrap: wrap; gap: 6px; }

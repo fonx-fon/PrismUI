@@ -157,6 +157,8 @@
     "modelsRequireLoginNeedCivitai": "Models that require login need a Civitai API key in ⚙ Settings → General",
     "noPreviewImages": "No preview images",
     "openCivitai": "Open on Civitai",
+    "prevImage": "Previous image",
+    "nextImage": "Next image",
     "openModel": "Open this model",
     "overwriteDownload": "Overwrite and download",
     "overwriteExistingFile": "Overwrite existing file",
