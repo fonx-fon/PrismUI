@@ -96,6 +96,23 @@ function renderChips(){
 export function cvEnsureBrowse(){
   if(!cv.model && !cv.busy && !cvSearch.loaded && !cvSearch.loading) cvRunSearch(true);   // モデルを開いている途中なら一覧は後で
 }
+// 詳細を開くと履歴に 1 つ足しておき、ブラウザの戻る（マウスのサイドボタン・Alt+←）で
+// ページを離れずに一覧へ戻す。足した分は戻るで使われるまで残し、次に開くときは足さない
+let cvHistArmed = false;
+function cvArmBack(){
+  if(cvHistArmed) return;
+  history.pushState({cvDetail: true}, '');
+  cvHistArmed = true;
+}
+function cvOnPopState(){
+  if(!cvHistArmed) return;
+  cvHistArmed = false;
+  if(!cv.model) return;   // 詳細はもう閉じている（戻るを 1 回受け止めるだけ）
+  // 詳細の上で画像を拡大していたら、拡大だけ閉じる
+  const lb = $('lb');
+  if(lb?.open){ lb.close(); cvArmBack(); return; }
+  cvBackToList();
+}
 function cvBackToList(){
   cv.model = null;
   $('cvErr').hidden = true;
@@ -220,6 +237,7 @@ async function cvFetch(ref){
     const r = await fetch('/api/civitai/model?ref=' + encodeURIComponent(ref)); const j = await r.json();
     if(!r.ok) throw new Error(j.detail || r.statusText);
     cv.model = j;
+    cvArmBack();
     const hasVid = j.versions.some(v => v.id === j.version_id);
     const vid = hasVid ? j.version_id : j.versions[0]?.id;
     const isModelUrl = /^(?:https?:\/\/)?(?:www\.)?civitai\.(com|red|green)\/models\/\d+/i.test(ref);
@@ -363,7 +381,16 @@ export function cvRender(){
     big.classList.toggle('blur', !nsfwOk() && isAdult(cur.nsfw));
     im.onclick = () => { if(big.classList.contains('blur')){ big.classList.remove('blur'); return; }
       openLb(cur.url, {list: () => cvImgs().map(i => ({url: i.url})), move: (_h, i) => { cv.img = i; cvRender(); }}); };
-    big.append(im); if(imgs.length > 1) big.append(el('span', 'cnt', `${cv.img + 1} / ${imgs.length}`));
+    big.append(im);
+    if(imgs.length > 1){
+      big.append(el('span', 'cnt', `${cv.img + 1} / ${imgs.length}`));
+      // 下のサムネイルや拡大を使わずに切り替えられるよう、左右に送りボタンを出す（端は反対側へ回る）
+      for(const [cls, d, key] of [['l', -1, 'downloads.prevImage'], ['r', 1, 'downloads.nextImage']]){
+        const nb = el('button', 'nav ' + cls, d < 0 ? '‹' : '›'); nb.type = 'button'; nb.title = t(key);
+        nb.onclick = () => { cv.img = (cv.img + d + imgs.length) % imgs.length; cvRender(); };
+        big.append(nb);
+      }
+    }
   } else big.append(el('span', 'ph', t('downloads.noPreviewImages')));
   pv.append(big);
   if(imgs.length > 1){
@@ -591,6 +618,7 @@ export function initDownloads() {
 
   $('cvGo').onclick = () => cvSubmitInput();
   $('cvBack').onclick = () => cvBackToList();
+  window.addEventListener('popstate', cvOnPopState);
   $('cvUrl').addEventListener('input', () => {
     updGoBtn();
     $('cvClear').hidden = !!cv.model || !($('cvUrl').value.trim() || cvSearch.q);
