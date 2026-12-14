@@ -56,7 +56,7 @@ from services import (
     trash_purge_loop,
 )
 from paths import APP_DIR
-from core.settings import CFG, USERDATA_DIR, active_profile_id, ollama
+from core.settings import CFG, USERDATA_DIR, active_profile_id, llm_advanced, ollama
 
 
 def quiet_connection_reset(loop, context):
@@ -166,7 +166,8 @@ for r in (system, models, downloads, models_manage, inputs_ad, generate, sozai, 
 # ---------- LLM（Ollama）機能 ----------
 llm.setup(http=http, ollama_url=ollama, userdata=USERDATA_DIR,
           profile_kind=lambda pid: "anima" if (pid or active_profile_id()) == "anima" else "sdxl",
-          keep_alive=lambda: str(CFG.get("llm_keep_alive", "") or ""), before_run=prepare_vram_for_llm)
+          keep_alive=lambda: str(CFG.get("llm_keep_alive", "") or ""), before_run=prepare_vram_for_llm,
+          advanced=llm_advanced)
 
 
 # Windows 環境の一部で .js が text/plain と判定され ES Modules がブロックされるのを防ぐ

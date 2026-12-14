@@ -15,6 +15,7 @@ import { openModelsView } from './models-mgr.js';
 
 // ---------- モード切り替え ----------
 export function setMode(m, opts = null){
+  if(m === 'llm' && !appState.llmAdvanced) m = 'gen';   // LLM タブは詳細設定がオンのときだけ
   const eff = m === 'dl' ? 'models' : m;
   for(const b of $('modeTabs').querySelectorAll('button[data-mode]')) b.classList.toggle('on', b.dataset.mode === eff);
   document.body.classList.toggle('mode-sozai', eff === 'sozai'); $('sozai').hidden = eff !== 'sozai';

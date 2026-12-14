@@ -314,8 +314,8 @@
     "duplicatePreset": "＋ Duplicate this preset",
     "duplicates": "⚠ Duplicates: ",
     "failed": "Failed ({status})",
-    "firstModel": "First model",
-    "firstModelAuto": "First model (auto)",
+    "firstModel": "Common model",
+    "firstModelAuto": "Common model (chosen in the ✦ LLM menu)",
     "functions": "Functions",
     "history": "History",
     "importStudio": "Import from studio",
@@ -612,7 +612,7 @@
       "fromDescription": "From description",
       "keepOrder": "Keep order",
       "llmTagsSentenceDescriptionOrganize": "LLM: tags → sentence, from description, organize",
-      "model": "Model: {m}",
+      "modelTip": "LLM model (used for every function)",
       "organize": "Organize",
       "organizedOrderKept": "Organized (order kept)",
       "organizedRegrouped": "Organized (regrouped)",
@@ -631,6 +631,7 @@
       "tagsSentence": "Tags → sentence",
       "tagsSentence2": "Tags + sentence",
       "text": "¶",
+      "thinkTip": "Let the model think before answering (slower; ignored by models without thinking)",
       "thinking": "Thinking…"
     },
     "presets": {

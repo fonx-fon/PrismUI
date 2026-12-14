@@ -164,7 +164,7 @@ Use it from the "LLM" button on the prompt editor.
 - **Create from description**: creates tags from a description of a scene (English or Japanese)
 - **Organize**: sorts tags by kind. The tags themselves are not changed
 
-The "LLM" tab at the top lets you adjust the model and the instructions.
+Choose the model and whether it thinks at the bottom of the "LLM" button's menu (the same choice is used for every function).
 
 ### Auto VRAM
 

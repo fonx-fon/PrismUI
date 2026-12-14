@@ -108,6 +108,8 @@ def _normalize_cfg(cfg: dict) -> dict:
         cfg["backend"] = "comfy"
     cfg["auto_vram"] = bool(cfg.get("auto_vram", False))
     cfg["llm_enabled"] = bool(cfg.get("llm_enabled", True))
+    # LLM の詳細設定（LLM タブ：機能ごとのプリセット・温度・システムプロンプト）を使うか。画面には出さず config.json で切り替える
+    cfg["llm_advanced"] = bool(cfg.get("llm_advanced", False))
     cfg["update_check"] = bool(cfg.get("update_check", True))
     # 起動したらブラウザで画面を開く
     cfg["open_browser"] = bool(cfg.get("open_browser", True))
@@ -303,6 +305,11 @@ def ollama():
 def llm_enabled() -> bool:
     """LLM 機能（Ollama）を使うか。使わないなら画面から LLM の入口を消し、Ollama にも問い合わせない"""
     return bool(CFG.get("llm_enabled", True))
+
+
+def llm_advanced() -> bool:
+    """LLM の詳細設定を使うか。オフなら LLM タブを隠し、機能ごとの既定（温度・システムプロンプト）と共通のモデル・考える設定で動かす"""
+    return bool(CFG.get("llm_advanced", False))
 
 
 def active_profile_id() -> str:

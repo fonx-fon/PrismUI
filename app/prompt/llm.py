@@ -31,12 +31,13 @@ _ctx: dict = {}
 
 
 def setup(*, http: httpx.AsyncClient, ollama_url: Callable[[], str], userdata: Path, profile_kind: Callable[[str | None], str],
-          keep_alive: Callable[[], str] = lambda: "", before_run=None):
+          keep_alive: Callable[[], str] = lambda: "", before_run=None, advanced: Callable[[], bool] = lambda: False):
     """keep_alive: Ollama にモデルを置いておく時間（"" は Ollama の既定）。
-    before_run: 実行の前に呼ぶ async (model) -> None（自動 VRAM で画像側のメモリを空けるのに使う）"""
+    before_run: 実行の前に呼ぶ async (model) -> None（自動 VRAM で画像側のメモリを空けるのに使う）。
+    advanced: 詳細設定（機能ごとのプリセット）を使うか。オフなら既定のプリセットに共通のモデル・考える設定を載せて使う"""
     _ctx.update(http=http, url=ollama_url, cfg_path=userdata / "llm.json",
                 hist_path=userdata / "llm_history.json", sheet_path=userdata / "sheet_llm.txt", profile_kind=profile_kind,
-                keep_alive=keep_alive, before_run=before_run)
+                keep_alive=keep_alive, before_run=before_run, advanced=advanced)
 
 
 # 実行中の LLM 依頼。画面で「停止」されたときや、Ollama を解放するときに打ち切る
@@ -246,8 +247,9 @@ def _default_preset(func: str) -> dict:
 
 
 def _defaults() -> dict:
+    # model / think: どの機能でも使う共通の設定（スタジオの ✦ LLM メニューで選ぶ）。model の "" は先頭のモデル
     return {"funcs": {f: {"active": "default", "presets": [_default_preset(f)]} for f in FUNCS},
-            "categories": _default_cats()}
+            "categories": _default_cats(), "model": "", "think": False}
 
 
 def load_cfg() -> dict:
@@ -272,7 +274,38 @@ def load_cfg() -> dict:
     cats = [str(c).strip() for c in raw.get("categories") or [] if str(c).strip()]
     if cats and not _is_default_cats(cats):
         d["categories"] = cats
+    if "model" in raw:
+        d["model"] = str(raw.get("model") or "")
+    else:
+        # 共通のモデルがまだない（前の版の設定）: 機能ごとに選んでいたモデルを引き継ぐ
+        act = [next((x for x in d["funcs"][f]["presets"] if x["id"] == d["funcs"][f]["active"]), {}) for f in ("convert", "ja", "organize")]
+        d["model"] = next((str(x["model"]) for x in act if x.get("model")), "")
+    d["think"] = bool(raw.get("think", False))
     return d
+
+
+def _advanced() -> bool:
+    return bool(_ctx.get("advanced", lambda: False)())
+
+
+def _preset_for(cfg: dict, func: str, preset_id: str | None = None, preset: dict | None = None) -> dict:
+    """func で使うプリセット。model が "" なら先頭のモデル。
+    詳細設定がオフなら、保存したプリセットは使わず既定（温度・システムプロンプト）に共通のモデル・考える設定を載せる。
+    システムプロンプトは中の処理が答えの形に頼っているので、普段は既定から変えさせない"""
+    if not _advanced():
+        p = {**_default_preset(func), "model": cfg["model"]}
+        if func != "sheet":   # キャラシートは考える ON だと答えまで届かないことがあるので既定のまま
+            p["think"] = cfg["think"]
+        return p
+    if preset:   # LLM タブの「試す」：保存前の内容
+        p = {**_default_preset(func), **preset}
+    else:
+        fc = cfg["funcs"][func]
+        pid = preset_id or fc["active"]
+        p = next((x for x in fc["presets"] if x["id"] == pid), fc["presets"][0])
+    # モデルを選んでいないプリセットは共通のモデル（キャラシートは先に「整理する」のモデル：タグを分ける点が近い）
+    base = _preset_for(cfg, "organize")["model"] if func == "sheet" else cfg["model"]
+    return {**p, "model": p.get("model") or base}
 
 
 def save_cfg(d: dict):
@@ -574,13 +607,15 @@ def _render(tpl: str, **kw) -> str:
 # ---------- 画面から呼ぶ処理（ルートは routes/llm.py） ----------
 def config_view() -> dict:
     """設定画面に出す内容（保存済みの設定・既定・分類の既定・機能名）"""
-    return {**load_cfg(), "defaults": {f: _default_preset(f) for f in FUNCS},
+    return {**load_cfg(), "advanced": _advanced(), "defaults": {f: _default_preset(f) for f in FUNCS},
             "default_categories": _default_cats(), "labels": {k: tr(v) for k, v in FUNC_LABEL.items()}}
 
 
 def update_config(funcs: dict, categories: list[str]):
-    """画面から送られた設定を整えて保存する"""
+    """画面から送られた設定（LLM タブ）を整えて保存する。共通のモデル・考える設定は今のまま"""
+    cur = load_cfg()
     d = _defaults()
+    d["model"], d["think"] = cur["model"], cur["think"]
     for f in FUNCS:
         fr = funcs.get(f) or {}
         pres = []
@@ -601,6 +636,13 @@ def update_config(funcs: dict, categories: list[str]):
             d["funcs"][f]["active"] = fr.get("active") if fr.get("active") in ids else ids[0]
     cats = [c.strip() for c in categories if c and c.strip()]
     d["categories"] = list(dict.fromkeys(cats)) or _default_cats()
+    save_cfg(d)
+
+
+def update_common(model: str, think: bool):
+    """共通のモデル・考える設定を保存する（スタジオの ✦ LLM メニューから）"""
+    d = load_cfg()
+    d["model"], d["think"] = str(model or "").strip(), bool(think)
     save_cfg(d)
 
 
@@ -802,16 +844,10 @@ async def sheet(materials: str | Callable[[str], str], use: str | None = None) -
 
 
 async def _sheet_one(kind: str, model: str, materials: str) -> dict:
-    cfg = load_cfg()
-    fc = cfg["funcs"]["sheet"]
-    preset = next((p for p in fc["presets"] if p["id"] == fc["active"]), fc["presets"][0])
+    preset = _preset_for(load_cfg(), "sheet")
     if kind in ("claude", "agy"):
         return await _sheet_by_cli(kind, model, _render(preset["system"], lang=_lang_name()), materials)
     model = model or preset.get("model") or ""
-    if not model:
-        # 選んでいなければ「整理する」のモデルを使う（タグを分ける点が近い。一覧の先頭は埋め込み用のモデルのことがある）
-        oc = cfg["funcs"]["organize"]
-        model = next((p for p in oc["presets"] if p["id"] == oc["active"]), oc["presets"][0]).get("model") or ""
     if not model:
         ms = await list_models()
         if not ms:
@@ -840,12 +876,7 @@ async def run(*, func: str, text: str, profile: str | None = None, preset_id: st
     if func not in FUNCS or func == "sheet":
         raise HTTPException(400, "unknown func")
     cfg = load_cfg()
-    fc = cfg["funcs"][func]
-    if preset:
-        preset = {**_default_preset(func), **preset}
-    else:
-        pid = preset_id or fc["active"]
-        preset = next((p for p in fc["presets"] if p["id"] == pid), fc["presets"][0])
+    preset = _preset_for(cfg, func, preset_id, preset)
     model = preset.get("model") or ""
     if not model:
         ms = await list_models()
@@ -885,7 +916,7 @@ async def run(*, func: str, text: str, profile: str | None = None, preset_id: st
         res.update(output=out, style=style, ms=r["ms"], tokens=r["tokens"])
         out_preview = out
     else:
-        cats = cfg["categories"]
+        cats = cfg["categories"] if _advanced() else _default_cats()
         items = split_items(text)
         other = _other()
         hdr = set(cats) | {"LoRA"} | i18n.variants("server.llm.catOther")
