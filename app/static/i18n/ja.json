@@ -192,6 +192,7 @@
     "periodMonth": "今月",
     "periodYear": "今年",
     "periodAllTime": "全期間",
+    "periodLockedByQuery": "キーワード検索では期間を選べません（全期間から探します）",
     "includeNsfw": "NSFW を含む",
     "filterByCreator": "作者: {name}",
     "filterByTag": "タグ: #{tag}",

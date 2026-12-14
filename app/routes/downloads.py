@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 
 import httpx
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
@@ -157,7 +157,9 @@ async def civitai_gallery(version_id: int, cursor: str | None = None):
 
 _SEARCH_TYPES = {
     "ckpt": ["Checkpoint"],
-    "lora": ["LORA", "LoCon", "DoRA"],
+    "lora": ["LORA"],
+    "locon": ["LoCon"],
+    "dora": ["DoRA"],
     "vae": ["VAE"],
 }
 _SEARCH_SORTS = {"Most Downloaded", "Highest Rated", "Newest"}
@@ -203,8 +205,8 @@ async def civitai_search(
     q: str = "",
     tag: str = "",
     username: str = "",
-    kind: str = "",
-    base_model: str = "",
+    kind: list[str] = Query(default=[]),
+    base_model: list[str] = Query(default=[]),
     sort: str = "Most Downloaded",
     period: str = "Week",
     nsfw: bool = False,
@@ -227,10 +229,13 @@ async def civitai_search(
         params["tag"] = tag.strip()
     if username.strip():
         params["username"] = username.strip()
-    if kind in _SEARCH_TYPES:
-        params["types"] = _SEARCH_TYPES[kind]
-    if base_model.strip():
-        params["baseModels"] = base_model.strip()
+    # 種別・ベースは複数選べる（Civitai API は同じ名前を繰り返して渡すと「どれか」に当たるものを返す）
+    types = [t for k in dict.fromkeys(kind) for t in _SEARCH_TYPES.get(k, [])]
+    if types:
+        params["types"] = types
+    bases = list(dict.fromkeys(b.strip() for b in base_model if b.strip()))
+    if bases:
+        params["baseModels"] = bases
     if cursor:
         params["cursor"] = cursor
     elif page and page > 1:
