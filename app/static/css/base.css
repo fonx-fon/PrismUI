@@ -195,3 +195,4 @@ kbd {
 
 /* LLM 機能を使わない設定のときは、LLM の入口をすべて消す */
 body.no-llm .llm-only { display: none !important; }
+body:not(.llm-adv) .llm-adv-only { display: none !important; }

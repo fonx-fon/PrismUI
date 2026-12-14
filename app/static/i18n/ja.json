@@ -314,8 +314,8 @@
     "duplicatePreset": "＋ このプリセットを複製",
     "duplicates": "⚠ 重複：",
     "failed": "失敗しました（{status}）",
-    "firstModel": "先頭のモデル",
-    "firstModelAuto": "先頭のモデル（自動）",
+    "firstModel": "共通のモデル",
+    "firstModelAuto": "共通のモデル（✦ LLM メニューで選ぶ）",
     "functions": "機能",
     "history": "履歴",
     "importStudio": "生成画面から取り込む",
@@ -612,7 +612,7 @@
       "fromDescription": "説明文から作る",
       "keepOrder": "順番はそのまま",
       "llmTagsSentenceDescriptionOrganize": "LLM：自然文に変換・説明文から作る・整理する",
-      "model": "モデル: {m}",
+      "modelTip": "LLM のモデル（どの機能でも使います）",
       "organize": "整理する",
       "organizedOrderKept": "整理後（順番はそのまま）",
       "organizedRegrouped": "整理後（まとめ直す）",
@@ -631,6 +631,7 @@
       "tagsSentence": "自然文に変換",
       "tagsSentence2": "タグ＋自然文",
       "text": "文",
+      "thinkTip": "考えてから答えます（時間がかかります。考える機能のないモデルでは使われません）",
       "thinking": "考え中…"
     },
     "presets": {

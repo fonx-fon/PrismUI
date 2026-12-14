@@ -15,6 +15,11 @@ class LlmCfgReq(BaseModel):
     categories: list[str]
 
 
+class LlmCommonReq(BaseModel):
+    model: str = ""
+    think: bool = False
+
+
 class RunReq(BaseModel):
     func: str
     text: str
@@ -37,6 +42,13 @@ async def api_get_cfg():
 @router.put("/api/llm/config")
 async def api_put_cfg(req: LlmCfgReq):
     llm.update_config(req.funcs, req.categories)
+    return {"ok": True}
+
+
+@router.put("/api/llm/common")
+async def api_put_common(req: LlmCommonReq):
+    """どの機能でも使うモデル・考える設定（スタジオの ✦ LLM メニューで選ぶ）"""
+    llm.update_common(req.model, req.think)
     return {"ok": True}
 
 

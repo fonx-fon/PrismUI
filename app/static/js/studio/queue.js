@@ -1,6 +1,6 @@
 import { t } from '../core/i18n.js';
 import { $, askConfirm, el, isTempUrl, relFromUrl, store, toast } from '../core/dom.js';
-import { appState, applyLlmEnabled } from '../core/state.js';
+import { appState, applyLlmAdvanced, applyLlmEnabled } from '../core/state.js';
 import { collect } from './form.js';
 import { currentInputKey, ensureActiveInputId, ensureUploadedMask, getActiveTarget, getActiveTargetStatus, hasImportedBytes, hasUnsentStageEdit, invalidateInputCache, isI2iFamilyMode, markStageEditSent, snapshotCurrentMaskBlob, syncUploadedMaskId, uploadMaskBlob } from './i2i-canvas.js';
 import { LORA_RE, known, renderBackendProfileUI } from './models.js';
@@ -602,6 +602,7 @@ export async function poll(){
     }
 
     applyLlmEnabled(s.llm_enabled);
+    applyLlmAdvanced(s.llm_advanced);
     const on = !!s.auto_vram;
     for(const id of ['sysAutoVram', 'sbAutoState']){
       const el2 = $(id);

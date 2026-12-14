@@ -16,6 +16,8 @@ export const LLM_FUNCS = [
 const LABEL = Object.fromEntries(LLM_FUNCS.map(f => [f.id, f.label]));
 
 let llmCfg = null;          // /api/llm/config
+let models = null;          // Ollama のモデル一覧（メニューを開くたびに読み直す）
+let modelsErr = '';
 let last = null;            // 直前の結果（閉じても残す）
 let busy = null;            // AbortController
 let menuEl = null;
@@ -28,7 +30,24 @@ const activePreset = f => {
   const fc = llmCfg?.funcs?.[f];
   return fc?.presets?.find(p => p.id === fc.active) || fc?.presets?.[0] || null;
 };
-const modelOf = f => activePreset(f)?.model || t('prompt.llm.firstModel');
+// 詳細設定（LLM タブ）がオンならプリセットのモデル（空なら共通のモデル）、オフなら共通のモデル
+const modelOf = f => (llmCfg?.advanced ? activePreset(f)?.model : '') || llmCfg?.model || t('prompt.llm.firstModel');
+
+async function loadModels(){
+  try{
+    const r = await fetch('/api/llm/models');
+    const j = await r.json().catch(() => ({}));
+    if(r.ok){ models = j.models || []; modelsErr = ''; } else { models = []; modelsErr = j.detail || t('llm.canTConnectOllama'); }
+  }catch{ models = []; modelsErr = t('llm.canTConnectOllama'); }
+}
+// どの機能でも使うモデル・考える設定を保存する
+async function saveCommon(patch){
+  if(!llmCfg) return;
+  Object.assign(llmCfg, patch);
+  const r = await fetch('/api/llm/common', {method: 'PUT', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({model: llmCfg.model || '', think: !!llmCfg.think})}).catch(() => null);
+  if(!r?.ok) toast(t('common.saveFailed'), 2400);
+}
 
 // ---------- 結果欄 ----------
 function panel(){
@@ -260,19 +279,45 @@ function openMenu(anchor, items, opts = {}){
     b.onclick = () => { closeMenu(); it.action(); };
     m.append(b);
   }
-  if(opts.footer){
-    const f = el('div', 'lm-ft');
-    f.append(el('span', '', opts.footer));
-    const go = el('button', 'lm-link', t('prompt.llm.adjustLLMTab')); go.type = 'button';
-    go.onclick = () => { closeMenu(); setMode('llm'); };
-    f.append(go); m.append(f);
-  }
+  if(opts.footer) m.append(opts.footer);
   document.body.append(m);
   const r = anchor.getBoundingClientRect(), mr = m.getBoundingClientRect();
   m.style.left = Math.max(8, Math.min(r.right - mr.width, innerWidth - mr.width - 8)) + 'px';
   m.style.top = (r.bottom + 6 + mr.height > innerHeight - 8 ? Math.max(8, r.top - mr.height - 6) : r.bottom + 6) + 'px';
   menuEl = m;
   m.querySelector('.lm-it')?.focus();
+}
+// メニューの下：どの機能でも使うモデルと考える設定（詳細設定がオンなら、考える設定は LLM タブのプリセットで）
+function fillModels(sel){
+  const cur = llmCfg?.model || '';
+  const opts = [new Option(t('prompt.llm.firstModel'), '')];
+  for(const m of models || []) opts.push(new Option(`${m.name}${m.params ? '  · ' + m.params : ''}`, m.name));
+  if(cur && models && !models.some(m => m.name === cur)) opts.push(new Option(cur + t('llm.notFound'), cur));
+  else if(cur && !models) opts.push(new Option(cur, cur));
+  sel.replaceChildren(...opts);
+  sel.value = cur;
+  sel.title = modelsErr || t('prompt.llm.modelTip');
+  sel.classList.toggle('err', !!modelsErr);
+}
+function menuFooter(){
+  const f = el('div', 'lm-ft');
+  const sel = el('select', 'lm-model'); sel.setAttribute('aria-label', t('prompt.llm.modelTip'));
+  fillModels(sel);
+  sel.onchange = () => saveCommon({model: sel.value});
+  f.append(sel);
+  loadModels().then(() => { if(sel.isConnected) fillModels(sel); });
+  if(llmCfg?.advanced){
+    const go = el('button', 'lm-link', t('prompt.llm.adjustLLMTab')); go.type = 'button';
+    go.onclick = () => { closeMenu(); setMode('llm'); };
+    f.append(go);
+  }else{
+    const th = el('button', 'lm-think', t('llm.thinking')); th.type = 'button'; th.title = t('prompt.llm.thinkTip');
+    const sync = () => { th.classList.toggle('on', !!llmCfg?.think); th.setAttribute('aria-pressed', String(!!llmCfg?.think)); };
+    sync();
+    th.onclick = () => { saveCommon({think: !llmCfg?.think}); sync(); };
+    f.append(th);
+  }
+  return f;
 }
 function menuItems(){
   const items = LLM_FUNCS.map(f => ({...f, action: () => runLlm(f.id)}));
@@ -293,7 +338,7 @@ export function initLlmAssist(){
   btn.onclick = e => {
     e.stopPropagation();
     if(menuEl){ closeMenu(); return; }
-    openMenu(btn, menuItems(), {width: 300, footer: t('prompt.llm.model', {m: modelOf('convert')})});
+    openMenu(btn, menuItems(), {width: 300, footer: menuFooter()});
   };
   $('tagAcTog').before(btn);
   panel();

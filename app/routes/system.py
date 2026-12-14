@@ -34,6 +34,7 @@ from core.settings import (
     workflow_names,
     comfy_url,
     forge_url,
+    llm_advanced,
     llm_enabled,
     ollama,
     output_root,
@@ -72,6 +73,7 @@ def _meta_payload():
         "profile": pid,
         "auto_vram": bool(CFG.get("auto_vram", False)),
         "llm_enabled": llm_enabled(),
+        "llm_advanced": llm_advanced(),
         "auto_vram_ollama": bool(CFG.get("auto_vram_ollama", True)),
         "auto_vram_margin_gb": float(CFG.get("auto_vram_margin_gb", 2.0)),
         "backends": [{"id": b.id, "label": b.label, "capabilities": b.capabilities()}
