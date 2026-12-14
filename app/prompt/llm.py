@@ -98,8 +98,71 @@ You get a numbered list of tags. Reply only with a JSON object with two keys:
   - NEVER output generic category descriptions like "キャラクターの特徴", "衣服とスタイル", "表情と動作", "character features", or "clothing style".
   - Omit a category from "names" if it only has generic/quality tags (e.g. masterpiece, best quality) with no distinct subject.
 Tags like $name or __name__ are user-defined macros; guess the category from the name.""",
-    # LoRA キャラシート（docs/lora-sheet.md）。材料（トリガーワード・説明文・サンプルのプロンプト）をまとめて渡し、分け方を答えさせる
-    "sheet": """You turn the materials of a character LoRA into a reusable prompt dictionary: the characters it can draw and each character's outfits.
+    # LoRA キャラシート（docs/lora-sheet.md）。材料（版・トリガーワード・説明文・選択されたサンプル）をまとめて渡し、分け方を答えさせる
+    "sheet": """You turn the materials of a character LoRA into a structured character sheet: the characters it can draw, each character's outfits, and any per-outfit variations (exclusive choices and on/off optional parts).
+
+You get these materials:
+- VERSION: the name of this LoRA file's version, and the other versions of the same model (if any).
+- TRIGGER WORDS: as the author lists them for this version. Often one line per outfit, like "trigger, hair, eyes, clothes...".
+- DESCRIPTION: text of the model page (may be empty, may mix languages, may contain changelogs and ads).
+  It is shared by all versions, so it may describe outfits or triggers of other versions. Use the VERSION names to tell which parts belong to this version.
+- LINKED MODELS (optional, only present when the user selected linked pages): descriptions and trigger words of linked individual character LoRAs referenced by a pack/multi-character LoRA. Use them for the characters included in this LoRA.
+- SAMPLE PROMPTS (optional, only present when the user selected samples): sample image prompts. Do NOT invent outfits from generic dress-up clothes in samples that are not supported by TRIGGER WORDS or DESCRIPTION.
+
+Reply only with a JSON object:
+{"characters": [{"name": "...", "triggers": ["..."], "features": ["..."],
+                 "outfits": [{"name": "...", "triggers": ["..."], "tags": ["..."],
+                              "choices": [{"name": "...", "options": [{"name": "...", "tags": ["..."]}]}],
+                              "toggles": [{"name": "...", "tags": ["..."], "default": true}]}]}],
+ "common_triggers": ["..."], "strength": null}
+
+How to split:
+- Most LoRAs draw ONE character. Make several characters only when the materials name different people (different character names, or clearly different hair and eye colors).
+- Several trigger lines for the same person are OUTFITS of that one character, even when each line has its own trigger word.
+- Character triggers & features: ONLY put tags that are explicitly shared by ALL outfits (or listed as a shared base appearance). If each outfit has its own trigger word and its own hairstyle/appearance tags (common in multi-outfit LoRAs), leave character triggers and features empty [] rather than pulling outfit-specific tags up to the character.
+- outfits: one per distinct set of clothes of THIS version: the outfits in TRIGGER WORDS, plus the outfits the DESCRIPTION gives for this version (authors often list only some outfits in TRIGGER WORDS; if the version name says how many outfits it has, use that as a guide). Do not add outfits that only other versions have. Scenes, places, poses and actions are not outfits.
+- outfit tags: the base clothes/accessories/hair tags that always apply to that outfit (do not repeat tags placed in choices or toggles).
+- choices (exclusive options, e.g. "A or B"): when DESCRIPTION lists alternative variants within one outfit (such as two hairstyles "long hair, ... or bob cut, ...", or two alternative tops/dresses), put the shared tags in outfit tags and put only the differing tags in choices. Put the default/first variant first. Leave choices [] if the outfit has no alternatives.
+- toggles (optional on/off parts): when DESCRIPTION lists removable/optional parts for an outfit (such as coat/haori, mask, glasses, hat, pantyhose, footwear, weapon/katana, hood), put each part in toggles. Set "default": true for standard parts of the outfit (e.g. footwear, pantyhose, standard jacket/haori) and "default": false for extra accessories/props (e.g. mask, weapon, hat). Also if two variants only differ by adding/removing one piece (like with/without haori), prefer a toggle over a choice. Leave toggles [] if not listed.
+- triggers: trigger words from TRIGGER WORDS, or trigger words the DESCRIPTION gives for this version. A trigger used for one outfit goes to that outfit. A trigger that calls the character in any outfit goes to the character.
+- common_triggers: trigger words shared by every character (only with several characters).
+- Leave out poses, expressions, emotions, actions, backgrounds, places, composition, camera, lighting, people counts (1girl, solo), quality and rating tags, and other LoRAs.
+
+Example. DESCRIPTION lists outfit "Ninja" with trigger "EmaNinja", Hairstyle "long hair, streaked hair or bob cut, streaked hair", Clothing "ninja dress, haori or ninja dress", Mask "ninja mask", Footwear "high heel boots". Answer:
+{"characters": [{"name": "Ema", "triggers": [], "features": [],
+  "outfits": [{"name": "忍者", "triggers": ["EmaNinja"], "tags": ["streaked hair", "ninja dress"],
+               "choices": [{"name": "髪型", "options": [{"name": "ロング", "tags": ["long hair"]}, {"name": "ボブ", "tags": ["bob cut"]}]}],
+               "toggles": [{"name": "羽織", "tags": ["haori"], "default": true}, {"name": "靴", "tags": ["high heel boots"], "default": true}, {"name": "マスク", "tags": ["ninja mask"], "default": false}]}]}],
+ "common_triggers": [], "strength": null}
+
+Other rules:
+- Copy every tag exactly as written in the materials. Never invent, translate, merge or rephrase tags.
+- name: a short name for each character, outfit, choice group, option, and toggle, in {{lang}}, from DESCRIPTION or trigger words. Letters, digits, "_", "-" or Japanese only, no spaces.
+- strength: the recommended LoRA weight only if the DESCRIPTION states a number for it; otherwise null.
+- When the materials don't tell, leave it out rather than guess.""",
+}
+FORMAT_RULE = {
+    "tags": "Output only comma-separated Danbooru tags.",
+    "tags_nat": "Output comma-separated Danbooru tags first, then one blank line, then 1-3 natural English sentences describing the scene.",
+}
+# 過去の既定の文面。保存済みプリセットがこれらのままなら、今の既定に置き換える
+_OLD_ORGANIZE_V2 = """You classify image prompt tags into categories.
+
+Categories: {{categories}}
+Use "{{other}}" when nothing fits.
+
+You get a numbered list of tags. Reply only with a JSON object that maps every number to one category name from the list, e.g. {"0": "<a category>", "1": "{{other}}"}.
+Tags like $name or __name__ are user-defined macros; guess the category from the name."""
+_OLD_ORGANIZE_V3 = """You classify image prompt tags into categories and give each category a short descriptive label.
+
+Categories: {{categories}}
+Use "{{other}}" when nothing fits.
+
+You get a numbered list of tags. Reply only with a JSON object with two keys:
+- "tags": maps every number to one category name from the list, e.g. {"0": "<a category>", "1": "{{other}}"}.
+- "labels": maps each used category (excluding "{{other}}") to a very short descriptive name (1-4 words, in {{lang}}) summarizing what the tags in that category depict (e.g. a specific outfit, character type, setting, or style). Omit a category if no meaningful summary applies.
+Tags like $name or __name__ are user-defined macros; guess the category from the name."""
+_OLD_SHEET_V1 = """You turn the materials of a character LoRA into a reusable prompt dictionary: the characters it can draw and each character's outfits.
 
 You get these materials:
 - VERSION: the name of this LoRA file's version, and the other versions of the same model (if any).
@@ -134,29 +197,11 @@ Other rules:
 - The DESCRIPTION often lists more tags for an outfit than TRIGGER WORDS (hair ornaments, shoes, glasses). Add them to that outfit when they belong to this version.
 - name: a short name for each character and outfit, in {{lang}}, from the DESCRIPTION or the trigger words. Letters, digits, "_", "-" or Japanese only, no spaces.
 - strength: the recommended LoRA weight only if the DESCRIPTION states a number for it; otherwise null.
-- When the materials don't tell, leave it out rather than guess.""",
-}
-FORMAT_RULE = {
-    "tags": "Output only comma-separated Danbooru tags.",
-    "tags_nat": "Output comma-separated Danbooru tags first, then one blank line, then 1-3 natural English sentences describing the scene.",
-}
-# 過去の既定の文面。保存済みプリセットがこれらのままなら、今の既定に置き換える
-_OLD_ORGANIZE_V2 = """You classify image prompt tags into categories.
-
-Categories: {{categories}}
-Use "{{other}}" when nothing fits.
-
-You get a numbered list of tags. Reply only with a JSON object that maps every number to one category name from the list, e.g. {"0": "<a category>", "1": "{{other}}"}.
-Tags like $name or __name__ are user-defined macros; guess the category from the name."""
-_OLD_ORGANIZE_V3 = """You classify image prompt tags into categories and give each category a short descriptive label.
-
-Categories: {{categories}}
-Use "{{other}}" when nothing fits.
-
-You get a numbered list of tags. Reply only with a JSON object with two keys:
-- "tags": maps every number to one category name from the list, e.g. {"0": "<a category>", "1": "{{other}}"}.
-- "labels": maps each used category (excluding "{{other}}") to a very short descriptive name (1-4 words, in {{lang}}) summarizing what the tags in that category depict (e.g. a specific outfit, character type, setting, or style). Omit a category if no meaningful summary applies.
-Tags like $name or __name__ are user-defined macros; guess the category from the name."""
+- When the materials don't tell, leave it out rather than guess."""
+_OLD_SHEET_V2 = DEFAULT_SYSTEM["sheet"].replace(
+    "- LINKED MODELS (optional, only present when the user selected linked pages): descriptions and trigger words of linked individual character LoRAs referenced by a pack/multi-character LoRA. Use them for the characters included in this LoRA.\n",
+    "",
+)
 _OLD_SYSTEM = {
     "ja": [DEFAULT_SYSTEM["ja"].replace("a scene description (in any language)", "a Japanese scene description")],
     "organize": [
@@ -169,6 +214,7 @@ _OLD_SYSTEM = {
         # 汎用的な分類の言い換えが出やすかった初版
         _OLD_ORGANIZE_V3,
     ],
+    "sheet": [_OLD_SHEET_V1, _OLD_SHEET_V2],
 }
 _LANG_NAMES = {"ja": "Japanese", "en": "English"}
 
@@ -282,9 +328,12 @@ def mask(text: str) -> tuple[str, list[str]]:
         toks.append(m.group(0))
         return f"⟦{len(toks) - 1}⟧"
     t = pexp.WILD_RE.sub(rep, t)
-    # $親/* は /* まで 1 つにまとめる（$親 だけを隠して /* が LLM に渡らないように）
+    # $親/*・@親/* は /* まで、@名前/衣装(パーツ) は括弧まで 1 つにまとめる
     t = pexp.DICT_PICK_RE.sub(rep, t)
     t = pexp.DICT_RE.sub(rep, t)
+    if pexp.sheets_on():   # キャラシートを使っていないときの @ はただの文字
+        t = pexp.SHEET_PICK_RE.sub(rep, t)
+        t = pexp.SHEET_RE.sub(rep, t)
     return t, toks
 
 
@@ -301,8 +350,10 @@ def unmask(text: str, toks: list[str]) -> tuple[str, list[str]]:
             return toks[i]
         return ""
     t = PH_RE.sub(rep, text)
-    # $親/* の後ろにカンマのない語が来ると /* がコメントの始まりになるので、区切りを足す
+    # $親/*・@親/* の後ろにカンマのない語が来ると /* がコメントの始まりになるので、区切りを足す
     t = pexp.DICT_PICK_UNSEP_RE.sub(r"\1, ", t)
+    if pexp.sheets_on():
+        t = pexp.SHEET_PICK_UNSEP_RE.sub(r"\1, ", t)
     missing = [toks[i] for i in range(len(toks)) if i not in used]
     return t, missing
 
@@ -329,6 +380,7 @@ def split_items(text: str) -> list[dict]:
     """トップレベルのカンマ・改行でタグに分ける。// 行コメントは独立項目、/* */ はタグの一部として扱う"""
     items: list[dict] = []
     buf, depth, i, n = [], 0, 0, len(text)
+    sheets = pexp.sheets_on()   # キャラシートを使っていないときの @ はただの文字
 
     def flush():
         s = "".join(buf).strip()
@@ -339,9 +391,9 @@ def split_items(text: str) -> list[dict]:
         ch = text[i]
         if ch == "\\" and i + 1 < n:
             buf.append(text[i:i + 2]); i += 2; continue
-        if ch == "$":
-            # $親/* の /* をコメントの始まりと取り違えない
-            pm = pexp.DICT_PICK_RE.match(text, i)
+        if ch == "$" or (ch == "@" and sheets):
+            # $親/*・@親/* の /* をコメントの始まりと取り違えない
+            pm = (pexp.DICT_PICK_RE if ch == "$" else pexp.SHEET_PICK_RE).match(text, i)
             if pm:
                 buf.append(pm.group(0)); i = pm.end(); continue
         if text.startswith("/*", i):
@@ -580,7 +632,7 @@ async def run_watching(is_disconnected: Callable[[], Awaitable[bool]], **kw) -> 
         _inflight.discard(task)
 
 
-# キャラシートの答えの形（Claude Code CLI に渡す）
+# キャラシートの答えの形（Claude Code / Antigravity CLI に渡す）
 _SHEET_SCHEMA = {
     "type": "object",
     "properties": {
@@ -591,8 +643,20 @@ _SHEET_SCHEMA = {
             "outfits": {"type": "array", "items": {"type": "object", "properties": {
                 "name": {"type": "string"},
                 "triggers": {"type": "array", "items": {"type": "string"}},
-                "tags": {"type": "array", "items": {"type": "string"}}},
-                "required": ["name", "triggers", "tags"]}}},
+                "tags": {"type": "array", "items": {"type": "string"}},
+                "choices": {"type": "array", "items": {"type": "object", "properties": {
+                    "name": {"type": "string"},
+                    "options": {"type": "array", "items": {"type": "object", "properties": {
+                        "name": {"type": "string"},
+                        "tags": {"type": "array", "items": {"type": "string"}}},
+                        "required": ["name", "tags"]}}},
+                    "required": ["name", "options"]}},
+                "toggles": {"type": "array", "items": {"type": "object", "properties": {
+                    "name": {"type": "string"},
+                    "tags": {"type": "array", "items": {"type": "string"}},
+                    "default": {"type": "boolean"}},
+                    "required": ["name", "tags", "default"]}}},
+                "required": ["name", "triggers", "tags", "choices", "toggles"]}}},
             "required": ["name", "triggers", "features", "outfits"]}},
         "common_triggers": {"type": "array", "items": {"type": "string"}},
         "strength": {"type": ["number", "null"]},
@@ -685,15 +749,17 @@ async def _sheet_by_cli(kind: str, model: str, system: str, materials: str) -> d
         return {"answer": answer, "model": f"Claude Code ({used})",
                 "ms": j.get("duration_ms") or int((time.perf_counter() - t0) * 1000),
                 "tokens": (j.get("usage") or {}).get("output_tokens"), "warnings": []}
-    # agy は指示文の欄がなく標準入力も読まないので、指示文と材料を 1 つの依頼文にして渡す。
-    # 空のフォルダで動かし、ほかのファイルに触れないようにする
+    # agy は標準入力を読まないため、通常は -p で直渡しし、長文（Windows コマンドライン上限 32,767 文字対策）は
+    # 空の一時フォルダに materials.txt を書いて読ませる
     prompt = f"{system}\n\n=== MATERIALS ===\n{materials}"
     args = [exe, "--output-format", "json", "--json-schema", schema, "--disable-slash-commands", "--print-timeout", "10m",
             "--effort", "high"]   # 速さより正確さ
     args += ["--model", model] if model else []
-    args += ["-p", prompt]
     with tempfile.TemporaryDirectory(prefix="prism-sheet-") as work:
-        r = await asyncio.to_thread(_run_cli, args, input=None, cwd=work, label="Antigravity")
+        if len(prompt) > 20000:
+            (Path(work) / "materials.txt").write_text(materials, encoding="utf-8")
+            prompt = f"{system}\n\nRead the full materials from ./materials.txt in the current working directory, then reply only with the JSON object."
+        r = await asyncio.to_thread(_run_cli, args + ["-p", prompt], input=None, cwd=work, label="Antigravity")
     try:
         j = json.loads(r.stdout)
     except ValueError:
@@ -706,9 +772,10 @@ async def _sheet_by_cli(kind: str, model: str, system: str, materials: str) -> d
             "tokens": (j.get("usage") or {}).get("output_tokens"), "warnings": []}
 
 
-async def sheet(materials: str, use: str | None = None) -> dict:
-    """LoRA キャラシート: 材料をまとめて渡し、分け方の JSON を受け取る。use: 先に使う候補の名前（sheet_choices の 1 つ）。
-    候補を順に試し、失敗したり答えにキャラがなかったりしたら次へ回す。
+async def sheet(materials: str | Callable[[str], str], use: str | None = None) -> dict:
+    """LoRA キャラシート: 材料をまとめて渡し、分け方の JSON を受け取る。
+    materials に関数 (kind -> str) を渡すと、問い合わせ先（claude / agy / ollama）ごとに長さを変えられる。
+    use: 先に使う候補の名前（sheet_choices の 1 つ）。候補を順に試し、失敗したり答えにキャラがなかったりしたら次へ回す。
     返す形: {answer: dict（読めなければ {}）, model, ms, tokens, warnings}"""
     cands = [(k, m) for k, m in _sheet_settings() if k == "ollama" or shutil.which(k)]
     cands.sort(key=lambda x: _choice_name(*x) != use)   # 選ばれたものを先に（ほかは書いた順のまま）
@@ -718,8 +785,9 @@ async def sheet(materials: str, use: str | None = None) -> dict:
     res = None
     for i, (kind, model) in enumerate(cands):
         last = i == len(cands) - 1
+        mat = materials(kind) if callable(materials) else materials
         try:
-            res = await _sheet_one(kind, model, materials)
+            res = await _sheet_one(kind, model, mat)
         except HTTPException as e:
             if last:
                 e.detail = "\n".join(notes + [str(e.detail)])

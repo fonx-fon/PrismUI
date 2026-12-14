@@ -436,3 +436,139 @@ def test_get_wildcard_lines_drop_pick_sep(tmp_path, monkeypatch):
     monkeypatch.setattr(rs, "pstore", lambda: st)
     assert st.wildcards()["who"]["lines"] == ["$hoge/* " + pe.PICK_SEP + " 1girl"]
     assert asyncio.run(rs.get_wildcard("who"))["lines"] == ["$hoge/*  1girl"]
+
+
+# ---------- キャラシート（@名前 / @名前/衣装(パーツ) / @名前/*） ----------
+def _sheet_store(tmp_path, sheets):
+    st = pe.Store(tmp_path / "dict.json", tmp_path / "wc", tmp_path / "sheets.json")
+    st.save_sheets(sheets)
+    pe.use_sheet_file(st.sheet_path)   # シートを使っている状態にする
+    return st
+
+
+EMA_SHEET = {
+    "name": "エマ",
+    "lora_stem": "aizawa_ema_v2",
+    "lora": "<lora:aizawa_ema_v2:0.8>",
+    "memo": "",
+    "chars": [
+        {
+            "name": "エマ",
+            "content": "",
+            "outfits": [
+                {
+                    "name": "忍者",
+                    "content": "EmaNinja, streaked hair, sleeveless ninja kimono dress",
+                    "choices": [
+                        {
+                            "name": "髪型",
+                            "options": [
+                                {"name": "ロング", "content": "long hair"},
+                                {"name": "ボブ", "content": "bob cut"},
+                            ],
+                        }
+                    ],
+                    "toggles": [
+                        {"name": "羽織", "content": "haori", "default": True},
+                        {"name": "マスク", "content": "floral print ninja mask", "default": False},
+                        {"name": "靴下", "content": "pantyhose", "default": True},
+                        {"name": "刀", "content": "katana, katana behind back", "default": False},
+                    ],
+                },
+                {
+                    "name": "制服",
+                    "content": "EmaSchool, school uniform",
+                    "choices": [],
+                    "toggles": [],
+                },
+            ],
+        }
+    ],
+}
+
+
+def test_sheet_base_outfit_and_options(tmp_path):
+    st = _sheet_store(tmp_path, [EMA_SHEET])
+    # 親のみ（共通特徴が空なので LoRA タグだけ）
+    assert pe.expand("@エマ", st) == ("<lora:aizawa_ema_v2:0.8>", [])
+    # 衣装既定フルセット（先頭の択一 + default=True のトグル）
+    assert pe.expand("@エマ/忍者", st) == (
+        "<lora:aizawa_ema_v2:0.8>, EmaNinja, streaked hair, sleeveless ninja kimono dress, long hair, haori, pantyhose",
+        [],
+    )
+    # 差分指定（択一切替・+追加・-除外・+省略）
+    assert pe.expand("@エマ/忍者(ボブ, +マスク, -靴下, 刀)", st) == (
+        "<lora:aizawa_ema_v2:0.8>, EmaNinja, streaked hair, sleeveless ninja kimono dress, bob cut, haori, floral print ninja mask, katana, katana behind back",
+        [],
+    )
+    # グループ指定とランダム
+    out, warns = pe.expand("@エマ/忍者(髪型:ボブ, -羽織)", st)
+    assert warns == [] and "bob cut" in out and "haori" not in out
+    seen_hair = {pe.expand("@エマ/忍者(髪型:*)", st, random.Random(i))[0] for i in range(20)}
+    assert any("long hair" in x for x in seen_hair) and any("bob cut" in x for x in seen_hair)
+    seen_mask = {pe.expand("@エマ/忍者(?マスク)", st, random.Random(i))[0] for i in range(20)}
+    assert any("floral print ninja mask" in x for x in seen_mask) and any("floral print ninja mask" not in x for x in seen_mask)
+
+
+def test_sheet_pick_and_comment_safety(tmp_path):
+    st = _sheet_store(tmp_path, [EMA_SHEET])
+    got = {pe.expand("@エマ/*", st, random.Random(i))[0] for i in range(20)}
+    assert any("EmaNinja" in x for x in got) and any("EmaSchool" in x for x in got)
+    # /* メモ */ はコメント（@エマ + コメント）
+    out, warns = pe.expand("@エマ/* メモ */ 1girl", st)
+    assert warns == [] and out == "<lora:aizawa_ema_v2:0.8> 1girl"
+    # @エマ/* の後ろにブロックコメントがあっても @エマ/* として読む
+    out, warns = pe.expand("@エマ/* /* メモ */ 1girl", st, random.Random(0))
+    assert warns == [] and out.startswith("<lora:aizawa_ema_v2:0.8>, ") and out.endswith(" 1girl")
+
+
+def test_sheet_multi_char_and_lora_dedup(tmp_path):
+    multi = {
+        "name": "作品",
+        "lora_stem": "duo",
+        "lora": "<lora:duo:0.9>",
+        "memo": "",
+        "chars": [
+            {"name": "A", "content": "char_a, red eyes", "outfits": [{"name": "制服", "content": "blazer", "choices": [], "toggles": []}]},
+            {"name": "B", "content": "char_b, blue eyes", "outfits": [{"name": "私服", "content": "hoodie", "choices": [], "toggles": []}]},
+        ],
+    }
+    st = _sheet_store(tmp_path, [multi])
+    # 2 キャラ並んでも LoRA は 1 回だけ
+    out, warns = pe.expand("@作品/A/制服, @作品/B/私服", st)
+    assert warns == [] and out == "<lora:duo:0.9>, char_a, red eyes, blazer, char_b, blue eyes, hoodie"
+    # 重み付けの括弧と衝突しない
+    out, warns = pe.expand("(@作品/A/制服:1.1)", st)
+    assert warns == [] and out == "(<lora:duo:0.9>, char_a, red eyes, blazer:1.1)"
+
+
+def test_sheet_warnings_and_email_ignored(tmp_path):
+    st = _sheet_store(tmp_path, [EMA_SHEET])
+    # メールアドレス中の @ はシートとして読まない
+    assert pe.expand("foo@エマ", st) == ("foo@エマ", [])
+    # 未定義シート・未定義オプション
+    out, warns = pe.expand("@なし/服", st)
+    assert out == "@なし/服" and warns == [pe.tr("server.expand.notSheet", name="なし/服")]
+    out, warns = pe.expand("@エマ/忍者(謎パーツ)", st)
+    assert "EmaNinja" in out and warns == [pe.tr("server.expand.unknownSheetOption", name="エマ/忍者", opt="謎パーツ")]
+
+
+def test_at_is_plain_text_without_sheets(store):
+    # キャラシートを使っていない（シートが 1 つもない）ときの @ はただの文字。警告も出さない
+    text, warns = pe.expand("1girl, @artist, @nope/x(a)", store, random.Random(0))
+    assert text == "1girl, @artist, @nope/x(a)"
+    assert warns == []
+    # @名前/* の /* は今までどおりコメントの始まり
+    assert pe.strip_comments("@artist/*, old */ 1girl") == "@artist 1girl"
+    assert pe.expand("@pick/*, old */, 1girl", store, random.Random(0)) == ("@pick, 1girl", [])
+    assert not pe.has_dynamic("1girl, @artist")
+
+
+def test_at_is_syntax_when_sheets_exist(tmp_path):
+    # シートが 1 つでもあれば @ は記法（@名前/* の /* はコメントではない）
+    _sheet_store(tmp_path, [EMA_SHEET])
+    assert pe.has_dynamic("1girl, @artist")
+    assert pe.strip_comments("@artist/*, old */ 1girl") == "@artist/*, old */ 1girl"
+    # シートを全部消したら、ただの文字に戻る
+    _sheet_store(tmp_path, [])
+    assert not pe.has_dynamic("1girl, @artist")

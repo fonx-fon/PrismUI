@@ -111,11 +111,12 @@ def cm_info(model: dict, version: dict, file: dict, host: str | None = None) -> 
 
 
 class Downloader:
-    def __init__(self, broadcast, api_key, state_path: Path, on_done=None):
+    def __init__(self, broadcast, api_key, state_path: Path, on_done=None, after_done=None):
         self.broadcast = broadcast          # async (msg) -> None
         self.api_key = api_key              # () -> str | None
         self.state_path = state_path
-        self.on_done = on_done              # (task) -> None
+        self.on_done = on_done              # (task) -> None（スレッドで呼ぶ）
+        self.after_done = after_done        # async (task) -> None（on_done のあと、イベントループで呼ぶ）
         self.tasks: dict[str, dict] = {}
         self._cancel: dict[str, asyncio.Event] = {}
         self._wake = asyncio.Event()
@@ -291,6 +292,11 @@ class Downloader:
             if t["status"] == "completed" and self.on_done:
                 try:
                     await asyncio.to_thread(self.on_done, t)
+                except Exception:
+                    pass
+            if t["status"] == "completed" and self.after_done:
+                try:
+                    await self.after_done(t)
                 except Exception:
                     pass
             self._persist()

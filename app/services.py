@@ -31,6 +31,7 @@ from core.settings import (
     WORKFLOW_DIRS,
     active_profile_id,
     adetailer_dirs,
+    backend_enabled,
     civitai_api_key,
     comfy_url,
     forge_url,
@@ -388,5 +389,34 @@ async def engine_pending(b, request) -> bool:
         return True
     return await m.ensure_started(b.id)
 
+_bg_tasks: set[asyncio.Task] = set()
+
+
+def models_changed(kinds):
+    """LoRA・チェックポイントを入れた・消したあとに呼ぶ（イベントループから）。
+    Forge Neo は呼ばないと一覧を読み直さないので、印を付け、使う設定なら裏で読み直させる
+    （時間がかかることがあるので待たない）。Forge が動いていない・生成中で読み直せなかったときは、
+    次に一覧を取るときに読み直させる。ComfyUI は自分で読み直すので何もしない"""
+    kinds = set(kinds)
+    jobs = []
+    if "lora" in kinds:
+        forge_backend.mark_loras_stale()
+        jobs.append(forge_backend.refresh_loras)
+    if "ckpt" in kinds:
+        forge_backend.mark_models_stale()
+        jobs.append(forge_backend.refresh_models)
+    if not (jobs and backend_enabled("forge") and forge_backend.url()):
+        return  # 使わない設定なら、印だけ付けておく（あとで使うようにしたときに読み直す）
+    for job in jobs:
+        t = asyncio.create_task(job())
+        _bg_tasks.add(t)
+        t.add_done_callback(_bg_tasks.discard)
+
+
+async def _after_download_done(task):
+    models_changed([task.get("kind")])
+
+
 downloader = civdl.Downloader(hub.broadcast, lambda: civitai_api_key() or None,
-                              ROOT / ".cache" / "downloads.json", on_done=_on_download_done)
+                              ROOT / ".cache" / "downloads.json", on_done=_on_download_done,
+                              after_done=_after_download_done)

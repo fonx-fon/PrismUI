@@ -1152,6 +1152,7 @@ dialog#updDlg::backdrop { background: rgb(6 8 12 / .64); backdrop-filter: blur(4
 #det .lsheet .ls-pre { color: var(--mute); font: 500 12.5px var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 45%; }
 #det .lsheet .ls-ta { width: 100%; resize: vertical; font: 12.5px/1.45 var(--mono); min-height: 44px; }
 #det .lsheet .ls-ta.cur { border-color: var(--acc); }
+#det .lsheet input[type="checkbox"] { width: auto; min-height: 0; margin: 0; padding: 0; flex: none; accent-color: var(--acc); cursor: pointer; }
 #det .lsheet input.ng { border-color: var(--ng, #e5484d); }
 #det .lsheet .ls-addc { align-self: flex-start; }
 #det .lsheet .ls-side { display: flex; flex-direction: column; gap: 10px; position: sticky; top: 0; }
@@ -1163,3 +1164,33 @@ dialog#updDlg::backdrop { background: rgb(6 8 12 / .64); backdrop-filter: blur(4
 #det .lsheet .ls-paste textarea { width: 100%; font: 12px/1.4 var(--mono); resize: vertical; }
 #det .lsheet .ls-note { white-space: pre-line; font-size: 12px; color: var(--mute); padding: 6px 10px; border-radius: 8px; background: var(--surface); }
 #det .lsheet .ls-note.warn { color: var(--ink-2); border: 1px solid rgb(243 181 98 / .4); }
+/* キャラシート: サンプル選択（既定 0 件） */
+#det .lsheet .ls-sctrl { display: flex; gap: 6px; margin: 4px 0 6px; }
+#det .lsheet .ls-sctrl button { font-size: 11.5px; padding: 2px 7px; }
+#det .lsheet .ls-sgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; max-height: 240px; overflow-y: auto; }
+#det .lsheet .ls-stile { position: relative; aspect-ratio: 1; border-radius: 6px; overflow: hidden; cursor: pointer; border: 2px solid transparent; background: var(--surface); }
+#det .lsheet .ls-stile img { width: 100%; height: 100%; object-fit: cover; display: block; transition: opacity .15s; }
+#det .lsheet .ls-stile img.blur { filter: blur(10px); }
+#det .lsheet .ls-stile .ls-chk { position: absolute; top: 3px; right: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--acc); color: #fff; font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center; opacity: 0; transform: scale(.8); transition: opacity .12s, transform .12s; }
+#det .lsheet .ls-stile.sel { border-color: var(--acc); }
+#det .lsheet .ls-stile.sel .ls-chk { opacity: 1; transform: scale(1); }
+/* キャラシート: 説明文のリンク先選択 */
+#det .lsheet .ls-llist { display: flex; flex-direction: column; gap: 3px; max-height: 180px; overflow-y: auto; margin-bottom: 6px; }
+#det .lsheet .ls-lrow { display: flex; align-items: flex-start; gap: 6px; font-size: 12px; line-height: 1.35; cursor: pointer; padding: 3px 4px; border-radius: 5px; }
+#det .lsheet .ls-lrow input[type="checkbox"] { margin-top: 2px; }
+#det .lsheet .ls-lrow:hover { background: var(--surface); }
+#det .lsheet .ls-lrow span { word-break: break-word; }
+#det .lsheet .ls-ladd { display: flex; gap: 4px; }
+#det .lsheet .ls-ladd input { flex: 1; min-width: 0; font-size: 12px; }
+#det .lsheet .ls-ladd button { font-size: 11.5px; padding: 2px 8px; }
+/* キャラシート: 衣装の択一・ON/OFF パーツ */
+#det .lsheet .ls-parts { display: flex; flex-direction: column; gap: 6px; margin-top: 2px; }
+#det .lsheet .ls-choices, #det .lsheet .ls-toggles, #det .lsheet .ls-opt-list { display: flex; flex-direction: column; gap: 4px; }
+#det .lsheet .ls-choice { border: 1px dashed var(--line); border-radius: 7px; padding: 6px 8px; display: flex; flex-direction: column; gap: 4px; background: var(--surface); }
+#det .lsheet .ls-part-head, #det .lsheet .ls-part-row { display: flex; gap: 5px; align-items: center; }
+#det .lsheet .ls-opt-list { margin-left: 12px; }
+#det .lsheet .ls-badge { font-size: 10.5px; padding: 1px 6px; border-radius: 99px; background: rgb(244 132 164 / .16); color: var(--tk-s, var(--acc)); white-space: nowrap; }
+#det .lsheet .ls-pnm { width: 115px; flex: 0 0 auto; font: 12px var(--mono); }
+#det .lsheet .ls-tag-in { flex: 1; min-width: 80px; font: 12px var(--mono); min-height: 0; }
+#det .lsheet .ls-pbtns { display: flex; gap: 6px; }
+#det .lsheet .ls-pbtns button { font-size: 11.5px; padding: 2px 8px; }

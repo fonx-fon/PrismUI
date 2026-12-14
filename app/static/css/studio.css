@@ -768,6 +768,7 @@ body.resizing .stage img { pointer-events: none; }
 /* 構文ハイライト色（横幅が変わらないよう font-weight/padding は変えない） */
 .tk-l { color: var(--tk-l); background: var(--tk-l-bg); border-radius: 3px; }
 .tk-d { color: var(--tk-d); background: var(--tk-d-bg); border-radius: 3px; }
+.tk-s { color: var(--tk-s); background: var(--tk-s-bg); border-radius: 3px; }
 .tk-w { color: var(--tk-w); background: var(--tk-w-bg); border-radius: 3px; }
 .tk-v { color: var(--tk-v); background: var(--tk-v-bg); border-radius: 3px; }
 .tk-c { color: var(--tk-c); background: var(--tk-c-bg); border-radius: 3px; }
