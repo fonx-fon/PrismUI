@@ -166,7 +166,8 @@
 .cvpv .big.blur img { filter: blur(22px); }
 .cvpv .big .ph { color: var(--mute); font-size: 12.5px; }
 .cvpv .big .cnt { position: absolute; left: 10px; bottom: 10px; background: rgb(0 0 0 / .62); color: #fff; font: 11px var(--mono); padding: 2px 7px; border-radius: 5px; }
-.cvthumbs { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; }
+/* サムネイルが多いときに横スクロールせず折り返して一覧できるようにする */
+.cvthumbs { display: flex; flex-wrap: wrap; gap: 6px; }
 .cvthumbs button { padding: 0; width: 56px; height: 76px; min-height: 0; flex: none; border-radius: 7px; overflow: hidden; border: 2px solid transparent; background: var(--canvas); }
 .cvthumbs button.on { border-color: var(--acc); }
 .cvthumbs button img { width: 100%; height: 100%; object-fit: cover; display: block; }
