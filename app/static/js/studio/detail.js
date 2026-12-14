@@ -2,7 +2,7 @@ import { t } from '../core/i18n.js';
 import { $, el, store, toast } from '../core/dom.js';
 import { A1111_SAMPLER, A1111_SAMPLER_REV, A1111_SCHED, A1111_SCHED_REV, appState } from '../core/state.js';
 import { syncPromptHl } from '../prompt/highlight.js';
-import { dictNames, insertAt, loadSozai, makeEditor, sz } from '../prompt/sozai-core.js';
+import { dictNames, insertAt, loadSozai, makeEditor, sheetByStem, sz } from '../prompt/sozai-core.js';
 import { applyForm, save } from './form.js';
 import { restoreHiresParams } from './hires.js';
 import { restoreSpectrumParams } from './spectrum.js';
@@ -32,11 +32,13 @@ function tagList(words, withCount){
   return box;
 }
 function section(title, body, extra){ const d = el('div'); const h = el('h3', null, title); if(extra) h.append(extra); d.append(h, body); return d; }
-export async function openDetail(kind, it){
-  const curDet = {kind, it, gtab:'samples'};
+export async function openDetail(kind, it, opts = {}){
+  const curDet = {kind, it, gtab: opts.tab || 'samples'};
   det = curDet; reg = null; updRegBtn();
-  $('dSheetTab').hidden = kind !== 'lora' || !sheetOn();
-  for(const x of document.querySelectorAll('#det .gtabs button')) x.classList.toggle('on', x.dataset.g === 'samples');
+  const hasSheet = kind === 'lora' && (sheetOn() || !!sheetByStem(stemOf(it.name)));
+  $('dSheetTab').hidden = !hasSheet;
+  if(curDet.gtab === 'sheet' && !hasSheet) curDet.gtab = 'samples';
+  for(const x of document.querySelectorAll('#det .gtabs button')) x.classList.toggle('on', x.dataset.g === curDet.gtab);
   const info0 = it.info || {};
   $('dTitle').textContent = info0.model_name || stemOf(it.name);
   $('dSub').textContent = [info0.version_name, info0.base_model, it.name].filter(Boolean).join(' · ');

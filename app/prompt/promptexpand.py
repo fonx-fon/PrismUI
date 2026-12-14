@@ -7,6 +7,7 @@
   $親/子              辞書の親子（3 段まで）。祖先の中身も入り、祖先は 1 つのプロンプトに 1 回だけ（docs/dict-hierarchy.md）
   $親/*               すぐ下の子のどれか 1 つ（* のあとに空白だけを挟んで , | } : ) ] // /* か行末が来るときだけ。
                       それ以外は今までどおり /* … */ のコメント）
+  @name               キャラシート（@名前 / @名前/衣装 / @名前/衣装(ボブ, +マスク, -靴下) / @名前/*）
   __name__            ワイルドカード（txt は1行1候補 / yaml は入れ子のキーを / でつなぐ）
   __chara/*__         フォルダ指定（* ? が使える）
   {a|b|c}             1つ選ぶ
@@ -40,8 +41,12 @@ DICT_PICK_RE = re.compile(rf"(?<![\$\w])\$({DICT_NAME})/\*{_PICK_END}")
 _PICK_END_AT = re.compile(_PICK_END_CH)
 # $親/* の形で、後ろに決まった記号などが来ていないもの（LLM の返事に戻したあとで区切りを足すのに使う）
 DICT_PICK_UNSEP_RE = re.compile(rf"((?<![\$\w])\$(?:{DICT_NAME})/\*)(?!{_PICK_END_CH})")
-# コメントの直前が $親/*（あいだは空白・タブだけ）か
-_PICK_TAIL_RE = re.compile(rf"(?<![\$\w])\$(?:{DICT_NAME})/\*[ \t]*\Z")
+# キャラシート（@名前 / @名前/衣装 / @名前/衣装(ボブ, +マスク, -靴下) / @名前/*）
+SHEET_RE = re.compile(rf"(?<![@\w])@({DICT_NAME})(?:\(([^()\r\n]*)\))?")
+SHEET_PICK_RE = re.compile(rf"(?<![@\w])@({DICT_NAME})/\*{_PICK_END}")
+SHEET_PICK_UNSEP_RE = re.compile(rf"((?<![@\w])@(?:{DICT_NAME})/\*)(?!{_PICK_END_CH})")
+# コメントの直前が $親/* または @親/*（あいだは空白・タブだけ）か
+_PICK_TAIL_RE = re.compile(rf"(?:(?<![\$\w])\$(?:{DICT_NAME})|(?<![@\w])@(?:{DICT_NAME}))/\*[ \t]*\Z")
 # 親の中身を入れる場所の印（私用領域の文字で囲んだ番号）。展開が全部終わってから、左から 1 回だけ中身に置き換える
 _MARK_RE = re.compile("\ue000(\\d+)\ue001")
 # ワイルドカード名。/ で始まらず、// と、/* … */ の形（ブロックコメント）を含まない（コメントを名前に取り込まないため）。
@@ -49,8 +54,10 @@ _MARK_RE = re.compile("\ue000(\\d+)\ue001")
 _WILD_CH = r"[\w\-/\*\?\.぀-ヿ㐀-鿿]"
 WILD_RE = re.compile(rf"__((?!/)(?:(?!//|/\*{_WILD_CH}*?\*/){_WILD_CH})+?)__")
 BRACE_RE = re.compile(r"\{([^{}]*)\}")
-# コメントを探す。__chara/*__ や $親/* の /* をコメントの始まりと取り違えないよう、ワイルドカードと $親/* は先に読んで飛ばす
-_COMMENT_SCAN = re.compile(WILD_RE.pattern + "|" + DICT_PICK_RE.pattern + r"|/\*[\s\S]*?(?:\*/|$)|//[^\r\n]*")
+# コメントを探す。__chara/*__・$親/*・@親/* の /* をコメントの始まりと取り違えないよう先に読んで飛ばす
+_COMMENT_SCAN = re.compile(
+    WILD_RE.pattern + "|" + DICT_PICK_RE.pattern + "|" + SHEET_PICK_RE.pattern + r"|/\*[\s\S]*?(?:\*/|$)|//[^\r\n]*"
+)
 MAX_ROUNDS = 30
 
 
@@ -101,11 +108,12 @@ def strip_comments(text: str) -> str:
 
 
 class Store:
-    """辞書（JSON 1ファイル）とワイルドカード（フォルダ）"""
+    """辞書（JSON 1ファイル）・ワイルドカード（フォルダ）・キャラシート（JSON 1ファイル）"""
 
-    def __init__(self, dict_path: Path, wildcard_dir: Path | None):
+    def __init__(self, dict_path: Path, wildcard_dir: Path | None, sheet_path: Path | None = None):
         self.dict_path = dict_path
         self.wildcard_dir = wildcard_dir
+        self.sheet_path = sheet_path
         self._wc_cache = None
 
     # ---- 辞書 ----
@@ -124,6 +132,26 @@ class Store:
 
     def dict_map(self):
         return {e["name"]: e for e in self.load_dict()}
+
+    # ---- キャラシート（@名前） ----
+    def load_sheets(self) -> list[dict]:
+        if not self.sheet_path or not self.sheet_path.exists():
+            return []
+        try:
+            data = json.loads(self.sheet_path.read_text(encoding="utf-8"))
+        except Exception:
+            return []
+        sheets = data.get("sheets", []) if isinstance(data, dict) else data
+        return [s for s in sheets if isinstance(s, dict) and s.get("name")]
+
+    def save_sheets(self, sheets: list[dict]):
+        if not self.sheet_path:
+            return
+        sheets = sorted(sheets, key=lambda s: str(s.get("name") or "").lower())
+        atomic_write_json(self.sheet_path, {"sheets": sheets})
+
+    def sheet_map(self) -> dict[str, dict]:
+        return {s["name"]: s for s in self.load_sheets()}
 
     # ---- ワイルドカード ----
     def invalidate(self):
@@ -221,6 +249,122 @@ def dict_children(names, parent: str) -> list[str]:
     return sorted(n for n in names if n.startswith(pre) and "/" not in n[len(pre):])
 
 
+def sheet_pick_targets(smap: dict[str, dict], path: str) -> list[str]:
+    """@親/* で選べるすぐ下の候補（1人シートは衣装、複数キャラはキャラ→衣装）"""
+    parts = path.split("/")
+    s = smap.get(parts[0])
+    if not s:
+        return []
+    chars = s.get("chars") or []
+    if len(parts) == 1:
+        if len(chars) == 1:
+            return [f"{parts[0]}/{o['name']}" for o in chars[0].get("outfits") or [] if o.get("name")]
+        return [f"{parts[0]}/{c['name']}" for c in chars if c.get("name")]
+    if len(parts) == 2 and len(chars) > 1:
+        ch = next((c for c in chars if c.get("name") == parts[1]), None)
+        if ch:
+            return [f"{parts[0]}/{parts[1]}/{o['name']}" for o in ch.get("outfits") or [] if o.get("name")]
+    return []
+
+
+def resolve_sheet(smap: dict[str, dict], path: str) -> tuple[dict | None, dict | None, dict | None]:
+    """@パスの解決 → (sheet, char, outfit)。見つからなければ (None, None, None)"""
+    parts = path.split("/")
+    s = smap.get(parts[0])
+    if not s:
+        return None, None, None
+    chars = s.get("chars") or []
+    if len(parts) == 1:
+        return (s, chars[0] if len(chars) == 1 else None, None)
+    if len(parts) == 2:
+        if len(chars) == 1:
+            out = next((o for o in chars[0].get("outfits") or [] if o.get("name") == parts[1]), None)
+            return (s, chars[0], out) if out else (None, None, None)
+        ch = next((c for c in chars if c.get("name") == parts[1]), None)
+        return (s, ch, None) if ch else (None, None, None)
+    if len(parts) == 3 and len(chars) > 1:
+        ch = next((c for c in chars if c.get("name") == parts[1]), None)
+        if not ch:
+            return None, None, None
+        out = next((o for o in ch.get("outfits") or [] if o.get("name") == parts[2]), None)
+        return (s, ch, out) if out else (None, None, None)
+    return None, None, None
+
+
+def _expand_sheet_outfit(outfit: dict, raw_opts: str | None, path: str, rng: random.Random, warn) -> list[str]:
+    """衣装の基本タグと、括弧内の差分（択一・ON/OFF）を展開する"""
+    pieces: list[str] = []
+    base = strip_comments(outfit.get("content") or "").strip()
+    if base:
+        pieces.append(base)
+    choices = [c for c in (outfit.get("choices") or []) if isinstance(c, dict) and (c.get("options") or [])]
+    toggles = [t for t in (outfit.get("toggles") or []) if isinstance(t, dict) and t.get("name")]
+    chosen = {i: 0 for i in range(len(choices))}
+    tog_on = {i: bool(t.get("default")) for i, t in enumerate(toggles)}
+    for raw in (raw_opts or "").split(","):
+        tok = raw.strip()
+        if not tok:
+            continue
+        if tok == "*":
+            for i, ch in enumerate(choices):
+                chosen[i] = rng.randrange(len(ch["options"]))
+            continue
+        if tok[0] in "+-?":
+            op, nm = tok[0], tok[1:].strip()
+            ti = next((i for i, t in enumerate(toggles) if t.get("name") == nm), None)
+            if ti is None:
+                warn(tr("server.expand.unknownSheetOption", name=path, opt=tok))
+            elif op == "+":
+                tog_on[ti] = True
+            elif op == "-":
+                tog_on[ti] = False
+            else:
+                tog_on[ti] = rng.choice([True, False])
+            continue
+        if ":" in tok:
+            gn, _, on = tok.partition(":")
+            gn, on = gn.strip(), on.strip()
+            ci = next((i for i, ch in enumerate(choices) if ch.get("name") == gn), None)
+            if ci is None:
+                warn(tr("server.expand.unknownSheetOption", name=path, opt=tok))
+                continue
+            opts = choices[ci]["options"]
+            if on == "*":
+                chosen[ci] = rng.randrange(len(opts))
+            else:
+                oi = next((j for j, o in enumerate(opts) if o.get("name") == on), None)
+                if oi is None:
+                    warn(tr("server.expand.unknownSheetOption", name=path, opt=tok))
+                else:
+                    chosen[ci] = oi
+            continue
+        # 記号なし: まず択一の選択肢名、次に ON/OFF トグル名（+ の省略）を探す
+        hit = False
+        for i, ch in enumerate(choices):
+            oi = next((j for j, o in enumerate(ch["options"]) if o.get("name") == tok), None)
+            if oi is not None:
+                chosen[i] = oi
+                hit = True
+                break
+        if hit:
+            continue
+        ti = next((i for i, t in enumerate(toggles) if t.get("name") == tok), None)
+        if ti is not None:
+            tog_on[ti] = True
+            continue
+        warn(tr("server.expand.unknownSheetOption", name=path, opt=tok))
+    for i, ch in enumerate(choices):
+        c = strip_comments((ch["options"][chosen[i]].get("content") or "")).strip()
+        if c:
+            pieces.append(c)
+    for i, t in enumerate(toggles):
+        if tog_on[i]:
+            c = strip_comments(t.get("content") or "").strip()
+            if c:
+                pieces.append(c)
+    return pieces
+
+
 def _pick_variant(body: str, rng: random.Random) -> str:
     count = (1, 1)
     sep = ", "
@@ -271,9 +415,10 @@ def expand(text: str, store: Store, rng: random.Random | None = None):
     """
     rng = rng or random.Random()
     dmap = store.dict_map()
+    smap = store.sheet_map()
     parents = dict_parents(dmap)
-    marks: list[str] = []   # 印の番号 → 親の名前
-    placed: set[str] = set()  # もう中身を入れた親
+    marks: list[tuple[str, str]] = []   # 印の番号 → (種類, 名前)
+    placed: set[tuple[str, str]] = set()  # もう中身を入れた親
     wc = None
     warnings: list[str] = []
 
@@ -281,18 +426,21 @@ def expand(text: str, store: Store, rng: random.Random | None = None):
         if w not in warnings:
             warnings.append(w)
 
-    def mark(name):
-        marks.append(name)
+    def mark(kind: str, name: str):
+        marks.append((kind, name))
         return f"\ue000{len(marks) - 1}\ue001"
 
     def seal(s):
-        # 入れるもの（辞書の中身・ワイルドカードの行・{a|b} で選んだもの）が $親/* で終わるなら印を添える
-        # （後ろにカンマのない語が続いても $親/* と読めるように。印は展開の最後に消す）
+        # 入れるもの（辞書の中身・ワイルドカードの行・{a|b} で選んだもの）が $親/* や @親/* で終わるなら印を添える
+        # （後ろにカンマのない語が続いても /* までと読めるように。印は展開の最後に消す）
         return s + PICK_SEP if _PICK_TAIL_RE.search(s) else s
+
+    def body_text(s: str) -> str:
+        return seal(strip_comments(s or "").strip())
 
     def body(e):
         # 辞書の中身はコメントを除いてから入れる（末尾の // が、後ろに続く子や語を巻き込まないように）
-        return seal(strip_comments(e.get("content", "")).strip())
+        return body_text(e.get("content", ""))
 
     def place_marks(text):
         """親の印を左から 1 つずつ中身に置き換える。中身にまだ展開が要る親を入れたら、そこで止める
@@ -301,15 +449,26 @@ def expand(text: str, store: Store, rng: random.Random | None = None):
         for m in _MARK_RE.finditer(text):
             out.append(text[pos:m.start()])
             pos = m.end()
-            name = marks[int(m.group(1))]
-            if name in placed:
+            key = marks[int(m.group(1))]
+            if key in placed:
                 continue
-            placed.add(name)
-            e = dmap.get(name)
-            if e is None:
-                warn(tr("server.expand.notDictionary", name=name))
-                continue
-            content = body(e)
+            placed.add(key)
+            kind, name = key
+            if kind == "dict":
+                e = dmap.get(name)
+                if e is None:
+                    warn(tr("server.expand.notDictionary", name=name))
+                    continue
+                content = body(e)
+            elif kind == "sheet":
+                s = smap.get(name)
+                content = body_text(s.get("lora", "")) if s else ""
+            else:
+                sname, _, cname = name.partition("/")
+                s = smap.get(sname)
+                chars = (s.get("chars") or []) if s else []
+                ch = chars[0] if len(chars) == 1 and not cname else next((c for c in chars if c.get("name") == cname), None)
+                content = body_text(ch.get("content", "")) if ch else ""
             out.append(content)
             if has_dynamic(content):
                 break
@@ -333,6 +492,15 @@ def expand(text: str, store: Store, rng: random.Random | None = None):
 
         text = DICT_PICK_RE.sub(rep_pick, text)
 
+        def rep_sheet_pick(m):
+            kids = sheet_pick_targets(smap, m.group(1))
+            if not kids:
+                warn(tr("server.expand.notSheet", name=m.group(1) + "/*"))
+                return m.group(0)
+            return "@" + rng.choice(kids)
+
+        text = SHEET_PICK_RE.sub(rep_sheet_pick, text)
+
         def rep_dict(m):
             # 子のない $親/* は書いたまま残す（$親 だけを展開して /* を残さないように）
             if DICT_PICK_RE.match(m.string, m.start()):
@@ -342,11 +510,35 @@ def expand(text: str, store: Store, rng: random.Random | None = None):
             if e is None:
                 warn(tr("server.expand.notDictionary", name=name))
                 return m.group(0)
-            pieces = [mark(a) for a in dict_ancestors(name)]
-            pieces.append(mark(name) if name in parents else body(e))
+            pieces = [mark("dict", a) for a in dict_ancestors(name)]
+            pieces.append(mark("dict", name) if name in parents else body(e))
             return ", ".join(pieces)
 
         text = DICT_RE.sub(rep_dict, text)
+
+        def rep_sheet(m):
+            if SHEET_PICK_RE.match(m.string, m.start()):
+                return m.group(0)
+            path, raw_opts = m.group(1), m.group(2)
+            s, ch, out = resolve_sheet(smap, path)
+            if s is None:
+                warn(tr("server.expand.notSheet", name=path))
+                return m.group(0)
+            pieces = []
+            if (s.get("lora") or "").strip():
+                pieces.append(mark("sheet", s["name"]))
+            if ch is not None and (ch.get("content") or "").strip():
+                ck = f"{s['name']}/" if len(s.get("chars") or []) == 1 else f"{s['name']}/{ch.get('name', '')}"
+                pieces.append(mark("sheet_char", ck))
+            if out is not None:
+                pieces += [seal(x) for x in _expand_sheet_outfit(out, raw_opts, path, rng, warn)]
+            elif raw_opts and raw_opts.strip():
+                for raw in raw_opts.split(","):
+                    if tok := raw.strip():
+                        warn(tr("server.expand.unknownSheetOption", name=path, opt=tok))
+            return ", ".join(pieces)
+
+        text = SHEET_RE.sub(rep_sheet, text)
 
         def rep_wild(m):
             nonlocal wc
@@ -388,6 +580,7 @@ def has_dynamic(text: str) -> bool:
     return bool(
         has_comments(text)
         or DICT_RE.search(text or "")
+        or SHEET_RE.search(text or "")
         or WILD_RE.search(text or "")
         or BRACE_RE.search(text or "")
     )

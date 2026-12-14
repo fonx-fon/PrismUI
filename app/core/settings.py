@@ -17,6 +17,7 @@ USERDATA_DIR.mkdir(parents=True, exist_ok=True)
 CFG_PATH = USERDATA_DIR / "config.json"
 CFG_EXAMPLE_PATH = APP_DIR / "config.example.json"
 DICT_PATH = USERDATA_DIR / "prompt_dict.json"
+SHEET_PATH = USERDATA_DIR / "lora_sheets.json"
 PRESET_PATH = USERDATA_DIR / "presets.json"
 MODEL_REG_PATH = USERDATA_DIR / "models_registry.json"
 UI_STATE_PATH = USERDATA_DIR / "ui_state.json"  # 画面の状態（入力中のプロンプト・生成設定・テーマなど）
@@ -353,7 +354,7 @@ def ensure_wildcard_root():
 
 def pstore():
     USERDATA_DIR.mkdir(parents=True, exist_ok=True)
-    return pexp.Store(DICT_PATH, wildcard_root())
+    return pexp.Store(DICT_PATH, wildcard_root(), SHEET_PATH)
 
 
 def _guess_model_subdirs(subs: tuple[str, ...]) -> list[Path]:

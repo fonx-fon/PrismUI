@@ -2,9 +2,9 @@ import { t } from '../core/i18n.js';
 import { $, el, store, toast } from '../core/dom.js';
 import { wildItems } from '../core/menus.js';
 import { appState } from '../core/state.js';
-import { DICT_TOKEN, DNAME, WILD_TOKEN, isCursorInComment, maskComments, replaceRange } from './highlight.js';
+import { DICT_NAME, DICT_TOKEN, DNAME, SHEET_TOKEN, WILD_TOKEN, isCursorInComment, maskComments, replaceRange } from './highlight.js';
 import { displayName, fmtCount, formatTag, hasJp, hideAlias, loadTagIndex, removeAlias, searchJp, searchTags, segments, tagIndexOff, tagIndexReady, tagKey, tagKeysIn } from './tagindex.js';
-import { DICT_MAX_DEPTH, dictCat, dictChildren, dictLeaf, dictNames, globRe, loraByStem, refsOf, sz, wildExists, wildNames } from './sozai-core.js';
+import { DICT_MAX_DEPTH, dictCat, dictChildren, dictLeaf, dictNames, globRe, loraByStem, refsOf, resolveSheet, sheetByName, sz, wildExists, wildNames } from './sozai-core.js';
 import { openDetail } from '../studio/detail.js';
 import { LORA_RE } from '../studio/models.js';
 import { createSozai, openSozai } from '../views/sozai.js';
@@ -65,7 +65,7 @@ function tagToken(ta){
   const lt = before.lastIndexOf('<');
   if(lt >= 0 && before.indexOf('>', lt) < 0) return null;  // <lora:…> の中
   const {start, word} = tagWordAt(v, pos);
-  if(!word || word.startsWith('$') || word.includes('__')) return null;
+  if(!word || word.startsWith('$') || word.startsWith('@') || word.includes('__')) return null;
   if(/:\s*-?[\d.]*$/.test(word)) return null;              // (語:1.2) の数値部分
   const jp = hasJp(word);                                  // 日本語なら日本語の alias から引く
   if(word.replace(/\s/g, '').length < (jp ? 1 : 2)) return null;
@@ -75,6 +75,21 @@ function acToken(ta){
   if(ta.selectionStart !== ta.selectionEnd) return null;
   if(isCursorInComment(ta.value, ta.selectionStart)) return null;
   const before = ta.value.slice(0, ta.selectionStart);
+  // @名前/衣装(パーツ... の括弧内オプション補完
+  let ms = before.match(new RegExp(`(?:^|[^@\\p{L}\\p{M}\\p{N}_])@(${DICT_NAME})\\(([^()\\r\\n]*)$`, 'u'));
+  if(ms){
+    const inside = ms[2], lastComma = inside.lastIndexOf(',');
+    const usedRaw = lastComma >= 0 ? inside.slice(0, lastComma) : '';
+    const tail = lastComma >= 0 ? inside.slice(lastComma + 1) : inside;
+    const trimmed = tail.replace(/^\s+/, '');
+    return {kind: 'sheetOpt', path: ms[1], start: before.length - trimmed.length, q: trimmed.toLowerCase(), usedRaw};
+  }
+  // @名前 / @名前/衣装 / @作品/キャラ/衣装 のパス補完
+  ms = before.match(new RegExp(`(?:^|[^@\\p{L}\\p{M}\\p{N}_])(@((?:[${DNAME}]+\\/){0,2})([${DNAME}]*))$`, 'u'));
+  if(ms){
+    const parent = ms[2].replace(/\/$/, '');
+    return {kind: 'sheet', start: before.length - ms[1].length, parent, q: ms[3].toLowerCase()};
+  }
   // $名前 / $分類:名前 / $親/子（$ミク/ まで打ったら、その親の子だけを出す）
   let m = before.match(new RegExp(`(?:^|[^$\\w])(\\$((?:[${DNAME}]+\\/){0,${DICT_MAX_DEPTH - 1}})([${DNAME}]*)(?::([${DNAME}]*))?)$`));
   if(m){
@@ -108,6 +123,94 @@ function dictAcItems(ta, tok){
   }
   // すでに書いてあるものは下に回す
   return [...pick, ...items.filter(i => !i.used), ...items.filter(i => i.used)].slice(0, 12);
+}
+// キャラシートのパス補完（@ → シート一覧、@名前/ → 衣装またはキャラ一覧）
+function sheetAcItems(ta, tok){
+  const partSummary = o => {
+    const c = (o.choices || []).filter(x => x.options?.length).length;
+    const tg = (o.toggles || []).length;
+    if(c && tg) return t('prompt.assist.sheetParts', {c, t: tg});
+    if(c) return t('prompt.assist.sheetPartsChoice', {c});
+    if(tg) return t('prompt.assist.sheetPartsToggle', {t: tg});
+    return '';
+  };
+  if(!tok.parent){
+    return (sz.sheets || []).filter(s => s.name.toLowerCase().includes(tok.q)).map(s => {
+      const chars = s.chars || [], outs = chars.reduce((a, c) => a + (c.outfits?.length || 0), 0);
+      const cnt = chars.length > 1 ? t('prompt.assist.sheetChars', {c: chars.length, n: outs}) : t('prompt.assist.sheetOutfits', {n: outs});
+      return {kind: 'sheet', label: '@' + s.name, value: '@' + s.name, sub: [cnt, s.lora_stem].filter(Boolean).join('　')};
+    }).slice(0, 20);
+  }
+  const parts = tok.parent.split('/');
+  const s = sheetByName(parts[0]);
+  if(!s) return [];
+  const chars = s.chars || [];
+  const outfitItems = (base, outs) => {
+    const pick = !tok.q && outs.length ? [{kind: 'sheet', label: `@${base}/*`, value: `@${base}/*`, sub: t('prompt.assist.sheetPickOutfit', {n: outs.length})}] : [];
+    const list = outs.filter(o => o.name && (o.name.toLowerCase().includes(tok.q) || (o.content || '').toLowerCase().includes(tok.q))).map(o => ({
+      kind: 'sheet', label: `@${base}/${o.name}`, value: `@${base}/${o.name}`,
+      sub: [partSummary(o), o.content || ''].filter(Boolean).join('　'),
+    }));
+    return [...pick, ...list].slice(0, 24);
+  };
+  if(parts.length === 1 && chars.length === 1) return outfitItems(tok.parent, chars[0].outfits || []);
+  if(parts.length === 1 && chars.length > 1){
+    const pick = !tok.q ? [{kind: 'sheet', label: `@${tok.parent}/*`, value: `@${tok.parent}/*`, sub: t('prompt.assist.sheetPickChara', {n: chars.length})}] : [];
+    const list = chars.filter(c => c.name && c.name.toLowerCase().includes(tok.q)).map(c => ({
+      kind: 'sheet', label: `@${tok.parent}/${c.name}`, value: `@${tok.parent}/${c.name}`,
+      sub: [t('prompt.assist.sheetOutfits', {n: (c.outfits || []).length}), c.content || ''].filter(Boolean).join('　'),
+    }));
+    return [...pick, ...list].slice(0, 24);
+  }
+  if(parts.length === 2 && chars.length > 1){
+    const ch = chars.find(c => c.name === parts[1]);
+    return ch ? outfitItems(tok.parent, ch.outfits || []) : [];
+  }
+  return [];
+}
+// キャラシートの衣装オプション補完（@エマ/忍者( で択一・ON/OFF 候補を出す）
+function sheetOptAcItems(ta, tok){
+  const {outfit} = resolveSheet(tok.path);
+  if(!outfit) return [];
+  const choices = (outfit.choices || []).filter(c => c.options?.length);
+  const toggles = (outfit.toggles || []).filter(tg => tg.name);
+  if(!choices.length && !toggles.length) return [];
+  const usedChoice = new Set(), usedToggle = new Set();
+  for(const raw of (tok.usedRaw || '').split(',')){
+    const u = raw.trim(); if(!u) continue;
+    if(/^[+\-?]/.test(u)){ usedToggle.add(u.slice(1).trim()); continue; }
+    const ci = u.indexOf(':');
+    if(ci >= 0){ const idx = choices.findIndex(c => c.name === u.slice(0, ci).trim()); if(idx >= 0) usedChoice.add(idx); continue; }
+    const idx = choices.findIndex(c => c.options.some(o => o.name === u));
+    if(idx >= 0) usedChoice.add(idx); else usedToggle.add(u);
+  }
+  const optCount = new Map();
+  for(const ch of choices) for(const op of ch.options) optCount.set(op.name, (optCount.get(op.name) || 0) + 1);
+  const all = [];
+  choices.forEach((ch, ci) => {
+    const used = usedChoice.has(ci);
+    ch.options.forEach((op, oi) => {
+      const val = (optCount.get(op.name) || 0) > 1 ? `${ch.name}:${op.name}` : op.name;
+      const grp = oi === 0 ? `${ch.name} (${t('prompt.assist.sheetDefault')})` : ch.name;
+      all.push({kind: 'sheetOpt', label: val, value: val, sub: [grp, op.content || ''].filter(Boolean).join(' · '), used,
+        hay: `${val} ${ch.name} ${op.name} ${op.content || ''}`.toLowerCase()});
+    });
+    const rv = `${ch.name}:*`;
+    all.push({kind: 'sheetOpt', label: rv, value: rv, sub: t('prompt.assist.sheetRandChoice', {name: ch.name}), used,
+      hay: `${rv} ${ch.name} *`.toLowerCase()});
+  });
+  const q = tok.q;
+  const forceSign = /^[+\-?]/.test(q) ? q[0] : '';
+  toggles.forEach(tg => {
+    const used = usedToggle.has(tg.name);
+    const sign = forceSign || (tg.default ? '-' : '+');
+    const val = sign + tg.name;
+    const act = sign === '?' ? t('prompt.assist.sheetRandToggle') : sign === '-' ? t('prompt.assist.sheetRemove') : t('prompt.assist.sheetAdd');
+    all.push({kind: 'sheetOpt', label: val, value: val, sub: [act, tg.content || ''].filter(Boolean).join(' · '), used,
+      hay: `${val} ${tg.name} ${tg.content || ''}`.toLowerCase()});
+  });
+  const hit = q ? all.filter(i => i.hay.includes(q)) : all;
+  return [...hit.filter(i => !i.used), ...hit.filter(i => i.used)].slice(0, 24);
 }
 function usedTagKeys(ta, tok){
   // コメントと、いま打っている語は除いて数える
@@ -161,6 +264,8 @@ function acUpdate(ta){
   let items;
   if(tk.kind === 'tag') items = tagItems(ta, tk);
   else if(tk.kind === 'dict') items = dictAcItems(ta, tk);
+  else if(tk.kind === 'sheet') items = sheetAcItems(ta, tk);
+  else if(tk.kind === 'sheetOpt') items = sheetOptAcItems(ta, tk);
   else items = wildItems().filter(i => i.label.toLowerCase().includes(tk.q)).slice(0, 12);
   if(!items.length){ acClose(); return; }
   if(!acState || acState.ta !== ta){
@@ -213,13 +318,18 @@ function acAccept(i){
   try{
     if(it.kind === 'tag' && it.used){ jumpToUsed(ta, s, e, it.name); return; }
     let text = it.value;
+    let cur = s + text.length;
     if(it.kind === 'tag' && sepComma){
       // 次の文字（空白は飛ばす）が , : } | ) なら区切りを足さない
       const next = ta.value.slice(e).match(/^\s*(.)/)?.[1];
       if(!next || !/[,:}|)]/.test(next)) text += ', ';
+      cur = s + text.length;
+    }else if(it.kind === 'sheetOpt'){
+      // 閉じ括弧 ) がまだ無ければ補い、カーソルを ) の直前に置く（続けて , で次のパーツを選べる）
+      const rest = ta.value.slice(e);
+      if(!/^[^()\r\n]*\)/.test(rest)) text += ')';
     }
-    const p = s + text.length;
-    replaceRange(ta, s, e, text, p, p);
+    replaceRange(ta, s, e, text, cur, cur);
   }finally{ acSuppress = false; }
 }
 // 入力済みのタグを選んだとき：打ちかけの語（直前の , も）を消し、既存の位置を選択する
@@ -269,18 +379,25 @@ export function attachAutocomplete(ta, opts = {}){
   ta.addEventListener('click', () => { if(acState?.ta === ta) acUpdate(ta); });
 }
 
-// ---------- カーソル位置の $名前 / __名前__ を素材タブで開く ----------
+// ---------- カーソル位置の $名前 / @名前 / __名前__ を開く ----------
 export function tokenAt(ta){
   const pos = ta.selectionStart, v = ta.value;
-  for(const [re, type] of [[DICT_TOKEN, 'dict'], [WILD_TOKEN, 'wild']]){
-    for(const m of v.matchAll(re)){ const s = m.index + (type === 'dict' ? m[0].indexOf('$') : 0), e = m.index + m[0].length;
+  for(const [re, type] of [[DICT_TOKEN, 'dict'], [SHEET_TOKEN, 'sheet'], [WILD_TOKEN, 'wild']]){
+    for(const m of v.matchAll(re)){ const s = m.index, e = m.index + m[0].length;
       if(pos >= s && pos <= e) return {type, name: m[1]}; }
   }
   return null;
 }
-export const tokExists = tk => tk.type === 'dict' ? dictNames().has(tk.name) : wildExists(tk.name);
+export const tokExists = tk => tk.type === 'dict' ? dictNames().has(tk.name) : tk.type === 'sheet' ? !!resolveSheet(tk.name).sheet : wildExists(tk.name);
 export function openToken(tk){
   if(!tk) return;
+  if(tk.type === 'sheet'){
+    const s = sheetByName((tk.name || '').split('/')[0]);
+    const lo = s?.lora_stem ? loraByStem(s.lora_stem) : null;
+    if(lo){ openDetail('lora', lo, {tab: 'sheet'}); return; }
+    toast(t('prompt.assist.sheetNoLora'), 2600);
+    return;
+  }
   if(/[*?]/.test(tk.name)){ toast(t('prompt.assist.openFolderWildcardsTreePrompts')); return; }
   if(tokExists(tk)){ openSozai(tk.type, tk.name); return; }
   createSozai(tk.type, tk.name, {switchMode: true, toastNew: true});
@@ -288,6 +405,7 @@ export function openToken(tk){
 export const wcPeekCache = new Map();
 async function peekText(tk){
   if(tk.type === 'dict'){ const e = sz.dict.find(x => x.name === tk.name); return e ? (e.content || t('common.emptyParen')) : null; }
+  if(tk.type === 'sheet'){ const r = resolveSheet(tk.name); return r.outfit ? (r.outfit.content || r.sheet.lora) : r.sheet ? (r.sheet.lora || t('common.emptyParen')) : null; }
   if(/[*?]/.test(tk.name)) return wildNames().filter(n => globRe(tk.name).test(n)).map(n => `__${n}__`).join(' / ') || null;
   if(!wildExists(tk.name)) return null;
   if(!wcPeekCache.has(tk.name)){
@@ -300,7 +418,7 @@ async function showTokHint(ta, h){
   const tk = tokenAt(ta);
   if(!tk){ h.hidden = true; return; }
   const key = tk.type + ':' + tk.name; h.dataset.key = key;
-  const label = tk.type === 'dict' ? '$' + tk.name : `__${tk.name}__`, ex = tokExists(tk);
+  const label = tk.type === 'dict' ? '$' + tk.name : tk.type === 'sheet' ? '@' + tk.name : `__${tk.name}__`, ex = tokExists(tk);
   const peek = await peekText(tk); if(h.dataset.key !== key) return;
   h.innerHTML = ''; h.append(el('code', null, label), document.createTextNode(' '));
   const a = el('a', null, ex ? t('prompt.assist.open') : t('prompt.assist.doesnTExistCreate')); a.onmousedown = e => { e.preventDefault(); openToken(tk); }; a.title = t('prompt.assist.ctrlClickF12AlsoOpens');
