@@ -554,6 +554,6 @@ def test_sheet_warnings_and_email_ignored(tmp_path):
 
 def test_at_is_plain_text_without_sheets(store):
     # キャラシートを使っていない（シートが 1 つもない）ときの @ はただの文字。警告も出さない
-    text, warns = pe.expand("1girl, @artist, @nope/x(a)", store, random.Random(0))
-    assert text == "1girl, @artist, @nope/x(a)"
+    text, warns = pe.expand("1girl, @artist, @nope/x(a), @pick/*", store, random.Random(0))
+    assert text == "1girl, @artist, @nope/x(a), @pick/*"
     assert warns == []

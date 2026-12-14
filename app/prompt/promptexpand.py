@@ -499,7 +499,8 @@ def expand(text: str, store: Store, rng: random.Random | None = None):
                 return m.group(0)
             return "@" + rng.choice(kids)
 
-        text = SHEET_PICK_RE.sub(rep_sheet_pick, text)
+        if smap:   # シートがないときの @ はただの文字（下の rep_sheet と同じ）
+            text = SHEET_PICK_RE.sub(rep_sheet_pick, text)
 
         def rep_dict(m):
             # 子のない $親/* は書いたまま残す（$親 だけを展開して /* を残さないように）
