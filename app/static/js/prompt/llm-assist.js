@@ -16,7 +16,7 @@ export const LLM_FUNCS = [
 const LABEL = Object.fromEntries(LLM_FUNCS.map(f => [f.id, f.label]));
 
 let llmCfg = null;          // /api/llm/config
-let models = null;          // Ollama のモデル一覧（メニューを開くたびに読み直す）
+let models = null;          // Ollama のモデル一覧（メニューを開くたびに読み直す。読めなかったときは null）
 let modelsErr = '';
 let last = null;            // 直前の結果（閉じても残す）
 let busy = null;            // AbortController
@@ -37,16 +37,19 @@ async function loadModels(){
   try{
     const r = await fetch('/api/llm/models');
     const j = await r.json().catch(() => ({}));
-    if(r.ok){ models = j.models || []; modelsErr = ''; } else { models = []; modelsErr = j.detail || t('llm.canTConnectOllama'); }
-  }catch{ models = []; modelsErr = t('llm.canTConnectOllama'); }
+    if(r.ok){ models = j.models || []; modelsErr = ''; } else { models = null; modelsErr = j.detail || t('llm.canTConnectOllama'); }
+  }catch{ models = null; modelsErr = t('llm.canTConnectOllama'); }
 }
-// どの機能でも使うモデル・考える設定を保存する
+// どの機能でも使うモデル・考える設定を保存する。保存できなかったら元の値に戻して false を返す
 async function saveCommon(patch){
-  if(!llmCfg) return;
-  Object.assign(llmCfg, patch);
+  if(!llmCfg) return false;
+  const prev = {model: llmCfg.model, think: llmCfg.think};
+  const next = {...prev, ...patch};
   const r = await fetch('/api/llm/common', {method: 'PUT', headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({model: llmCfg.model || '', think: !!llmCfg.think})}).catch(() => null);
-  if(!r?.ok) toast(t('common.saveFailed'), 2400);
+    body: JSON.stringify({model: next.model || '', think: !!next.think})}).catch(() => null);
+  if(!r?.ok){ toast(t('common.saveFailed'), 2400); return false; }
+  Object.assign(llmCfg, next);
+  return true;
 }
 
 // ---------- 結果欄 ----------
@@ -290,6 +293,7 @@ function openMenu(anchor, items, opts = {}){
 // メニューの下：どの機能でも使うモデルと考える設定（詳細設定がオンなら、考える設定は LLM タブのプリセットで）
 function fillModels(sel){
   const cur = llmCfg?.model || '';
+  sel.disabled = !llmCfg;
   const opts = [new Option(t('prompt.llm.firstModel'), '')];
   for(const m of models || []) opts.push(new Option(`${m.name}${m.params ? '  · ' + m.params : ''}`, m.name));
   if(cur && models && !models.some(m => m.name === cur)) opts.push(new Option(cur + t('llm.notFound'), cur));
@@ -300,24 +304,31 @@ function fillModels(sel){
   sel.classList.toggle('err', !!modelsErr);
 }
 function menuFooter(){
+  const wrap = el('div', 'lm-fw');
   const f = el('div', 'lm-ft');
+  const err = el('div', 'lm-err'); err.hidden = true;
   const sel = el('select', 'lm-model'); sel.setAttribute('aria-label', t('prompt.llm.modelTip'));
-  fillModels(sel);
-  sel.onchange = () => saveCommon({model: sel.value});
+  sel.onchange = async () => { await saveCommon({model: sel.value}); fillModels(sel); };
   f.append(sel);
-  loadModels().then(() => { if(sel.isConnected) fillModels(sel); });
-  if(llmCfg?.advanced){
-    const go = el('button', 'lm-link', t('prompt.llm.adjustLLMTab')); go.type = 'button';
-    go.onclick = () => { closeMenu(); setMode('llm'); };
-    f.append(go);
-  }else{
-    const th = el('button', 'lm-think', t('llm.thinking')); th.type = 'button'; th.title = t('prompt.llm.thinkTip');
-    const sync = () => { th.classList.toggle('on', !!llmCfg?.think); th.setAttribute('aria-pressed', String(!!llmCfg?.think)); };
-    sync();
-    th.onclick = () => { saveCommon({think: !llmCfg?.think}); sync(); };
-    f.append(th);
-  }
-  return f;
+  const th = el('button', 'lm-think', t('llm.thinking')); th.type = 'button'; th.title = t('prompt.llm.thinkTip');
+  const go = el('button', 'lm-link', t('prompt.llm.adjustLLMTab')); go.type = 'button';
+  go.onclick = () => { closeMenu(); setMode('llm'); };
+  // 詳細設定がオンなら考える設定は LLM タブのプリセットで決めるので、代わりに LLM タブへの入口を出す
+  const sync = () => {
+    fillModels(sel);
+    const adv = !!llmCfg?.advanced;
+    th.hidden = adv; go.hidden = !adv;
+    th.disabled = !llmCfg;
+    th.classList.toggle('on', !!llmCfg?.think); th.setAttribute('aria-pressed', String(!!llmCfg?.think));
+    err.textContent = modelsErr; err.hidden = !modelsErr;
+  };
+  th.onclick = async () => { th.disabled = true; await saveCommon({think: !llmCfg?.think}); sync(); };
+  f.append(th, go);
+  wrap.append(f, err);
+  sync();
+  // 設定がまだ読めていなければ読み直す（起動直後・読み込みに失敗したとき）
+  Promise.all([llmCfg ? null : loadLlmCfg(), loadModels()]).then(() => { if(sel.isConnected) sync(); });
+  return wrap;
 }
 function menuItems(){
   const items = LLM_FUNCS.map(f => ({...f, action: () => runLlm(f.id)}));
@@ -351,6 +362,7 @@ export function initLlmAssist(){
     e.preventDefault(); closeLlmPanel();
   });
   window.addEventListener('llmcfgchange', loadLlmCfg);
+  window.addEventListener('llmadvancedchange', () => { closeMenu(); loadLlmCfg(); });
   window.addEventListener('llmenabledchange', e => { if(!e.detail){ closeMenu(); closeLlmPanel(); } });
   loadLlmCfg();
 }
