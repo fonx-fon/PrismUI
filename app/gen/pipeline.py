@@ -1034,6 +1034,8 @@ async def execute_xyplot(
         "job_id": job_id,
         "dims": [nx, ny, nz],
         "total": total,
+        # 全パターン生成は画面の XYZ Plot の設定ではなく、ここで決めた折り返しで表を並べる
+        "wrap_single": wrap_single if xy_opts.get("pattern") else None,
         "axes": {
             k: {
                 "type": axes[k]["type"],
@@ -1131,6 +1133,9 @@ async def execute_xyplot(
             "i2i": c_i2i,
             "adetailer": base_ad,
         }
+        if spec.get("hires"):
+            # 全パターン生成は Hires.fix も使う（X/Y/Z は spec に hires を入れないので今までどおり使わない）
+            cell_spec["hires"] = spec["hires"]
 
         await _cell_stage(tr("server.pipeline.generating"))
         try:

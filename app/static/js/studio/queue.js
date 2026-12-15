@@ -1,7 +1,7 @@
 import { t } from '../core/i18n.js';
 import { $, askConfirm, el, isTempUrl, relFromUrl, store, toast } from '../core/dom.js';
 import { appState, applyLlmAdvanced, applyLlmEnabled } from '../core/state.js';
-import { collect } from './form.js';
+import { allPatternsOn, collect } from './form.js';
 import { currentInputKey, ensureActiveInputId, ensureUploadedMask, getActiveTarget, getActiveTargetStatus, hasImportedBytes, hasUnsentStageEdit, invalidateInputCache, isI2iFamilyMode, markStageEditSent, snapshotCurrentMaskBlob, syncUploadedMaskId, uploadMaskBlob } from './i2i-canvas.js';
 import { LORA_RE, known, renderBackendProfileUI } from './models.js';
 import { batchOf, bGridOn, fmtSec, renderHistory, renderInfo, setProgress, showBatchGrid, showImage, updBatchBar } from './stage.js';
@@ -254,10 +254,18 @@ function renderQueue(){
 
 // ---------- 生成・中断 ----------
 let sending = false;
+let preparing = false;   // 送る前の確かめ（接続・何通りか・確認ダイアログ）の途中。もう一度押されても進めない
 export async function generate(overridePayload){
+  if(sending || preparing) return;
+  preparing = true;
+  try{ await generateOnce(overridePayload); }
+  finally{ preparing = false; }
+}
+async function generateOnce(overridePayload){
   if(sending) return;
   const cleanOverride = overridePayload || null;
-  const count = cleanOverride?.count ?? Math.max(1, +$('bcount').value || 1);
+  // サーバーと同じく 1〜100 に収める（全パターン生成の確認に出す枚数を、実際に積む枚数と合わせる）
+  const count = Math.min(100, Math.max(1, cleanOverride?.count ?? (+$('bcount').value || 1)));
   const collected = collect(cleanOverride?.mode || null);
   const prePayload = cleanOverride
     ? {
@@ -298,6 +306,26 @@ export async function generate(overridePayload){
       });
       if(!ok) return;
     }
+  } else if(allPatternsOn() && needsDiffusion){   // プロンプトを使わない Upscale では使わない（サーバーも同じ）
+    // 全パターン生成: 何通りになるかをサーバーで数えて、多ければ確かめてから送る
+    let pc;
+    try{
+      const r = await fetch('/api/expand/patterns', {method:'POST', headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({positive: prePayload.positive, negative: prePayload.negative, count})});
+      pc = await r.json().catch(() => ({}));
+      if(!r.ok) throw new Error(pc.detail || r.statusText);
+    }catch(e){ toast(e.message, 6000); return; }
+    if(pc.over){ toast(t('server.generate.tooManyPatterns', {n: pc.count, count, max: pc.max}), 6000); return; }
+    const total = pc.count * count;
+    if(total > 25){
+      const ok = await askConfirm({
+        title: t('studio.queue.runAllPatterns', {total}),
+        message: t('studio.queue.allPatternsMessage', {n: pc.count, count, total}),
+        okLabel: t('studio.queue.start'),
+      });
+      if(!ok) return;
+    }
+    prePayload.all_patterns = true;
   }
   sending = true; $('gen').disabled = true;
   if(!jobs.length) setProgress(0.01, t('studio.queue.sending'));

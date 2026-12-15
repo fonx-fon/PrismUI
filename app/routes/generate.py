@@ -45,6 +45,7 @@ class GenReq(BaseModel):
     hires: dict | None = None
     adetailer: dict | None = None
     xyplot: dict | None = None
+    all_patterns: bool = False  # 全パターン生成（1 つ選ぶランダム要素を総当たりにする。X/Y/Z が有効なときは使わない）
     spectrum: dict | None = None  # Spectrum（高速化）。spectrum.normalize で範囲内に収める
     clip_skip: int | None = None  # A1111 と同じ数え方（1 = 最後の層）。使えないプロファイルでは捨てる
 
@@ -75,6 +76,13 @@ async def outpaint_method(backend: str | None = None, profile: str | None = None
     }
 
 
+def _all_patterns(base: dict, count: int) -> tuple[list[dict], list[str]]:
+    pats, warns, over = xy_mod.expand_patterns(base.get("positive") or "", base.get("negative") or "", count, pstore())
+    if over:
+        raise ValueError(tr("server.generate.tooManyPatterns", n=len(pats), count=count, max=xy_mod.MAX_CELLS))
+    return pats, warns
+
+
 def _require_enabled(b) -> None:
     """設定で「使わない」にしたバックエンドでは生成しない（PUT /api/backend が切り替えを断るのと同じ）"""
     if not backend_enabled(b.id):
@@ -98,6 +106,7 @@ async def generate(req: GenReq, request: Request):
     ad_req = dict(base.pop("adetailer", None) or {})
     xy_req = dict(base.pop("xyplot", None) or {})
     xy_active = bool(xy_req.get("enabled"))
+    pat_req = bool(base.pop("all_patterns", False))
     base.pop("backend", None)
     base.pop("profile", None)
     base["spectrum"] = spectrum_mod.normalize(base.get("spectrum"))
@@ -111,8 +120,10 @@ async def generate(req: GenReq, request: Request):
     ad_active = bool(ad_req.get("enabled") or gen_mode == "adetailer") and any(
         u.get("enabled") and (u.get("model") or "").strip() for u in ad_units_in
     )
-    use_pipeline = (gen_mode != "txt2img") or hires_active or ad_active or xy_active
     needs_diffusion = not (gen_mode == "upscale" and not hires_refine and not ad_active)
+    # 全パターン生成は X/Y/Z が有効なときと、プロンプトを使わない Upscale（再描画も ADetailer もなし）では使わない
+    pat_active = pat_req and not xy_active and needs_diffusion
+    use_pipeline = (gen_mode != "txt2img") or hires_active or ad_active or xy_active or pat_active
 
     hr_up_name = str(hires_req.get("upscaler") or "Lanczos").strip()
     needs_backend = needs_diffusion or (hires_active and not pipe_mod.is_builtin_upscaler(hr_up_name))
@@ -159,6 +170,15 @@ async def generate(req: GenReq, request: Request):
                     except ValueError as e:
                         raise HTTPException(400, str(e))
 
+    # 全パターン生成: 何通りになるかの確かめもバックエンドに問い合わせないので、起動・接続の確かめより先に行う
+    patterns: list[dict] = []
+    if pat_active:
+        try:
+            patterns, pat_warns = await run_in_threadpool(_all_patterns, base, count)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        pre_warnings += [x for x in pat_warns if x not in pre_warnings]
+
     # バックエンドに問い合わせない確かめが済んでから、PrismUI で管理しているエンジンがまだ使えないときは起動を始め、生成はキューで待たせる（docs/engine-install.md 14 章）。
     # そのあいだはバックエンドに問い合わせられないので、モデルなどの確かめはキューで流すときに回す。
     # 起動していないときは、モデルや超解像が「見つからない」と誤って出る前に接続できないと伝える
@@ -182,12 +202,16 @@ async def generate(req: GenReq, request: Request):
             if not match_backend_model(hr_up, avail_ups):
                 raise HTTPException(400, tr("server.hires.upscalerNotFound", label=b.label, model=hr_up))
 
-    # ---------- X/Y/Z Plot 専用パス ----------
-    if xy_active:
+    # ---------- X/Y/Z Plot 専用パス（全パターン生成も、パターンを X 軸にした X/Y/Z として流す） ----------
+    if xy_active or pat_active:
         s0 = base.get("seed")
         first_seed = s0 if (s0 is not None and s0 >= 0) else random.randint(0, 2**32 - 1)
         try:
-            xy_plan = xy_mod.build_plan(xy_req, base_seed=first_seed)
+            if pat_active:
+                # バッチ回数は「1 パターンあたりの枚数」。シードはパターンをまたいで同じにし、回数ごとに 1 ずつずらす
+                xy_plan = xy_mod.build_pattern_plan(patterns, [first_seed + i for i in range(count)])
+            else:
+                xy_plan = xy_mod.build_plan(xy_req, base_seed=first_seed)
         except ValueError as e:
             raise HTTPException(400, str(e))
 
@@ -257,7 +281,7 @@ async def generate(req: GenReq, request: Request):
         for key in ("positive", "negative"):
             if pexp.has_dynamic(p[key]):
                 templates[key] = p[key]
-                if not expand_per_cell:
+                if not expand_per_cell and not pat_active:   # 全パターンはセルごとに展開済みのものに差し替える
                     p[key], w = pexp.expand(p[key], st)
                     warnings += [x for x in w if x not in warnings]
 
@@ -302,7 +326,15 @@ async def generate(req: GenReq, request: Request):
             "i2i": dict(i2i_req),
             "adetailer": ad_for_job or {"enabled": False, "units": []},
             "xy_plan": xy_plan,
+            # 全パターン生成は 1 枚ずつもふだんの生成と同じに残す（保存 / 一時保存）。まとめた画像も作る
             "xy_opts": {
+                "save_grid": True,
+                "draw_legend": True,
+                "cell_save_mode": save_mode,
+                "expand_per_cell": False,
+                "wrap_single": True,
+                "pattern": True,
+            } if pat_active else {
                 "save_grid": bool(xy_req.get("save_grid", True)),
                 "draw_legend": bool(xy_req.get("draw_legend", True)),
                 "cell_save_mode": xy_req.get("cell_save_mode", "temp"),
@@ -311,6 +343,8 @@ async def generate(req: GenReq, request: Request):
             },
             "backend_resources": backend_resources,
         }
+        if pat_active and hires_active:
+            pipe_spec["hires"] = dict(hires_req)
         first_res = backend_resources.get(first_bid) or {}
         selfupdate.ensure_not_updating()   # 入口のあとの await のあいだに更新が始まっていないか（積む直前にもう一度）
         jid = hub.enqueue_pipeline(

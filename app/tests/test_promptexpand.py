@@ -572,3 +572,85 @@ def test_at_is_syntax_when_sheets_exist(tmp_path):
     # シートを全部消したら、ただの文字に戻る
     _sheet_store(tmp_path, [])
     assert not pe.has_dynamic("1girl, @artist")
+
+
+# ---------- 全パターン生成（expand_all） ----------
+def test_expand_all_product_and_labels(store):
+    pats, warns, over = pe.expand_all("__hair__, {smile|frown}, __chara/*__", store, 100, seed=0)
+    assert warns == [] and over is False
+    texts = [p["text"] for p in pats]
+    assert len(texts) == 8 and len(set(texts)) == 8
+    assert "black hair, smile, alice" in texts and "red hair, frown, bob" in texts
+    # ラベルは展開した順（ワイルドカードが先、{a|b} が後）
+    assert pats[0]["label"] == "black hair / alice / smile"
+
+
+def test_expand_all_nested_wildcard_inside_choice(store):
+    # 選んだ候補の中から出てくるワイルドカードも総当たりにする
+    pats, _, _ = pe.expand_all("{__hair__|bald}", store, 100, seed=0)
+    assert sorted(p["text"] for p in pats) == ["bald", "black hair", "red hair"]
+
+
+def test_expand_all_dedup_weight_zero_and_limit(store):
+    pats, _, _ = pe.expand_all("{a|a|0::b}", store, 100, seed=0)
+    assert [p["text"] for p in pats] == ["a"]
+    pats, _, over = pe.expand_all("__hair__, {1|2|3}", store, 4, seed=0)
+    assert len(pats) == 4 and over is True
+
+
+def test_expand_all_without_choices_is_one(store):
+    pats, _, over = pe.expand_all("$q, solo", store, 10, seed=0)
+    assert pats == [{"text": "masterpiece, best quality, solo", "label": ""}] and over is False
+
+
+def test_expand_all_dict_pick(tmp_path):
+    d = tmp_path / "dict.json"
+    d.write_text(json.dumps({"entries": [
+        {"name": "p", "content": "P"},
+        {"name": "p/a", "content": "A"},
+        {"name": "p/b", "content": "B"},
+    ]}), encoding="utf-8")
+    pats, _, _ = pe.expand_all("$p/*, 1girl", pe.Store(d, None), 10, seed=0)
+    assert [p["text"] for p in pats] == ["P, A, 1girl", "P, B, 1girl"]
+    assert [p["label"] for p in pats] == ["p/a", "p/b"]
+
+
+def test_expand_all_labels_skip_empty_and_inner_choices(store):
+    # 空の候補はラベルにしない（" / red" にならない）
+    pats, _, _ = pe.expand_all("{|glasses}, {red|blue} hair", store, 100, seed=0)
+    assert [p["label"] for p in pats] == ["red", "blue", "glasses / red", "glasses / blue"]
+    # {…} は外側から選ぶので、選ばれた側の中身だけがラベルになる
+    pats, _, _ = pe.expand_all("{__hair__|bald}", store, 100, seed=0)
+    assert {p["text"]: p["label"] for p in pats} == {"black hair": "black hair", "red hair": "red hair", "bald": "bald"}
+    pats, _, _ = pe.expand_all("{x|{y|z}}", store, 100, seed=0)
+    assert [(p["text"], p["label"]) for p in pats] == [("x", "x"), ("y", "y"), ("z", "z")]
+
+
+def test_expand_all_wildcards_inside_choice_are_not_multiplied(tmp_path):
+    # {__a__|__b__|__c__} は 15 × 3 = 45 通り（中の 3 つを掛け合わせない）
+    wc = tmp_path / "wildcards"
+    wc.mkdir()
+    for n in "abc":
+        (wc / f"{n}.txt").write_text("\n".join(f"{n}{i}" for i in range(15)), encoding="utf-8")
+    d = tmp_path / "dict.json"
+    d.write_text(json.dumps({"entries": []}), encoding="utf-8")
+    pats, _, over = pe.expand_all("{__a__|__b__|__c__}", pe.Store(d, wc), 100, seed=0)
+    assert len(pats) == 45 and over is False
+
+
+def test_expand_all_dict_inside_choice(family, tmp_path):
+    # {…} の中の親を持つ辞書は、{…} を選んでから展開する（ラベルに親の印を入れない）
+    pats, warns, _ = pe.expand_all("{$ミク/服装1|$ミク/服装2}", family, 100, seed=0)
+    assert [(p["text"], p["label"]) for p in pats] == [
+        (f"{PARENT}, school uniform", "$ミク/服装1"),
+        (f"{PARENT}, white dress", "$ミク/服装2"),
+    ]
+    assert warns == []
+    # 重み 0 で選ばれない側の、ない辞書は警告しない
+    pats, warns, _ = pe.expand_all("{0::$missing|ok}", family, 100, seed=0)
+    assert [p["text"] for p in pats] == ["ok"] and warns == []
+    # 中身に | がある辞書（{$色}）は今までどおりその | で候補を分ける
+    d = tmp_path / "colors.json"
+    d.write_text(json.dumps({"entries": [{"name": "色", "content": "red|blue"}]}), encoding="utf-8")
+    pats, _, _ = pe.expand_all("{$色} hair", pe.Store(d, None), 100, seed=0)
+    assert [(p["text"], p["label"]) for p in pats] == [("red hair", "red"), ("blue hair", "blue")]
