@@ -1,5 +1,5 @@
-// LoRA キャラシート: トリガーワード・説明文（＋選んだサンプル）から LoRA / キャラ / 衣装 / 差分パーツのシートを作り保存する
-// 設計は docs/lora-sheet.md。モデル詳細の「キャラシート」タブに出す
+// LoRA シート: LoRA / セット / 差分パーツのシートを作り保存する。LLM が使えるときはトリガーワード・説明文（＋選んだサンプル）から下書きを作る
+// 設計は docs/lora-sheet.md。モデル詳細の「LoRA シート」タブと、独立した「LoRA シート」タブ（views/sheets.js）に出す
 import { t } from '../core/i18n.js';
 import { $, askConfirm, el, store, toast } from '../core/dom.js';
 import { appState } from '../core/state.js';
@@ -13,8 +13,8 @@ const segOk = s => new RegExp(`^${DICT_NAME}$`).test(s) && !s.includes('/');
 const isAdult = n => typeof n === 'number' ? n >= 4 : /mature|x/i.test(String(n || ''));
 const civThumb = u => (u || '').replace(/\/(width=\d+|original=true)\//, '/width=240/');
 
-// 使える問い合わせ先（2 つ以上あれば選ぶ欄を出す）。選んだものは詳細を閉じても覚えておく
-// 取得は sozai-core の 1 か所だけ（@ の記法を扱うかの判定にも使う）。モデル詳細も sheetOn() で使う
+// 下書きに使える問い合わせ先（2 つ以上あれば選ぶ欄を出す）。選んだものは詳細を閉じても覚えておく
+// 取得は sozai-core の 1 か所だけ（@ の記法を扱うかの判定にも使う）。ないときは下書きまわりを出さず、手で書く
 let picked = '';
 export const sheetOn = () => sheetLlm.choices.length > 0;
 
@@ -45,6 +45,7 @@ export function createSheet(ctx, opts = {}){
   // ctx: {stem, profile?, versionId, trainedWords, defaultName, category, existing?}
   // opts: {standalone?, onSaved?, onDeleted?}
   const root = el('div', 'lsheet');
+  const llmOn = sheetOn();
   const sheetProf = ctx.profile || appState.curProfile || 'sdxl';
   let lastTa = null;
   let savedName = null;
@@ -209,8 +210,8 @@ export function createSheet(ctx, opts = {}){
   const pick = el('select', 'ls-pick'); pick.title = t('studio.sheet.llmPick'); pick.setAttribute('aria-label', t('studio.sheet.llmPick'));
   const choices = sheetLlm.choices;
   for(const c of choices) pick.append(new Option(c, c));
-  pick.hidden = choices.length < 2 || !sheetOn();
-  bRe.hidden = !sheetOn();
+  pick.hidden = choices.length < 2 || !llmOn;
+  bRe.hidden = !llmOn;
   if(choices.includes(picked)) pick.value = picked; else picked = pick.value;
   pick.onchange = () => { picked = pick.value; };
   bar.append(stat, pick, bRe, bSave, bMgr, bDel);
@@ -218,7 +219,7 @@ export function createSheet(ctx, opts = {}){
   const main = el('div', 'ls-main');
   const side = el('div', 'ls-side');
   const body = el('div', 'ls-body'); body.append(main, side);
-  root.append(el('div', 'hint ls-lead', t('studio.sheet.lead')), bar, note, body);
+  root.append(el('div', 'hint ls-lead', t(llmOn ? 'studio.sheet.lead' : 'studio.sheet.leadManual')), bar, note, body);
 
   // LoRA 特別枠（シート名・LoRA ファイル名・既定の重み・TE 重み）＋ 共通タグ
   const loraName = field('nmin', t('studio.sheet.loraName'), ctx.defaultName || '');
@@ -267,7 +268,7 @@ export function createSheet(ctx, opts = {}){
   bSelAll.onclick = () => { promptSamples.forEach((_, i) => selectedIdx.add(i)); updSampUi(); };
   bClrAll.onclick = () => { selectedIdx.clear(); updSampUi(); };
 
-  if(ctx.versionId){
+  if(ctx.versionId && llmOn){   // サンプル・説明文は下書きの材料なので、LLM がないときは取りに行かない
     sampGrid.textContent = t('common.loading');
     samplesReady = (async () => {
       try{
@@ -360,7 +361,7 @@ export function createSheet(ctx, opts = {}){
   linkIn.onkeydown = e => { if(e.key === 'Enter'){ e.preventDefault(); addManualLink(); } };
   renderLinks();
 
-  if(ctx.versionId){
+  if(ctx.versionId && llmOn){
     descReady = (async () => {
       try{
         const r = await fetch(`/api/civitai/description/${ctx.versionId}`); const j = await r.json();
@@ -403,7 +404,23 @@ export function createSheet(ctx, opts = {}){
   const ps = el('summary'); ps.append(t('studio.sheet.addPrompts')); pasteBox.append(ps);
   const pta = el('textarea'); pta.rows = 5; pta.placeholder = t('studio.sheet.addPromptsPh');
   pasteBox.append(el('div', 'hint', t('studio.sheet.addPromptsHint')), pta);
-  side.append(sampBox, linkBox, pend, drop, pasteBox);
+  if(llmOn) side.append(sampBox, linkBox, pend, drop, pasteBox);
+  else{
+    // LLM がないときは下書きの材料・結果の欄は出さず、トリガーワードをクリックで足せるようにだけする
+    const trig = chipBox(t('studio.sheet.triggerWords'), t('studio.sheet.triggerWordsHint'), true);
+    let trigSet = false;
+    const setTrig = list => {
+      const words = [...new Set((list || []).map(s => String(s).trim()).filter(s => s && !/^<lora:/i.test(s)))];
+      trig.fill(words);
+      trigSet = words.length > 0;
+      side.hidden = !trigSet;
+      root.classList.toggle('ls-manual', !trigSet);
+    };
+    side.append(trig);
+    setTrig(ctx.trainedWords);
+    // 開いたときに LoRA の一覧がまだなかったら、読めたあとで呼び手が足す（views/sheets.js）。足してあれば何もしない
+    root.fillTriggerWords = list => { if(!trigSet) setTrig(list); };
+  }
 
   // ---- フォームへ流し込む（下書き / 保存済みシート共通） ----
   const fillForm = (spec, charList, sheetName) => {
@@ -451,10 +468,11 @@ export function createSheet(ctx, opts = {}){
     stat.textContent = t('studio.sheet.statSaved', {name: existing.name, bundles});
     bRe.textContent = t('studio.sheet.remake'); bRe.title = t('studio.sheet.remakeTitle');
     bSave.disabled = false; bDel.hidden = false; bMgr.hidden = !!opts.standalone;
-  }else if(opts.standalone){
-    // 管理画面で新規作成するときは空の 1 人シートを用意して、手動編集だけでもすぐ保存できるようにする
+  }else if(opts.standalone || !llmOn){
+    // 管理画面で新規作成するとき・LLM がないときは、空の 1 人シートを用意して、手で書いてすぐ保存できるようにする
     made = true;
     fillForm({stem: ctx.stem || '', weight: 1, clip_weight: null, common: ''}, [{name: ctx.defaultName || '', content: '', outfits: [{name: '', content: '', choices: [], toggles: []}]}], ctx.defaultName || '');
+    if(!llmOn) stat.textContent = t('studio.sheet.readyManual');
     bSave.disabled = false;
   }
 
@@ -613,6 +631,7 @@ export function createSheet(ctx, opts = {}){
       const r = await fetch('/api/lora-sheets/' + encodeURIComponent(savedName) + '?profile=' + encodeURIComponent(sheetProf), {method: 'DELETE'});
       if(!r.ok) throw new Error((await r.json()).detail || r.statusText);
       const old = savedName; savedName = null; bDel.hidden = true; bMgr.hidden = true;
+      stat.textContent = t(llmOn ? 'studio.sheet.ready' : 'studio.sheet.readyManual');
       root.querySelector('.ls-done')?.remove();
       await loadSozai();
       opts.onDeleted?.(old);

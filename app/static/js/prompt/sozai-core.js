@@ -12,17 +12,11 @@ import { renderSzEmpty, renderSzTree } from '../views/sozai.js';
 // ======================================================================
 export const sz = {dict: [], sheets: [], wildcards: [], loaded: false};
 export const dictNames = () => new Set(sz.dict.map(e => e.name));
-// キャラシートは隠し機能。問い合わせ先（userdata/sheet_llm.txt）があるか、シートが 1 つでもあるときだけ @名前 を記法として扱う。
-// どちらもないときは @ をただの文字にする（色付け・補完・未定義の表示・カーソル位置のヒントを出さない）
+// LoRA シートの @名前 は、LLM の下書きが使えるか、シートが 1 つでもあるときだけ記法として扱う。
+// どちらもないときは @ をただの文字にする（@_@ などのタグのため。色付け・補完・未定義の表示・カーソル位置のヒントを出さない）
+// sheetLlm.choices は下書きに使える LLM（空なら下書きは出さず、シートは手で書く）
 export const sheetLlm = {choices: []};
-export function syncSheetsTab(){
-  const btn = $('sheetsModeTab');
-  if(!btn) return;
-  const on = sheetSyntaxOn();
-  btn.hidden = !on;
-  if(!on && document.body.classList.contains('mode-sheets')) document.querySelector('#modeTabs button[data-mode="gen"]')?.click();
-}
-fetch('/api/lora-sheet/status').then(r => r.json()).then(j => { sheetLlm.choices = j.choices || []; syncSheetsTab(); if(sheetLlm.choices.length){ renderChips(); syncPromptHl(); } }).catch(() => {});
+fetch('/api/lora-sheet/status').then(r => r.json()).then(j => { sheetLlm.choices = j.choices || []; if(sheetLlm.choices.length){ renderChips(); syncPromptHl(); } }).catch(() => {});
 export const sheetSyntaxOn = () => sheetLlm.choices.length > 0 || (sz.sheets || []).length > 0;
 export const sheetProfile = s => (s?.profile || 'sdxl');
 export const sheetsForProfile = (profile = null) => {
@@ -154,7 +148,7 @@ export async function loadSozai(){
   catch{ toast(t('prompt.sozai.canTLoadDictionaryWildcards')); }
   const cats = [...new Set([t('prompt.sozai.character'), t('prompt.sozai.outfit'), t('prompt.sozai.style'), t('prompt.sozai.quality'), t('prompt.sozai.pose'), t('prompt.sozai.background'), ...sz.dict.map(e => e.category).filter(Boolean)])];
   $('catList').innerHTML = ''; for(const c of cats) $('catList').append(new Option(c));
-  renderChips(); syncPromptHl(); syncSheetsTab();
+  renderChips(); syncPromptHl();
   window.dispatchEvent(new CustomEvent('hub:sozai-loaded'));
   if(!$('sozai').hidden){ renderSzTree(); if(!appState.szSel) renderSzEmpty(); }
 }

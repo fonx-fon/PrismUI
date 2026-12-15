@@ -22,7 +22,7 @@ function build(){
   const box = el('div', 'synhelp');
   box.append(el('b', 'synhelp-title', t('prompt.syntax.title')));
   for(const s of SECTIONS){
-    if(s.key === 'sheet' && !sheetSyntaxOn()) continue;   // キャラシートは隠し機能（使っているときだけ載せる）
+    if(s.key === 'sheet' && !sheetSyntaxOn()) continue;   // @ が記法になっているときだけ載せる（sheetSyntaxOn）
     const sec = el('section');
     sec.append(el('h4', null, t(`prompt.syntax.sec.${s.key}`)));
     const dl = el('dl');

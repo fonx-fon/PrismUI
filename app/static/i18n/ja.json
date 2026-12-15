@@ -115,7 +115,7 @@
     "authorSSamples": "作者のサンプル",
     "gallery": "ギャラリー",
     "charaSheet": "LoRA シート",
-    "charaSheetTitle": "トリガーワードや説明文から、セット・差分に分けた LoRA シートを作る"
+    "charaSheetTitle": "この LoRA のタグをセット・差分に分けて、LoRA シートにまとめる"
   },
   "downloads": {
     "active": "{n}件進行中 · ",
@@ -2120,9 +2120,13 @@
     "increaseClipSkip": "Clip skip を増やす",
     "sheet": {
       "lead": "トリガーワード・説明文（と選んだサンプル）から、LoRA・セット・差分パーツの LoRA シートを作ります。保存すると @名前/セット(パーツ) で入力補完・展開できます。",
+      "leadManual": "LoRA・セット・差分パーツを書いて LoRA シートを作ります。保存すると @名前/セット(パーツ) で入力補完・展開できます。",
       "make": "下書きを作る",
       "makeTitle": "トリガーワード・説明文と、選んだサンプル・貼り付けたプロンプトから下書きを作る",
       "ready": "「下書きを作る」を押すと、LLM で分けた下書きを作ります。",
+      "readyManual": "書き終えたら「シートを保存」を押してください。",
+      "triggerWords": "トリガーワード",
+      "triggerWordsHint": "クリックすると、最後に選んだ欄の末尾に足します。",
       "remake": "作り直す",
       "remakeTitle": "選んだサンプル・貼り付けたプロンプトも入れて、下書きを作り直す",
       "remakeConfirm": "下書きを作り直しますか？\n直した分は消えます。",
