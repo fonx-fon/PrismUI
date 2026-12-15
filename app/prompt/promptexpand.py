@@ -448,6 +448,7 @@ def _static_label(s: str) -> str:
             break
         s = t
     s = SHEET_PICK_RE.sub("", DICT_PICK_RE.sub("", WILD_RE.sub("", s))).replace(PICK_SEP, "")
+    s = _MARK_RE.sub("", s)   # 親の印（念のため。{…} の中の親を持つ辞書は {…} を選んでから展開する）
     s = re.sub(r"\s*,\s*(,\s*)+", ", ", s)
     s = re.sub(r"^[\s,]+|[\s,]+$", "", s)
     return " ".join(s.split())
@@ -614,6 +615,11 @@ def expand(text: str, store: Store, rng: random.Random | None = None):
                 return m.group(0)
             name = m.group(1)
             e = dmap.get(name)
+            # 全パターン生成: {…} の中の辞書は、その {…} を選んでから展開する（選ばれなかった側は警告もしない・
+            # ラベルに親の印が入らないように）。ただし中身に { } の外の | がある辞書（{$色} で 色 = red|blue）は、
+            # その | で候補を分ける今までの書き方なので、先に展開する
+            if in_brace(m) and (e is None or name in parents or len(_split_top(body(e))) < 2):
+                return m.group(0)
             if e is None:
                 warn(tr("server.expand.notDictionary", name=name))
                 return m.group(0)
@@ -621,6 +627,7 @@ def expand(text: str, store: Store, rng: random.Random | None = None):
             pieces.append(mark("dict", name) if name in parents else body(e))
             return ", ".join(pieces)
 
+        spans = _brace_spans(text) if enum else []
         text = DICT_RE.sub(rep_dict, text)
 
         def rep_sheet(m):

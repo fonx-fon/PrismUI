@@ -636,3 +636,21 @@ def test_expand_all_wildcards_inside_choice_are_not_multiplied(tmp_path):
     d.write_text(json.dumps({"entries": []}), encoding="utf-8")
     pats, _, over = pe.expand_all("{__a__|__b__|__c__}", pe.Store(d, wc), 100, seed=0)
     assert len(pats) == 45 and over is False
+
+
+def test_expand_all_dict_inside_choice(family, tmp_path):
+    # {…} の中の親を持つ辞書は、{…} を選んでから展開する（ラベルに親の印を入れない）
+    pats, warns, _ = pe.expand_all("{$ミク/服装1|$ミク/服装2}", family, 100, seed=0)
+    assert [(p["text"], p["label"]) for p in pats] == [
+        (f"{PARENT}, school uniform", "$ミク/服装1"),
+        (f"{PARENT}, white dress", "$ミク/服装2"),
+    ]
+    assert warns == []
+    # 重み 0 で選ばれない側の、ない辞書は警告しない
+    pats, warns, _ = pe.expand_all("{0::$missing|ok}", family, 100, seed=0)
+    assert [p["text"] for p in pats] == ["ok"] and warns == []
+    # 中身に | がある辞書（{$色}）は今までどおりその | で候補を分ける
+    d = tmp_path / "colors.json"
+    d.write_text(json.dumps({"entries": [{"name": "色", "content": "red|blue"}]}), encoding="utf-8")
+    pats, _, _ = pe.expand_all("{$色} hair", pe.Store(d, None), 100, seed=0)
+    assert [(p["text"], p["label"]) for p in pats] == [("red hair", "red"), ("blue hair", "blue")]
