@@ -2,8 +2,10 @@
 import re
 
 from fastapi import APIRouter, HTTPException
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
+from gen import xyplot as xy_mod
 from modellib import lorasheet
 from prompt import llm
 from prompt import promptexpand as pexp
@@ -387,6 +389,21 @@ async def put_preset(req: PresetReq):
 async def delete_preset(name: str):
     save_presets([x for x in load_presets() if x["name"] != name])
     return {"ok": True}
+
+
+class PatternsReq(BaseModel):
+    positive: str = ""
+    negative: str = ""
+    count: int = 1   # 1 パターンあたりの枚数（バッチ回数）
+
+
+@router.post("/api/expand/patterns")
+async def expand_patterns(req: PatternsReq):
+    """全パターン生成で何通りになるか（生成ボタンを押したときの確認用）。over なら上限を超えている"""
+    pats, warns, over = await run_in_threadpool(
+        xy_mod.expand_patterns, req.positive, req.negative, max(1, min(req.count, 100)), pstore()
+    )
+    return {"count": len(pats), "over": over, "max": xy_mod.MAX_CELLS, "warnings": warns}
 
 
 class ExpandReq(BaseModel):

@@ -324,6 +324,14 @@ def resolve_sheet(smap: dict[str, dict], path: str) -> tuple[dict | None, dict |
     return None, None, None
 
 
+def _pick(rng, items: list, labels: list[str] | None = None):
+    """「1 つ選ぶ」ところ。全パターン生成の係（PatternPicker）なら順に選び、ふだんはランダムに選ぶ"""
+    pick = getattr(rng, "pick", None)
+    if pick is not None:
+        return pick(items, labels)
+    return rng.choice(items)
+
+
 def _expand_sheet_outfit(outfit: dict, raw_opts: str | None, path: str, rng: random.Random, warn) -> list[str]:
     """衣装の基本タグと、括弧内の差分（択一・ON/OFF）を展開する"""
     pieces: list[str] = []
@@ -340,7 +348,7 @@ def _expand_sheet_outfit(outfit: dict, raw_opts: str | None, path: str, rng: ran
             continue
         if tok == "*":
             for i, ch in enumerate(choices):
-                chosen[i] = rng.randrange(len(ch["options"]))
+                chosen[i] = _pick(rng, list(range(len(ch["options"]))), [str(o.get("name") or "") for o in ch["options"]])
             continue
         if tok[0] in "+-?":
             op, nm = tok[0], tok[1:].strip()
@@ -363,7 +371,7 @@ def _expand_sheet_outfit(outfit: dict, raw_opts: str | None, path: str, rng: ran
                 continue
             opts = choices[ci]["options"]
             if on == "*":
-                chosen[ci] = rng.randrange(len(opts))
+                chosen[ci] = _pick(rng, list(range(len(opts))), [str(o.get("name") or "") for o in opts])
             else:
                 oi = next((j for j, o in enumerate(opts) if o.get("name") == on), None)
                 if oi is None:
@@ -398,6 +406,54 @@ def _expand_sheet_outfit(outfit: dict, raw_opts: str | None, path: str, rng: ran
     return pieces
 
 
+def _split_top(body: str) -> list[str]:
+    """| で分ける（{ } の中の | では分けない。ふだんは一番内側の {…} から選ぶので中に { } はない）"""
+    out, depth, start = [], 0, 0
+    for i, ch in enumerate(body):
+        if ch == "{":
+            depth += 1
+        elif ch == "}" and depth:
+            depth -= 1
+        elif ch == "|" and depth == 0:
+            out.append(body[start:i])
+            start = i + 1
+    out.append(body[start:])
+    return out
+
+
+def _brace_spans(text: str) -> list[tuple[int, int]]:
+    """対になった {…} のうち、ほかの {…} の中にない一番外側のもの（始まり, 終わりの次）"""
+    pairs, stack = [], []
+    for i, ch in enumerate(text):
+        if ch == "{":
+            stack.append(i)
+        elif ch == "}" and stack:
+            pairs.append((stack.pop(), i + 1))
+    pairs.sort()
+    top, end = [], -1
+    for a, b in pairs:
+        if a >= end:
+            top.append((a, b))
+            end = b
+    return top
+
+
+def _static_label(s: str) -> str:
+    """全パターンのラベル用: 選ぶ書き方（{…}・__名前__・$親/*・@…/*）を除いた、そのまま入る文字だけ
+    （中で選ぶものは、選んだところで別にラベルになる）"""
+    s = strip_comments(s or "")
+    for _ in range(MAX_ROUNDS):
+        t = BRACE_RE.sub("", s)
+        if t == s:
+            break
+        s = t
+    s = SHEET_PICK_RE.sub("", DICT_PICK_RE.sub("", WILD_RE.sub("", s))).replace(PICK_SEP, "")
+    s = _MARK_RE.sub("", s)   # 親の印（念のため。{…} の中の親を持つ辞書は {…} を選んでから展開する）
+    s = re.sub(r"\s*,\s*(,\s*)+", ", ", s)
+    s = re.sub(r"^[\s,]+|[\s,]+$", "", s)
+    return " ".join(s.split())
+
+
 def _pick_variant(body: str, rng: random.Random) -> str:
     count = (1, 1)
     sep = ", "
@@ -410,12 +466,16 @@ def _pick_variant(body: str, rng: random.Random) -> str:
             sep = m.group(3)
         body = body[m.end():]
     opts = []
-    for o in body.split("|"):
+    for o in _split_top(body):
         wm = re.match(r"^\s*([\d.]+)::(.*)$", o, re.S)
         w, t = (float(wm.group(1)), wm.group(2)) if wm else (1.0, o)
         opts.append((max(w, 0.0), t.strip()))
     if not opts:
         return ""
+    if count == (1, 1) and hasattr(rng, "pick"):
+        # 全パターン生成: 1 つ選ぶ {a|b} は、出る見込みのある候補（重みが 0 より大きい）を順に選ぶ
+        live = [t for w, t in opts if w > 0] or [t for _, t in opts]
+        return _pick(rng, live)   # ラベルは PatternPicker.pick が _static_label で作る
     k = min(rng.randint(*count), len(opts))
     chosen, pool = [], list(opts)
     for _ in range(k):
@@ -447,6 +507,14 @@ def expand(text: str, store: Store, rng: random.Random | None = None):
     {a|b}・ワイルドカード・ほかの辞書の展開が全部終わってから、印を左から見て置き換える。
     """
     rng = rng or random.Random()
+    # 全パターン生成では {…} を外側から選び、{…} の中の「1 つ選ぶ」ものは、その {…} を選んだあとに展開する
+    # （選ばれなかった側の中まで総当たりにしない・ラベルを選んだものだけにするため。ふだんは今までどおり内側から）
+    enum = hasattr(rng, "pick")
+    spans: list[tuple[int, int]] = []
+
+    def in_brace(m) -> bool:
+        return enum and any(a < m.start() < b for a, b in spans)
+
     dmap = store.dict_map()
     smap = store.sheet_map()
     parents = dict_parents(dmap)
@@ -517,22 +585,28 @@ def expand(text: str, store: Store, rng: random.Random | None = None):
 
         def rep_pick(m):
             # $親/* はすぐ下の子のどれか 1 つの $親/子 に書き換え、続く DICT_RE で祖先ごと展開する
+            if in_brace(m):
+                return m.group(0)
             kids = dict_children(dmap, m.group(1))
             if not kids:
                 warn(tr("server.expand.notDictionary", name=m.group(1) + "/*"))
                 return m.group(0)
-            return "$" + rng.choice(kids)
+            return "$" + _pick(rng, kids)
 
+        spans = _brace_spans(text) if enum else []
         text = DICT_PICK_RE.sub(rep_pick, text)
 
         def rep_sheet_pick(m):
+            if in_brace(m):
+                return m.group(0)
             kids = sheet_pick_targets(smap, m.group(1))
             if not kids:
                 warn(tr("server.expand.notSheet", name=m.group(1) + "/*"))
                 return m.group(0)
-            return "@" + rng.choice(kids)
+            return "@" + _pick(rng, kids)
 
         if smap:   # シートがないときの @ はただの文字（下の rep_sheet と同じ）
+            spans = _brace_spans(text) if enum else []
             text = SHEET_PICK_RE.sub(rep_sheet_pick, text)
 
         def rep_dict(m):
@@ -541,6 +615,11 @@ def expand(text: str, store: Store, rng: random.Random | None = None):
                 return m.group(0)
             name = m.group(1)
             e = dmap.get(name)
+            # 全パターン生成: {…} の中の辞書は、その {…} を選んでから展開する（選ばれなかった側は警告もしない・
+            # ラベルに親の印が入らないように）。ただし中身に { } の外の | がある辞書（{$色} で 色 = red|blue）は、
+            # その | で候補を分ける今までの書き方なので、先に展開する
+            if in_brace(m) and (e is None or name in parents or len(_split_top(body(e))) < 2):
+                return m.group(0)
             if e is None:
                 warn(tr("server.expand.notDictionary", name=name))
                 return m.group(0)
@@ -548,10 +627,11 @@ def expand(text: str, store: Store, rng: random.Random | None = None):
             pieces.append(mark("dict", name) if name in parents else body(e))
             return ", ".join(pieces)
 
+        spans = _brace_spans(text) if enum else []
         text = DICT_RE.sub(rep_dict, text)
 
         def rep_sheet(m):
-            if SHEET_PICK_RE.match(m.string, m.start()):
+            if SHEET_PICK_RE.match(m.string, m.start()) or in_brace(m):
                 return m.group(0)
             path, raw_opts = m.group(1), m.group(2)
             s, ch, out = resolve_sheet(smap, path)
@@ -574,12 +654,21 @@ def expand(text: str, store: Store, rng: random.Random | None = None):
 
         # シートが 1 つもないとき（キャラシートを使っていない）は @ をただの文字として残す（警告も出さない）
         if smap:
+            spans = _brace_spans(text) if enum else []
             text = SHEET_RE.sub(rep_sheet, text)
 
         def rep_wild(m):
             nonlocal wc
-            wc = wc if wc is not None else store.wildcards()
+            if in_brace(m):
+                return m.group(0)
             name = m.group(1)
+            # XYZ Plot のワイルドカード軸: 名前を指定した行に決める（辞書・シート・ほかの行の中から出てきたものも）
+            pins = getattr(rng, "pins", None)
+            if pins and name in pins:
+                rng.hits.add(name)
+                # 画面で書き換えた行の // コメントが、後ろに続く語を巻き込まないように（辞書の中身と同じ扱い）
+                return body_text(pins[name])
+            wc = wc if wc is not None else store.wildcards()
             if any(c in name for c in "*?"):
                 lines = [ln for k, v in wc.items() if fnmatch.fnmatch(k, name) for ln in v["lines"]]
             else:
@@ -589,10 +678,19 @@ def expand(text: str, store: Store, rng: random.Random | None = None):
                 if w not in warnings:
                     warnings.append(w)
                 return m.group(0)
-            return seal(rng.choice(lines))
+            return seal(_pick(rng, lines))
 
+        spans = _brace_spans(text) if enum else []
         text = WILD_RE.sub(rep_wild, text)
-        text = BRACE_RE.sub(lambda m: seal(_pick_variant(m.group(1), rng)), text)
+        if enum:
+            # 一番外側の {…} から選ぶ（中の {…} や __名前__ は次の周で展開する）
+            parts, pos = [], 0
+            for a, b in _brace_spans(text):
+                parts += [text[pos:a], seal(_pick_variant(text[a + 1:b - 1], rng))]
+                pos = b
+            text = "".join(parts) + text[pos:]
+        else:
+            text = BRACE_RE.sub(lambda m: seal(_pick_variant(m.group(1), rng)), text)
         if text == before:
             # ほかに展開するものがなくなったら、親の印を中身に置き換える（中身にまだ展開が要れば、もう一度回る）
             text = place_marks(text)
@@ -610,6 +708,75 @@ def expand(text: str, store: Store, rng: random.Random | None = None):
     text = re.sub(r"[ \t]{2,}", " ", text)
     text = re.sub(r"^[\s,]+|[\s,]+$", "", text)
     return text, warnings
+
+
+class WildcardPins:
+    """XYZ Plot のワイルドカード軸で expand() に渡す乱数。pins の名前の __名前__ は決めた行にし
+    （当たった名前を hits に残す）、それ以外はふつうの乱数で選ぶ。seed を同じにすれば、
+    軸のワイルドカード以外の選び方はセルどうしでそろう"""
+
+    def __init__(self, pins: dict[str, str] | None, seed: int | None = None):
+        self._rng = random.Random(seed)
+        self.pins = dict(pins or {})
+        self.hits: set[str] = set()
+
+    def __getattr__(self, name):
+        return getattr(self._rng, name)
+
+
+class PatternPicker:
+    """全パターン生成で expand() に渡す「選ぶ係」。1 つ選ぶところ（_pick）を前回の続きの順に選び、
+    選んだ位置と候補の数を trace に残す。それ以外（{2$$…} の複数選び・重み・@シートの ?トグル）は
+    ふつうの乱数で選ぶ（同じ種なので、同じ選び方なら同じ結果になる）"""
+
+    def __init__(self, prefix: list[int], seed: int):
+        self._rng = random.Random(seed)
+        self._prefix = prefix
+        self.trace: list[tuple[int, int]] = []   # (選んだ位置, 候補の数)
+        self.labels: list[str] = []
+
+    def pick(self, items: list, labels: list[str] | None = None):
+        n, k = len(items), len(self.trace)
+        i = min(self._prefix[k], n - 1) if k < len(self._prefix) else 0
+        self.trace.append((i, n))
+        if n > 1:
+            # 空の候補（{|a}）や、中にまだ選ぶものがある候補（{__髪__|bald} の __髪__）はラベルにしない
+            lab = _static_label(labels[i] if labels else str(items[i]))
+            if lab:
+                self.labels.append(lab)
+        return items[i]
+
+    def __getattr__(self, name):
+        return getattr(self._rng, name)
+
+
+def expand_all(text: str, store: Store, limit: int, seed: int | None = None):
+    """「1 つ選ぶ」ところの組み合わせを全部展開する → (パターンの一覧, 警告, 上限を超えたか)。
+    パターンは {"text": 展開したテキスト, "label": 選んだもの（" / " でつなぐ）}。同じテキストになる組は 1 つにまとめる。
+    入れ子（選んだ行の中の __色__ など）も、出てきたところで続けて総当たりにする（桁上がりのように選び直していく）"""
+    seed = random.randrange(2**32) if seed is None else seed
+    out: list[dict] = []
+    seen: set[str] = set()
+    warnings: list[str] = []
+    prefix: list[int] = []
+    # 同じテキストになる組が多くても止まるように、回す回数にも上限を置く
+    for _ in range(max(1, limit) * 20 + 100):
+        picker = PatternPicker(prefix, seed)
+        t, w = expand(text, store, picker)
+        warnings += [x for x in w if x not in warnings]
+        if t not in seen:
+            seen.add(t)
+            out.append({"text": t, "label": " / ".join(picker.labels)})
+            if len(out) > limit:
+                return out[:limit], warnings, True
+        trace = picker.trace
+        # いちばん後ろの、まだ次の候補がある所を 1 つ進める（その後ろは次の周で 0 から選び直す）
+        while trace and trace[-1][0] + 1 >= trace[-1][1]:
+            trace.pop()
+        if not trace:
+            return out, warnings, False
+        prefix = [i for i, _ in trace[:-1]] + [trace[-1][0] + 1]
+    return out, warnings, True
 
 
 def has_dynamic(text: str) -> bool:

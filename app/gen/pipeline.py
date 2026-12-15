@@ -1034,6 +1034,8 @@ async def execute_xyplot(
         "job_id": job_id,
         "dims": [nx, ny, nz],
         "total": total,
+        # 全パターン生成は画面の XYZ Plot の設定ではなく、ここで決めた折り返しで表を並べる
+        "wrap_single": wrap_single if xy_opts.get("pattern") else None,
         "axes": {
             k: {
                 "type": axes[k]["type"],
@@ -1059,7 +1061,11 @@ async def execute_xyplot(
     base_ad = dict(spec.get("adetailer") or {"enabled": False, "units": []})
     base_mode = spec.get("mode") or "txt2img"
 
-    pstore_data = prompt_store_fn() if (expand_per_cell and prompt_store_fn) else None
+    # ワイルドカード軸があるときは、セルごとにその行に決めてから展開する。
+    # 「セルごとに展開」がオフなら、ほかのランダムな部分がセルどうしでそろうよう同じ種で展開する
+    wild_axis = xy_mod.has_wildcard_axis(plan)
+    wild_seed = None if expand_per_cell else int(xy_opts.get("wild_seed") or 0)
+    pstore_data = prompt_store_fn() if ((expand_per_cell or wild_axis) and prompt_store_fn) else None
     last_bid: str | None = None
     last_sig: tuple | None = None
 
@@ -1074,16 +1080,36 @@ async def execute_xyplot(
         sp["batch_size"] = 1
         sv["batch_size"] = 1
 
-        # セルごとの動的プロンプト展開（オプションON時）
-        if expand_per_cell and pstore_data is not None:
+        # セルごとの動的プロンプト展開（「セルごとに展開」がオンのとき・ワイルドカード軸があるとき）
+        c_ad = base_ad
+        if pstore_data is not None:
+            pins = xy_mod.cell_pins(cell)
+
+            def _expand(raw: str) -> str:
+                out, w = pexp.expand(raw, pstore_data, pexp.WildcardPins(pins, wild_seed))
+                warnings.extend(x for x in w if x not in warnings)
+                return out
+
             for pkey, tkey in (("positive", "template"), ("negative", "negative_template")):
-                raw_t = sv.get(tkey) or sp.get(pkey) or ""
+                # 展開前のテンプレートは sp にある（Prompt S/R・追記・LoRA 重みの軸を当てたあとのもの）
+                raw_t = sp.get(pkey) or ""
                 if pexp.has_dynamic(raw_t):
                     sv[tkey] = raw_t
-                    expanded, w = pexp.expand(raw_t, pstore_data)
-                    sp[pkey] = expanded
-                    sv[pkey] = expanded
-                    warnings += [x for x in w if x not in warnings]
+                    sp[pkey] = sv[pkey] = _expand(raw_t)
+                else:
+                    # Prompt S/R などで展開するものがなくなったセルに、元のテンプレート（Template:）を残さない
+                    sv[tkey] = None
+            if wild_axis and base_ad.get("units"):
+                # ADetailer のユニットのプロンプトにも同じ行を当てる（generate.py では展開せずに渡してある）
+                units = []
+                for u in base_ad["units"]:
+                    u2 = dict(u)
+                    if u2.get("enabled"):
+                        for src, dst in (("prompt", "expanded_prompt"), ("negative_prompt", "expanded_negative")):
+                            raw_u = str(u2.get(src) or "")
+                            u2[dst] = _expand(raw_u) if pexp.has_dynamic(raw_u) else raw_u
+                    units.append(u2)
+                c_ad = {**base_ad, "units": units}
 
         backend = backends.get(bid)
         if not backend:
@@ -1129,8 +1155,11 @@ async def execute_xyplot(
             "submit_params": sp,
             "saved_params": sv,
             "i2i": c_i2i,
-            "adetailer": base_ad,
+            "adetailer": c_ad,
         }
+        if spec.get("hires"):
+            # 全パターン生成は Hires.fix も使う（X/Y/Z は spec に hires を入れないので今までどおり使わない）
+            cell_spec["hires"] = spec["hires"]
 
         await _cell_stage(tr("server.pipeline.generating"))
         try:

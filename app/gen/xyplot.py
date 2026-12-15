@@ -14,6 +14,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from backends.mapping import A1111_SAMPLER, A1111_SCHED
 from gen.workflow import LORA_RE
+from prompt import promptexpand as pexp
 from core.i18n import tr
 
 MAX_CELLS = 100
@@ -32,6 +33,8 @@ AXIS_LABELS: dict[str, str] = {
     "denoise": "server.xyplot.axisDenoise",
     "lora_weight": "server.xyplot.axisLoraWeight",
     "backend": "server.xyplot.axisBackend",
+    "clip_skip": "server.xyplot.axisClipSkip",
+    "wildcard": "server.xyplot.axisWildcard",
 }
 
 # 実行ループの外側優先度（値が小さいほど外側にしてロード・VRAM切替回数を最小化）
@@ -41,8 +44,9 @@ AXIS_WEIGHT: dict[str, int] = {
     "vae": 2,
 }
 
-NUMERIC_TYPES = {"cfg", "steps", "seed", "denoise", "lora_weight"}
-INT_TYPES = {"steps", "seed"}
+NUMERIC_TYPES = {"cfg", "steps", "seed", "denoise", "lora_weight", "clip_skip"}
+INT_TYPES = {"steps", "seed", "clip_skip"}
+CLIP_SKIP_RANGE = (1, 12)
 
 # 範囲記法: "4-8 (+1)" / "0.2-0.8 (+0.2)" / "4-10 [4]"
 _RANGE_STEP_RE = re.compile(
@@ -90,6 +94,8 @@ def format_axis_title(axis_type: str, target: str = "") -> str:
     base = tr(AXIS_LABELS.get(axis_type, axis_type))
     if axis_type == "lora_weight" and target:
         return f"LoRA({_short_stem(target)})"
+    if axis_type == "wildcard" and target:
+        return f"__{target}__"
     if axis_type == "prompt_sr" and target == "negative":
         return "Neg S/R"
     return base
@@ -104,6 +110,11 @@ def parse_axis_values(
     """軸の入力値（文字列 or リスト）を値のリストへ展開する"""
     if not axis_type or axis_type == "none":
         return []
+
+    if axis_type == "wildcard":
+        # ワイルドカードの行はカンマを含むことが多いので、改行だけで区切る（空の行は使わない）
+        lines = raw if isinstance(raw, list) else str(raw or "").splitlines()
+        return [str(x).strip() for x in lines if str(x).strip()]
 
     if isinstance(raw, list):
         tokens = [str(x).strip() for x in raw if str(x).strip() != "" or axis_type in ("prompt_sr", "prompt_add", "vae")]
@@ -207,6 +218,13 @@ def build_plan(xy_cfg: dict, *, base_seed: int = 0) -> dict:
             raise ValueError(tr("server.xyplot.axisHasNoValues", axis=key.upper(), label=tr(AXIS_LABELS[atype])))
         if atype == "lora_weight" and not target:
             raise ValueError(tr("server.xyplot.chooseLoRAAxisLoRAWeight", axis=key.upper()))
+        if atype == "wildcard" and not target:
+            raise ValueError(tr("server.xyplot.chooseWildcard", axis=key.upper()))
+        if atype == "clip_skip":
+            lo, hi = CLIP_SKIP_RANGE
+            bad = next((v for v in vals if not lo <= int(v) <= hi), None)
+            if bad is not None:
+                raise ValueError(tr("server.xyplot.clipSkipRange", axis=key.upper(), lo=lo, hi=hi, tok=bad))
         if atype == "prompt_sr" and len(vals) < 2:
             raise ValueError(tr("server.xyplot.axisPromptSRNeeds", axis=key.upper()))
         labels = [format_axis_value(atype, v, target) for v in vals]
@@ -218,6 +236,12 @@ def build_plan(xy_cfg: dict, *, base_seed: int = 0) -> dict:
             "values": vals,
             "labels": labels,
         }
+
+    # 同じワイルドカードを 2 つの軸に使うと、どちらの行にするか決まらない
+    wild_names = [axes[k]["target"] for k in ("x", "y", "z") if axes[k]["type"] == "wildcard"]
+    dup = next((n for n in wild_names if wild_names.count(n) > 1), None)
+    if dup:
+        raise ValueError(tr("server.xyplot.sameWildcardTwice", name=dup))
 
     active_axes = [axes[k] for k in ("x", "y", "z") if axes[k]["type"] != "none"]
     if not active_axes:
@@ -271,6 +295,53 @@ def build_plan(xy_cfg: dict, *, base_seed: int = 0) -> dict:
         "total": total,
         "cells": cells,
     }
+
+
+def expand_patterns(positive: str, negative: str, per_pattern: int, store) -> tuple[list[dict], list[str], bool]:
+    """全パターン生成のパターン（ポジ × ネガ）→ (パターン, 警告, 上限を超えたか)。
+    上限は X/Y/Z と同じ枚数（MAX_CELLS）を 1 パターンあたりの枚数で割ったもの"""
+    limit = max(1, MAX_CELLS // max(1, per_pattern))
+    pos, w1, over1 = pexp.expand_all(positive, store, limit)
+    neg, w2, over2 = pexp.expand_all(negative, store, limit)
+    pats = [
+        {"positive": a["text"], "negative": b["text"], "label": " / ".join(x for x in (a["label"], b["label"]) if x)}
+        for a in pos for b in neg
+    ]
+    over = over1 or over2 or len(pats) > limit
+    return pats[:limit], w1 + [x for x in w2 if x not in w1], over
+
+
+def build_pattern_plan(patterns: list[dict], seeds: list[int]) -> dict:
+    """全パターン生成の計画（build_plan と同じ形）。X が各パターン、バッチ回数が 2 以上なら Y がシード。
+    patterns は {"positive", "negative", "label"}。"pattern" 軸は画面の X/Y/Z からは選べない（AXIS_LABELS に入れない）"""
+    total = len(patterns) * max(1, len(seeds))
+    if total > MAX_CELLS:
+        raise ValueError(tr("server.xyplot.tooManyCombinationsImagesLimit", total=total, MAX_CELLS=MAX_CELLS))
+    def none_ax(k):
+        return {"key": k, "type": "none", "target": "", "title": "", "values": [], "labels": []}
+
+    x_labels = [p.get("label") or f"#{i + 1}" for i, p in enumerate(patterns)]
+    axes = {
+        "x": {"key": "x", "type": "pattern", "target": "", "title": tr("server.xyplot.axisPattern"),
+              "values": [{"positive": p["positive"], "negative": p["negative"]} for p in patterns], "labels": x_labels},
+        "y": none_ax("y"),
+        "z": none_ax("z"),
+    }
+    if len(seeds) > 1:
+        axes["y"] = {"key": "y", "type": "seed", "target": "", "title": format_axis_title("seed"),
+                     "values": list(seeds), "labels": [str(v) for v in seeds]}
+    nx, ny = len(patterns), (len(seeds) if len(seeds) > 1 else 1)
+    cells = []
+    for yi in range(ny):
+        for xi in range(nx):
+            overrides = []
+            for k, vi in (("x", xi), ("y", yi)):
+                ax = axes[k]
+                if ax["type"] != "none":
+                    overrides.append({"axis": k, "type": ax["type"], "target": "", "value": ax["values"][vi],
+                                      "label": ax["labels"][vi], "first_value": ax["values"][0]})
+            cells.append({"x_idx": xi, "y_idx": yi, "z_idx": 0, "overrides": overrides})
+    return {"axes": axes, "dims": (nx, ny, 1), "total": nx * ny, "cells": cells}
 
 
 def _replace_lora_weight(prompt: str, target_lora: str, weight: float) -> str:
@@ -339,6 +410,10 @@ def apply_cell(
             prof["vae"] = val
             sp["vae"] = val
             sv["vae"] = val
+        elif t == "clip_skip":
+            v = int(round(float(val)))
+            sp["clip_skip"] = v
+            sv["clip_skip"] = v
         elif t == "denoise":
             v = max(0.01, min(1.0, float(val)))
             i2i["denoise"] = v
@@ -360,6 +435,11 @@ def apply_cell(
                 if scope in ("negative", "both"):
                     sp["negative"] = (sp.get("negative") or "").replace(search, val)
                     sv["negative"] = sp["negative"]
+        elif t == "pattern":
+            # 全パターン生成: 展開済みのプロンプトに差し替える（展開前のテンプレートは saved_params に残してある）
+            for key in ("positive", "negative"):
+                sp[key] = val.get(key, "")
+                sv[key] = sp[key]
         elif t == "prompt_add":
             if val:
                 cur = (sp.get("positive") or "").strip()
@@ -367,6 +447,34 @@ def apply_cell(
                 sv["positive"] = sp["positive"]
 
     return sp, sv, i2i, prof, bid
+
+
+def has_wildcard_axis(plan: dict) -> bool:
+    return any(ax["type"] == "wildcard" for ax in plan["axes"].values())
+
+
+def cell_pins(cell: dict) -> dict[str, str]:
+    """セルのワイルドカード軸 → {名前: そのセルで使う行}。プロンプトを展開するときに渡す（apply_cell では何もしない）"""
+    return {ov["target"]: ov["value"] for ov in cell["overrides"] if ov["type"] == "wildcard" and ov.get("target")}
+
+
+def unused_wildcards(plan: dict, base_submit: dict, extra_texts: list[str], store, seed: int | None) -> list[str]:
+    """ワイルドカード軸のうち、どのセルのプロンプトにも出てこない名前（全部同じ絵になる）。
+    セルごとに、ほかの軸（Prompt 追記・S/R など）を当てたあとのプロンプトを、本番と同じ種で試しに展開して確かめる。
+    全部の名前が見つかったらそこで止める（ふつうは最初のセルだけで終わる）"""
+    names = {ax["target"] for ax in plan["axes"].values() if ax["type"] == "wildcard" and ax["target"]}
+    found: set[str] = set()
+    for cell in plan["cells"]:
+        if names <= found:
+            break
+        sp, *_ = apply_cell(base_submit, {}, {}, {}, "", cell)
+        pins = cell_pins(cell)
+        for tx in [sp.get("positive") or "", sp.get("negative") or "", *extra_texts]:
+            if pexp.has_dynamic(tx):
+                rng = pexp.WildcardPins(pins, seed)
+                pexp.expand(tx, store, rng)
+                found |= rng.hits
+    return sorted(names - found)
 
 
 # ---------- ラベル付きグリッド画像合成（Pillow） ----------

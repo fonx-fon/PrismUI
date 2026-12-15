@@ -52,7 +52,7 @@ PrismUI/                    # リポジトリの直下 = 配布 zip の直下（
     ├── gen/                    # 画像生成
     │   ├── jobs.py             # 共通生成キュー（Hub）・画像保存（A1111 parameters 埋め込み）・WS 配信・VRAM 自動管理制御
     │   ├── pipeline.py         # 2段階生成パイプライン（1段目: txt2img/img2img/inpaint/outpaint → 2段目: After Detailer）および X/Y/Z Plot 実行
-    │   ├── xyplot.py           # X/Y/Z Plot（軸パース・実行順最適化・パラメータ適用・ラベル付きグリッド画像合成）
+    │   ├── xyplot.py           # X/Y/Z Plot（軸パース・実行順最適化・パラメータ適用・ラベル付きグリッド画像合成）・全パターン生成の計画
     │   ├── workflow.py         # ComfyUI ワークフロー雛形への値注入・LoRA 鎖状挿入・VAE 差し替え・Clip skip（CLIPSetLastLayer）の挿入
     │   ├── cropstitch.py       # マスク前処理・パディング付きクロップ＆リサイズ・境界フェザリング合成（Inpaint / AD 共通）
     │   ├── outpaint.py         # Outpaint の下ごしらえ（広げる幅の正規化・余白の埋め方・描き直す範囲のマスク）
@@ -63,7 +63,7 @@ PrismUI/                    # リポジトリの直下 = 配布 zip の直下（
     │   └── gallery.py          # 出力画像（output_dir）・一時画像（temp_dir）・ボツ箱（_trash）の索引と PNG Info 読取
     │
     ├── prompt/                 # プロンプト
-    │   ├── promptexpand.py     # プロンプト展開（辞書 $name・親子 $親/子・ワイルドカード __name__・{a|b}・コメント除去）
+    │   ├── promptexpand.py     # プロンプト展開（辞書 $name・親子 $親/子・ワイルドカード __name__・{a|b}・コメント除去）・総当たり（expand_all）
     │   ├── llm.py              # LLM 機能（Ollama：タグ→自然文・説明文から作る・プロンプト整理。設定と履歴の保存・Ollama への依頼。API は routes/llm.py）
     │   └── tagdb.py            # Danbooru タグ補完の語彙（同梱版 / Hugging Face から更新・日本語別名）
     │
@@ -101,7 +101,7 @@ PrismUI/                    # リポジトリの直下 = 配布 zip の直下（
     │   ├── install-uv.ps1      # .tools\uv が無いとき start.bat から呼び、確認してから engines.json の版を入れる（sha256 を照合）
     │   ├── apply.ps1           # アプリ内アップデートで app/ と直下の配布ファイルを入れ替える（新しい版のものを .cache/update に写して start.bat が動かす）
     │   └── uv-isolated.toml    # start.bat が UV_CONFIG_FILE に渡す空の設定（PC 側の uv の設定を読ませない）
-    ├── tests/                  # pytest（mapping・workflow・promptexpand・llm_render・outpaint・savename・spectrum・clip_skip・lorasheet 等）
+    ├── tests/                  # pytest（mapping・workflow・promptexpand・llm_render・outpaint・savename・spectrum・clip_skip・lorasheet・xyplot_patterns・xyplot_axes 等）
     │
     └── static/                 # フロントエンド（ビルド不要）
         ├── index.html          # 単一ページ HTML（スタジオ / プロンプト管理 / ギャラリー / モデル管理 / ダイアログ群）
