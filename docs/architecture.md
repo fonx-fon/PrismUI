@@ -149,7 +149,7 @@ PrismUI/                    # リポジトリの直下 = 配布 zip の直下（
             │   ├── ad-preview.js   # After Detailer の検出プレビュー（中央の画像に検出枠・マスク・描き直す範囲を重ねる）
             │   ├── xyplot.js       # X/Y/Z Plot 設定UI・枚数見積もり・中央ステージライブマトリクス表
             │   ├── detail.js       # モデル詳細モーダル（.cm-info.json / safetensors タグ / Civitai サンプル）
-            │   ├── lorasheet.js    # モデル詳細の「キャラシート」タブ（サンプル選択・パーツ編集・@名前シートの保存）
+            │   ├── lorasheet.js    # LoRA シートの編集画面（モデル詳細の「LoRA シート」タブと views/sheets.js が使う。パーツ編集・@名前シートの保存・LLM の下書きが使えるときはサンプル選択）
             │   ├── png-info.js     # D&D / 貼付による PNG Info 解析（A1111 / ComfyUI / NovelAI 対応）
             │   ├── param-presets.js # パラメータプリセット（プロファイルごと。保存した項目だけを適用時に切り替える）
             │   ├── spectrum.js     # Spectrum 高速化の設定 UI（プロファイルごと。範囲は gen/spectrum.py と揃える）
@@ -178,7 +178,7 @@ PrismUI/                    # リポジトリの直下 = 配布 zip の直下（
 - `userdata/`: ユーザー個人データ・設定一式（無ければ起動時に自動作成・バックアップ対象）
   - `config.json`: 環境依存パス・URL・APIキー・プロファイル選択
   - `models_registry.json`: モデル管理台帳（ベースモデル確定値・手動分類・メモ・計算済みSHA256・付随ファイル情報）
-  - `presets.json`, `prompt_dict.json`, `lora_sheets.json`, `gallery_marks.json`: プロンプト資産・キャラシート・ギャラリー個人データ
+  - `presets.json`, `prompt_dict.json`, `lora_sheets.json`, `gallery_marks.json`: プロンプト資産・LoRA シート・ギャラリー個人データ
   - `ui_state.json`: 画面の状態（入力中のプロンプト・プロファイル別の生成設定/モデル・ADetailer・テーマ等。`static/js/core/dom.js` の `SYNC_KEYS`）
 - `.cache/`: 再生成可能な一時キャッシュ（`thumbs/`, `thumbs_temp/`, `gallery.json`, `downloads.json`, `inputs/`, ultralytics / SAM キャッシュ, `engines/install.json`: エンジン導入の進み具合, `obsolete/<版>/`: 版から消えたファイルの退避。直近 3 回分）
 - `workflows/`: 利用者が足した ComfyUI のワークフロー雛形（同梱の `app/workflows/` と合わせて使う）

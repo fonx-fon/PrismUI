@@ -11,6 +11,7 @@ import { setMode } from './sozai.js';
 let curProf = null;
 let curName = null;
 let hasEditor = false;
+let curView = null, curStem = '';   // 開いている編集画面と、その LoRA ファイル名（一覧が後から読めたときにトリガーワードを足すため）
 let openingTarget = false;
 let listEl = null, mainEl = null, qEl = null, cntEl = null, profBar = null;
 const loraCache = new Map();   // profile -> [{name, preview, info}, ...]
@@ -42,7 +43,11 @@ async function ensureLoras(prof){
     const j = await r.json();
     const items = r.ok ? (j.items || []) : [];
     loraCache.set(prof, items);
-    if(activeProf() === prof) renderList();
+    if(activeProf() === prof){
+      renderList();
+      const lo = curView && curStem ? loraByStemIn(curStem, prof) : null;
+      if(lo) curView.fillTriggerWords?.(lo.info?.trained_words || []);
+    }
     return items;
   }catch{
     return [];
@@ -67,6 +72,7 @@ function sheetHaystack(s){
 function renderEmpty(noSheets){
   if(!mainEl) return;
   hasEditor = false;
+  curView = null; curStem = '';
   mainEl.replaceChildren(el('div', 'shv-empty hint', noSheets ? t('studio.sheet.noSheetsYet') : t('studio.sheet.selectSheetHint')));
 }
 
@@ -79,6 +85,7 @@ function mountEditor(ctx){
     onDeleted: () => { curName = null; renderProfBar(); renderList(); renderEmpty(!sheetsForProfile(activeProf()).length); },
   });
   mainEl.replaceChildren(view);
+  curView = view; curStem = ctx.stem || '';
 }
 
 function openExisting(name, prof = activeProf()){

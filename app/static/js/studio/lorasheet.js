@@ -268,7 +268,7 @@ export function createSheet(ctx, opts = {}){
   bSelAll.onclick = () => { promptSamples.forEach((_, i) => selectedIdx.add(i)); updSampUi(); };
   bClrAll.onclick = () => { selectedIdx.clear(); updSampUi(); };
 
-  if(ctx.versionId){
+  if(ctx.versionId && llmOn){   // サンプル・説明文は下書きの材料なので、LLM がないときは取りに行かない
     sampGrid.textContent = t('common.loading');
     samplesReady = (async () => {
       try{
@@ -361,7 +361,7 @@ export function createSheet(ctx, opts = {}){
   linkIn.onkeydown = e => { if(e.key === 'Enter'){ e.preventDefault(); addManualLink(); } };
   renderLinks();
 
-  if(ctx.versionId){
+  if(ctx.versionId && llmOn){
     descReady = (async () => {
       try{
         const r = await fetch(`/api/civitai/description/${ctx.versionId}`); const j = await r.json();
@@ -408,11 +408,18 @@ export function createSheet(ctx, opts = {}){
   else{
     // LLM がないときは下書きの材料・結果の欄は出さず、トリガーワードをクリックで足せるようにだけする
     const trig = chipBox(t('studio.sheet.triggerWords'), t('studio.sheet.triggerWordsHint'), true);
-    const words = [...new Set((ctx.trainedWords || []).map(s => String(s).trim()).filter(s => s && !/^<lora:/i.test(s)))];
-    trig.fill(words);
+    let trigSet = false;
+    const setTrig = list => {
+      const words = [...new Set((list || []).map(s => String(s).trim()).filter(s => s && !/^<lora:/i.test(s)))];
+      trig.fill(words);
+      trigSet = words.length > 0;
+      side.hidden = !trigSet;
+      root.classList.toggle('ls-manual', !trigSet);
+    };
     side.append(trig);
-    side.hidden = !words.length;
-    root.classList.toggle('ls-manual', !words.length);
+    setTrig(ctx.trainedWords);
+    // 開いたときに LoRA の一覧がまだなかったら、読めたあとで呼び手が足す（views/sheets.js）。足してあれば何もしない
+    root.fillTriggerWords = list => { if(!trigSet) setTrig(list); };
   }
 
   // ---- フォームへ流し込む（下書き / 保存済みシート共通） ----
@@ -624,6 +631,7 @@ export function createSheet(ctx, opts = {}){
       const r = await fetch('/api/lora-sheets/' + encodeURIComponent(savedName) + '?profile=' + encodeURIComponent(sheetProf), {method: 'DELETE'});
       if(!r.ok) throw new Error((await r.json()).detail || r.statusText);
       const old = savedName; savedName = null; bDel.hidden = true; bMgr.hidden = true;
+      stat.textContent = t(llmOn ? 'studio.sheet.ready' : 'studio.sheet.readyManual');
       root.querySelector('.ls-done')?.remove();
       await loadSozai();
       opts.onDeleted?.(old);
