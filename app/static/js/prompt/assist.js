@@ -105,19 +105,20 @@ function acToken(ta){
   if(tagIndexOff()) return null;
   return tagToken(ta);
 }
-// 辞書の候補。親子があるので、打っている段の名前だけを出す（$ → 一番上の親、$ミク/ → ミクの子）
-// 「入力済み」を数える範囲の文字列。いま打っている語（s〜e）は空白にする。
+// 「入力済み」を数える範囲の文字列。いま打っている語（s〜e）とコメントは空白にする。
 // ワイルドカード（1行1候補。sepComma なし）では、いまの行の外も空白にする（ほかの行は別の候補なので数えない）。
+// コメントは行を切る前に消す（前の行から続く /* … */ の中身を拾わないため）。
 // 文字の位置は元のままにする（jumpToUsed がこの位置で選択する）
 function usedScopeText(ta, s, e){
   const v = ta.value;
-  const txt = v.slice(0, s) + ' '.repeat(e - s) + v.slice(e);
+  const txt = maskComments(v.slice(0, s) + ' '.repeat(e - s) + v.slice(e));
   if(acOpts.get(ta)?.sepComma !== false) return txt;
   const ls = s > 0 ? v.lastIndexOf('\n', s - 1) + 1 : 0;
   let le = v.indexOf('\n', e); if(le < 0) le = v.length;
   const blank = x => x.replace(/[^\n]/g, ' ');
   return blank(txt.slice(0, ls)) + txt.slice(ls, le) + blank(txt.slice(le));
 }
+// 辞書の候補。親子があるので、打っている段の名前だけを出す（$ → 一番上の親、$ミク/ → ミクの子）
 function dictAcItems(ta, tok){
   const used = new Set(refsOf(usedScopeText(ta, tok.start, ta.selectionStart)).dict);
   const list = tok.parent
@@ -226,7 +227,7 @@ function sheetOptAcItems(ta, tok){
 }
 function usedTagKeys(ta, tok){
   // コメントと、いま打っている語は除いて数える
-  return tagKeysIn(maskComments(usedScopeText(ta, tok.start, ta.selectionStart)));
+  return tagKeysIn(usedScopeText(ta, tok.start, ta.selectionStart));
 }
 function tagItems(ta, tok){
   if(!tagIndexReady()){ loadTagIndex(() => { if(document.activeElement === ta) acUpdate(ta); }); return []; }
@@ -343,12 +344,14 @@ function acAccept(i){
   }finally{ acSuppress = false; }
 }
 // 入力済みのタグを選んだとき：打ちかけの語（直前の , も）を消し、既存の位置を選択する
+// ワイルドカード（1行1候補）では改行をまたいで前の行の , を消さない（行どうしがつながるため）
 function jumpToUsed(ta, s, e, name){
   const v = ta.value;
-  const m = v.slice(0, s).match(/,\s*$/);
+  const perLine = acOpts.get(ta)?.sepComma === false;
+  const m = v.slice(0, s).match(perLine ? /,[ \t]*$/ : /,\s*$/);
   const ds = m ? s - m[0].length : s;
   const key = tagKey(name);
-  const masked = maskComments(usedScopeText(ta, s, e));
+  const masked = usedScopeText(ta, s, e);
   const hit = segments(masked).find(g => g.key === key);
   replaceRange(ta, ds, e, '', ds, ds);
   if(!hit) return;
