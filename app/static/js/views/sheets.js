@@ -88,9 +88,10 @@ function openExisting(name, prof = activeProf()){
   curName = s.name;
   renderProfBar();
   renderList();
-  const lo = s.lora_stem ? loraByStemIn(s.lora_stem, prof) : null;
+  const lp = sheetLoraParts(s);
+  const lo = lp.stem ? loraByStemIn(lp.stem, prof) : null;
   mountEditor({
-    stem: s.lora_stem || '',
+    stem: lp.stem || '',
     profile: prof,
     versionId: lo?.info?.version_id || null,
     trainedWords: lo?.info?.trained_words || [],
@@ -156,14 +157,14 @@ export function renderList(){
   for(const s of items){
     const card = el('button', 'shv-item' + (s.name === curName ? ' on' : ''));
     card.type = 'button';
-    const lo = s.lora_stem ? loraByStemIn(s.lora_stem, prof) : null;
+    const lp = sheetLoraParts(s);
+    const lo = lp.stem ? loraByStemIn(lp.stem, prof) : null;
     const tu = lo ? profThumbUrl(lo, prof) : null;
     const th = el('div', 'shv-th');
     if(tu){ const im = el('img'); im.loading = 'lazy'; im.src = tu; th.append(im); }
     else th.textContent = '@';
     const info = el('div', 'shv-info');
     const top = el('div', 'shv-top');
-    const lp = sheetLoraParts(s);
     top.append(el('b', null, '@' + s.name));
     if(lp.stem){
       const wText = lp.clip_weight != null && Math.abs(lp.clip_weight - lp.weight) > 1e-6 ? `${lp.weight}:${lp.clip_weight}` : String(lp.weight);
@@ -171,7 +172,7 @@ export function renderList(){
     }
     const chars = s.chars || [], outs = chars.reduce((a, c) => a + (c.outfits?.length || 0), 0);
     const cnt = chars.length > 1 ? t('prompt.assist.sheetChars', {c: chars.length, n: outs}) : t('prompt.assist.sheetOutfits', {n: outs});
-    info.append(top, el('div', 'shv-sub', cnt), el('div', 'shv-stem', s.lora_stem || ''));
+    info.append(top, el('div', 'shv-sub', cnt), el('div', 'shv-stem', lp.stem || ''));
     card.append(th, info);
     card.onclick = () => openExisting(s.name, prof);
     listEl.append(card);

@@ -407,7 +407,7 @@ export function createSheet(ctx, opts = {}){
 
   // ---- フォームへ流し込む（下書き / 保存済みシート共通） ----
   const fillForm = (spec, charList, sheetName) => {
-    if(spec.stem) loraStemIn.value = spec.stem;
+    loraStemIn.value = spec.stem || '';
     weightIn.value = spec.weight != null ? String(spec.weight) : '1';
     clipWeightIn.value = spec.clip_weight != null ? String(spec.clip_weight) : '';
     loraTa.value = spec.common || '';
@@ -552,7 +552,7 @@ export function createSheet(ctx, opts = {}){
       return out;
     };
 
-    const stemVal = loraStemIn.value.trim() || ctx.stem || '';
+    const stemVal = loraStemIn.value.trim();
     const wParsed = parseFloat(weightIn.value);
     const weightVal = Number.isFinite(wParsed) ? wParsed : 1;
     const wcRaw = clipWeightIn.value.trim();

@@ -353,6 +353,14 @@ def test_lora_sheet_api_crud(tmp_path, monkeypatch):
     assert [x["profile"] for x in asyncio.run(rs.list_lora_sheets())["sheets"]] == ["anima"]
     asyncio.run(rs.delete_lora_sheet("エマ", profile="anima"))
     assert asyncio.run(rs.list_lora_sheets())["sheets"] == []
+    # LoRA 欄が空のまま保存しても <lora:...> は足されない
+    no_lora_entry = rs.LoraSheetEntry(
+        name="タグ専用", profile="sdxl", lora_stem="", weight=1.0, common="only_trigger",
+        chars=[rs.SheetCharIn(name="タグ専用", content="", outfits=[rs.SheetOutfitIn(name="既定", content="coat")])],
+    )
+    assert asyncio.run(rs.put_lora_sheet(no_lora_entry)) == {"ok": True, "name": "タグ専用", "profile": "sdxl"}
+    assert pe.expand("@タグ専用/既定", st_sdxl) == ("only_trigger, coat", [])
+    asyncio.run(rs.delete_lora_sheet("タグ専用", profile="sdxl"))
     # 未知のプロファイル ID は 400 で弾く
     from fastapi import HTTPException
     bad_entry = rs.LoraSheetEntry(name="エマ", profile="no_such_profile", lora_stem="x", weight=1.0, chars=[])
