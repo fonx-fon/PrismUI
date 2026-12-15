@@ -324,6 +324,14 @@ def resolve_sheet(smap: dict[str, dict], path: str) -> tuple[dict | None, dict |
     return None, None, None
 
 
+def _pick(rng, items: list, labels: list[str] | None = None):
+    """「1 つ選ぶ」ところ。全パターン生成の係（PatternPicker）なら順に選び、ふだんはランダムに選ぶ"""
+    pick = getattr(rng, "pick", None)
+    if pick is not None:
+        return pick(items, labels)
+    return rng.choice(items)
+
+
 def _expand_sheet_outfit(outfit: dict, raw_opts: str | None, path: str, rng: random.Random, warn) -> list[str]:
     """衣装の基本タグと、括弧内の差分（択一・ON/OFF）を展開する"""
     pieces: list[str] = []
@@ -340,7 +348,7 @@ def _expand_sheet_outfit(outfit: dict, raw_opts: str | None, path: str, rng: ran
             continue
         if tok == "*":
             for i, ch in enumerate(choices):
-                chosen[i] = rng.randrange(len(ch["options"]))
+                chosen[i] = _pick(rng, list(range(len(ch["options"]))), [str(o.get("name") or "") for o in ch["options"]])
             continue
         if tok[0] in "+-?":
             op, nm = tok[0], tok[1:].strip()
@@ -363,7 +371,7 @@ def _expand_sheet_outfit(outfit: dict, raw_opts: str | None, path: str, rng: ran
                 continue
             opts = choices[ci]["options"]
             if on == "*":
-                chosen[ci] = rng.randrange(len(opts))
+                chosen[ci] = _pick(rng, list(range(len(opts))), [str(o.get("name") or "") for o in opts])
             else:
                 oi = next((j for j, o in enumerate(opts) if o.get("name") == on), None)
                 if oi is None:
@@ -416,6 +424,10 @@ def _pick_variant(body: str, rng: random.Random) -> str:
         opts.append((max(w, 0.0), t.strip()))
     if not opts:
         return ""
+    if count == (1, 1) and hasattr(rng, "pick"):
+        # 全パターン生成: 1 つ選ぶ {a|b} は、出る見込みのある候補（重みが 0 より大きい）を順に選ぶ
+        live = [t for w, t in opts if w > 0] or [t for _, t in opts]
+        return _pick(rng, live)
     k = min(rng.randint(*count), len(opts))
     chosen, pool = [], list(opts)
     for _ in range(k):
@@ -521,7 +533,7 @@ def expand(text: str, store: Store, rng: random.Random | None = None):
             if not kids:
                 warn(tr("server.expand.notDictionary", name=m.group(1) + "/*"))
                 return m.group(0)
-            return "$" + rng.choice(kids)
+            return "$" + _pick(rng, kids)
 
         text = DICT_PICK_RE.sub(rep_pick, text)
 
@@ -530,7 +542,7 @@ def expand(text: str, store: Store, rng: random.Random | None = None):
             if not kids:
                 warn(tr("server.expand.notSheet", name=m.group(1) + "/*"))
                 return m.group(0)
-            return "@" + rng.choice(kids)
+            return "@" + _pick(rng, kids)
 
         if smap:   # シートがないときの @ はただの文字（下の rep_sheet と同じ）
             text = SHEET_PICK_RE.sub(rep_sheet_pick, text)
@@ -589,7 +601,7 @@ def expand(text: str, store: Store, rng: random.Random | None = None):
                 if w not in warnings:
                     warnings.append(w)
                 return m.group(0)
-            return seal(rng.choice(lines))
+            return seal(_pick(rng, lines))
 
         text = WILD_RE.sub(rep_wild, text)
         text = BRACE_RE.sub(lambda m: seal(_pick_variant(m.group(1), rng)), text)
@@ -610,6 +622,59 @@ def expand(text: str, store: Store, rng: random.Random | None = None):
     text = re.sub(r"[ \t]{2,}", " ", text)
     text = re.sub(r"^[\s,]+|[\s,]+$", "", text)
     return text, warnings
+
+
+class PatternPicker:
+    """全パターン生成で expand() に渡す「選ぶ係」。1 つ選ぶところ（_pick）を前回の続きの順に選び、
+    選んだ位置と候補の数を trace に残す。それ以外（{2$$…} の複数選び・重み・@シートの ?トグル）は
+    ふつうの乱数で選ぶ（同じ種なので、同じ選び方なら同じ結果になる）"""
+
+    def __init__(self, prefix: list[int], seed: int):
+        self._rng = random.Random(seed)
+        self._prefix = prefix
+        self.trace: list[tuple[int, int]] = []   # (選んだ位置, 候補の数)
+        self.labels: list[str] = []
+
+    def pick(self, items: list, labels: list[str] | None = None):
+        n, k = len(items), len(self.trace)
+        i = min(self._prefix[k], n - 1) if k < len(self._prefix) else 0
+        self.trace.append((i, n))
+        if n > 1:
+            lab = labels[i] if labels else str(items[i])
+            self.labels.append(" ".join(strip_comments(lab).split()))
+        return items[i]
+
+    def __getattr__(self, name):
+        return getattr(self._rng, name)
+
+
+def expand_all(text: str, store: Store, limit: int, seed: int | None = None):
+    """「1 つ選ぶ」ところの組み合わせを全部展開する → (パターンの一覧, 警告, 上限を超えたか)。
+    パターンは {"text": 展開したテキスト, "label": 選んだもの（" / " でつなぐ）}。同じテキストになる組は 1 つにまとめる。
+    入れ子（選んだ行の中の __色__ など）も、出てきたところで続けて総当たりにする（桁上がりのように選び直していく）"""
+    seed = random.randrange(2**32) if seed is None else seed
+    out: list[dict] = []
+    seen: set[str] = set()
+    warnings: list[str] = []
+    prefix: list[int] = []
+    # 同じテキストになる組が多くても止まるように、回す回数にも上限を置く
+    for _ in range(max(1, limit) * 20 + 100):
+        picker = PatternPicker(prefix, seed)
+        t, w = expand(text, store, picker)
+        warnings += [x for x in w if x not in warnings]
+        if t not in seen:
+            seen.add(t)
+            out.append({"text": t, "label": " / ".join(picker.labels)})
+            if len(out) > limit:
+                return out[:limit], warnings, True
+        trace = picker.trace
+        # いちばん後ろの、まだ次の候補がある所を 1 つ進める（その後ろは次の周で 0 から選び直す）
+        while trace and trace[-1][0] + 1 >= trace[-1][1]:
+            trace.pop()
+        if not trace:
+            return out, warnings, False
+        prefix = [i for i, _ in trace[:-1]] + [trace[-1][0] + 1]
+    return out, warnings, True
 
 
 def has_dynamic(text: str) -> bool:

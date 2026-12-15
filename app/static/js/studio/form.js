@@ -72,13 +72,19 @@ export function updCanvasUI(){
   }
   syncHiresSizePreview();
   syncI2iSizePreview();
+  $('allPat').disabled = isXyActive();
   if(isXyActive()){
     syncXySummaryUI();
+  } else if(allPatternsOn()){
+    // 全パターン生成では何通りになるかは送るときに数える（バッチサイズは使わない）
+    $('genMeta').textContent = t('studio.form.patterns', {bc: Math.max(1, +$('bcount').value || 1)});
   } else {
     const bc = Math.max(1, +$('bcount').value || 1), bs = Math.max(1, +$('bsize').value || 1);
     $('genMeta').textContent = bc * bs > 1 ? t('studio.form.images', {bs: bc * bs}) : '';
   }
 }
+// 全パターン生成が使えて、オンか（XYZ Plot が有効なときは使わない）
+export function allPatternsOn(){ return !!$('allPat')?.checked && !isXyActive(); }
 export function applyForm(s){
   for(const f of FIELDS) if(s[f]!==undefined && s[f]!==null){
     if($(f).tagName==='SELECT') ensureOpt($(f), s[f]);
@@ -117,4 +123,7 @@ export function initForm() {
     b.onclick = () => { $('w').value = b.dataset.w; $('h').value = b.dataset.h; updCanvasUI(); save(); };
   }
   window.addEventListener('xychange', updCanvasUI);
+  // 全パターン生成のオン・オフは表示の好みとして localStorage だけに置く（消えても困らない）
+  $('allPat').checked = !!store.get('allPatterns', false);
+  $('allPat').onchange = () => { store.set('allPatterns', $('allPat').checked); updCanvasUI(); };
 }

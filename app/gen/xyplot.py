@@ -14,6 +14,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from backends.mapping import A1111_SAMPLER, A1111_SCHED
 from gen.workflow import LORA_RE
+from prompt import promptexpand as pexp
 from core.i18n import tr
 
 MAX_CELLS = 100
@@ -273,6 +274,53 @@ def build_plan(xy_cfg: dict, *, base_seed: int = 0) -> dict:
     }
 
 
+def expand_patterns(positive: str, negative: str, per_pattern: int, store) -> tuple[list[dict], list[str], bool]:
+    """全パターン生成のパターン（ポジ × ネガ）→ (パターン, 警告, 上限を超えたか)。
+    上限は X/Y/Z と同じ枚数（MAX_CELLS）を 1 パターンあたりの枚数で割ったもの"""
+    limit = max(1, MAX_CELLS // max(1, per_pattern))
+    pos, w1, over1 = pexp.expand_all(positive, store, limit)
+    neg, w2, over2 = pexp.expand_all(negative, store, limit)
+    pats = [
+        {"positive": a["text"], "negative": b["text"], "label": " / ".join(x for x in (a["label"], b["label"]) if x)}
+        for a in pos for b in neg
+    ]
+    over = over1 or over2 or len(pats) > limit
+    return pats[:limit], w1 + [x for x in w2 if x not in w1], over
+
+
+def build_pattern_plan(patterns: list[dict], seeds: list[int]) -> dict:
+    """全パターン生成の計画（build_plan と同じ形）。X が各パターン、バッチ回数が 2 以上なら Y がシード。
+    patterns は {"positive", "negative", "label"}。"pattern" 軸は画面の X/Y/Z からは選べない（AXIS_LABELS に入れない）"""
+    total = len(patterns) * max(1, len(seeds))
+    if total > MAX_CELLS:
+        raise ValueError(tr("server.xyplot.tooManyCombinationsImagesLimit", total=total, MAX_CELLS=MAX_CELLS))
+    def none_ax(k):
+        return {"key": k, "type": "none", "target": "", "title": "", "values": [], "labels": []}
+
+    x_labels = [p.get("label") or f"#{i + 1}" for i, p in enumerate(patterns)]
+    axes = {
+        "x": {"key": "x", "type": "pattern", "target": "", "title": tr("server.xyplot.axisPattern"),
+              "values": [{"positive": p["positive"], "negative": p["negative"]} for p in patterns], "labels": x_labels},
+        "y": none_ax("y"),
+        "z": none_ax("z"),
+    }
+    if len(seeds) > 1:
+        axes["y"] = {"key": "y", "type": "seed", "target": "", "title": format_axis_title("seed"),
+                     "values": list(seeds), "labels": [str(v) for v in seeds]}
+    nx, ny = len(patterns), (len(seeds) if len(seeds) > 1 else 1)
+    cells = []
+    for yi in range(ny):
+        for xi in range(nx):
+            overrides = []
+            for k, vi in (("x", xi), ("y", yi)):
+                ax = axes[k]
+                if ax["type"] != "none":
+                    overrides.append({"axis": k, "type": ax["type"], "target": "", "value": ax["values"][vi],
+                                      "label": ax["labels"][vi], "first_value": ax["values"][0]})
+            cells.append({"x_idx": xi, "y_idx": yi, "z_idx": 0, "overrides": overrides})
+    return {"axes": axes, "dims": (nx, ny, 1), "total": nx * ny, "cells": cells}
+
+
 def _replace_lora_weight(prompt: str, target_lora: str, weight: float) -> str:
     """プロンプト内の対象 LoRA の重みを差し替える（無ければ末尾に追記）"""
     target_norm = _short_stem(target_lora).lower()
@@ -360,6 +408,11 @@ def apply_cell(
                 if scope in ("negative", "both"):
                     sp["negative"] = (sp.get("negative") or "").replace(search, val)
                     sv["negative"] = sp["negative"]
+        elif t == "pattern":
+            # 全パターン生成: 展開済みのプロンプトに差し替える（展開前のテンプレートは saved_params に残してある）
+            for key in ("positive", "negative"):
+                sp[key] = val.get(key, "")
+                sv[key] = sp[key]
         elif t == "prompt_add":
             if val:
                 cur = (sp.get("positive") or "").strip()

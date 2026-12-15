@@ -853,6 +853,7 @@
       "alreadyFinished": "もう終わっています",
       "backendDisabled": "{label}は「使わない」設定になっています（設定の「{label}」で使うようにできます）",
       "cannotConnectCheckRunningURL": "{label}に接続できません（起動状態やURLを確認してください）",
+      "tooManyPatterns": "パターンが多すぎます（{n}通りを超えます × 1 パターン {count}枚）。上限は {max}枚です",
       "cannotSeeCheckModelFolder": "{label}から「{checkpoint}」が見えません。モデルフォルダ設定を確認してください",
       "couldNotQueueItemLater": "{n}件目以降を積めませんでした: {e}",
       "noInputImageSet": "入力画像が設定されていません",
@@ -1043,6 +1044,7 @@
       "axisHasNoValues": "{axis}軸（{label}）の値が空です",
       "axisLoraWeight": "LoRA 重み",
       "axisNone": "なし",
+      "axisPattern": "全パターン",
       "axisPromptAdd": "Prompt 追記",
       "axisPromptSRNeeds": "{axis}軸（Prompt S/R）は検索語と置換語の2つ以上を指定してください",
       "axisPromptSr": "Prompt S/R",
@@ -1556,7 +1558,8 @@
     "filterType": "種別絞り込み",
     "form": {
       "images": "({bs}枚)",
-      "ratio": "比率 {ratio} ({w}×{h})"
+      "ratio": "比率 {ratio} ({w}×{h})",
+      "patterns": "全パターン × {bc}枚"
     },
     "generate": "生成",
     "generateDropPNGInfo": "生成 · ドロップで PNG Info",
@@ -1841,7 +1844,9 @@
       "chooseTargetImageUpscale": "アップスケールする対象画像を選んでください",
       "targetChangedAborted": "対象画像が切り替わったため送信を中止しました",
       "externalInputExpired": "外部画像のキャッシュが期限切れです。もう一度画像を読み込んでください",
-      "stillUnloading": "Ollama がまだ処理中のため、{models} を降ろせていません。少し待ってからもう一度試してください"
+      "stillUnloading": "Ollama がまだ処理中のため、{models} を降ろせていません。少し待ってからもう一度試してください",
+      "runAllPatterns": "全パターン生成（{total}枚）",
+      "allPatternsMessage": "{n}通りの組み合わせを {count}枚ずつ、合計 {total}枚生成します。実行してよろしいですか？"
     },
     "random1": "ランダム（-1）",
     "reExpandPerCell": "セルごとに再展開",
@@ -2160,7 +2165,9 @@
       "noLlm": "LLM を使わずに、トリガーワードの塊と出てくる割合で分けました。",
       "noLlmReason": "（LLM を使えなかった理由: {reason}）",
       "llmDropped": "LLM の答えのうち、どの材料にもない語 {n} 個は入れませんでした。"
-    }
+    },
+    "allPatterns": "全パターン生成",
+    "allPatternsHint": "プロンプトの中の「1 つ選ぶ」もの（__名前__・{a|b}・$親/*・@シート/*）を、全部の組み合わせで生成して一覧画像にもまとめます。バッチ回数は 1 パターンあたりの枚数です。XYZ Plot が有効なときは使えません"
   },
   "setup": {
     "title": "かんたん設定",

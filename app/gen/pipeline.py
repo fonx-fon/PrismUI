@@ -1131,6 +1131,9 @@ async def execute_xyplot(
             "i2i": c_i2i,
             "adetailer": base_ad,
         }
+        if spec.get("hires"):
+            # 全パターン生成は Hires.fix も使う（X/Y/Z は spec に hires を入れないので今までどおり使わない）
+            cell_spec["hires"] = spec["hires"]
 
         await _cell_stage(tr("server.pipeline.generating"))
         try:

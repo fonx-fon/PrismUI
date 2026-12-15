@@ -853,6 +853,7 @@
       "alreadyFinished": "Already finished",
       "backendDisabled": "{label} is set to not be used (you can turn it on in Settings → {label})",
       "cannotConnectCheckRunningURL": "Cannot connect to {label} (check that it is running and the URL)",
+      "tooManyPatterns": "Too many patterns (more than {n} × {count} images each). The limit is {max} images",
       "cannotSeeCheckModelFolder": "{label} cannot see \"{checkpoint}\". Check the model folder settings",
       "couldNotQueueItemLater": "Could not queue item {n} and later: {e}",
       "noInputImageSet": "No input image set",
@@ -1043,6 +1044,7 @@
       "axisHasNoValues": "The {axis} axis ({label}) has no values",
       "axisLoraWeight": "LoRA weight",
       "axisNone": "None",
+      "axisPattern": "All patterns",
       "axisPromptAdd": "Prompt append",
       "axisPromptSRNeeds": "The {axis} axis (Prompt S/R) needs at least two values: the search term and a replacement",
       "axisPromptSr": "Prompt S/R",
@@ -1556,7 +1558,8 @@
     "filterType": "Filter by type",
     "form": {
       "images": "({bs} images)",
-      "ratio": "Ratio {ratio} ({w}×{h})"
+      "ratio": "Ratio {ratio} ({w}×{h})",
+      "patterns": "All patterns × {bc}"
     },
     "generate": "Generate",
     "generateDropPNGInfo": "Generate · drop for PNG Info",
@@ -1841,7 +1844,9 @@
       "chooseTargetImageUpscale": "Please select a target image to upscale",
       "targetChangedAborted": "Target image changed; canceled sending",
       "externalInputExpired": "The cached external image has expired. Please load the image again",
-      "stillUnloading": "Ollama is still busy, so {models} has not been unloaded yet. Wait a moment and try again"
+      "stillUnloading": "Ollama is still busy, so {models} has not been unloaded yet. Wait a moment and try again",
+      "runAllPatterns": "Generate all patterns ({total} images)",
+      "allPatternsMessage": "This will generate {n} combinations × {count} images each, {total} images in total. Continue?"
     },
     "random1": "Random (-1)",
     "reExpandPerCell": "Re-expand per cell",
@@ -2160,7 +2165,9 @@
       "noLlm": "Split without the LLM, by trigger word groups and how often tags appear.",
       "noLlmReason": "(Why the LLM wasn't used: {reason})",
       "llmDropped": "{n} words from the LLM's answer weren't in any material and were left out."
-    }
+    },
+    "allPatterns": "All patterns",
+    "allPatternsHint": "Generate every combination of the pick-one parts of the prompt (__name__, {a|b}, $parent/*, @sheet/*) and also combine them into one overview image. Batch count is the number of images per pattern. Not available while XYZ Plot is on"
   },
   "setup": {
     "title": "Quick setup",
