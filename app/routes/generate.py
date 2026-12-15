@@ -214,6 +214,11 @@ async def generate(req: GenReq, request: Request):
                 xy_plan = xy_mod.build_plan(xy_req, base_seed=first_seed)
         except ValueError as e:
             raise HTTPException(400, str(e))
+        axis_types = {ax["type"] for ax in xy_plan["axes"].values()}
+        # Clip skip を使わないプロファイル（Anima）では、軸にしても何も変わらないので断る
+        if "clip_skip" in axis_types and normalize_clip_skip(1, pid) is None:
+            raise HTTPException(400, tr("server.xyplot.clipSkipNotForProfile"))
+        wild_axis = "wildcard" in axis_types
 
         # 計画内で使われるバックエンド・チェックポイント・VAE の集合を抽出
         used_bids: list[str] = []
@@ -281,7 +286,8 @@ async def generate(req: GenReq, request: Request):
         for key in ("positive", "negative"):
             if pexp.has_dynamic(p[key]):
                 templates[key] = p[key]
-                if not expand_per_cell and not pat_active:   # 全パターンはセルごとに展開済みのものに差し替える
+                # 全パターンはセルごとに展開済みのものに差し替える。ワイルドカード軸はセルごとに行を決めて展開する
+                if not expand_per_cell and not pat_active and not wild_axis:
                     p[key], w = pexp.expand(p[key], st)
                     warnings += [x for x in w if x not in warnings]
 
@@ -290,7 +296,8 @@ async def generate(req: GenReq, request: Request):
             exp_units = []
             for u in ad_units_in:
                 u2 = dict(u)
-                if u2.get("enabled"):
+                # ワイルドカード軸があるときは、セルごとに同じ行を当てて展開する（pipeline.execute_xyplot）
+                if u2.get("enabled") and not wild_axis:
                     upos = str(u2.get("prompt") or "")
                     uneg = str(u2.get("negative_prompt") or "")
                     if pexp.has_dynamic(upos):
@@ -303,6 +310,24 @@ async def generate(req: GenReq, request: Request):
                     u2["expanded_negative"] = uneg
                 exp_units.append(u2)
             ad_for_job = {**ad_req, "enabled": True, "units": exp_units}
+
+        if wild_axis:
+            # 軸のワイルドカードがどのプロンプトにも出てこないと、全部同じ絵になる。最初のセルの行で試しに展開して確かめる
+            first_pins = xy_mod.cell_pins(xy_plan["cells"][0])
+            texts = [p.get("positive") or "", p.get("negative") or ""]
+            if ad_for_job:
+                texts += [str(u.get(k) or "") for u in ad_for_job["units"] if u.get("enabled") for k in ("prompt", "negative_prompt")]
+            hits: set[str] = set()
+            for tx in texts:
+                if pexp.has_dynamic(tx):
+                    rng = pexp.WildcardPins(first_pins)
+                    pexp.expand(tx, st, rng)
+                    hits |= rng.hits
+            for name in first_pins:
+                if name not in hits:
+                    w = tr("server.xyplot.wildcardNotInPrompt", name=name)
+                    if w not in warnings:
+                        warnings.append(w)
 
         saved_params = {
             k: p.get(k)
@@ -340,6 +365,8 @@ async def generate(req: GenReq, request: Request):
                 "cell_save_mode": xy_req.get("cell_save_mode", "temp"),
                 "expand_per_cell": expand_per_cell,
                 "wrap_single": bool(xy_req.get("wrap_single", True)),
+                # ワイルドカード軸で、軸以外のランダムな部分をセルどうしでそろえるための種
+                "wild_seed": random.randint(0, 2**32 - 1),
             },
             "backend_resources": backend_resources,
         }

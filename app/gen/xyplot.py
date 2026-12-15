@@ -33,6 +33,8 @@ AXIS_LABELS: dict[str, str] = {
     "denoise": "server.xyplot.axisDenoise",
     "lora_weight": "server.xyplot.axisLoraWeight",
     "backend": "server.xyplot.axisBackend",
+    "clip_skip": "server.xyplot.axisClipSkip",
+    "wildcard": "server.xyplot.axisWildcard",
 }
 
 # 実行ループの外側優先度（値が小さいほど外側にしてロード・VRAM切替回数を最小化）
@@ -42,8 +44,9 @@ AXIS_WEIGHT: dict[str, int] = {
     "vae": 2,
 }
 
-NUMERIC_TYPES = {"cfg", "steps", "seed", "denoise", "lora_weight"}
-INT_TYPES = {"steps", "seed"}
+NUMERIC_TYPES = {"cfg", "steps", "seed", "denoise", "lora_weight", "clip_skip"}
+INT_TYPES = {"steps", "seed", "clip_skip"}
+CLIP_SKIP_RANGE = (1, 12)
 
 # 範囲記法: "4-8 (+1)" / "0.2-0.8 (+0.2)" / "4-10 [4]"
 _RANGE_STEP_RE = re.compile(
@@ -91,6 +94,8 @@ def format_axis_title(axis_type: str, target: str = "") -> str:
     base = tr(AXIS_LABELS.get(axis_type, axis_type))
     if axis_type == "lora_weight" and target:
         return f"LoRA({_short_stem(target)})"
+    if axis_type == "wildcard" and target:
+        return f"__{target}__"
     if axis_type == "prompt_sr" and target == "negative":
         return "Neg S/R"
     return base
@@ -105,6 +110,11 @@ def parse_axis_values(
     """軸の入力値（文字列 or リスト）を値のリストへ展開する"""
     if not axis_type or axis_type == "none":
         return []
+
+    if axis_type == "wildcard":
+        # ワイルドカードの行はカンマを含むことが多いので、改行だけで区切る（空の行は使わない）
+        lines = raw if isinstance(raw, list) else str(raw or "").splitlines()
+        return [str(x).strip() for x in lines if str(x).strip()]
 
     if isinstance(raw, list):
         tokens = [str(x).strip() for x in raw if str(x).strip() != "" or axis_type in ("prompt_sr", "prompt_add", "vae")]
@@ -208,6 +218,13 @@ def build_plan(xy_cfg: dict, *, base_seed: int = 0) -> dict:
             raise ValueError(tr("server.xyplot.axisHasNoValues", axis=key.upper(), label=tr(AXIS_LABELS[atype])))
         if atype == "lora_weight" and not target:
             raise ValueError(tr("server.xyplot.chooseLoRAAxisLoRAWeight", axis=key.upper()))
+        if atype == "wildcard" and not target:
+            raise ValueError(tr("server.xyplot.chooseWildcard", axis=key.upper()))
+        if atype == "clip_skip":
+            lo, hi = CLIP_SKIP_RANGE
+            bad = next((v for v in vals if not lo <= int(v) <= hi), None)
+            if bad is not None:
+                raise ValueError(tr("server.xyplot.clipSkipRange", axis=key.upper(), lo=lo, hi=hi, tok=bad))
         if atype == "prompt_sr" and len(vals) < 2:
             raise ValueError(tr("server.xyplot.axisPromptSRNeeds", axis=key.upper()))
         labels = [format_axis_value(atype, v, target) for v in vals]
@@ -219,6 +236,12 @@ def build_plan(xy_cfg: dict, *, base_seed: int = 0) -> dict:
             "values": vals,
             "labels": labels,
         }
+
+    # 同じワイルドカードを 2 つの軸に使うと、どちらの行にするか決まらない
+    wild_names = [axes[k]["target"] for k in ("x", "y", "z") if axes[k]["type"] == "wildcard"]
+    dup = next((n for n in wild_names if wild_names.count(n) > 1), None)
+    if dup:
+        raise ValueError(tr("server.xyplot.sameWildcardTwice", name=dup))
 
     active_axes = [axes[k] for k in ("x", "y", "z") if axes[k]["type"] != "none"]
     if not active_axes:
@@ -387,6 +410,10 @@ def apply_cell(
             prof["vae"] = val
             sp["vae"] = val
             sv["vae"] = val
+        elif t == "clip_skip":
+            v = int(round(float(val)))
+            sp["clip_skip"] = v
+            sv["clip_skip"] = v
         elif t == "denoise":
             v = max(0.01, min(1.0, float(val)))
             i2i["denoise"] = v
@@ -420,6 +447,15 @@ def apply_cell(
                 sv["positive"] = sp["positive"]
 
     return sp, sv, i2i, prof, bid
+
+
+def has_wildcard_axis(plan: dict) -> bool:
+    return any(ax["type"] == "wildcard" for ax in plan["axes"].values())
+
+
+def cell_pins(cell: dict) -> dict[str, str]:
+    """セルのワイルドカード軸 → {名前: そのセルで使う行}。プロンプトを展開するときに渡す（apply_cell では何もしない）"""
+    return {ov["target"]: ov["value"] for ov in cell["overrides"] if ov["type"] == "wildcard" and ov.get("target")}
 
 
 # ---------- ラベル付きグリッド画像合成（Pillow） ----------

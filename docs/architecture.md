@@ -101,7 +101,7 @@ PrismUI/                    # リポジトリの直下 = 配布 zip の直下（
     │   ├── install-uv.ps1      # .tools\uv が無いとき start.bat から呼び、確認してから engines.json の版を入れる（sha256 を照合）
     │   ├── apply.ps1           # アプリ内アップデートで app/ と直下の配布ファイルを入れ替える（新しい版のものを .cache/update に写して start.bat が動かす）
     │   └── uv-isolated.toml    # start.bat が UV_CONFIG_FILE に渡す空の設定（PC 側の uv の設定を読ませない）
-    ├── tests/                  # pytest（mapping・workflow・promptexpand・llm_render・outpaint・savename・spectrum・clip_skip・lorasheet・xyplot_patterns 等）
+    ├── tests/                  # pytest（mapping・workflow・promptexpand・llm_render・outpaint・savename・spectrum・clip_skip・lorasheet・xyplot_patterns・xyplot_axes 等）
     │
     └── static/                 # フロントエンド（ビルド不要）
         ├── index.html          # 単一ページ HTML（スタジオ / プロンプト管理 / ギャラリー / モデル管理 / ダイアログ群）
