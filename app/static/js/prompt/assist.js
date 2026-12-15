@@ -106,9 +106,20 @@ function acToken(ta){
   return tagToken(ta);
 }
 // 辞書の候補。親子があるので、打っている段の名前だけを出す（$ → 一番上の親、$ミク/ → ミクの子）
+// 「入力済み」を数える範囲の文字列。いま打っている語（s〜e）は空白にする。
+// ワイルドカード（1行1候補。sepComma なし）では、いまの行の外も空白にする（ほかの行は別の候補なので数えない）。
+// 文字の位置は元のままにする（jumpToUsed がこの位置で選択する）
+function usedScopeText(ta, s, e){
+  const v = ta.value;
+  const txt = v.slice(0, s) + ' '.repeat(e - s) + v.slice(e);
+  if(acOpts.get(ta)?.sepComma !== false) return txt;
+  const ls = s > 0 ? v.lastIndexOf('\n', s - 1) + 1 : 0;
+  let le = v.indexOf('\n', e); if(le < 0) le = v.length;
+  const blank = x => x.replace(/[^\n]/g, ' ');
+  return blank(txt.slice(0, ls)) + txt.slice(ls, le) + blank(txt.slice(le));
+}
 function dictAcItems(ta, tok){
-  const v = ta.value, e = ta.selectionStart;
-  const used = new Set(refsOf(v.slice(0, tok.start) + ' '.repeat(e - tok.start) + v.slice(e)).dict);
+  const used = new Set(refsOf(usedScopeText(ta, tok.start, ta.selectionStart)).dict);
   const list = tok.parent
     ? dictChildren(tok.parent)
     : sz.dict.filter(x => !x.name.includes('/') && (!tok.cat || (dictCat(x) || '') === tok.cat));
@@ -215,9 +226,7 @@ function sheetOptAcItems(ta, tok){
 }
 function usedTagKeys(ta, tok){
   // コメントと、いま打っている語は除いて数える
-  const v = ta.value, e = ta.selectionStart;
-  const masked = maskComments(v.slice(0, tok.start) + ' '.repeat(e - tok.start) + v.slice(e));
-  return tagKeysIn(masked);
+  return tagKeysIn(maskComments(usedScopeText(ta, tok.start, ta.selectionStart)));
 }
 function tagItems(ta, tok){
   if(!tagIndexReady()){ loadTagIndex(() => { if(document.activeElement === ta) acUpdate(ta); }); return []; }
@@ -339,7 +348,7 @@ function jumpToUsed(ta, s, e, name){
   const m = v.slice(0, s).match(/,\s*$/);
   const ds = m ? s - m[0].length : s;
   const key = tagKey(name);
-  const masked = maskComments(v.slice(0, s) + ' '.repeat(e - s) + v.slice(e));
+  const masked = maskComments(usedScopeText(ta, s, e));
   const hit = segments(masked).find(g => g.key === key);
   replaceRange(ta, ds, e, '', ds, ds);
   if(!hit) return;
