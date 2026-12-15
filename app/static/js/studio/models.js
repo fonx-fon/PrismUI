@@ -141,6 +141,8 @@ export function renderBackendProfileUI(){
     b.onclick = () => switchProfile(p.id);
     sw.append(b);
   }
+  // XYZ Plot の Clip skip の軸などが描き直せるように知らせる（xyplot.js は models.js を読み込むので、ここからは呼ばない）
+  window.dispatchEvent(new Event('profileuichange'));
 }
 async function switchBackend(bid){
   if(bid === appState.curBackend) return;

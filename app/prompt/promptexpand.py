@@ -661,8 +661,14 @@ def expand(text: str, store: Store, rng: random.Random | None = None):
             nonlocal wc
             if in_brace(m):
                 return m.group(0)
-            wc = wc if wc is not None else store.wildcards()
             name = m.group(1)
+            # XYZ Plot のワイルドカード軸: 名前を指定した行に決める（辞書・シート・ほかの行の中から出てきたものも）
+            pins = getattr(rng, "pins", None)
+            if pins and name in pins:
+                rng.hits.add(name)
+                # 画面で書き換えた行の // コメントが、後ろに続く語を巻き込まないように（辞書の中身と同じ扱い）
+                return body_text(pins[name])
+            wc = wc if wc is not None else store.wildcards()
             if any(c in name for c in "*?"):
                 lines = [ln for k, v in wc.items() if fnmatch.fnmatch(k, name) for ln in v["lines"]]
             else:
@@ -702,6 +708,20 @@ def expand(text: str, store: Store, rng: random.Random | None = None):
     text = re.sub(r"[ \t]{2,}", " ", text)
     text = re.sub(r"^[\s,]+|[\s,]+$", "", text)
     return text, warnings
+
+
+class WildcardPins:
+    """XYZ Plot のワイルドカード軸で expand() に渡す乱数。pins の名前の __名前__ は決めた行にし
+    （当たった名前を hits に残す）、それ以外はふつうの乱数で選ぶ。seed を同じにすれば、
+    軸のワイルドカード以外の選び方はセルどうしでそろう"""
+
+    def __init__(self, pins: dict[str, str] | None, seed: int | None = None):
+        self._rng = random.Random(seed)
+        self.pins = dict(pins or {})
+        self.hits: set[str] = set()
+
+    def __getattr__(self, name):
+        return getattr(self._rng, name)
 
 
 class PatternPicker:

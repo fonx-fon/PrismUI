@@ -3,7 +3,8 @@ import { $, askConfirm, el, saveMode, store, toast } from '../core/dom.js';
 import { openStageCtx } from '../core/menus.js';
 import { A1111_SAMPLER, A1111_SCHED, appState } from '../core/state.js';
 import { isInpaintActive, syncInpaintStageUI, syncTargetFromStage } from './i2i-canvas.js';
-import { LORA_RE, browsers, getVaeList, loras } from './models.js';
+import { LORA_RE, browsers, clipSkipUsable, getVaeList, loras } from './models.js';
+import { sz, wildNames } from '../prompt/sozai-core.js';
 import { onOutpaintResultShown } from './outpaint.js';
 import { closeBatchGrid, openLb, showImage } from './stage.js';
 
@@ -23,10 +24,12 @@ const AXIS_OPTIONS = [
   ['denoise', t('studio.xyplot.denoisingI2iInpaint')],
   ['lora_weight', t('studio.xyplot.loraWeight')],
   ['backend', t('studio.xyplot.backendComfyForge')],
+  ['clip_skip', 'Clip skip'],
+  ['wildcard', t('studio.xyplot.wildcard')],
 ];
 
 const PICK_TYPES = new Set(['sampler', 'scheduler', 'checkpoint', 'vae']);
-const NUM_TYPES = new Set(['cfg', 'steps', 'seed', 'denoise', 'lora_weight']);
+const NUM_TYPES = new Set(['cfg', 'steps', 'seed', 'denoise', 'lora_weight', 'clip_skip']);
 const TEXT_TYPES = new Set(['prompt_sr', 'prompt_add']);
 
 const HINTS = {
@@ -35,6 +38,8 @@ const HINTS = {
   seed: t('studio.xyplot.eG100101102'),
   denoise: t('studio.xyplot.eG030'),
   lora_weight: t('studio.xyplot.eG040'),
+  clip_skip: t('studio.xyplot.clipSkipHint'),
+  wildcard: t('studio.xyplot.wildcardHint'),
   prompt_sr: t('studio.xyplot.firstSearchTermRestReplacements'),
   prompt_add: t('studio.xyplot.textAppendedEndPositivePrompt'),
 };
@@ -45,6 +50,7 @@ const PLACEHOLDERS = {
   seed: '+4',
   denoise: '0.3, 0.5, 0.7',
   lora_weight: '0.4, 0.6, 0.8, 1.0',
+  clip_skip: '1, 2',
   prompt_sr: 'red hair, blue hair, silver hair',
   prompt_add: 'sunset, night, morning light',
 };
@@ -57,7 +63,9 @@ function backendAxisUsable() {
   const en = appState.backendsEnabled || {};
   return en.comfy !== false && en.forge !== false;
 }
-const axisOff = ax => ax.type === 'none' || (ax.type === 'backend' && !backendAxisUsable());
+// Clip skip の軸も同じ。Clip skip を使わないプロファイル（Anima）では無い軸として扱う
+const axisUsable = type => type === 'backend' ? backendAxisUsable() : (type === 'clip_skip' ? clipSkipUsable() : true);
+const axisOff = ax => ax.type === 'none' || !axisUsable(ax.type);
 
 function loadInitialState() {
   const saved = store.get('xyplot', null);
@@ -112,6 +120,8 @@ const RE_CNT = /^\s*([+-]?\d+(?:\.\d+)?)\s*-\s*([+-]?\d+(?:\.\d+)?)\s*\[\s*(\d+)
 const RE_PLUS = /^\s*\+(\d+)\s*$/;
 
 function splitRawTokens(type, values) {
+  // ワイルドカードの行はカンマを含むことが多いので、改行だけで区切る
+  if (type === 'wildcard') return (Array.isArray(values) ? values : String(values || '').split(/\r?\n/)).map(v => String(v).trim()).filter(Boolean);
   if (Array.isArray(values)) return values.map(v => String(v).trim()).filter(v => v !== '' || type === 'vae');
   const text = String(values || '').trim();
   if (!text) return [];
@@ -121,7 +131,8 @@ function splitRawTokens(type, values) {
 
 function countAxisValues(ax) {
   if (!ax || ax.type === 'none') return 0;
-  if (ax.type === 'backend') return backendAxisUsable() ? 2 : 0;
+  if (!axisUsable(ax.type)) return 0;
+  if (ax.type === 'backend') return 2;
   const toks = splitRawTokens(ax.type, ax.values);
   if (!toks.length) return 0;
   if (!NUM_TYPES.has(ax.type)) return toks.length;
@@ -158,7 +169,7 @@ export function xyTotalCount() {
 
 export function collectXy() {
   if (!xyState.enabled) return null;
-  const pack = ax => (ax.type === 'backend' && !backendAxisUsable()) ? defAxis('none', '') : ({
+  const pack = ax => !axisUsable(ax.type) ? defAxis('none', '') : ({
     type: ax.type,
     values: ax.type === 'backend'
       ? (Array.isArray(ax.values) && ax.values.length === 2 ? ax.values : ['comfy', 'forge'])
@@ -241,6 +252,7 @@ function currentValOf(type) {
   }
   if (type === 'denoise') return $('i2iDenoiseNum')?.value || '0.55';
   if (type === 'lora_weight') return '0.8';
+  if (type === 'clip_skip') return clipSkipUsable() ? ($('clipSkip')?.value || '1') : '';
   return '';
 }
 
@@ -288,7 +300,7 @@ function renderAxisCard(axisKey) {
   const sel = el('select', 'xy-type');
   for (const [val, lbl] of AXIS_OPTIONS) {
     const o = new Option(lbl, val);
-    if (val === 'backend' && !backendAxisUsable()) o.disabled = true;
+    if (!axisUsable(val)) o.disabled = true;
     sel.add(o);
   }
   sel.value = ax.type;
@@ -301,7 +313,7 @@ function renderAxisCard(axisKey) {
       ax.values = ['comfy', 'forge'];
     } else if (PICK_TYPES.has(nextType)) {
       ax.values = [];
-    } else if (PICK_TYPES.has(prevType) || prevType === 'backend' || prevType === 'none') {
+    } else if (PICK_TYPES.has(prevType) || prevType === 'backend' || prevType === 'none' || prevType === 'wildcard') {
       ax.values = PLACEHOLDERS[nextType] || '';
     }
     if (nextType === 'lora_weight') {
@@ -309,6 +321,8 @@ function renderAxisCard(axisKey) {
       if (cands.length) ax.target = cands[0].value;
     } else if (nextType === 'prompt_sr') {
       ax.target = 'positive';
+    } else if (nextType === 'wildcard') {
+      ax.values = '';
     }
     persistXy();
     renderAxes();
@@ -353,6 +367,17 @@ function renderAxisCard(axisKey) {
     tsel.onchange = () => { ax.target = tsel.value; persistXy(); };
     row.append(tsel);
     body.append(row);
+  }
+
+  if (ax.type === 'clip_skip' && !clipSkipUsable()) {
+    body.append(el('div', 'xy-hint', t('studio.xyplot.clipSkipAxisOff')));
+    card.append(body);
+    return card;
+  }
+  if (ax.type === 'wildcard') {
+    renderWildcardBody(ax, body);
+    card.append(body);
+    return card;
   }
 
   // バックエンド軸（ComfyUI / Forge Neo の2択固定・並び順のみ入替可）
@@ -480,12 +505,95 @@ function renderAxisCard(axisKey) {
   return card;
 }
 
-// /api/status で「使う／使わない」が変わったときに呼ぶ（変わったときだけ描き直す。入力中の欄を消さないため）
-let lastBackendAxisUsable = backendAxisUsable();
+// ---------- ワイルドカード軸 ----------
+// 名前を選ぶと値の欄にそのワイルドカードの全行が入る（要らない行は消せる。改行区切り）
+const wildUrl = name => '/api/wildcards/' + name.split('/').map(encodeURIComponent).join('/');
+async function fetchWildLines(name) {
+  try {
+    const r = await fetch(wildUrl(name));
+    if (!r.ok) throw new Error(r.statusText);
+    return (await r.json()).lines || [];
+  } catch {
+    toast(t('studio.xyplot.wildcardLoadFailed', {name}), 3000);
+    return null;
+  }
+}
+// askFirst: 今の欄に、入れ直すと消える行・書き換えがあれば、先に確かめる（「読み直す」のとき）
+async function fillWildLines(ax, name, askFirst = false) {
+  const lines = await fetchWildLines(name);
+  if (!lines || ax.target !== name) return;  // 読めなかった・待っているあいだに別の名前を選んだときは入れない
+  const next = lines.join('\n');
+  const cur = splitRawTokens('wildcard', ax.values).join('\n');
+  if (askFirst && cur && cur !== next) {
+    const ok = await askConfirm({
+      title: t('studio.xyplot.reloadLinesConfirmTitle'),
+      message: t('studio.xyplot.reloadLinesConfirm', {name}),
+      okLabel: t('studio.xyplot.reloadLines'),
+    });
+    if (!ok || ax.target !== name) return;
+  }
+  ax.values = next;
+  persistXy();
+  renderAxes();
+  syncXySummaryUI();
+}
+function renderWildcardBody(ax, body) {
+  const row = el('div', 'xy-target-row');
+  row.append(el('label', null, t('studio.xyplot.targetWildcard')));
+  const wsel = el('select');
+  // 一覧は開くたびに作り直す（起動直後で素材がまだ読めていないとき・ワイルドカードを足したあとも出るように）
+  let shown = null;
+  const fillOptions = () => {
+    const names = sz.loaded ? wildNames() : [];
+    const key = names.join('\n');
+    if (key === shown) return;  // 変わっていなければ作り直さない（開いている一覧を閉じないように）
+    shown = key;
+    wsel.innerHTML = '';
+    wsel.add(new Option(names.length ? t('studio.xyplot.chooseWildcard') : t('studio.xyplot.noWildcards'), ''));
+    for (const n of names) wsel.add(new Option(n, n));
+    if (ax.target && !names.includes(ax.target)) wsel.add(new Option(ax.target, ax.target));
+    wsel.value = ax.target || '';
+  };
+  fillOptions();
+  wsel.addEventListener('mousedown', fillOptions);
+  wsel.addEventListener('focus', fillOptions);
+  wsel.onchange = () => {
+    ax.target = wsel.value;
+    ax.values = '';
+    persistXy();
+    // 先に空の欄・件数を見せる（読めなかったときに前のワイルドカードの行が残って見えないように）
+    renderAxes();
+    syncXySummaryUI();
+    if (ax.target) fillWildLines(ax, ax.target);
+  };
+  const reloadBtn = el('button', 'xy-mini-btn', t('studio.xyplot.reloadLines'));
+  reloadBtn.type = 'button';
+  reloadBtn.title = t('studio.xyplot.reloadLinesTitle');
+  reloadBtn.disabled = !ax.target;
+  reloadBtn.onclick = () => { if (ax.target) fillWildLines(ax, ax.target, true); };
+  row.append(wsel, reloadBtn);
+  body.append(row);
+
+  const vrow = el('div', 'xy-val-row');
+  const ta = el('textarea', 'xy-val-ta');
+  ta.spellcheck = false;
+  ta.placeholder = t('studio.xyplot.wildcardLinesPlaceholder');
+  ta.value = Array.isArray(ax.values) ? ax.values.join('\n') : String(ax.values || '');
+  ta.addEventListener('input', () => {
+    ax.values = ta.value;
+    persistXy();
+    syncXySummaryUI();
+  });
+  vrow.append(ta);
+  body.append(vrow, el('div', 'xy-hint', HINTS.wildcard));
+}
+
+// /api/status で「使う／使わない」・プロファイルが変わったときに呼ぶ（変わったときだけ描き直す。入力中の欄を消さないため）
+const usableKey = () => `${backendAxisUsable()}:${clipSkipUsable()}`;
+// 描いたときの値は renderAxes で取る（読み込みのときは models.js との循環でまだ使えない）
+let lastUsableKey = null;
 export function syncXyBackends() {
-  const u = backendAxisUsable();
-  if (u === lastBackendAxisUsable) return;
-  lastBackendAxisUsable = u;
+  if (usableKey() === lastUsableKey) return;
   renderAxes();
   syncXySummaryUI();
 }
@@ -493,6 +601,7 @@ export function syncXyBackends() {
 export function renderAxes() {
   const box = $('xyAxes');
   if (!box) return;
+  lastUsableKey = usableKey();
   box.innerHTML = '';
   for (const k of ['x', 'y', 'z']) box.append(renderAxisCard(k));
 }
@@ -968,6 +1077,8 @@ function fitXyStage() {
 
 // ---------- 初期化 ----------
 export function initXyPlot() {
+  // プロファイルを切り替えたら、Clip skip の軸が使えるかが変わる（定期の状態取得を待たずに描き直す）
+  window.addEventListener('profileuichange', syncXyBackends);
   const en = $('xyEnabled');
   const sg = $('xySaveGrid');
   const dl = $('xyDrawLegend');
