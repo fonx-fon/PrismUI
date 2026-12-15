@@ -196,7 +196,8 @@ class Store:
         atomic_write_json(self.sheet_path, {"sheets": sheets})
 
     def sheet_map(self) -> dict[str, dict]:
-        return {s["name"]: s for s in self.load_sheets(self.profile)}
+        # 展開用マップはプロファイル単位で分離する（未指定時は既定の sdxl）
+        return {s["name"]: s for s in self.load_sheets(self.profile or "sdxl")}
 
     # ---- ワイルドカード ----
     def invalidate(self):
@@ -318,11 +319,11 @@ def sheet_lora_parts(sheet: dict) -> tuple[str, float, float | None, str]:
             except (TypeError, ValueError):
                 wcf = None
         return stem, wf, wcf, str(common or "").strip()
-    # 旧形式: lora 文字列から <lora:stem:w[:wc]> と残りの共通タグを分離
+    # 旧形式: lora 文字列から最初の <lora:stem:w[:wc]> だけを分離し、2 つ目以降の LoRA や残りは共通タグに残す
     m = _SHEET_LORA_TAG_RE.search(raw_lora)
     wf, wcf = 1.0, None
     if m:
-        stem = stem or m.group(1).strip()
+        stem = m.group(1).strip() or stem
         try:
             wf = float(m.group(2)) if m.group(2) else 1.0
         except ValueError:
@@ -332,20 +333,22 @@ def sheet_lora_parts(sheet: dict) -> tuple[str, float, float | None, str]:
                 wcf = float(m.group(3))
             except ValueError:
                 wcf = None
-        rest = _SHEET_LORA_TAG_RE.sub("", raw_lora)
+        rest = _SHEET_LORA_TAG_RE.sub("", raw_lora, count=1)
     else:
+        # 旧形式で <lora:...> が書かれていないシートは LoRA タグを勝手に足さない
+        stem = ""
         rest = raw_lora
     rest = re.sub(r"\s*,\s*(,\s*)+", ", ", rest).strip(" ,")
     return stem, wf, wcf, str(common if common is not None else rest).strip()
 
 
 def format_sheet_lora(sheet: dict, w_override: float | None = None, wc_override: float | None = None) -> str:
-    """シートの LoRA タグ＋共通タグを組み立てる（w_override があれば既定の重みを上書き）"""
+    """シートの LoRA タグ＋共通タグを組み立てる（w_override / wc_override があれば既定の重みを上書き。TE 未指定時は既定の clip_weight を引き継ぐ）"""
     stem, def_w, def_wc, common = sheet_lora_parts(sheet)
     parts: list[str] = []
     if stem:
         w = def_w if w_override is None else w_override
-        wc = def_wc if w_override is None else wc_override
+        wc = def_wc if wc_override is None else wc_override
         if wc is not None and abs(wc - w) > 1e-6:
             parts.append(f"<lora:{stem}:{_fmt_sheet_w(w)}:{_fmt_sheet_w(wc)}>")
         else:

@@ -600,12 +600,56 @@ def test_sheet_weight_override_and_structured_lora(tmp_path):
     }
     st2 = _sheet_store(tmp_path, [multi])
     assert pe.expand("@作品/A/制服", st2) == ("<lora:duo:0.9:0.7>, duo_style, char_a, blazer", [])
+    # 重みだけ 1 つ指定しても既定の clip_weight (0.7) を引き継ぐ
     assert pe.expand("@作品:0.6/A/制服, @作品/B/私服", st2) == (
-        "<lora:duo:0.6>, duo_style, char_a, blazer, char_b, hoodie",
+        "<lora:duo:0.6:0.7>, duo_style, char_a, blazer, char_b, hoodie",
         [],
     )
+    # 2 つ目を明示すれば TE 重みも上書きできる。重みと TE が一致したら 1 値にまとめる
+    assert pe.expand("@作品:0.6:0.5/A/制服", st2) == ("<lora:duo:0.6:0.5>, duo_style, char_a, blazer", [])
+    assert pe.expand("@作品:0.7/A/制服", st2) == ("<lora:duo:0.7>, duo_style, char_a, blazer", [])
     # 外側の重み括弧と衝突しない
-    assert pe.expand("(@作品:0.8/A/制服:1.1)", st2) == ("(<lora:duo:0.8>, duo_style, char_a, blazer:1.1)", [])
+    assert pe.expand("(@作品:0.8/A/制服:1.1)", st2) == ("(<lora:duo:0.8:0.7>, duo_style, char_a, blazer:1.1)", [])
+
+
+def test_sheet_legacy_compat_multi_lora_and_no_lora(tmp_path):
+    # 旧形式で lora 欄に 2 つ以上の <lora:...> がある場合、2 つ目以降は共通タグとして残る
+    multi_lora = {
+        "name": "合成",
+        "lora_stem": "chara",
+        "lora": "<lora:chara:0.8>, <lora:style:0.5>, trigger",
+        "chars": [{"name": "合成", "content": "", "outfits": [{"name": "既定", "content": "dress", "choices": [], "toggles": []}]}],
+    }
+    # 旧形式で lora 欄に <lora:...> がない場合、lora_stem があっても <lora:...> を勝手に足さない
+    no_lora = {
+        "name": "タグのみ",
+        "lora_stem": "unused_stem",
+        "lora": "only_trigger",
+        "chars": [{"name": "タグのみ", "content": "", "outfits": [{"name": "既定", "content": "coat", "choices": [], "toggles": []}]}],
+    }
+    empty_lora = {
+        "name": "親空",
+        "lora_stem": "unused_stem2",
+        "lora": "",
+        "chars": [{"name": "親空", "content": "", "outfits": [{"name": "既定", "content": "<lora:per_outfit:0.8>, jacket", "choices": [], "toggles": []}]}],
+    }
+    st = _sheet_store(tmp_path, [multi_lora, no_lora, empty_lora])
+    assert pe.expand("@合成/既定", st) == ("<lora:chara:0.8>, <lora:style:0.5>, trigger, dress", [])
+    assert pe.expand("@合成:0.6/既定", st) == ("<lora:chara:0.6>, <lora:style:0.5>, trigger, dress", [])
+    assert pe.expand("@タグのみ/既定", st) == ("only_trigger, coat", [])
+    assert pe.expand("@親空/既定", st) == ("<lora:per_outfit:0.8>, jacket", [])
+
+
+def test_sheet_map_default_profile_isolation(tmp_path):
+    # Store(profile=None) でも sheet_map() は sdxl に限定し、anima を混ぜない
+    st_all = _sheet_store(tmp_path, [
+        {"name": "共通", "profile": "sdxl", "lora_stem": "s_lora", "weight": 1.0, "chars": []},
+        {"name": "共通", "profile": "anima", "lora_stem": "a_lora", "weight": 0.5, "chars": []},
+        {"name": "アニマ専用", "profile": "anima", "lora_stem": "a_only", "weight": 0.8, "chars": []},
+    ])
+    smap = st_all.sheet_map()
+    assert set(smap.keys()) == {"共通"}
+    assert smap["共通"]["lora_stem"] == "s_lora"
 
 
 def test_sheet_toggle_off_content(tmp_path):

@@ -9,7 +9,7 @@ from gen import xyplot as xy_mod
 from modellib import lorasheet
 from prompt import llm
 from prompt import promptexpand as pexp
-from core.settings import CFG, load_presets, pstore, save_presets, wildcard_root
+from core.settings import CFG, get_profile, load_presets, pstore, save_presets, wildcard_root
 from core.util import atomic_write_text
 from core.i18n import tr
 
@@ -185,14 +185,15 @@ def _check_seg(name: str):
 
 @router.get("/api/lora-sheets")
 async def list_lora_sheets(profile: str | None = None):
-    return {"sheets": pstore().load_sheets(profile)}
+    prof = get_profile(profile.strip())[0] if (profile and profile.strip()) else None
+    return {"sheets": pstore().load_sheets(prof)}
 
 
 @router.put("/api/lora-sheets")
 async def put_lora_sheet(s: LoraSheetEntry):
     """LoRA シート（@名前）をプロファイル単位で保存する（作成・上書き・改名）"""
     name = s.name.strip().lstrip("@")
-    prof = (s.profile or "sdxl").strip() or "sdxl"
+    prof, _ = get_profile((s.profile or "sdxl").strip() or "sdxl")
     _check_seg(name)
     st = pstore()
     sheets = st.load_sheets()
@@ -283,7 +284,7 @@ async def put_lora_sheet(s: LoraSheetEntry):
 
 @router.delete("/api/lora-sheets/{name}")
 async def delete_lora_sheet(name: str, profile: str = "sdxl"):
-    prof = (profile or "sdxl").strip() or "sdxl"
+    prof, _ = get_profile((profile or "sdxl").strip() or "sdxl")
     st = pstore()
     st.save_sheets([x for x in st.load_sheets() if not ((x.get("profile") or "sdxl") == prof and x["name"] == name)])
     return {"ok": True}

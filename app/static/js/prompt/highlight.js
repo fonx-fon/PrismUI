@@ -215,9 +215,10 @@ export function adjustWeight(ta, dir, shift){
         const tail = m[0].slice(1 + base.length + wSpan);
         const def = sheetLoraParts(sheetByName(base));
         let w = w1 !== undefined ? parseFloat(w1) : def.weight;
-        let wc = w2 !== undefined ? parseFloat(w2) : null;
+        const hasDefClip = def.clip_weight != null && Math.abs(def.clip_weight - def.weight) > 1e-6;
+        let wc = w2 !== undefined ? parseFloat(w2) : (w1 === undefined && hasDefClip ? def.clip_weight : null);
         const firstColon = ms + 1 + base.length;
-        const secondColon = wc !== null ? v.indexOf(':', firstColon + 1) : -1;
+        const secondColon = w2 !== undefined ? v.indexOf(':', firstColon + 1) : -1;
         let rep, hiStart, hiEnd;
         if(wc !== null && secondColon >= 0 && s > secondColon){
           wc = Math.round((wc + dir * step) * 100) / 100;

@@ -5,7 +5,7 @@ import { $, askConfirm, el, store, toast } from '../core/dom.js';
 import { appState } from '../core/state.js';
 import { DICT_NAME, syncPromptHl } from '../prompt/highlight.js';
 import { loadSozai, sheetByStem, sheetLlm, sheetLoraParts, sheetNames } from '../prompt/sozai-core.js';
-import { browsers, renderChips } from './models.js';
+import { browsers, renderChips, switchProfile } from './models.js';
 import { save } from './form.js';
 
 // 読み込みの順番（import の輪）で DICT_NAME がまだないことがあるので、使うときに作る
@@ -24,8 +24,12 @@ const fit = ta => { if(ta.tagName !== 'TEXTAREA') return; ta.style.height = 'aut
 // 貼り付け欄: 空行で区切って 1 つずつのプロンプトにする
 const splitPasted = v => v.split(/\n\s*\n/).map(s => s.trim()).filter(Boolean);
 
-// ポジティブ欄へ @名前 を入れる
-function insertToPrompt(text, standalone){
+// ポジティブ欄へ @名前 を入れる（別プロファイルのシートなら自動でプロファイルも切り替える）
+async function insertToPrompt(text, standalone, prof){
+  if(prof && prof !== appState.curProfile){
+    await switchProfile(prof);
+    if(appState.curProfile !== prof) return;
+  }
   const ta = $('pos'); if(!ta) return;
   const v = ta.value.replace(/\s+$/, '');
   ta.value = v + (v && !/,$/.test(v) ? ', ' : (v ? ' ' : '')) + text;
@@ -594,7 +598,7 @@ export function createSheet(ctx, opts = {}){
       done.append(el('b', null, t('studio.sheet.saved', {name: '@' + top, n: totalOuts})));
       const ins = el('button', null, t('studio.sheet.insertPrompt')); ins.type = 'button';
       const firstOut = charsOut.length === 1 && charsOut[0].outfits.length === 1 ? `/${charsOut[0].outfits[0].name}` : '';
-      ins.onclick = () => insertToPrompt('@' + top + firstOut, !!opts.standalone);
+      ins.onclick = () => insertToPrompt('@' + top + firstOut, !!opts.standalone, sheetProf);
       done.append(ins);
       root.querySelector('.ls-done')?.remove();
       bar.after(done);

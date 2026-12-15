@@ -10,6 +10,8 @@ import { setMode } from './sozai.js';
 
 let curProf = null;
 let curName = null;
+let hasEditor = false;
+let openingTarget = false;
 let listEl = null, mainEl = null, qEl = null, cntEl = null, profBar = null;
 const loraCache = new Map();   // profile -> [{name, preview, info}, ...]
 
@@ -64,11 +66,13 @@ function sheetHaystack(s){
 
 function renderEmpty(noSheets){
   if(!mainEl) return;
+  hasEditor = false;
   mainEl.replaceChildren(el('div', 'shv-empty hint', noSheets ? t('studio.sheet.noSheetsYet') : t('studio.sheet.selectSheetHint')));
 }
 
 function mountEditor(ctx){
   if(!mainEl) return;
+  hasEditor = true;
   const view = createSheet(ctx, {
     standalone: true,
     onSaved: name => { curName = name; renderProfBar(); renderList(); },
@@ -160,8 +164,11 @@ export function renderList(){
     const info = el('div', 'shv-info');
     const top = el('div', 'shv-top');
     const lp = sheetLoraParts(s);
-    const wText = lp.clip_weight != null && Math.abs(lp.clip_weight - lp.weight) > 1e-6 ? `${lp.weight}:${lp.clip_weight}` : String(lp.weight);
-    top.append(el('b', null, '@' + s.name), el('span', 'shv-w', `:${wText}`));
+    top.append(el('b', null, '@' + s.name));
+    if(lp.stem){
+      const wText = lp.clip_weight != null && Math.abs(lp.clip_weight - lp.weight) > 1e-6 ? `${lp.weight}:${lp.clip_weight}` : String(lp.weight);
+      top.append(el('span', 'shv-w', `:${wText}`));
+    }
     const chars = s.chars || [], outs = chars.reduce((a, c) => a + (c.outfits?.length || 0), 0);
     const cnt = chars.length > 1 ? t('prompt.assist.sheetChars', {c: chars.length, n: outs}) : t('prompt.assist.sheetOutfits', {n: outs});
     info.append(top, el('div', 'shv-sub', cnt), el('div', 'shv-stem', s.lora_stem || ''));
@@ -172,13 +179,16 @@ export function renderList(){
 }
 
 export function openSheetsView(name = null, profile = null){
-  curProf = profile || appState.curProfile || curProf || 'sdxl';
-  setMode('sheets');
+  const targetProf = profile || appState.curProfile || curProf || 'sdxl';
+  const profChanged = curProf && curProf !== targetProf;
+  curProf = targetProf;
+  openingTarget = true;
+  try{ setMode('sheets'); } finally { openingTarget = false; }
   renderProfBar();
   renderList();
   ensureLoras(curProf);
   if(name && sheetByName(name, curProf)){ openExisting(name, curProf); return; }
-  if(curName && sheetByName(curName, curProf)){ renderList(); return; }
+  if(!profChanged && hasEditor && (!curName || sheetByName(curName, curProf))){ renderList(); return; }
   const first = sheetsForProfile(curProf)[0];
   if(first) openExisting(first.name, curProf);
   else renderEmpty(true);
@@ -220,12 +230,12 @@ export function initSheetsView(){
   renderEmpty(true);
 
   window.addEventListener('modechange', e => {
-    if(e.detail !== 'sheets') return;
+    if(e.detail !== 'sheets' || openingTarget) return;
     if(!curProf) curProf = appState.curProfile || 'sdxl';
     renderProfBar();
     renderList();
     ensureLoras(curProf);
-    if(curName && sheetByName(curName, curProf)) return;
+    if(hasEditor && (!curName || sheetByName(curName, curProf))) return;
     const first = sheetsForProfile(curProf)[0];
     if(first) openExisting(first.name, curProf);
     else renderEmpty(true);

@@ -49,11 +49,14 @@ export function sheetLoraParts(sheet){
   const m = raw.match(re);
   let weight = 1, clip_weight = null, rest = raw;
   if(m){
-    stem = stem || m[1].trim();
+    stem = m[1].trim() || stem;
     const w = m[2] != null ? parseFloat(m[2]) : 1;
     weight = Number.isFinite(w) ? w : 1;
     if(m[3] != null){ const wc = parseFloat(m[3]); clip_weight = Number.isFinite(wc) ? wc : null; }
     rest = raw.replace(re, '');
+  } else {
+    // 旧形式で <lora:...> が書かれていないシートは LoRA タグを勝手に足さない
+    stem = '';
   }
   rest = rest.replace(/\s*,\s*(,\s*)+/g, ', ').replace(/^[\s,]+|[\s,]+$/g, '');
   return {stem, weight, clip_weight, common: String(sheet.common != null ? sheet.common : rest).trim()};

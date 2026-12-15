@@ -353,6 +353,15 @@ def test_lora_sheet_api_crud(tmp_path, monkeypatch):
     assert [x["profile"] for x in asyncio.run(rs.list_lora_sheets())["sheets"]] == ["anima"]
     asyncio.run(rs.delete_lora_sheet("エマ", profile="anima"))
     assert asyncio.run(rs.list_lora_sheets())["sheets"] == []
+    # 未知のプロファイル ID は 400 で弾く
+    from fastapi import HTTPException
+    bad_entry = rs.LoraSheetEntry(name="エマ", profile="no_such_profile", lora_stem="x", weight=1.0, chars=[])
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(rs.put_lora_sheet(bad_entry))
+    assert exc.value.status_code == 400
+    with pytest.raises(HTTPException) as exc2:
+        asyncio.run(rs.delete_lora_sheet("エマ", profile="no_such_profile"))
+    assert exc2.value.status_code == 400
 
 
 def test_extract_civitai_links_supports_red_and_excludes_self():
