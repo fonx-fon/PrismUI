@@ -9,7 +9,7 @@ from gen import xyplot as xy_mod
 from modellib import lorasheet
 from prompt import llm
 from prompt import promptexpand as pexp
-from core.settings import load_presets, pstore, save_presets, wildcard_root
+from core.settings import CFG, get_profile, load_presets, pstore, save_presets, wildcard_root
 from core.util import atomic_write_text
 from core.i18n import tr
 
@@ -148,6 +148,7 @@ class SheetChoiceIn(BaseModel):
 class SheetToggleIn(BaseModel):
     name: str
     content: str = ""
+    off_content: str = ""
     default: bool = False
 
 
@@ -166,7 +167,11 @@ class SheetCharIn(BaseModel):
 
 class LoraSheetEntry(BaseModel):
     name: str
+    profile: str = "sdxl"
     lora_stem: str = ""
+    weight: float | None = None
+    clip_weight: float | None = None
+    common: str = ""
     lora: str = ""
     memo: str = ""
     chars: list[SheetCharIn] = []
@@ -179,19 +184,21 @@ def _check_seg(name: str):
 
 
 @router.get("/api/lora-sheets")
-async def list_lora_sheets():
-    return {"sheets": pstore().load_sheets()}
+async def list_lora_sheets(profile: str | None = None):
+    prof = get_profile(profile.strip())[0] if (profile and profile.strip()) else None
+    return {"sheets": pstore().load_sheets(prof)}
 
 
 @router.put("/api/lora-sheets")
 async def put_lora_sheet(s: LoraSheetEntry):
-    """キャラシート（@名前）を保存する（作成・上書き・改名）"""
+    """LoRA シート（@名前）をプロファイル単位で保存する（作成・上書き・改名）"""
     name = s.name.strip().lstrip("@")
+    prof, _ = get_profile((s.profile or "sdxl").strip() or "sdxl")
     _check_seg(name)
     st = pstore()
     sheets = st.load_sheets()
     old = (s.old_name or "").strip().lstrip("@") or None
-    existing = {x["name"] for x in sheets}
+    existing = {x["name"] for x in sheets if (x.get("profile") or "sdxl") == prof}
     if old not in existing:
         old = None
     if name != old and name in existing:
@@ -241,25 +248,45 @@ async def put_lora_sheet(s: LoraSheetEntry):
                 if tname in seen_t:
                     raise HTTPException(409, tr("server.sozai.alreadyExists3", name=tname))
                 seen_t.add(tname)
-                clean_tg.append({"name": tname, "content": tg.content.strip(), "default": bool(tg.default)})
+                tg_obj = {"name": tname, "content": tg.content.strip(), "default": bool(tg.default)}
+                if off_c := tg.off_content.strip():
+                    tg_obj["off_content"] = off_c
+                clean_tg.append(tg_obj)
             clean_outs.append({"name": oname, "content": o.content.strip(), "choices": clean_ch, "toggles": clean_tg})
         clean_chars.append({"name": cname, "content": c.content.strip(), "outfits": clean_outs})
-    out = [x for x in sheets if x["name"] not in (old, name)]
-    out.append({
+    # LoRA 特別枠（weight / clip_weight / common）を正規化し、互換用の lora 文字列も組み立てる
+    stem = s.lora_stem.strip()
+    if s.weight is not None:
+        w = float(s.weight)
+        wc = float(s.clip_weight) if s.clip_weight is not None else None
+        common = s.common.strip()
+    else:
+        stem, w, wc, common = pexp.sheet_lora_parts({
+            "lora_stem": stem, "lora": s.lora, "common": s.common if s.common else None,
+        })
+    saved = {
         "name": name,
-        "lora_stem": s.lora_stem.strip(),
-        "lora": s.lora.strip(),
+        "profile": prof,
+        "lora_stem": stem,
+        "weight": w,
+        "clip_weight": wc,
+        "common": common,
+        "lora": "",
         "memo": s.memo.strip(),
         "chars": clean_chars,
-    })
+    }
+    saved["lora"] = pexp.format_sheet_lora(saved)
+    out = [x for x in sheets if not ((x.get("profile") or "sdxl") == prof and x["name"] in (old, name))]
+    out.append(saved)
     st.save_sheets(out)
-    return {"ok": True, "name": name}
+    return {"ok": True, "name": name, "profile": prof}
 
 
 @router.delete("/api/lora-sheets/{name}")
-async def delete_lora_sheet(name: str):
+async def delete_lora_sheet(name: str, profile: str = "sdxl"):
+    prof, _ = get_profile((profile or "sdxl").strip() or "sdxl")
     st = pstore()
-    st.save_sheets([x for x in st.load_sheets() if x["name"] != name])
+    st.save_sheets([x for x in st.load_sheets() if not ((x.get("profile") or "sdxl") == prof and x["name"] == name)])
     return {"ok": True}
 
 
@@ -395,13 +422,15 @@ class PatternsReq(BaseModel):
     positive: str = ""
     negative: str = ""
     count: int = 1   # 1 パターンあたりの枚数（バッチ回数）
+    profile: str | None = None
 
 
 @router.post("/api/expand/patterns")
 async def expand_patterns(req: PatternsReq):
     """全パターン生成で何通りになるか（生成ボタンを押したときの確認用）。over なら上限を超えている"""
+    prof = (req.profile or CFG.get("profile") or "sdxl").strip()
     pats, warns, over = await run_in_threadpool(
-        xy_mod.expand_patterns, req.positive, req.negative, max(1, min(req.count, 100)), pstore()
+        xy_mod.expand_patterns, req.positive, req.negative, max(1, min(req.count, 100)), pstore(prof)
     )
     return {"count": len(pats), "over": over, "max": xy_mod.MAX_CELLS, "warnings": warns}
 
@@ -409,11 +438,13 @@ async def expand_patterns(req: PatternsReq):
 class ExpandReq(BaseModel):
     text: str
     n: int = 3
+    profile: str | None = None
 
 
 @router.post("/api/expand")
 async def expand_preview(req: ExpandReq):
-    st, out, warns = pstore(), [], []
+    prof = (req.profile or CFG.get("profile") or "sdxl").strip()
+    st, out, warns = pstore(prof), [], []
     for _ in range(max(1, min(req.n, 10))):
         t, w = pexp.expand(req.text, st)
         out.append(t)

@@ -2,9 +2,9 @@ import { t } from '../core/i18n.js';
 import { $, el, store, toast } from '../core/dom.js';
 import { wildItems } from '../core/menus.js';
 import { appState } from '../core/state.js';
-import { DICT_NAME, DICT_TOKEN, DNAME, SHEET_TOKEN, WILD_TOKEN, isCursorInComment, maskComments, replaceRange } from './highlight.js';
+import { DICT_TOKEN, DNAME, SHEET_SEG, SHEET_TOKEN, SHEET_W, WILD_TOKEN, isCursorInComment, maskComments, replaceRange } from './highlight.js';
 import { displayName, fmtCount, formatTag, hasJp, hideAlias, loadTagIndex, removeAlias, searchJp, searchTags, segments, tagIndexOff, tagIndexReady, tagKey, tagKeysIn } from './tagindex.js';
-import { DICT_MAX_DEPTH, dictCat, dictChildren, dictLeaf, dictNames, globRe, loraByStem, refsOf, resolveSheet, sheetByName, sheetSyntaxOn, sz, wildExists, wildNames } from './sozai-core.js';
+import { DICT_MAX_DEPTH, dictCat, dictChildren, dictLeaf, dictNames, globRe, loraByStem, refsOf, resolveSheet, sheetByName, sheetSyntaxOn, sheetsForProfile, sz, wildExists, wildNames } from './sozai-core.js';
 import { openDetail } from '../studio/detail.js';
 import { LORA_RE } from '../studio/models.js';
 import { createSozai, openSozai } from '../views/sozai.js';
@@ -12,7 +12,7 @@ import { createSozai, openSozai } from '../views/sozai.js';
 export async function tryExpand(){
   $('xprev').hidden = false; $('xList').innerHTML = '<div>…</div>';
   try{
-    const j = await (await fetch('/api/expand', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({text: $('pos').value, n: 3})})).json();
+    const j = await (await fetch('/api/expand', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({text: $('pos').value, n: 3, profile: appState.curProfile})})).json();
     $('xList').innerHTML = '';
     for(const r of j.results) $('xList').append(el('div', null, r || t('common.emptyParen')));
     for(const w of j.warnings || []) $('xList').append(el('div', 'w', '⚠ ' + w));
@@ -75,21 +75,26 @@ function acToken(ta){
   if(ta.selectionStart !== ta.selectionEnd) return null;
   if(isCursorInComment(ta.value, ta.selectionStart)) return null;
   const before = ta.value.slice(0, ta.selectionStart);
-  // @名前/衣装(パーツ... の括弧内オプション補完（キャラシートを使っていないときは @ に反応しない）
+  // @名前[:重み]/衣装(パーツ... の括弧内オプション補完（キャラシートを使っていないときは @ に反応しない）
   const sheetsOn = sheetSyntaxOn();
-  let ms = sheetsOn && before.match(new RegExp(`(?:^|[^@\\p{L}\\p{M}\\p{N}_])@(${DICT_NAME})\\(([^()\\r\\n]*)$`, 'u'));
+  let ms = sheetsOn && before.match(new RegExp(`(?:^|[^@\\p{L}\\p{M}\\p{N}_])@(${SHEET_SEG})${SHEET_W}((?:\\/${SHEET_SEG})*)\\(([^()\\r\\n]*)$`, 'u'));
   if(ms){
-    const inside = ms[2], lastComma = inside.lastIndexOf(',');
+    const inside = ms[5], lastComma = inside.lastIndexOf(',');
     const usedRaw = lastComma >= 0 ? inside.slice(0, lastComma) : '';
     const tail = lastComma >= 0 ? inside.slice(lastComma + 1) : inside;
     const trimmed = tail.replace(/^\s+/, '');
-    return {kind: 'sheetOpt', path: ms[1], start: before.length - trimmed.length, q: trimmed.toLowerCase(), usedRaw};
+    return {kind: 'sheetOpt', path: ms[1] + (ms[4] || ''), start: before.length - trimmed.length, q: trimmed.toLowerCase(), usedRaw};
   }
-  // @名前 / @名前/衣装 / @作品/キャラ/衣装 のパス補完
-  ms = sheetsOn && before.match(new RegExp(`(?:^|[^@\\p{L}\\p{M}\\p{N}_])(@((?:[${DNAME}]+\\/){0,2})([${DNAME}]*))$`, 'u'));
+  // @名前 / @名前[:重み]/衣装 / @作品[:重み]/キャラ/衣装 のパス補完
+  ms = sheetsOn && before.match(new RegExp(`(?:^|[^@\\p{L}\\p{M}\\p{N}_])(@(${SHEET_SEG})${SHEET_W}((?:\\/${SHEET_SEG})*\\/)([${DNAME}]*))$`, 'u'));
   if(ms){
-    const parent = ms[2].replace(/\/$/, '');
-    return {kind: 'sheet', start: before.length - ms[1].length, parent, q: ms[3].toLowerCase()};
+    const wPart = ms[3] !== undefined ? ':' + ms[3] + (ms[4] !== undefined ? ':' + ms[4] : '') : '';
+    const rest = ms[5].replace(/\/$/, '');
+    return {kind: 'sheet', start: before.length - ms[1].length, parent: ms[2] + rest, wPart, q: ms[6].toLowerCase()};
+  }
+  ms = sheetsOn && before.match(new RegExp(`(?:^|[^@\\p{L}\\p{M}\\p{N}_])(@([${DNAME}]*))$`, 'u'));
+  if(ms){
+    return {kind: 'sheet', start: before.length - ms[1].length, parent: '', wPart: '', q: ms[2].toLowerCase()};
   }
   // $名前 / $分類:名前 / $親/子（$ミク/ まで打ったら、その親の子だけを出す）
   let m = before.match(new RegExp(`(?:^|[^$\\w])(\\$((?:[${DNAME}]+\\/){0,${DICT_MAX_DEPTH - 1}})([${DNAME}]*)(?::([${DNAME}]*))?)$`));
@@ -148,7 +153,7 @@ function sheetAcItems(ta, tok){
     return '';
   };
   if(!tok.parent){
-    return (sz.sheets || []).filter(s => s.name.toLowerCase().includes(tok.q)).map(s => {
+    return sheetsForProfile().filter(s => s.name.toLowerCase().includes(tok.q)).map(s => {
       const chars = s.chars || [], outs = chars.reduce((a, c) => a + (c.outfits?.length || 0), 0);
       const cnt = chars.length > 1 ? t('prompt.assist.sheetChars', {c: chars.length, n: outs}) : t('prompt.assist.sheetOutfits', {n: outs});
       return {kind: 'sheet', label: '@' + s.name, value: '@' + s.name, sub: [cnt, s.lora_stem].filter(Boolean).join('　')};
@@ -158,6 +163,7 @@ function sheetAcItems(ta, tok){
   const s = sheetByName(parts[0]);
   if(!s) return [];
   const chars = s.chars || [];
+  const prefix = parts[0] + (tok.wPart || '') + (parts.length > 1 ? '/' + parts.slice(1).join('/') : '');
   const outfitItems = (base, outs) => {
     const pick = !tok.q && outs.length ? [{kind: 'sheet', label: `@${base}/*`, value: `@${base}/*`, sub: t('prompt.assist.sheetPickOutfit', {n: outs.length})}] : [];
     const list = outs.filter(o => o.name && (o.name.toLowerCase().includes(tok.q) || (o.content || '').toLowerCase().includes(tok.q))).map(o => ({
@@ -166,18 +172,18 @@ function sheetAcItems(ta, tok){
     }));
     return [...pick, ...list].slice(0, 24);
   };
-  if(parts.length === 1 && chars.length === 1) return outfitItems(tok.parent, chars[0].outfits || []);
+  if(parts.length === 1 && chars.length === 1) return outfitItems(prefix, chars[0].outfits || []);
   if(parts.length === 1 && chars.length > 1){
-    const pick = !tok.q ? [{kind: 'sheet', label: `@${tok.parent}/*`, value: `@${tok.parent}/*`, sub: t('prompt.assist.sheetPickChara', {n: chars.length})}] : [];
+    const pick = !tok.q ? [{kind: 'sheet', label: `@${prefix}/*`, value: `@${prefix}/*`, sub: t('prompt.assist.sheetPickChara', {n: chars.length})}] : [];
     const list = chars.filter(c => c.name && c.name.toLowerCase().includes(tok.q)).map(c => ({
-      kind: 'sheet', label: `@${tok.parent}/${c.name}`, value: `@${tok.parent}/${c.name}`,
+      kind: 'sheet', label: `@${prefix}/${c.name}`, value: `@${prefix}/${c.name}`,
       sub: [t('prompt.assist.sheetOutfits', {n: (c.outfits || []).length}), c.content || ''].filter(Boolean).join('　'),
     }));
     return [...pick, ...list].slice(0, 24);
   }
   if(parts.length === 2 && chars.length > 1){
     const ch = chars.find(c => c.name === parts[1]);
-    return ch ? outfitItems(tok.parent, ch.outfits || []) : [];
+    return ch ? outfitItems(prefix, ch.outfits || []) : [];
   }
   return [];
 }
@@ -219,8 +225,9 @@ function sheetOptAcItems(ta, tok){
     const sign = forceSign || (tg.default ? '-' : '+');
     const val = sign + tg.name;
     const act = sign === '?' ? t('prompt.assist.sheetRandToggle') : sign === '-' ? t('prompt.assist.sheetRemove') : t('prompt.assist.sheetAdd');
-    all.push({kind: 'sheetOpt', label: val, value: val, sub: [act, tg.content || ''].filter(Boolean).join(' · '), used,
-      hay: `${val} ${tg.name} ${tg.content || ''}`.toLowerCase()});
+    const desc = sign === '-' && tg.off_content ? `→ ${tg.off_content}` : (tg.content || '');
+    all.push({kind: 'sheetOpt', label: val, value: val, sub: [act, desc].filter(Boolean).join(' · '), used,
+      hay: `${val} ${tg.name} ${tg.content || ''} ${tg.off_content || ''}`.toLowerCase()});
   });
   const hit = q ? all.filter(i => i.hay.includes(q)) : all;
   return [...hit.filter(i => !i.used), ...hit.filter(i => i.used)].slice(0, 24);
@@ -398,7 +405,7 @@ export function tokenAt(ta){
   for(const [re, type] of [[DICT_TOKEN, 'dict'], [SHEET_TOKEN, 'sheet'], [WILD_TOKEN, 'wild']]){
     if(type === 'sheet' && !sheetSyntaxOn()) continue;
     for(const m of v.matchAll(re)){ const s = m.index, e = m.index + m[0].length;
-      if(pos >= s && pos <= e) return {type, name: m[1]}; }
+      if(pos >= s && pos <= e) return {type, name: type === 'sheet' ? m[1] + (m[4] || '') : m[1]}; }
   }
   return null;
 }
@@ -406,9 +413,12 @@ export const tokExists = tk => tk.type === 'dict' ? dictNames().has(tk.name) : t
 export function openToken(tk){
   if(!tk) return;
   if(tk.type === 'sheet'){
-    const s = sheetByName((tk.name || '').split('/')[0]);
-    const lo = s?.lora_stem ? loraByStem(s.lora_stem) : null;
-    if(lo){ openDetail('lora', lo, {tab: 'sheet'}); return; }
+    const top = (tk.name || '').split('/')[0];
+    const s = sheetByName(top);
+    if(s){
+      window.dispatchEvent(new CustomEvent('hub:open-sheets', {detail: {name: s.name, profile: appState.curProfile || 'sdxl'}}));
+      return;
+    }
     toast(t('prompt.assist.sheetNoLora'), 2600);
     return;
   }

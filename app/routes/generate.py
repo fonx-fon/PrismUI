@@ -76,8 +76,8 @@ async def outpaint_method(backend: str | None = None, profile: str | None = None
     }
 
 
-def _all_patterns(base: dict, count: int) -> tuple[list[dict], list[str]]:
-    pats, warns, over = xy_mod.expand_patterns(base.get("positive") or "", base.get("negative") or "", count, pstore())
+def _all_patterns(base: dict, count: int, pid: str | None = None) -> tuple[list[dict], list[str]]:
+    pats, warns, over = xy_mod.expand_patterns(base.get("positive") or "", base.get("negative") or "", count, pstore(pid))
     if over:
         raise ValueError(tr("server.generate.tooManyPatterns", n=len(pats), count=count, max=xy_mod.MAX_CELLS))
     return pats, warns
@@ -174,7 +174,7 @@ async def generate(req: GenReq, request: Request):
     patterns: list[dict] = []
     if pat_active:
         try:
-            patterns, pat_warns = await run_in_threadpool(_all_patterns, base, count)
+            patterns, pat_warns = await run_in_threadpool(_all_patterns, base, count, pid)
         except ValueError as e:
             raise HTTPException(400, str(e))
         pre_warnings += [x for x in pat_warns if x not in pre_warnings]
@@ -277,7 +277,7 @@ async def generate(req: GenReq, request: Request):
         sig = model_sig(pid, first_sp, first_prof)
         m_bytes = await run_in_threadpool(estimate_model_bytes, pid, first_sp, first_prof)
 
-        st, warnings = pstore(), list(pre_warnings)
+        st, warnings = pstore(pid), list(pre_warnings)
         p = dict(base)
         p["seed"] = first_seed
         p["batch_size"] = 1
@@ -423,7 +423,7 @@ async def generate(req: GenReq, request: Request):
     sig = model_sig(pid, base, prof)
     m_bytes = await run_in_threadpool(estimate_model_bytes, pid, base, prof)
 
-    st, warnings, missing, jobs_out = pstore(), list(pre_warnings), [], []
+    st, warnings, missing, jobs_out = pstore(pid), list(pre_warnings), [], []
     first_seed = None
     if managed or use_pipeline:
         s0 = base.get("seed")
