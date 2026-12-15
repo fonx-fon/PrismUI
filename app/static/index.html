@@ -33,6 +33,7 @@
     <button type="button" data-mode="sozai" data-i18n="nav.prompts">プロンプト管理</button>
     <button type="button" data-mode="gallery" data-i18n="nav.gallery">ギャラリー</button>
     <button type="button" data-mode="models"><span data-i18n="nav.models">モデル管理</span><span class="tbadge" id="dlBadge" hidden>0</span></button>
+    <button type="button" id="sheetsModeTab" data-mode="sheets" data-i18n="nav.sheets">LoRA シート</button>
     <button type="button" class="llm-only llm-adv-only" data-mode="llm">LLM</button>
   </nav>
 
@@ -938,6 +939,8 @@
 <!-- モデル管理（一覧・整理・削除・Civitai情報補完・ダウンロード統合） -->
 <!-- LLM（機能ごとのプリセット・試す・履歴） -->
 <section class="llmv" id="llmView" hidden></section>
+<!-- LoRA シート管理（独立画面） -->
+<section class="shv" id="sheetsView" hidden></section>
 
 <section class="mm" id="modelsView" hidden>
   <div class="mm-top">
@@ -1666,7 +1669,7 @@
       <div class="gtabs">
         <button type="button" class="on" data-g="samples" data-i18n="dialogs.authorSSamples">作者のサンプル</button>
         <button type="button" data-g="gallery" data-i18n="dialogs.gallery">ギャラリー</button>
-        <button type="button" data-g="sheet" id="dSheetTab" data-i18n="dialogs.charaSheet" title="サンプルのプロンプトから、キャラ・衣装に分けた辞書の下書きを作る" data-i18n-title="dialogs.charaSheetTitle">キャラシート</button>
+        <button type="button" data-g="sheet" id="dSheetTab" data-i18n="dialogs.charaSheet" title="この LoRA のタグをセット・差分に分けて、LoRA シートにまとめる" data-i18n-title="dialogs.charaSheetTitle">LoRA シート</button>
       </div>
       <div class="gal" id="dGal"></div>
     </div>

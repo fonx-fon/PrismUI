@@ -311,7 +311,7 @@ async function generateOnce(overridePayload){
     let pc;
     try{
       const r = await fetch('/api/expand/patterns', {method:'POST', headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({positive: prePayload.positive, negative: prePayload.negative, count})});
+        body:JSON.stringify({positive: prePayload.positive, negative: prePayload.negative, count, profile: appState.curProfile})});
       pc = await r.json().catch(() => ({}));
       if(!r.ok) throw new Error(pc.detail || r.statusText);
     }catch(e){ toast(e.message, 6000); return; }

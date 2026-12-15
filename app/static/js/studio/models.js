@@ -361,11 +361,12 @@ export function renderChips(){
   const spicks = new Map([...masked.matchAll(SHEET_PICK)].map(m => [m.index, m]));
   if(sheetSyntaxOn()) [...masked.matchAll(SHEET_TOKEN)].forEach(sm => {
     const m = spicks.get(sm.index) || sm, isPick = m !== sm;
-    if(sheetTokenValid(m[1], isPick ? null : m[2], isPick)) return;
+    const path = m[1] + (m[4] || '');
+    if(sheetTokenValid(path, isPick ? null : m[5], isPick)) return;
     const c = el('span', 'chip');
     c.title = t('studio.models.notSheetFound');
     const nm = el('span', 'nm', m[0]);
-    nm.onclick = () => openToken({type: 'sheet', name: m[1]});
+    nm.onclick = () => openToken({type: 'sheet', name: path});
     const x = el('button', 'x', '×'); x.type = 'button'; x.title = t('studio.models.removePrompt');
     x.onclick = () => { removePosRange(m.index, m[0].length); renderChips(); syncPromptHl(); save(); };
     c.append(el('small', null, t('studio.models.undefined')), nm, x); box.append(c);

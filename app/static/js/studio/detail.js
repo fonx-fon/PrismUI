@@ -2,7 +2,7 @@ import { t } from '../core/i18n.js';
 import { $, el, store, toast } from '../core/dom.js';
 import { A1111_SAMPLER, A1111_SAMPLER_REV, A1111_SCHED, A1111_SCHED_REV, appState } from '../core/state.js';
 import { syncPromptHl } from '../prompt/highlight.js';
-import { dictNames, insertAt, loadSozai, makeEditor, sheetByStem, sz } from '../prompt/sozai-core.js';
+import { dictNames, insertAt, loadSozai, makeEditor, sz } from '../prompt/sozai-core.js';
 import { applyForm, save } from './form.js';
 import { restoreHiresParams } from './hires.js';
 import { restoreSpectrumParams } from './spectrum.js';
@@ -11,9 +11,7 @@ import { LORA_RE, browsers, clipSkipUsable, fixLoraNames, parseClipSkip, loraTag
 import { cv, cvRender } from '../views/downloads.js';
 import { mountUpdateBox } from '../views/model-update.js';
 import { openSozai } from '../views/sozai.js';
-import { createSheet, sheetOn } from './lorasheet.js';
-
-// キャラシートはサーバーで使える設定のときだけ出す（sheetOn）
+import { createSheet } from './lorasheet.js';
 
 // ---------- モデル詳細（Civitai・学習タグ・辞書登録） ----------
 const civHost = (host, nsfw) => host === 'civitai.red' ? 'civitai.red' : nsfw ? 'civitai.red' : (host === 'civitai.green' ? 'civitai.green' : 'civitai.com');
@@ -35,7 +33,7 @@ function section(title, body, extra){ const d = el('div'); const h = el('h3', nu
 export async function openDetail(kind, it, opts = {}){
   const curDet = {kind, it, gtab: opts.tab || 'samples'};
   det = curDet; reg = null; updRegBtn();
-  const hasSheet = kind === 'lora' && (sheetOn() || !!sheetByStem(stemOf(it.name)));
+  const hasSheet = kind === 'lora';
   $('dSheetTab').hidden = !hasSheet;
   if(curDet.gtab === 'sheet' && !hasSheet) curDet.gtab = 'samples';
   for(const x of document.querySelectorAll('#det .gtabs button')) x.classList.toggle('on', x.dataset.g === curDet.gtab);
@@ -112,7 +110,7 @@ async function loadGallery(){
   if(det.gtab === 'sheet'){
     // キャラシート: 一度作った下書きは、タブを切り替えても詳細を閉じるまで残す
     G.className = 'gal sheet';
-    det.sheet ??= createSheet({stem: stemOf(det.it.name), versionId: vid || null, trainedWords: det.info?.trained_words || [],
+    det.sheet ??= createSheet({stem: stemOf(det.it.name), profile: appState.curProfile || 'sdxl', versionId: vid || null, trainedWords: det.info?.trained_words || [],
       defaultName: nameCandidates(det.it)[0] || '', category: guessCategory(det.it)});
     G.replaceChildren(det.sheet);
     return;

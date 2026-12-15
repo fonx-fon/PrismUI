@@ -1,10 +1,11 @@
-// LoRA キャラシート: トリガーワード・説明文（＋選んだサンプル）から LoRA / キャラ / 衣装 / 差分パーツのシートを作り保存する
-// 設計は docs/lora-sheet.md。モデル詳細の「キャラシート」タブに出す
+// LoRA シート: LoRA / セット / 差分パーツのシートを作り保存する。LLM が使えるときはトリガーワード・説明文（＋選んだサンプル）から下書きを作る
+// 設計は docs/lora-sheet.md。モデル詳細の「LoRA シート」タブと、独立した「LoRA シート」タブ（views/sheets.js）に出す
 import { t } from '../core/i18n.js';
 import { $, askConfirm, el, store, toast } from '../core/dom.js';
+import { appState } from '../core/state.js';
 import { DICT_NAME, syncPromptHl } from '../prompt/highlight.js';
-import { loadSozai, sheetByStem, sheetLlm, sheetNames } from '../prompt/sozai-core.js';
-import { browsers, renderChips } from './models.js';
+import { loadSozai, sheetByStem, sheetLlm, sheetLoraParts, sheetNames } from '../prompt/sozai-core.js';
+import { browsers, renderChips, switchProfile } from './models.js';
 import { save } from './form.js';
 
 // 読み込みの順番（import の輪）で DICT_NAME がまだないことがあるので、使うときに作る
@@ -12,8 +13,8 @@ const segOk = s => new RegExp(`^${DICT_NAME}$`).test(s) && !s.includes('/');
 const isAdult = n => typeof n === 'number' ? n >= 4 : /mature|x/i.test(String(n || ''));
 const civThumb = u => (u || '').replace(/\/(width=\d+|original=true)\//, '/width=240/');
 
-// 使える問い合わせ先（2 つ以上あれば選ぶ欄を出す）。選んだものは詳細を閉じても覚えておく
-// 取得は sozai-core の 1 か所だけ（@ の記法を扱うかの判定にも使う）。モデル詳細も sheetOn() で使う
+// 下書きに使える問い合わせ先（2 つ以上あれば選ぶ欄を出す）。選んだものは詳細を閉じても覚えておく
+// 取得は sozai-core の 1 か所だけ（@ の記法を扱うかの判定にも使う）。ないときは下書きまわりを出さず、手で書く
 let picked = '';
 export const sheetOn = () => sheetLlm.choices.length > 0;
 
@@ -23,21 +24,29 @@ const fit = ta => { if(ta.tagName !== 'TEXTAREA') return; ta.style.height = 'aut
 // 貼り付け欄: 空行で区切って 1 つずつのプロンプトにする
 const splitPasted = v => v.split(/\n\s*\n/).map(s => s.trim()).filter(Boolean);
 
-// ポジティブ欄へ @名前 を入れる
-function insertToPrompt(text){
+// ポジティブ欄へ @名前 を入れる（別プロファイルのシートなら自動でプロファイルも切り替える）
+async function insertToPrompt(text, standalone, prof){
+  if(prof && prof !== appState.curProfile){
+    await switchProfile(prof);
+    if(appState.curProfile !== prof) return;
+  }
   const ta = $('pos'); if(!ta) return;
   const v = ta.value.replace(/\s+$/, '');
   ta.value = v + (v && !/,$/.test(v) ? ', ' : (v ? ' ' : '')) + text;
   renderChips(); syncPromptHl(); save(); browsers.lora.mark();
-  $('det')?.close();
+  if(standalone) document.querySelector('#modeTabs button[data-mode="gen"]')?.click();
+  else $('det')?.close();
   ta.focus();
   ta.setSelectionRange(ta.value.length, ta.value.length);
   toast(t('studio.detail.added') + text, 1500);
 }
 
-export function createSheet(ctx){
-  // ctx: {stem, versionId, trainedWords, defaultName, category}
+export function createSheet(ctx, opts = {}){
+  // ctx: {stem, profile?, versionId, trainedWords, defaultName, category, existing?}
+  // opts: {standalone?, onSaved?, onDeleted?}
   const root = el('div', 'lsheet');
+  const llmOn = sheetOn();
+  const sheetProf = ctx.profile || appState.curProfile || 'sdxl';
   let lastTa = null;
   let savedName = null;
 
@@ -103,10 +112,12 @@ export function createSheet(ctx){
     const r = el('div', 'ls-part-row ls-toggle');
     const def = el('input'); def.type = 'checkbox'; def.checked = !!tg.default; def.title = t('studio.sheet.toggleDefaultTitle');
     const nm = field('ls-pnm', t('studio.sheet.toggleName'), tg.name);
-    const tags = tagInput(tg.content, t('studio.sheet.tagsPh'));
+    const tags = tagInput(tg.content, t('studio.sheet.tagsOnPh'));
+    const offTags = tagInput(tg.off_content, t('studio.sheet.tagsOffPh'));
+    offTags.classList.add('ls-off-in');
     const x = el('button', 'ghost', '×'); x.type = 'button'; x.onclick = () => r.remove();
-    r.append(def, nm, tags, x);
-    r._get = () => ({name: nm.value.trim(), content: tags.value.trim(), default: def.checked, input: nm});
+    r.append(def, nm, tags, offTags, x);
+    r._get = () => ({name: nm.value.trim(), content: tags.value.trim(), off_content: offTags.value.trim(), default: def.checked, input: nm});
     return r;
   }
 
@@ -174,19 +185,13 @@ export function createSheet(ctx){
     return c;
   }
 
-  // キャラが 1 人のときは 2 段（@名前 = LoRA タグ＋共通特徴、@名前/衣装）にする
+  // キャラが 1 人のときは 2 段（@名前 = LoRA 特別枠＋共通特徴、@名前/衣装）にする
   const isSolo = () => charas.children.length === 1 && charas.firstElementChild.classList.contains('solo');
-  const splitLoraAndRest = text => {
-    const tags = (text || '').split(',').map(s => s.trim()).filter(Boolean);
-    const isLora = s => /^<lora:/i.test(s);
-    return {lora: tags.filter(isLora).join(', '), rest: tags.filter(s => !isLora(s)).join(', ')};
-  };
   const unSolo = () => {
     const c = charas.firstElementChild;
     if(!c?.classList.contains('solo')) return;
-    const {lora, rest} = splitLoraAndRest(loraTa.value);
-    loraTa.value = lora; fit(loraTa);
-    c._ta.value = rest; requestAnimationFrame(() => fit(c._ta));
+    c._ta.value = loraTa.value.trim(); requestAnimationFrame(() => fit(c._ta));
+    loraTa.value = ''; fit(loraTa);
     c._nm.value = loraName.value.trim();
     c.classList.remove('solo');
   };
@@ -198,24 +203,30 @@ export function createSheet(ctx){
   let made = false;
   const bRe = el('button', null, t('studio.sheet.make')); bRe.type = 'button'; bRe.title = t('studio.sheet.makeTitle');
   const bSave = el('button', 'go', t('studio.sheet.save')); bSave.type = 'button'; bSave.disabled = true;
+  const bMgr = el('button', 'ghost', t('studio.sheet.openManager')); bMgr.type = 'button'; bMgr.hidden = true;
+  bMgr.onclick = () => { $('det')?.close(); window.dispatchEvent(new CustomEvent('hub:open-sheets', {detail: {name: savedName, profile: sheetProf}})); };
   const bDel = el('button', 'ghost danger', t('studio.sheet.delete')); bDel.type = 'button'; bDel.hidden = true;
   stat.textContent = t('studio.sheet.ready');
   const pick = el('select', 'ls-pick'); pick.title = t('studio.sheet.llmPick'); pick.setAttribute('aria-label', t('studio.sheet.llmPick'));
   const choices = sheetLlm.choices;
   for(const c of choices) pick.append(new Option(c, c));
-  pick.hidden = choices.length < 2 || !sheetOn();
-  bRe.hidden = !sheetOn();
+  pick.hidden = choices.length < 2 || !llmOn;
+  bRe.hidden = !llmOn;
   if(choices.includes(picked)) pick.value = picked; else picked = pick.value;
   pick.onchange = () => { picked = pick.value; };
-  bar.append(stat, pick, bRe, bSave, bDel);
+  bar.append(stat, pick, bRe, bSave, bMgr, bDel);
 
   const main = el('div', 'ls-main');
   const side = el('div', 'ls-side');
   const body = el('div', 'ls-body'); body.append(main, side);
-  root.append(el('div', 'hint ls-lead', t('studio.sheet.lead')), bar, note, body);
+  root.append(el('div', 'hint ls-lead', t(llmOn ? 'studio.sheet.lead' : 'studio.sheet.leadManual')), bar, note, body);
 
+  // LoRA 特別枠（シート名・LoRA ファイル名・既定の重み・TE 重み）＋ 共通タグ
   const loraName = field('nmin', t('studio.sheet.loraName'), ctx.defaultName || '');
-  const loraTa = area('');
+  const loraStemIn = field('ls-stem', t('studio.sheet.loraStem'), ctx.stem || ''); loraStemIn.spellcheck = false;
+  const weightIn = field('ls-num', '1', '1'); weightIn.type = 'number'; weightIn.step = '0.05'; weightIn.min = '-2'; weightIn.max = '4';
+  const clipWeightIn = field('ls-num', t('studio.sheet.clipWeightPh'), ''); clipWeightIn.type = 'number'; clipWeightIn.step = '0.05'; clipWeightIn.min = '-2'; clipWeightIn.max = '4';
+  const loraTa = area(''); loraTa.placeholder = t('studio.sheet.commonTagsPh');
   const charas = el('div', 'ls-charas');
   const relabel = () => {
     const base = (loraName.value.trim() || '?') + '/';
@@ -224,7 +235,13 @@ export function createSheet(ctx){
   loraName.addEventListener('input', relabel);
   const loraCard = el('div', 'ls-card ls-lora');
   const lh = el('div', 'ls-head'); lh.append(nameRow('', loraName));
-  loraCard.append(lh, loraTa);
+  const specRow = el('div', 'ls-loraspec');
+  specRow.append(
+    el('span', 'ls-lbadge', 'LoRA'), loraStemIn,
+    el('label', 'ls-wlbl', t('studio.sheet.weight')), weightIn,
+    el('label', 'ls-wlbl', t('studio.sheet.clipWeight')), clipWeightIn,
+  );
+  loraCard.append(lh, specRow, loraTa);
   const addChara = el('button', 'ghost ls-addc', t('studio.sheet.addChara')); addChara.type = 'button';
   addChara.onclick = () => { unSolo(); charas.append(charaCard({name: '', content: '', outfits: [{name: '', content: '', choices: [], toggles: []}]}, charas.children.length)); relabel(); };
   main.append(loraCard, charas, addChara);
@@ -251,7 +268,7 @@ export function createSheet(ctx){
   bSelAll.onclick = () => { promptSamples.forEach((_, i) => selectedIdx.add(i)); updSampUi(); };
   bClrAll.onclick = () => { selectedIdx.clear(); updSampUi(); };
 
-  if(ctx.versionId){
+  if(ctx.versionId && llmOn){   // サンプル・説明文は下書きの材料なので、LLM がないときは取りに行かない
     sampGrid.textContent = t('common.loading');
     samplesReady = (async () => {
       try{
@@ -344,7 +361,7 @@ export function createSheet(ctx){
   linkIn.onkeydown = e => { if(e.key === 'Enter'){ e.preventDefault(); addManualLink(); } };
   renderLinks();
 
-  if(ctx.versionId){
+  if(ctx.versionId && llmOn){
     descReady = (async () => {
       try{
         const r = await fetch(`/api/civitai/description/${ctx.versionId}`); const j = await r.json();
@@ -387,11 +404,30 @@ export function createSheet(ctx){
   const ps = el('summary'); ps.append(t('studio.sheet.addPrompts')); pasteBox.append(ps);
   const pta = el('textarea'); pta.rows = 5; pta.placeholder = t('studio.sheet.addPromptsPh');
   pasteBox.append(el('div', 'hint', t('studio.sheet.addPromptsHint')), pta);
-  side.append(sampBox, linkBox, pend, drop, pasteBox);
+  if(llmOn) side.append(sampBox, linkBox, pend, drop, pasteBox);
+  else{
+    // LLM がないときは下書きの材料・結果の欄は出さず、トリガーワードをクリックで足せるようにだけする
+    const trig = chipBox(t('studio.sheet.triggerWords'), t('studio.sheet.triggerWordsHint'), true);
+    let trigSet = false;
+    const setTrig = list => {
+      const words = [...new Set((list || []).map(s => String(s).trim()).filter(s => s && !/^<lora:/i.test(s)))];
+      trig.fill(words);
+      trigSet = words.length > 0;
+      side.hidden = !trigSet;
+      root.classList.toggle('ls-manual', !trigSet);
+    };
+    side.append(trig);
+    setTrig(ctx.trainedWords);
+    // 開いたときに LoRA の一覧がまだなかったら、読めたあとで呼び手が足す（views/sheets.js）。足してあれば何もしない
+    root.fillTriggerWords = list => { if(!trigSet) setTrig(list); };
+  }
 
   // ---- フォームへ流し込む（下書き / 保存済みシート共通） ----
-  const fillForm = (loraContent, charList, sheetName) => {
-    loraTa.value = loraContent || '';
+  const fillForm = (spec, charList, sheetName) => {
+    loraStemIn.value = spec.stem || '';
+    weightIn.value = spec.weight != null ? String(spec.weight) : '1';
+    clipWeightIn.value = spec.clip_weight != null ? String(spec.clip_weight) : '';
+    loraTa.value = spec.common || '';
     charas.innerHTML = '';
     (charList || []).forEach((ch, i) => charas.append(charaCard(ch, i)));
     if(charList?.length === 1){
@@ -408,7 +444,10 @@ export function createSheet(ctx){
   };
 
   const fillDraft = d => {
-    fillForm(d.lora?.content || '', d.chars || [], savedName || '');
+    const lp = d.lora?.weight != null
+      ? {stem: d.lora.stem || ctx.stem || '', weight: d.lora.weight, clip_weight: null, common: d.lora.common || ''}
+      : sheetLoraParts({lora_stem: ctx.stem || '', lora: d.lora?.content || ''});
+    fillForm(lp, d.chars || [], savedName || '');
     pend.fill(d.pending || []); drop.fill(d.dropped || []);
     stat.textContent = t('studio.sheet.stat', {samples: d.stats?.samples ?? 0, bundles: d.stats?.bundles ?? 0});
     const lines = [];
@@ -420,15 +459,21 @@ export function createSheet(ctx){
   };
 
   // 保存済みシートがあれば最初から編集状態で開く
-  const existing = sheetByStem(ctx.stem);
+  const existing = ctx.existing || sheetByStem(ctx.stem, sheetProf);
   if(existing){
     savedName = existing.name;
     made = true;
-    fillForm(existing.lora, existing.chars, existing.name);
+    fillForm(sheetLoraParts(existing), existing.chars, existing.name);
     const bundles = (existing.chars || []).reduce((a, c) => a + (c.outfits?.length || 0), 0);
     stat.textContent = t('studio.sheet.statSaved', {name: existing.name, bundles});
     bRe.textContent = t('studio.sheet.remake'); bRe.title = t('studio.sheet.remakeTitle');
-    bSave.disabled = false; bDel.hidden = false;
+    bSave.disabled = false; bDel.hidden = false; bMgr.hidden = !!opts.standalone;
+  }else if(opts.standalone || !llmOn){
+    // 管理画面で新規作成するとき・LLM がないときは、空の 1 人シートを用意して、手で書いてすぐ保存できるようにする
+    made = true;
+    fillForm({stem: ctx.stem || '', weight: 1, clip_weight: null, common: ''}, [{name: ctx.defaultName || '', content: '', outfits: [{name: '', content: '', choices: [], toggles: []}]}], ctx.defaultName || '');
+    if(!llmOn) stat.textContent = t('studio.sheet.readyManual');
+    bSave.disabled = false;
   }
 
   // ---- 下書き取得 ----
@@ -487,7 +532,7 @@ export function createSheet(ctx){
     const top = loraName.value.trim().replace(/^@/, '');
     if(!top) return ng(loraName, t('studio.sheet.nameEmpty'));
     if(!segOk(top)) return ng(loraName, t('studio.sheet.nameBad', {name: top}));
-    if(top !== savedName && sheetNames().has(top)) return ng(loraName, t('studio.sheet.nameTaken', {name: '@' + top}));
+    if(top !== savedName && sheetNames(sheetProf).has(top)) return ng(loraName, t('studio.sheet.nameTaken', {name: '@' + top}));
 
     const checkOutfits = outfits => {
       const seenO = new Set(), out = [];
@@ -518,22 +563,28 @@ export function createSheet(ctx){
           if(!segOk(tg.name)) return ng(tg.input, t('studio.sheet.nameBad', {name: tg.name}));
           if(seenT.has(tg.name)) return ng(tg.input, t('studio.sheet.nameDup', {name: tg.name}));
           seenT.add(tg.name);
-          cleanTg.push({name: tg.name, content: tg.content, default: !!tg.default});
+          cleanTg.push({name: tg.name, content: tg.content, off_content: tg.off_content || '', default: !!tg.default});
         }
         out.push({name: o.name, content: o.content.trim(), choices: cleanCh, toggles: cleanTg});
       }
       return out;
     };
 
-    let loraText = loraTa.value.trim();
+    const stemVal = loraStemIn.value.trim();
+    const wParsed = parseFloat(weightIn.value);
+    const weightVal = Number.isFinite(wParsed) ? wParsed : 1;
+    const wcRaw = clipWeightIn.value.trim();
+    const wcParsed = wcRaw !== '' ? parseFloat(wcRaw) : null;
+    const clipWeightVal = (wcParsed !== null && Number.isFinite(wcParsed)) ? wcParsed : null;
+
+    let commonVal = '';
     const charsOut = [];
     if(isSolo()){
-      const {lora, rest} = splitLoraAndRest(loraText);
-      loraText = lora || loraText;
       const outs = checkOutfits(charas.firstElementChild._get().outfits);
       if(!outs) return;
-      charsOut.push({name: top, content: lora ? rest : '', outfits: outs});
+      charsOut.push({name: top, content: loraTa.value.trim(), outfits: outs});
     }else{
+      commonVal = loraTa.value.trim();
       const seenC = new Set();
       for(const c of charas.children){
         const ch = c._get();
@@ -550,18 +601,22 @@ export function createSheet(ctx){
     try{
       const r = await fetch('/api/lora-sheets', {
         method: 'PUT', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({name: top, lora_stem: ctx.stem, lora: loraText, memo: '', chars: charsOut, old_name: savedName}),
+        body: JSON.stringify({
+          name: top, profile: sheetProf, lora_stem: stemVal, weight: weightVal, clip_weight: clipWeightVal,
+          common: commonVal, memo: '', chars: charsOut, old_name: savedName,
+        }),
       });
       const j = await r.json(); if(!r.ok) throw new Error(j.detail || r.statusText);
-      savedName = top; bDel.hidden = false;
+      savedName = top; bDel.hidden = false; bMgr.hidden = !!opts.standalone;
       await loadSozai();
+      opts.onSaved?.(top);
       const totalOuts = charsOut.reduce((a, c) => a + c.outfits.length, 0);
       stat.textContent = t('studio.sheet.statSaved', {name: top, bundles: totalOuts});
       const done = el('div', 'ls-done');
       done.append(el('b', null, t('studio.sheet.saved', {name: '@' + top, n: totalOuts})));
       const ins = el('button', null, t('studio.sheet.insertPrompt')); ins.type = 'button';
       const firstOut = charsOut.length === 1 && charsOut[0].outfits.length === 1 ? `/${charsOut[0].outfits[0].name}` : '';
-      ins.onclick = () => insertToPrompt('@' + top + firstOut);
+      ins.onclick = () => insertToPrompt('@' + top + firstOut, !!opts.standalone, sheetProf);
       done.append(ins);
       root.querySelector('.ls-done')?.remove();
       bar.after(done);
@@ -573,11 +628,13 @@ export function createSheet(ctx){
     if(!savedName) return;
     if(!await askConfirm({title: t('studio.sheet.delete'), message: t('studio.sheet.deleteConfirm', {name: savedName}), okLabel: t('studio.sheet.delete'), danger: true})) return;
     try{
-      const r = await fetch('/api/lora-sheets/' + encodeURIComponent(savedName), {method: 'DELETE'});
+      const r = await fetch('/api/lora-sheets/' + encodeURIComponent(savedName) + '?profile=' + encodeURIComponent(sheetProf), {method: 'DELETE'});
       if(!r.ok) throw new Error((await r.json()).detail || r.statusText);
-      const old = savedName; savedName = null; bDel.hidden = true;
+      const old = savedName; savedName = null; bDel.hidden = true; bMgr.hidden = true;
+      stat.textContent = t(llmOn ? 'studio.sheet.ready' : 'studio.sheet.readyManual');
       root.querySelector('.ls-done')?.remove();
       await loadSozai();
+      opts.onDeleted?.(old);
       toast(t('studio.sheet.deleted', {name: old}), 2200);
     }catch(e){ toast(t('studio.sheet.canTSave') + e.message, 5000); }
   };
