@@ -2167,7 +2167,7 @@
       "llmDropped": "{n} words from the LLM's answer weren't in any material and were left out."
     },
     "allPatterns": "All patterns",
-    "allPatternsHint": "Generate every combination of the pick-one parts of the prompt (__name__, {a|b}, $parent/*, @sheet/*) and also combine them into one overview image. Batch count is the number of images per pattern. Not available while XYZ Plot is on"
+    "allPatternsHint": "Generate every combination of the pick-one parts of the prompt (__name__, {a|b}, $parent/*) and also combine them into one overview image. Batch count is the number of images per pattern. Not available while XYZ Plot is on"
   },
   "setup": {
     "title": "Quick setup",

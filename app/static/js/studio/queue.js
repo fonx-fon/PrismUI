@@ -254,10 +254,18 @@ function renderQueue(){
 
 // ---------- 生成・中断 ----------
 let sending = false;
+let preparing = false;   // 送る前の確かめ（接続・何通りか・確認ダイアログ）の途中。もう一度押されても進めない
 export async function generate(overridePayload){
+  if(sending || preparing) return;
+  preparing = true;
+  try{ await generateOnce(overridePayload); }
+  finally{ preparing = false; }
+}
+async function generateOnce(overridePayload){
   if(sending) return;
   const cleanOverride = overridePayload || null;
-  const count = cleanOverride?.count ?? Math.max(1, +$('bcount').value || 1);
+  // サーバーと同じく 1〜100 に収める（全パターン生成の確認に出す枚数を、実際に積む枚数と合わせる）
+  const count = Math.min(100, Math.max(1, cleanOverride?.count ?? (+$('bcount').value || 1)));
   const collected = collect(cleanOverride?.mode || null);
   const prePayload = cleanOverride
     ? {
@@ -298,7 +306,7 @@ export async function generate(overridePayload){
       });
       if(!ok) return;
     }
-  } else if(allPatternsOn()){
+  } else if(allPatternsOn() && needsDiffusion){   // プロンプトを使わない Upscale では使わない（サーバーも同じ）
     // 全パターン生成: 何通りになるかをサーバーで数えて、多ければ確かめてから送る
     let pc;
     try{

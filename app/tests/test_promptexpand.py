@@ -613,3 +613,26 @@ def test_expand_all_dict_pick(tmp_path):
     pats, _, _ = pe.expand_all("$p/*, 1girl", pe.Store(d, None), 10, seed=0)
     assert [p["text"] for p in pats] == ["P, A, 1girl", "P, B, 1girl"]
     assert [p["label"] for p in pats] == ["p/a", "p/b"]
+
+
+def test_expand_all_labels_skip_empty_and_inner_choices(store):
+    # 空の候補はラベルにしない（" / red" にならない）
+    pats, _, _ = pe.expand_all("{|glasses}, {red|blue} hair", store, 100, seed=0)
+    assert [p["label"] for p in pats] == ["red", "blue", "glasses / red", "glasses / blue"]
+    # {…} は外側から選ぶので、選ばれた側の中身だけがラベルになる
+    pats, _, _ = pe.expand_all("{__hair__|bald}", store, 100, seed=0)
+    assert {p["text"]: p["label"] for p in pats} == {"black hair": "black hair", "red hair": "red hair", "bald": "bald"}
+    pats, _, _ = pe.expand_all("{x|{y|z}}", store, 100, seed=0)
+    assert [(p["text"], p["label"]) for p in pats] == [("x", "x"), ("y", "y"), ("z", "z")]
+
+
+def test_expand_all_wildcards_inside_choice_are_not_multiplied(tmp_path):
+    # {__a__|__b__|__c__} は 15 × 3 = 45 通り（中の 3 つを掛け合わせない）
+    wc = tmp_path / "wildcards"
+    wc.mkdir()
+    for n in "abc":
+        (wc / f"{n}.txt").write_text("\n".join(f"{n}{i}" for i in range(15)), encoding="utf-8")
+    d = tmp_path / "dict.json"
+    d.write_text(json.dumps({"entries": []}), encoding="utf-8")
+    pats, _, over = pe.expand_all("{__a__|__b__|__c__}", pe.Store(d, wc), 100, seed=0)
+    assert len(pats) == 45 and over is False

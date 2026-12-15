@@ -1034,6 +1034,8 @@ async def execute_xyplot(
         "job_id": job_id,
         "dims": [nx, ny, nz],
         "total": total,
+        # 全パターン生成は画面の XYZ Plot の設定ではなく、ここで決めた折り返しで表を並べる
+        "wrap_single": wrap_single if xy_opts.get("pattern") else None,
         "axes": {
             k: {
                 "type": axes[k]["type"],

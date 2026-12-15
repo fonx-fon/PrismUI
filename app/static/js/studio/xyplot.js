@@ -708,6 +708,7 @@ export function onXyStart(d) {
     viewMode: 'table',
     open: true,
     activeCell: null,
+    wrapSingle: d.wrap_single ?? null,   // 全パターン生成のときだけ決まった値が来る（XYZ Plot は画面の設定に従う）
   };
   openXyStage();
 }
@@ -820,7 +821,8 @@ function renderXyStage() {
   // もう片方の軸に 1 値だけ入っているときは、その値が見えなくなるので折り返さない
   const onlyX = nx > 1 && ny === 1 && axY.type === 'none';
   const onlyY = ny > 1 && nx === 1 && axX.type === 'none';
-  if (xyState.wrap_single && (onlyX || onlyY)) {
+  // 全パターン生成は XYZ Plot の設定に関係なく折り返す（サーバーが xy_start で wrap_single を渡す）
+  if ((s.wrapSingle ?? xyState.wrap_single) && (onlyX || onlyY)) {
     const ax = onlyX ? axX : axY;
     const n = onlyX ? nx : ny;
     const wrap = el('div', 'xy-wrap');
