@@ -21,6 +21,7 @@ export function setMode(m, opts = null){
   document.body.classList.toggle('mode-sozai', eff === 'sozai'); $('sozai').hidden = eff !== 'sozai';
   document.body.classList.toggle('mode-gallery', eff === 'gallery'); $('gallery').hidden = eff !== 'gallery';
   document.body.classList.toggle('mode-models', eff === 'models'); $('modelsView').hidden = eff !== 'models';
+  document.body.classList.toggle('mode-sheets', eff === 'sheets'); $('sheetsView').hidden = eff !== 'sheets';
   document.body.classList.toggle('mode-llm', eff === 'llm'); $('llmView').hidden = eff !== 'llm';
   window.dispatchEvent(new CustomEvent('modechange', {detail: eff}));
   if(eff === 'models') openModelsView(m === 'dl' ? 'dl' : (opts?.sub ?? null), opts?.target ?? null);
@@ -797,7 +798,7 @@ export function renderSzRight(type, name, text, previewText, dParent = ''){
       return;
     }
     try{
-      const j = await (await fetch('/api/expand', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({text: body, n: 3})})).json();
+      const j = await (await fetch('/api/expand', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({text: body, n: 3, profile: appState.curProfile})})).json();
       pvl.innerHTML = '';
       for(const r of j.results){
         const box = el('div', 'pv2');

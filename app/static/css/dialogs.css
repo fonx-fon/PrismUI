@@ -1146,70 +1146,106 @@ dialog#updDlg::backdrop { background: rgb(6 8 12 / .64); backdrop-filter: blur(4
 }
 .upd-foot .go { min-height: 36px; padding: 0 16px; }
 
-/* LoRA キャラシート（モデル詳細の「キャラシート」タブ） */
+/* LoRA キャラシート（モデル詳細の「キャラシート」タブ & 独立管理画面 共通） */
 #det .gal.sheet { display: block; padding: 14px 16px; }
-#det .lsheet { display: flex; flex-direction: column; gap: 10px; min-height: 100%; }
-#det .lsheet .ls-lead { font-size: 12.5px; }
-#det .lsheet .ls-bar { display: flex; gap: 8px; align-items: center; }
-#det .lsheet .ls-bar .hint { margin-right: auto; }
-#det .lsheet .ls-done { display: flex; gap: 10px; align-items: center; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-size: 13px; }
-#det .lsheet .ls-done button { margin-left: auto; }
-#det .lsheet .ls-body { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 14px; align-items: start; }
-#det .lsheet .ls-main, #det .lsheet .ls-charas, #det .lsheet .ls-outs { display: flex; flex-direction: column; gap: 8px; }
-#det .lsheet .ls-outs { margin-left: 18px; }
+body.mode-sheets .app { display: none !important; }
+body.mode-sheets .ckpt-bar, body.mode-sheets .seg-group { display: none; }
+.shv { display: grid; grid-template-columns: 270px minmax(0, 1fr); min-height: 0; background: var(--bg); }
+.shv[hidden] { display: none !important; }
+.shv-l { display: flex; flex-direction: column; border-right: 1px solid var(--line); background: var(--surface); min-height: 0; }
+.shv-lhead { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-bottom: 1px solid var(--line); }
+.shv-hrow { display: flex; align-items: center; gap: 6px; }
+.shv-ttl { font-weight: 600; font-size: 13.5px; }
+.shv-cnt { font-size: 11.5px; color: var(--mute); font-family: var(--mono); margin-right: auto; }
+.shv-hrow button { font-size: 12px; min-height: 28px; padding: 0 10px; }
+.shv-prof { display: flex; gap: 4px; }
+.shv-pbtn { flex: 1; display: flex; align-items: center; justify-content: center; gap: 5px; font-size: 12px; min-height: 28px; padding: 0 8px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); color: var(--mute); cursor: pointer; }
+.shv-pbtn small { font: 500 11px var(--mono); opacity: .8; }
+.shv-pbtn.on { color: var(--ink); border-color: var(--tk-s, var(--acc)); background: var(--tk-s-bg, var(--surface)); }
+.shv-list { flex: 1; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+.shv-none { padding: 12px 6px; font-size: 12px; }
+.shv-item { display: flex; align-items: center; gap: 9px; width: 100%; text-align: left; padding: 7px 8px; border: 1px solid transparent; border-radius: 9px; background: transparent; cursor: pointer; color: var(--ink); }
+.shv-item:hover { background: var(--bg); border-color: var(--line); }
+.shv-item.on { background: var(--bg); border-color: var(--tk-s, var(--acc)); }
+.shv-th { width: 42px; height: 54px; flex: none; border-radius: 6px; overflow: hidden; background: var(--bg); border: 1px solid var(--line); display: flex; align-items: center; justify-content: center; color: var(--tk-s, var(--acc)); font: 700 18px var(--mono); }
+.shv-th img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.shv-info { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.shv-top { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.shv-top b { font: 600 13px var(--mono); color: var(--tk-s, var(--ink)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shv-w { font: 500 11.5px var(--mono); color: var(--mute); flex: none; }
+.shv-sub { font-size: 11.5px; color: var(--ink-2); }
+.shv-stem { font: 11px var(--mono); color: var(--mute); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shv-m { overflow-y: auto; padding: 16px 20px; min-height: 0; }
+.shv-empty { padding: 40px 20px; text-align: center; font-size: 13px; }
+
+.lsheet { display: flex; flex-direction: column; gap: 10px; min-height: 100%; }
+.lsheet .ls-lead { font-size: 12.5px; }
+.lsheet .ls-bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.lsheet .ls-bar .hint { margin-right: auto; }
+.lsheet .ls-done { display: flex; gap: 10px; align-items: center; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-size: 13px; }
+.lsheet .ls-done button { margin-left: auto; }
+.lsheet .ls-body { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 14px; align-items: start; }
+.lsheet .ls-main, .lsheet .ls-charas, .lsheet .ls-outs { display: flex; flex-direction: column; gap: 8px; }
+.lsheet .ls-outs { margin-left: 18px; }
 /* キャラが 1 人の形: キャラのカードは枠・名前・特徴の欄を出さず、衣装を並べるだけ（衣装を足すボタンは残す） */
-#det .lsheet .ls-chara.solo { border: 0; padding: 0; background: none; }
-#det .lsheet .ls-chara.solo > .ls-ta, #det .lsheet .ls-chara.solo > .ls-head > :not(.ls-addo) { display: none; }
-#det .lsheet .ls-chara.solo > .ls-head { justify-content: flex-end; }
-#det .lsheet .ls-chara.solo .ls-outs { margin-left: 0; }
-#det .lsheet .ls-card { border: 1px solid var(--line); border-radius: 9px; padding: 8px 10px; background: var(--bg); display: flex; flex-direction: column; gap: 6px; }
-#det .lsheet .ls-lora { border-color: rgb(243 181 98 / .4); }
-#det .lsheet .ls-head { display: flex; gap: 6px; align-items: center; min-width: 0; }
-#det .lsheet .ls-head .nmin { flex: 1; min-width: 80px; font-family: var(--mono); }
-#det .lsheet .ls-head .hint { white-space: nowrap; font-size: 11.5px; }
-#det .lsheet .ls-name { display: flex; align-items: center; gap: 2px; flex: 1; min-width: 0; }
-#det .lsheet .ls-pre { color: var(--mute); font: 500 12.5px var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 45%; }
-#det .lsheet .ls-ta { width: 100%; resize: vertical; font: 12.5px/1.45 var(--mono); min-height: 44px; }
-#det .lsheet .ls-ta.cur { border-color: var(--acc); }
-#det .lsheet input[type="checkbox"] { width: auto; min-height: 0; margin: 0; padding: 0; flex: none; accent-color: var(--acc); cursor: pointer; }
-#det .lsheet input.ng { border-color: var(--ng, #e5484d); }
-#det .lsheet .ls-addc { align-self: flex-start; }
-#det .lsheet .ls-side { display: flex; flex-direction: column; gap: 10px; position: sticky; top: 0; }
-#det .lsheet details { border: 1px solid var(--line); border-radius: 9px; padding: 8px 10px; background: var(--bg); }
-#det .lsheet summary { cursor: pointer; font-size: 12.5px; font-weight: 600; }
-#det .lsheet summary .n { color: var(--mute); font-weight: 500; }
-#det .lsheet details .hint { font-size: 11.5px; margin: 6px 0; }
-#det .lsheet details .tags { max-height: 260px; overflow-y: auto; }
-#det .lsheet .ls-paste textarea { width: 100%; font: 12px/1.4 var(--mono); resize: vertical; }
-#det .lsheet .ls-note { white-space: pre-line; font-size: 12px; color: var(--mute); padding: 6px 10px; border-radius: 8px; background: var(--surface); }
-#det .lsheet .ls-note.warn { color: var(--ink-2); border: 1px solid rgb(243 181 98 / .4); }
+.lsheet .ls-chara.solo { border: 0; padding: 0; background: none; }
+.lsheet .ls-chara.solo > .ls-ta, .lsheet .ls-chara.solo > .ls-head > :not(.ls-addo) { display: none; }
+.lsheet .ls-chara.solo > .ls-head { justify-content: flex-end; }
+.lsheet .ls-chara.solo .ls-outs { margin-left: 0; }
+.lsheet .ls-card { border: 1px solid var(--line); border-radius: 9px; padding: 8px 10px; background: var(--bg); display: flex; flex-direction: column; gap: 6px; }
+.lsheet .ls-lora { border-color: rgb(244 132 164 / .45); }
+.lsheet .ls-loraspec { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.lsheet .ls-lbadge { font: 600 11px var(--mono); padding: 2px 7px; border-radius: 99px; background: var(--tk-l-bg); color: var(--tk-l); flex: none; }
+.lsheet .ls-stem { flex: 1; min-width: 140px; font: 12px var(--mono); }
+.lsheet .ls-wlbl { font-size: 11.5px; color: var(--mute); margin: 0; white-space: nowrap; }
+.lsheet .ls-num { width: 72px; flex: none; font: 12.5px var(--mono); text-align: right; }
+.lsheet .ls-head { display: flex; gap: 6px; align-items: center; min-width: 0; }
+.lsheet .ls-head .nmin { flex: 1; min-width: 80px; font-family: var(--mono); }
+.lsheet .ls-head .hint { white-space: nowrap; font-size: 11.5px; }
+.lsheet .ls-name { display: flex; align-items: center; gap: 2px; flex: 1; min-width: 0; }
+.lsheet .ls-pre { color: var(--mute); font: 500 12.5px var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 45%; }
+.lsheet .ls-ta { width: 100%; resize: vertical; font: 12.5px/1.45 var(--mono); min-height: 44px; }
+.lsheet .ls-ta.cur { border-color: var(--acc); }
+.lsheet input[type="checkbox"] { width: auto; min-height: 0; margin: 0; padding: 0; flex: none; accent-color: var(--acc); cursor: pointer; }
+.lsheet input.ng { border-color: var(--ng, #e5484d); }
+.lsheet .ls-addc { align-self: flex-start; }
+.lsheet .ls-side { display: flex; flex-direction: column; gap: 10px; position: sticky; top: 0; }
+.lsheet details { border: 1px solid var(--line); border-radius: 9px; padding: 8px 10px; background: var(--bg); }
+.lsheet summary { cursor: pointer; font-size: 12.5px; font-weight: 600; }
+.lsheet summary .n { color: var(--mute); font-weight: 500; }
+.lsheet details .hint { font-size: 11.5px; margin: 6px 0; }
+.lsheet details .tags { max-height: 260px; overflow-y: auto; }
+.lsheet .ls-paste textarea { width: 100%; font: 12px/1.4 var(--mono); resize: vertical; }
+.lsheet .ls-note { white-space: pre-line; font-size: 12px; color: var(--mute); padding: 6px 10px; border-radius: 8px; background: var(--surface); }
+.lsheet .ls-note.warn { color: var(--ink-2); border: 1px solid rgb(243 181 98 / .4); }
 /* キャラシート: サンプル選択（既定 0 件） */
-#det .lsheet .ls-sctrl { display: flex; gap: 6px; margin: 4px 0 6px; }
-#det .lsheet .ls-sctrl button { font-size: 11.5px; padding: 2px 7px; }
-#det .lsheet .ls-sgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; max-height: 240px; overflow-y: auto; }
-#det .lsheet .ls-stile { position: relative; aspect-ratio: 1; border-radius: 6px; overflow: hidden; cursor: pointer; border: 2px solid transparent; background: var(--surface); }
-#det .lsheet .ls-stile img { width: 100%; height: 100%; object-fit: cover; display: block; transition: opacity .15s; }
-#det .lsheet .ls-stile img.blur { filter: blur(10px); }
-#det .lsheet .ls-stile .ls-chk { position: absolute; top: 3px; right: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--acc); color: #fff; font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center; opacity: 0; transform: scale(.8); transition: opacity .12s, transform .12s; }
-#det .lsheet .ls-stile.sel { border-color: var(--acc); }
-#det .lsheet .ls-stile.sel .ls-chk { opacity: 1; transform: scale(1); }
+.lsheet .ls-sctrl { display: flex; gap: 6px; margin: 4px 0 6px; }
+.lsheet .ls-sctrl button { font-size: 11.5px; padding: 2px 7px; }
+.lsheet .ls-sgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; max-height: 240px; overflow-y: auto; }
+.lsheet .ls-stile { position: relative; aspect-ratio: 1; border-radius: 6px; overflow: hidden; cursor: pointer; border: 2px solid transparent; background: var(--surface); }
+.lsheet .ls-stile img { width: 100%; height: 100%; object-fit: cover; display: block; transition: opacity .15s; }
+.lsheet .ls-stile img.blur { filter: blur(10px); }
+.lsheet .ls-stile .ls-chk { position: absolute; top: 3px; right: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--acc); color: #fff; font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center; opacity: 0; transform: scale(.8); transition: opacity .12s, transform .12s; }
+.lsheet .ls-stile.sel { border-color: var(--acc); }
+.lsheet .ls-stile.sel .ls-chk { opacity: 1; transform: scale(1); }
 /* キャラシート: 説明文のリンク先選択 */
-#det .lsheet .ls-llist { display: flex; flex-direction: column; gap: 3px; max-height: 180px; overflow-y: auto; margin-bottom: 6px; }
-#det .lsheet .ls-lrow { display: flex; align-items: flex-start; gap: 6px; font-size: 12px; line-height: 1.35; cursor: pointer; padding: 3px 4px; border-radius: 5px; }
-#det .lsheet .ls-lrow input[type="checkbox"] { margin-top: 2px; }
-#det .lsheet .ls-lrow:hover { background: var(--surface); }
-#det .lsheet .ls-lrow span { word-break: break-word; }
-#det .lsheet .ls-ladd { display: flex; gap: 4px; }
-#det .lsheet .ls-ladd input { flex: 1; min-width: 0; font-size: 12px; }
-#det .lsheet .ls-ladd button { font-size: 11.5px; padding: 2px 8px; }
+.lsheet .ls-llist { display: flex; flex-direction: column; gap: 3px; max-height: 180px; overflow-y: auto; margin-bottom: 6px; }
+.lsheet .ls-lrow { display: flex; align-items: flex-start; gap: 6px; font-size: 12px; line-height: 1.35; cursor: pointer; padding: 3px 4px; border-radius: 5px; }
+.lsheet .ls-lrow input[type="checkbox"] { margin-top: 2px; }
+.lsheet .ls-lrow:hover { background: var(--surface); }
+.lsheet .ls-lrow span { word-break: break-word; }
+.lsheet .ls-ladd { display: flex; gap: 4px; }
+.lsheet .ls-ladd input { flex: 1; min-width: 0; font-size: 12px; }
+.lsheet .ls-ladd button { font-size: 11.5px; padding: 2px 8px; }
 /* キャラシート: 衣装の択一・ON/OFF パーツ */
-#det .lsheet .ls-parts { display: flex; flex-direction: column; gap: 6px; margin-top: 2px; }
-#det .lsheet .ls-choices, #det .lsheet .ls-toggles, #det .lsheet .ls-opt-list { display: flex; flex-direction: column; gap: 4px; }
-#det .lsheet .ls-choice { border: 1px dashed var(--line); border-radius: 7px; padding: 6px 8px; display: flex; flex-direction: column; gap: 4px; background: var(--surface); }
-#det .lsheet .ls-part-head, #det .lsheet .ls-part-row { display: flex; gap: 5px; align-items: center; }
-#det .lsheet .ls-opt-list { margin-left: 12px; }
-#det .lsheet .ls-badge { font-size: 10.5px; padding: 1px 6px; border-radius: 99px; background: rgb(244 132 164 / .16); color: var(--tk-s, var(--acc)); white-space: nowrap; }
-#det .lsheet .ls-pnm { width: 115px; flex: 0 0 auto; font: 12px var(--mono); }
-#det .lsheet .ls-tag-in { flex: 1; min-width: 80px; font: 12px var(--mono); min-height: 0; }
-#det .lsheet .ls-pbtns { display: flex; gap: 6px; }
-#det .lsheet .ls-pbtns button { font-size: 11.5px; padding: 2px 8px; }
+.lsheet .ls-parts { display: flex; flex-direction: column; gap: 6px; margin-top: 2px; }
+.lsheet .ls-choices, .lsheet .ls-toggles, .lsheet .ls-opt-list { display: flex; flex-direction: column; gap: 4px; }
+.lsheet .ls-choice { border: 1px dashed var(--line); border-radius: 7px; padding: 6px 8px; display: flex; flex-direction: column; gap: 4px; background: var(--surface); }
+.lsheet .ls-part-head, .lsheet .ls-part-row { display: flex; gap: 5px; align-items: center; }
+.lsheet .ls-opt-list { margin-left: 12px; }
+.lsheet .ls-badge { font-size: 10.5px; padding: 1px 6px; border-radius: 99px; background: rgb(244 132 164 / .16); color: var(--tk-s, var(--acc)); white-space: nowrap; }
+.lsheet .ls-pnm { width: 115px; flex: 0 0 auto; font: 12px var(--mono); }
+.lsheet .ls-tag-in { flex: 1; min-width: 80px; font: 12px var(--mono); min-height: 0; }
+.lsheet .ls-off-in { flex: 0.7; min-width: 90px; }
+.lsheet .ls-pbtns { display: flex; gap: 6px; }
+.lsheet .ls-pbtns button { font-size: 11.5px; padding: 2px 8px; }

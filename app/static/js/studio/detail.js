@@ -35,7 +35,7 @@ function section(title, body, extra){ const d = el('div'); const h = el('h3', nu
 export async function openDetail(kind, it, opts = {}){
   const curDet = {kind, it, gtab: opts.tab || 'samples'};
   det = curDet; reg = null; updRegBtn();
-  const hasSheet = kind === 'lora' && (sheetOn() || !!sheetByStem(stemOf(it.name)));
+  const hasSheet = kind === 'lora' && (sheetOn() || !!sheetByStem(stemOf(it.name), appState.curProfile));
   $('dSheetTab').hidden = !hasSheet;
   if(curDet.gtab === 'sheet' && !hasSheet) curDet.gtab = 'samples';
   for(const x of document.querySelectorAll('#det .gtabs button')) x.classList.toggle('on', x.dataset.g === curDet.gtab);
@@ -112,7 +112,7 @@ async function loadGallery(){
   if(det.gtab === 'sheet'){
     // キャラシート: 一度作った下書きは、タブを切り替えても詳細を閉じるまで残す
     G.className = 'gal sheet';
-    det.sheet ??= createSheet({stem: stemOf(det.it.name), versionId: vid || null, trainedWords: det.info?.trained_words || [],
+    det.sheet ??= createSheet({stem: stemOf(det.it.name), profile: appState.curProfile || 'sdxl', versionId: vid || null, trainedWords: det.info?.trained_words || [],
       defaultName: nameCandidates(det.it)[0] || '', category: guessCategory(det.it)});
     G.replaceChildren(det.sheet);
     return;

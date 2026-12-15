@@ -337,11 +337,21 @@ def test_lora_sheet_api_crud(tmp_path, monkeypatch):
         )],
     )
     res = asyncio.run(rs.put_lora_sheet(entry))
-    assert res == {"ok": True, "name": "エマ"}
-    loaded = asyncio.run(rs.list_lora_sheets())["sheets"]
-    assert len(loaded) == 1 and loaded[0]["name"] == "エマ"
-    assert pe.expand("@エマ/忍者(ボブ, +マスク)", st) == ("<lora:aizawa_ema_v2:0.8>, EmaNinja, bob cut, ninja mask", [])
-    asyncio.run(rs.delete_lora_sheet("エマ"))
+    assert res == {"ok": True, "name": "エマ", "profile": "sdxl"}
+    # 別プロファイル（anima）には同じ名前 @エマ で別シートを作れる
+    anima_entry = rs.LoraSheetEntry(
+        name="エマ", profile="anima", lora_stem="ema_anima", weight=0.7,
+        chars=[rs.SheetCharIn(name="エマ", content="", outfits=[rs.SheetOutfitIn(name="制服", content="anima_uniform")])],
+    )
+    assert asyncio.run(rs.put_lora_sheet(anima_entry)) == {"ok": True, "name": "エマ", "profile": "anima"}
+    st_sdxl = pe.Store(tmp_path / "dict.json", tmp_path / "wc", tmp_path / "sheets.json", profile="sdxl")
+    st_anima = pe.Store(tmp_path / "dict.json", tmp_path / "wc", tmp_path / "sheets.json", profile="anima")
+    assert pe.expand("@エマ/忍者(ボブ, +マスク)", st_sdxl) == ("<lora:aizawa_ema_v2:0.8>, EmaNinja, bob cut, ninja mask", [])
+    assert pe.expand("@エマ/制服", st_anima) == ("<lora:ema_anima:0.7>, anima_uniform", [])
+    # sdxl 側を消しても anima 側は残る
+    asyncio.run(rs.delete_lora_sheet("エマ", profile="sdxl"))
+    assert [x["profile"] for x in asyncio.run(rs.list_lora_sheets())["sheets"]] == ["anima"]
+    asyncio.run(rs.delete_lora_sheet("エマ", profile="anima"))
     assert asyncio.run(rs.list_lora_sheets())["sheets"] == []
 
 

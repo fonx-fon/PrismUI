@@ -574,6 +574,69 @@ def test_at_is_syntax_when_sheets_exist(tmp_path):
     assert not pe.has_dynamic("1girl, @artist")
 
 
+def test_sheet_weight_override_and_structured_lora(tmp_path):
+    # 旧形式（lora 文字列のみ）でも :0.8 / :0.8:0.6 で重みを上書きできる
+    st = _sheet_store(tmp_path, [EMA_SHEET])
+    assert pe.expand("@エマ:0.7", st) == ("<lora:aizawa_ema_v2:0.7>", [])
+    assert pe.expand("@エマ:0.75/制服", st) == ("<lora:aizawa_ema_v2:0.75>, EmaSchool, school uniform", [])
+    assert pe.expand("@エマ:0.8:0.6/忍者(ボブ, +マスク, -靴下)", st) == (
+        "<lora:aizawa_ema_v2:0.8:0.6>, EmaNinja, streaked hair, sleeveless ninja kimono dress, bob cut, haori, floral print ninja mask",
+        [],
+    )
+    # @エマ:0.65/* でも重みが引き継がれる
+    out, warns = pe.expand("@エマ:0.65/*", st, random.Random(0))
+    assert warns == [] and out.startswith("<lora:aizawa_ema_v2:0.65>, ")
+    # 新形式（weight / clip_weight / common 特別枠）＋複数キャラで LoRA 重複防止＋最初の重み優先
+    multi = {
+        "name": "作品",
+        "lora_stem": "duo",
+        "weight": 0.9,
+        "clip_weight": 0.7,
+        "common": "duo_style",
+        "chars": [
+            {"name": "A", "content": "char_a", "outfits": [{"name": "制服", "content": "blazer", "choices": [], "toggles": []}]},
+            {"name": "B", "content": "char_b", "outfits": [{"name": "私服", "content": "hoodie", "choices": [], "toggles": []}]},
+        ],
+    }
+    st2 = _sheet_store(tmp_path, [multi])
+    assert pe.expand("@作品/A/制服", st2) == ("<lora:duo:0.9:0.7>, duo_style, char_a, blazer", [])
+    assert pe.expand("@作品:0.6/A/制服, @作品/B/私服", st2) == (
+        "<lora:duo:0.6>, duo_style, char_a, blazer, char_b, hoodie",
+        [],
+    )
+    # 外側の重み括弧と衝突しない
+    assert pe.expand("(@作品:0.8/A/制服:1.1)", st2) == ("(<lora:duo:0.8>, duo_style, char_a, blazer:1.1)", [])
+
+
+def test_sheet_toggle_off_content(tmp_path):
+    sh = {
+        "name": "エマ",
+        "lora_stem": "ema",
+        "weight": 1.0,
+        "chars": [{
+            "name": "エマ",
+            "content": "",
+            "outfits": [{
+                "name": "運動服",
+                "content": "EmaTracksuit",
+                "choices": [],
+                "toggles": [
+                    {"name": "靴", "content": "sneakers", "off_content": "no shoes", "default": True},
+                    {"name": "帽子", "content": "cap", "off_content": "", "default": False},
+                ],
+            }],
+        }],
+    }
+    st = _sheet_store(tmp_path, [sh])
+    # 既定 ON: sneakers
+    assert pe.expand("@エマ/運動服", st) == ("<lora:ema:1>, EmaTracksuit, sneakers", [])
+    # -靴 で OFF 時のタグ（no shoes）が入る
+    assert pe.expand("@エマ/運動服(-靴)", st) == ("<lora:ema:1>, EmaTracksuit, no shoes", [])
+    # ?靴 でランダムに sneakers / no shoes のどちらかになる
+    got = {pe.expand("@エマ/運動服(?靴)", st, random.Random(i))[0] for i in range(20)}
+    assert got == {"<lora:ema:1>, EmaTracksuit, sneakers", "<lora:ema:1>, EmaTracksuit, no shoes"}
+
+
 # ---------- 全パターン生成（expand_all） ----------
 def test_expand_all_product_and_labels(store):
     pats, warns, over = pe.expand_all("__hair__, {smile|frown}, __chara/*__", store, 100, seed=0)

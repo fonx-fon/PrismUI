@@ -1065,7 +1065,7 @@ async def execute_xyplot(
     # 「セルごとに展開」がオフなら、ほかのランダムな部分がセルどうしでそろうよう同じ種で展開する
     wild_axis = xy_mod.has_wildcard_axis(plan)
     wild_seed = None if expand_per_cell else int(xy_opts.get("wild_seed") or 0)
-    pstore_data = prompt_store_fn() if ((expand_per_cell or wild_axis) and prompt_store_fn) else None
+    pstore_data = prompt_store_fn(profile_id) if ((expand_per_cell or wild_axis) and prompt_store_fn) else None
     last_bid: str | None = None
     last_sig: tuple | None = None
 

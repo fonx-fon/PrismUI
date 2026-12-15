@@ -7,7 +7,7 @@
   $親/子              辞書の親子（3 段まで）。祖先の中身も入り、祖先は 1 つのプロンプトに 1 回だけ（docs/dict-hierarchy.md）
   $親/*               すぐ下の子のどれか 1 つ（* のあとに空白だけを挟んで , | } : ) ] // /* か行末が来るときだけ。
                       それ以外は今までどおり /* … */ のコメント）
-  @name               キャラシート（@名前 / @名前/衣装 / @名前/衣装(ボブ, +マスク, -靴下) / @名前/*）
+  @name               キャラシート（@名前 / @名前:0.8/衣装 / @名前/衣装(ボブ, +マスク, -靴下) / @名前/*）
   __name__            ワイルドカード（txt は1行1候補 / yaml は入れ子のキーを / でつなぐ）
   __chara/*__         フォルダ指定（* ? が使える）
   {a|b|c}             1つ選ぶ
@@ -41,13 +41,16 @@ DICT_PICK_RE = re.compile(rf"(?<![\$\w])\$({DICT_NAME})/\*{_PICK_END}")
 _PICK_END_AT = re.compile(_PICK_END_CH)
 # $親/* の形で、後ろに決まった記号などが来ていないもの（LLM の返事に戻したあとで区切りを足すのに使う）
 DICT_PICK_UNSEP_RE = re.compile(rf"((?<![\$\w])\$(?:{DICT_NAME})/\*)(?!{_PICK_END_CH})")
-# キャラシート（@名前 / @名前/衣装 / @名前/衣装(ボブ, +マスク, -靴下) / @名前/*）
-SHEET_RE = re.compile(rf"(?<![@\w])@({DICT_NAME})(?:\(([^()\r\n]*)\))?")
-SHEET_PICK_RE = re.compile(rf"(?<![@\w])@({DICT_NAME})/\*{_PICK_END}")
-SHEET_PICK_UNSEP_RE = re.compile(rf"((?<![@\w])@(?:{DICT_NAME})/\*)(?!{_PICK_END_CH})")
+# キャラシート（@名前[:重み[:TE重み]][/衣装][(ボブ, +マスク, -靴下)] / @名前[:重み]/*）
+_SHEET_SEG = rf"[{NAME_CH}]+"
+_SHEET_W = r"(?::(-?\d+(?:\.\d+)?)(?::(-?\d+(?:\.\d+)?))?)?"
+SHEET_RE = re.compile(rf"(?<![@\w])@({_SHEET_SEG}){_SHEET_W}((?:/{_SHEET_SEG})*)(?:\(([^()\r\n]*)\))?")
+SHEET_PICK_RE = re.compile(rf"(?<![@\w])@({_SHEET_SEG}){_SHEET_W}((?:/{_SHEET_SEG})*)/\*{_PICK_END}")
+SHEET_PICK_UNSEP_RE = re.compile(rf"((?<![@\w])@(?:{_SHEET_SEG}){_SHEET_W}(?:/{_SHEET_SEG})*/\*)(?!{_PICK_END_CH})")
 # コメントの直前が $親/* または @親/*（あいだは空白・タブだけ）か
-_PICK_TAIL_RE = re.compile(rf"(?:(?<![\$\w])\$(?:{DICT_NAME})|(?<![@\w])@(?:{DICT_NAME}))/\*[ \t]*\Z")
+_PICK_TAIL_RE = re.compile(rf"(?:(?<![\$\w])\$(?:{DICT_NAME})|(?<![@\w])@(?:{_SHEET_SEG}){_SHEET_W}(?:/{_SHEET_SEG})*)/\*[ \t]*\Z")
 _DICT_PICK_TAIL_RE = re.compile(rf"(?<![\$\w])\$(?:{DICT_NAME})/\*[ \t]*\Z")
+_SHEET_LORA_TAG_RE = re.compile(r"<lora:([^:<>]+)(?::\s*([-\d.]+))?(?::\s*([-\d.]+))?\s*>", re.I)
 # 親の中身を入れる場所の印（私用領域の文字で囲んだ番号）。展開が全部終わってから、左から 1 回だけ中身に置き換える
 _MARK_RE = re.compile("\ue000(\\d+)\ue001")
 # ワイルドカード名。/ で始まらず、// と、/* … */ の形（ブロックコメント）を含まない（コメントを名前に取り込まないため）。
@@ -143,10 +146,11 @@ def strip_comments(text: str) -> str:
 class Store:
     """辞書（JSON 1ファイル）・ワイルドカード（フォルダ）・キャラシート（JSON 1ファイル）"""
 
-    def __init__(self, dict_path: Path, wildcard_dir: Path | None, sheet_path: Path | None = None):
+    def __init__(self, dict_path: Path, wildcard_dir: Path | None, sheet_path: Path | None = None, profile: str | None = None):
         self.dict_path = dict_path
         self.wildcard_dir = wildcard_dir
         self.sheet_path = sheet_path
+        self.profile = profile
         self._wc_cache = None
 
     # ---- 辞書 ----
@@ -166,8 +170,8 @@ class Store:
     def dict_map(self):
         return {e["name"]: e for e in self.load_dict()}
 
-    # ---- キャラシート（@名前） ----
-    def load_sheets(self) -> list[dict]:
+    # ---- LoRA シート（@名前。プロファイルごとに管理。profile なしの旧データは sdxl 扱い） ----
+    def load_sheets(self, profile: str | None = None) -> list[dict]:
         if not self.sheet_path or not self.sheet_path.exists():
             return []
         try:
@@ -175,16 +179,24 @@ class Store:
         except Exception:
             return []
         sheets = data.get("sheets", []) if isinstance(data, dict) else data
-        return [s for s in sheets if isinstance(s, dict) and s.get("name")]
+        out = []
+        for s in sheets:
+            if not isinstance(s, dict) or not s.get("name"):
+                continue
+            prof = str(s.get("profile") or "sdxl")
+            if profile is not None and prof != profile:
+                continue
+            out.append({**s, "profile": prof} if "profile" not in s else s)
+        return out
 
     def save_sheets(self, sheets: list[dict]):
         if not self.sheet_path:
             return
-        sheets = sorted(sheets, key=lambda s: str(s.get("name") or "").lower())
+        sheets = sorted(sheets, key=lambda s: (str(s.get("profile") or "sdxl"), str(s.get("name") or "").lower()))
         atomic_write_json(self.sheet_path, {"sheets": sheets})
 
     def sheet_map(self) -> dict[str, dict]:
-        return {s["name"]: s for s in self.load_sheets()}
+        return {s["name"]: s for s in self.load_sheets(self.profile)}
 
     # ---- ワイルドカード ----
     def invalidate(self):
@@ -280,6 +292,67 @@ def dict_children(names, parent: str) -> list[str]:
     """parent のすぐ下の子（孫は入れない）。名前の順"""
     pre = parent + "/"
     return sorted(n for n in names if n.startswith(pre) and "/" not in n[len(pre):])
+
+
+def _fmt_sheet_w(w: float) -> str:
+    return f"{float(w):g}"
+
+
+def sheet_lora_parts(sheet: dict) -> tuple[str, float, float | None, str]:
+    """キャラシートの LoRA 特別枠（stem, 既定重み, TE 重み, 共通タグ）を返す。
+    旧形式（lora 文字列に <lora:...:w>, 共通タグ が混ざっていたもの）も後方互換で解釈する"""
+    stem = str(sheet.get("lora_stem") or "").strip()
+    raw_lora = str(sheet.get("lora") or "").strip()
+    w = sheet.get("weight")
+    wc = sheet.get("clip_weight")
+    common = sheet.get("common")
+    if w is not None:
+        try:
+            wf = float(w)
+        except (TypeError, ValueError):
+            wf = 1.0
+        wcf = None
+        if wc is not None and wc != "":
+            try:
+                wcf = float(wc)
+            except (TypeError, ValueError):
+                wcf = None
+        return stem, wf, wcf, str(common or "").strip()
+    # 旧形式: lora 文字列から <lora:stem:w[:wc]> と残りの共通タグを分離
+    m = _SHEET_LORA_TAG_RE.search(raw_lora)
+    wf, wcf = 1.0, None
+    if m:
+        stem = stem or m.group(1).strip()
+        try:
+            wf = float(m.group(2)) if m.group(2) else 1.0
+        except ValueError:
+            wf = 1.0
+        if m.group(3):
+            try:
+                wcf = float(m.group(3))
+            except ValueError:
+                wcf = None
+        rest = _SHEET_LORA_TAG_RE.sub("", raw_lora)
+    else:
+        rest = raw_lora
+    rest = re.sub(r"\s*,\s*(,\s*)+", ", ", rest).strip(" ,")
+    return stem, wf, wcf, str(common if common is not None else rest).strip()
+
+
+def format_sheet_lora(sheet: dict, w_override: float | None = None, wc_override: float | None = None) -> str:
+    """シートの LoRA タグ＋共通タグを組み立てる（w_override があれば既定の重みを上書き）"""
+    stem, def_w, def_wc, common = sheet_lora_parts(sheet)
+    parts: list[str] = []
+    if stem:
+        w = def_w if w_override is None else w_override
+        wc = def_wc if w_override is None else wc_override
+        if wc is not None and abs(wc - w) > 1e-6:
+            parts.append(f"<lora:{stem}:{_fmt_sheet_w(w)}:{_fmt_sheet_w(wc)}>")
+        else:
+            parts.append(f"<lora:{stem}:{_fmt_sheet_w(w)}>")
+    if common:
+        parts.append(common)
+    return ", ".join(parts)
 
 
 def sheet_pick_targets(smap: dict[str, dict], path: str) -> list[str]:
@@ -399,10 +472,10 @@ def _expand_sheet_outfit(outfit: dict, raw_opts: str | None, path: str, rng: ran
         if c:
             pieces.append(c)
     for i, t in enumerate(toggles):
-        if tog_on[i]:
-            c = strip_comments(t.get("content") or "").strip()
-            if c:
-                pieces.append(c)
+        raw_c = t.get("content") if tog_on[i] else t.get("off_content")
+        c = strip_comments(raw_c or "").strip()
+        if c:
+            pieces.append(c)
     return pieces
 
 
@@ -520,6 +593,7 @@ def expand(text: str, store: Store, rng: random.Random | None = None):
     parents = dict_parents(dmap)
     marks: list[tuple[str, str]] = []   # 印の番号 → (種類, 名前)
     placed: set[tuple[str, str]] = set()  # もう中身を入れた親
+    sheet_weights: dict[str, tuple[float | None, float | None]] = {}  # シート名 → 最初に指定された重み上書き
     wc = None
     warnings: list[str] = []
 
@@ -563,7 +637,11 @@ def expand(text: str, store: Store, rng: random.Random | None = None):
                 content = body(e)
             elif kind == "sheet":
                 s = smap.get(name)
-                content = body_text(s.get("lora", "")) if s else ""
+                if s:
+                    w_ov, wc_ov = sheet_weights.get(name, (None, None))
+                    content = body_text(format_sheet_lora(s, w_ov, wc_ov))
+                else:
+                    content = ""
             else:
                 sname, _, cname = name.partition("/")
                 s = smap.get(sname)
@@ -599,11 +677,16 @@ def expand(text: str, store: Store, rng: random.Random | None = None):
         def rep_sheet_pick(m):
             if in_brace(m):
                 return m.group(0)
-            kids = sheet_pick_targets(smap, m.group(1))
+            base, w1, w2, rest = m.group(1), m.group(2), m.group(3), m.group(4) or ""
+            path = base + rest
+            w_part = f":{w1}" + (f":{w2}" if w2 else "") if w1 is not None else ""
+            kids = sheet_pick_targets(smap, path)
             if not kids:
-                warn(tr("server.expand.notSheet", name=m.group(1) + "/*"))
+                warn(tr("server.expand.notSheet", name=path + "/*"))
                 return m.group(0)
-            return "@" + _pick(rng, kids)
+            chosen = _pick(rng, kids)
+            c_base, _, c_tail = chosen.partition("/")
+            return f"@{c_base}{w_part}" + (f"/{c_tail}" if c_tail else "")
 
         if smap:   # シートがないときの @ はただの文字（下の rep_sheet と同じ）
             spans = _brace_spans(text) if enum else []
@@ -633,13 +716,19 @@ def expand(text: str, store: Store, rng: random.Random | None = None):
         def rep_sheet(m):
             if SHEET_PICK_RE.match(m.string, m.start()) or in_brace(m):
                 return m.group(0)
-            path, raw_opts = m.group(1), m.group(2)
+            base, w1, w2, rest, raw_opts = m.group(1), m.group(2), m.group(3), m.group(4) or "", m.group(5)
+            path = base + rest
             s, ch, out = resolve_sheet(smap, path)
             if s is None:
                 warn(tr("server.expand.notSheet", name=path))
                 return m.group(0)
+            if w1 is not None and s["name"] not in sheet_weights:
+                try:
+                    sheet_weights[s["name"]] = (float(w1), float(w2) if w2 is not None else None)
+                except ValueError:
+                    pass
             pieces = []
-            if (s.get("lora") or "").strip():
+            if format_sheet_lora(s):
                 pieces.append(mark("sheet", s["name"]))
             if ch is not None and (ch.get("content") or "").strip():
                 ck = f"{s['name']}/" if len(s.get("chars") or []) == 1 else f"{s['name']}/{ch.get('name', '')}"

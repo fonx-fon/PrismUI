@@ -359,9 +359,9 @@ def ensure_wildcard_root():
         DEFAULT_WILDCARDS_DIR.mkdir(parents=True, exist_ok=True)
 
 
-def pstore():
+def pstore(profile: str | None = None):
     USERDATA_DIR.mkdir(parents=True, exist_ok=True)
-    return pexp.Store(DICT_PATH, wildcard_root(), SHEET_PATH)
+    return pexp.Store(DICT_PATH, wildcard_root(), SHEET_PATH, profile=profile)
 
 
 pexp.use_sheet_file(SHEET_PATH)   # シートがないときの @ はただの文字（promptexpand.sheets_on）

@@ -253,7 +253,7 @@ def make_draft(prompts: list[str], trained_words, *, lora_stem: str, strength: f
                             "samples": len(g["idx"]), "choices": [], "toggles": []})
     char = {"name": "", "content": ", ".join(disp[k] for k in common + feats), "outfits": outfits}
     return {
-        "lora": {"content": f"<lora:{lora_stem}:{_fmt(strength)}>"},
+        "lora": {"content": f"<lora:{lora_stem}:{_fmt(strength)}>", "stem": lora_stem, "weight": strength, "common": ""},
         "chars": [char],
         "pending": [disp[k] for k in pending],
         "dropped": [disp[k] for k in dropped],
@@ -577,11 +577,11 @@ def from_llm(answer: dict, prompts: list[str], trained_words, description: str, 
             dropped.append(disp[k])
 
     w = _stated_strength(answer.get("strength"), description)
-    lora = f"<lora:{lora_stem}:{_fmt(w if w is not None else strength)}>"
-    if common:
-        lora += ", " + ", ".join(disp[k] for k in common)
+    eff_w = w if w is not None else strength
+    common_str = ", ".join(disp[k] for k in common) if common else ""
+    lora = f"<lora:{lora_stem}:{_fmt(eff_w)}>" + (f", {common_str}" if common_str else "")
     return {
-        "lora": {"content": lora},
+        "lora": {"content": lora, "stem": lora_stem, "weight": eff_w, "common": common_str},
         "chars": chars,
         "pending": pending,
         "dropped": dropped,
