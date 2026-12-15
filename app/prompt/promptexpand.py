@@ -666,7 +666,8 @@ def expand(text: str, store: Store, rng: random.Random | None = None):
             pins = getattr(rng, "pins", None)
             if pins and name in pins:
                 rng.hits.add(name)
-                return seal(pins[name])
+                # 画面で書き換えた行の // コメントが、後ろに続く語を巻き込まないように（辞書の中身と同じ扱い）
+                return body_text(pins[name])
             wc = wc if wc is not None else store.wildcards()
             if any(c in name for c in "*?"):
                 lines = [ln for k, v in wc.items() if fnmatch.fnmatch(k, name) for ln in v["lines"]]

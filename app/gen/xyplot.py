@@ -458,6 +458,25 @@ def cell_pins(cell: dict) -> dict[str, str]:
     return {ov["target"]: ov["value"] for ov in cell["overrides"] if ov["type"] == "wildcard" and ov.get("target")}
 
 
+def unused_wildcards(plan: dict, base_submit: dict, extra_texts: list[str], store, seed: int | None) -> list[str]:
+    """ワイルドカード軸のうち、どのセルのプロンプトにも出てこない名前（全部同じ絵になる）。
+    セルごとに、ほかの軸（Prompt 追記・S/R など）を当てたあとのプロンプトを、本番と同じ種で試しに展開して確かめる。
+    全部の名前が見つかったらそこで止める（ふつうは最初のセルだけで終わる）"""
+    names = {ax["target"] for ax in plan["axes"].values() if ax["type"] == "wildcard" and ax["target"]}
+    found: set[str] = set()
+    for cell in plan["cells"]:
+        if names <= found:
+            break
+        sp, *_ = apply_cell(base_submit, {}, {}, {}, "", cell)
+        pins = cell_pins(cell)
+        for tx in [sp.get("positive") or "", sp.get("negative") or "", *extra_texts]:
+            if pexp.has_dynamic(tx):
+                rng = pexp.WildcardPins(pins, seed)
+                pexp.expand(tx, store, rng)
+                found |= rng.hits
+    return sorted(names - found)
+
+
 # ---------- ラベル付きグリッド画像合成（Pillow） ----------
 
 _FONT_CANDIDATES = [

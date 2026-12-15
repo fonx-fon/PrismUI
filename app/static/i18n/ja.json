@@ -1969,6 +1969,8 @@
       "promptAppend": "Prompt 追記",
       "promptSRSearchReplace": "Prompt S/R（文字置換）",
       "reloadLines": "読み直す",
+      "reloadLinesConfirm": "__{name}__ の今の全行で欄を入れ直します。消した行や書き換えた行は元に戻ります。",
+      "reloadLinesConfirmTitle": "ワイルドカードの行を読み直す",
       "reloadLinesTitle": "ワイルドカードの今の全行を入れ直す（書き換えた行は元に戻ります）",
       "resetAllXYZ": "X / Y / Z 軸の設定をすべてリセットしますか？",
       "swapOrder": "⇄ 順序入替",

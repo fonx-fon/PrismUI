@@ -109,3 +109,38 @@ def test_same_seed_keeps_other_choices(store):
 def test_pins_do_not_turn_on_pattern_mode(store):
     # WildcardPins は「全パターン生成の係」ではない（{…} の展開の順を変えない）
     assert not hasattr(pe.WildcardPins({}), "pick")
+
+
+def test_pinned_line_comment_does_not_eat_rest(store):
+    # 画面で書き換えた行の // コメントが、後ろの語を巻き込まない
+    out, _ = pe.expand("__hair__, smile", store, pe.WildcardPins({"hair": "red hair // memo"}))
+    assert out == "red hair, smile"
+
+
+# ---------- プロンプトに出てこないワイルドカード ----------
+def _plan(**axes):
+    return xy.build_plan(axes)
+
+
+def test_unused_wildcards_plain(store):
+    plan = _plan(x={"type": "wildcard", "target": "hair", "values": "a\nb"})
+    assert xy.unused_wildcards(plan, {"positive": "1girl, __hair__"}, [], store, 1) == []
+    assert xy.unused_wildcards(plan, {"positive": "1girl"}, [], store, 1) == ["hair"]
+
+
+def test_unused_wildcards_sees_other_axes(store):
+    # Prompt 追記の軸が __hair__ を足す
+    plan = _plan(x={"type": "prompt_add", "values": "__hair__"}, y={"type": "wildcard", "target": "hair", "values": "a\nb"})
+    assert xy.unused_wildcards(plan, {"positive": "1girl"}, [], store, 1) == []
+
+
+def test_unused_wildcards_sees_later_rows(store):
+    # 1 つ目の軸の 2 行目にだけ __eyes__ がある
+    plan = _plan(x={"type": "wildcard", "target": "hair", "values": "short hair\nlong hair, __eyes__"},
+                 y={"type": "wildcard", "target": "eyes", "values": "c\nd"})
+    assert xy.unused_wildcards(plan, {"positive": "__hair__"}, [], store, 1) == []
+
+
+def test_unused_wildcards_checks_adetailer_prompts(store):
+    plan = _plan(x={"type": "wildcard", "target": "hair", "values": "a\nb"})
+    assert xy.unused_wildcards(plan, {"positive": "1girl"}, ["face, __hair__"], store, 1) == []

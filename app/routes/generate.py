@@ -311,23 +311,18 @@ async def generate(req: GenReq, request: Request):
                 exp_units.append(u2)
             ad_for_job = {**ad_req, "enabled": True, "units": exp_units}
 
+        # ワイルドカード軸で、軸以外のランダムな部分をセルどうしでそろえるための種（「セルごとに展開」がオンなら使わない）
+        wild_seed = random.randint(0, 2**32 - 1)
         if wild_axis:
-            # 軸のワイルドカードがどのプロンプトにも出てこないと、全部同じ絵になる。最初のセルの行で試しに展開して確かめる
-            first_pins = xy_mod.cell_pins(xy_plan["cells"][0])
-            texts = [p.get("positive") or "", p.get("negative") or ""]
-            if ad_for_job:
-                texts += [str(u.get(k) or "") for u in ad_for_job["units"] if u.get("enabled") for k in ("prompt", "negative_prompt")]
-            hits: set[str] = set()
-            for tx in texts:
-                if pexp.has_dynamic(tx):
-                    rng = pexp.WildcardPins(first_pins)
-                    pexp.expand(tx, st, rng)
-                    hits |= rng.hits
-            for name in first_pins:
-                if name not in hits:
-                    w = tr("server.xyplot.wildcardNotInPrompt", name=name)
-                    if w not in warnings:
-                        warnings.append(w)
+            # 軸のワイルドカードがどのプロンプトにも出てこないと、全部同じ絵になる。本番と同じ種で試しに展開して確かめる
+            ad_texts = [str(u.get(k) or "") for u in (ad_for_job or {}).get("units", []) if u.get("enabled")
+                        for k in ("prompt", "negative_prompt")]
+            unused = await run_in_threadpool(
+                xy_mod.unused_wildcards, xy_plan, p, ad_texts, st, None if expand_per_cell else wild_seed)
+            for name in unused:
+                w = tr("server.xyplot.wildcardNotInPrompt", name=name)
+                if w not in warnings:
+                    warnings.append(w)
 
         saved_params = {
             k: p.get(k)
@@ -365,8 +360,7 @@ async def generate(req: GenReq, request: Request):
                 "cell_save_mode": xy_req.get("cell_save_mode", "temp"),
                 "expand_per_cell": expand_per_cell,
                 "wrap_single": bool(xy_req.get("wrap_single", True)),
-                # ワイルドカード軸で、軸以外のランダムな部分をセルどうしでそろえるための種
-                "wild_seed": random.randint(0, 2**32 - 1),
+                "wild_seed": wild_seed,
             },
             "backend_resources": backend_resources,
         }

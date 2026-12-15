@@ -1969,6 +1969,8 @@
       "promptAppend": "Prompt append",
       "promptSRSearchReplace": "Prompt S/R (search/replace)",
       "reloadLines": "Reload",
+      "reloadLinesConfirm": "The box will be refilled with all current lines of __{name}__. Lines you removed or edited will be restored.",
+      "reloadLinesConfirmTitle": "Reload wildcard lines",
       "reloadLinesTitle": "Put in all current lines of the wildcard again (your edits to the lines are lost)",
       "resetAllXYZ": "Reset all X / Y / Z axis settings?",
       "swapOrder": "⇄ Swap order",

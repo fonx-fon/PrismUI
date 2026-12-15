@@ -313,7 +313,7 @@ function renderAxisCard(axisKey) {
       ax.values = ['comfy', 'forge'];
     } else if (PICK_TYPES.has(nextType)) {
       ax.values = [];
-    } else if (PICK_TYPES.has(prevType) || prevType === 'backend' || prevType === 'none') {
+    } else if (PICK_TYPES.has(prevType) || prevType === 'backend' || prevType === 'none' || prevType === 'wildcard') {
       ax.values = PLACEHOLDERS[nextType] || '';
     }
     if (nextType === 'lora_weight') {
@@ -518,10 +518,21 @@ async function fetchWildLines(name) {
     return null;
   }
 }
-async function fillWildLines(ax, name) {
+// askFirst: 今の欄に、入れ直すと消える行・書き換えがあれば、先に確かめる（「読み直す」のとき）
+async function fillWildLines(ax, name, askFirst = false) {
   const lines = await fetchWildLines(name);
-  if (!lines || ax.target !== name) return;  // 待っているあいだに別の名前を選んだときは入れない
-  ax.values = lines.join('\n');
+  if (!lines || ax.target !== name) return;  // 読めなかった・待っているあいだに別の名前を選んだときは入れない
+  const next = lines.join('\n');
+  const cur = splitRawTokens('wildcard', ax.values).join('\n');
+  if (askFirst && cur && cur !== next) {
+    const ok = await askConfirm({
+      title: t('studio.xyplot.reloadLinesConfirmTitle'),
+      message: t('studio.xyplot.reloadLinesConfirm', {name}),
+      okLabel: t('studio.xyplot.reloadLines'),
+    });
+    if (!ok || ax.target !== name) return;
+  }
+  ax.values = next;
   persistXy();
   renderAxes();
   syncXySummaryUI();
@@ -550,14 +561,16 @@ function renderWildcardBody(ax, body) {
     ax.target = wsel.value;
     ax.values = '';
     persistXy();
+    // 先に空の欄・件数を見せる（読めなかったときに前のワイルドカードの行が残って見えないように）
+    renderAxes();
+    syncXySummaryUI();
     if (ax.target) fillWildLines(ax, ax.target);
-    else { renderAxes(); syncXySummaryUI(); }
   };
   const reloadBtn = el('button', 'xy-mini-btn', t('studio.xyplot.reloadLines'));
   reloadBtn.type = 'button';
   reloadBtn.title = t('studio.xyplot.reloadLinesTitle');
   reloadBtn.disabled = !ax.target;
-  reloadBtn.onclick = () => { if (ax.target) fillWildLines(ax, ax.target); };
+  reloadBtn.onclick = () => { if (ax.target) fillWildLines(ax, ax.target, true); };
   row.append(wsel, reloadBtn);
   body.append(row);
 
@@ -1064,6 +1077,8 @@ function fitXyStage() {
 
 // ---------- 初期化 ----------
 export function initXyPlot() {
+  // プロファイルを切り替えたら、Clip skip の軸が使えるかが変わる（定期の状態取得を待たずに描き直す）
+  window.addEventListener('profileuichange', syncXyBackends);
   const en = $('xyEnabled');
   const sg = $('xySaveGrid');
   const dl = $('xyDrawLegend');

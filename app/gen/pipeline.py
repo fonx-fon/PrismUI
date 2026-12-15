@@ -1096,6 +1096,9 @@ async def execute_xyplot(
                 if pexp.has_dynamic(raw_t):
                     sv[tkey] = raw_t
                     sp[pkey] = sv[pkey] = _expand(raw_t)
+                else:
+                    # Prompt S/R などで展開するものがなくなったセルに、元のテンプレート（Template:）を残さない
+                    sv[tkey] = None
             if wild_axis and base_ad.get("units"):
                 # ADetailer のユニットのプロンプトにも同じ行を当てる（generate.py では展開せずに渡してある）
                 units = []
