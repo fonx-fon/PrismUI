@@ -1,4 +1,4 @@
-// LoRA シート専用管理画面（独立タブ #sheetsView。隠し機能が有効または保存済みシートがあるときだけ表示）
+// LoRA シート専用管理画面（独立タブ #sheetsView）
 import { t } from '../core/i18n.js';
 import { $, el } from '../core/dom.js';
 import { pick } from '../core/menus.js';

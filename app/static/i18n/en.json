@@ -115,7 +115,7 @@
     "authorSSamples": "Author's samples",
     "gallery": "Gallery",
     "charaSheet": "LoRA sheet",
-    "charaSheetTitle": "Build a LoRA sheet split into sets and options from trigger words and description"
+    "charaSheetTitle": "Organize this LoRA's tags into sets and options as a LoRA sheet"
   },
   "downloads": {
     "active": "{n} active · ",
@@ -2120,9 +2120,13 @@
     "increaseClipSkip": "Increase Clip skip",
     "sheet": {
       "lead": "Builds a LoRA sheet (LoRA, sets and optional parts) from trigger words, description and selected samples. Save it to use @name/set(parts) with autocomplete and expansion.",
+      "leadManual": "Write a LoRA sheet (LoRA, sets and optional parts). Save it to use @name/set(parts) with autocomplete and expansion.",
       "make": "Build draft",
       "makeTitle": "Build a draft from trigger words, description, selected samples and pasted prompts",
       "ready": "Press Build draft to have the LLM split the materials into a draft.",
+      "readyManual": "Press Save sheet when you're done.",
+      "triggerWords": "Trigger words",
+      "triggerWordsHint": "Click to append to the field you last selected.",
       "remake": "Rebuild",
       "remakeTitle": "Rebuild the draft with the selected samples and pasted prompts",
       "remakeConfirm": "Rebuild the draft?\nYour edits will be lost.",

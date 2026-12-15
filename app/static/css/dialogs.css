@@ -1185,6 +1185,7 @@ body.mode-sheets .ckpt-bar, body.mode-sheets .seg-group { display: none; }
 .lsheet .ls-done { display: flex; gap: 10px; align-items: center; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-size: 13px; }
 .lsheet .ls-done button { margin-left: auto; }
 .lsheet .ls-body { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 14px; align-items: start; }
+.lsheet.ls-manual .ls-body { grid-template-columns: minmax(0, 1fr); }
 .lsheet .ls-main, .lsheet .ls-charas, .lsheet .ls-outs { display: flex; flex-direction: column; gap: 8px; }
 .lsheet .ls-outs { margin-left: 18px; }
 /* キャラが 1 人の形: キャラのカードは枠・名前・特徴の欄を出さず、衣装を並べるだけ（衣装を足すボタンは残す） */
