@@ -41,7 +41,8 @@ const LOOPBACK_HOST_RE = /^(?:localhost|.*\.localhost|127(?:\.\d{1,3}){3}|0\.0\.
 function safeImageUrl(raw) {
   const href = safeHttpUrl(raw);
   if (!href) return null;
-  return LOOPBACK_HOST_RE.test(new URL(href).hostname) ? null : href;
+  // 末尾ドット付き（localhost. など）もループバックに解決されるので、外してから判定する
+  return LOOPBACK_HOST_RE.test(new URL(href).hostname.replace(/\.$/, '')) ? null : href;
 }
 
 function clampInt(raw, min, max) {
