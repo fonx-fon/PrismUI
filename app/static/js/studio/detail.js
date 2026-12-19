@@ -79,23 +79,31 @@ export function buildModelDescription({ memo = '', versionHtml = '', modelHtml =
   const vRaw = String(versionHtml || '').trim();
   const mRaw = String(modelHtml || '').trim();
   const opts = richOpts(nsfw);
+  // 空の段落（<p></p> など）や除外タグだけの説明文は、描画しても中身がないので枠ごと出さない
+  const render = raw => {
+    if(!raw) return null;
+    const frag = renderRichHtml(raw, opts);
+    return frag.textContent.trim() || frag.querySelector('img, hr, table') ? frag : null;
+  };
+  const vFrag = render(vRaw);
+  // バージョン説明とモデル説明が同一文のときは重複表示しない
+  const mFrag = mRaw !== vRaw ? render(mRaw) : null;
 
-  if(vRaw){
+  if(vFrag){
     const vc = el('section', 'det-vdesc');
     const vh = el('div', 'det-vdesc-h');
     vh.append(el('span', 'det-vdesc-badge', t('studio.detail.versionNotes')));
     if(versionName) vh.append(el('span', 'det-vdesc-ver', versionName));
     const vb = el('div', 'rh');
-    vb.append(renderRichHtml(vRaw, opts));
+    vb.append(vFrag);
     vc.append(vh, vb);
     wrap.append(vc);
   }
-  // バージョン説明とモデル説明が同一文のときは重複表示しない
-  if(mRaw && mRaw !== vRaw){
+  if(mFrag){
     const mc = el('section', 'det-mdesc');
-    if(vRaw) mc.append(el('h3', 'det-sec-h', t('studio.detail.modelDescription')));
+    if(vFrag) mc.append(el('h3', 'det-sec-h', t('studio.detail.modelDescription')));
     const mb = el('div', 'rh');
-    mb.append(renderRichHtml(mRaw, opts));
+    mb.append(mFrag);
     mc.append(mb);
     wrap.append(mc);
   }

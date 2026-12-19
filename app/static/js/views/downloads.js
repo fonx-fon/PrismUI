@@ -416,15 +416,18 @@ export function cvRender(){
   const vDesc = (v?.description_html || v?.description || '').trim();
   const mDesc = (m.description_html || m.description || '').trim();
   if(vDesc || mDesc){
-    const dd = el('div', 'cvcard cvdesc');
-    dd.append(el('h3', null, t('downloads.description')));
-    dd.append(buildModelDescription({
+    const body = buildModelDescription({
       versionHtml: vDesc,
       modelHtml: mDesc,
       versionName: v?.name || '',
       nsfw: !!m.nsfw,
-    }));
-    mainCol.append(dd);
+    });
+    // 空の HTML だけの説明文では、見出しだけのカードを出さない
+    if(body.childElementCount){
+      const dd = el('div', 'cvcard cvdesc');
+      dd.append(el('h3', null, t('downloads.description')), body);
+      mainCol.append(dd);
+    }
   }
   grid.append(mainCol);
   // 右：情報＋ダウンロード
