@@ -81,12 +81,93 @@ export function setQueuePop(open){
 }
 
 // ---------- WebSocket（進捗・プレビュー・キュー） ----------
-let ws;
+// localhost で開いているときは 127.0.0.1 へつなぐ。サーバーは既定で 127.0.0.1（IPv4）だけで待つので、localhost だと
+// Windows が先に ::1 を試して毎回 2 秒ほど遅れる。また Firefox は同じホストへの WebSocket を 1 本ずつしかつながず、
+// 1 本が「つなぎ中」で固まると読み込み直しても後が全部待たされる。127.0.0.1 でつながらなければ location.host に戻す
+const WS_OPEN_TIMEOUT = 5000;   // これだけ待ってもつながらなければ捨ててつなぎ直す
+let ws = null, wsHostIdx = 0, wsRetryTimer = null;
+// WebSocket がつながっていない（知らせが届かない）あいだは true。その間は /api/queue を問い合わせて表示を進める
+let wsBlind = true, reconcileOnSnapshot = false;
+const pendingIds = new Set();   // 知らせが届かないあいだに送ったジョブのうち、まだキューで姿を見ていないもの
+function wsHosts(){
+  const port = location.port ? ':' + location.port : '';
+  return location.hostname === 'localhost' ? ['127.0.0.1' + port, location.host] : [location.host];
+}
 export function connect(){
-  ws = new WebSocket(`${location.protocol==='https:'?'wss':'ws'}://${location.host}/ws`);
-  ws.binaryType = 'arraybuffer';
-  ws.onmessage = e => typeof e.data === 'string' ? onMsg(JSON.parse(e.data)) : onBinary(e.data);
-  ws.onclose = () => setTimeout(connect, 2000);
+  clearTimeout(wsRetryTimer); wsRetryTimer = null;
+  const hosts = wsHosts();
+  const sock = new WebSocket(`${location.protocol==='https:'?'wss':'ws'}://${hosts[wsHostIdx % hosts.length]}/ws`);
+  ws = sock;
+  sock.binaryType = 'arraybuffer';
+  let opened = false;
+  const retry = () => {
+    if(ws !== sock) return;   // もう別の接続に替わっている
+    clearTimeout(openTimer);
+    sock.onopen = sock.onclose = sock.onmessage = null;
+    try{ sock.close(); }catch{}
+    if(!opened) wsHostIdx++;   // つながらなかったら次の候補へ
+    ws = null;
+    setBlind(true);
+    wsRetryTimer = setTimeout(connect, 2000);
+  };
+  // つなぎ中のまま固まっても close の知らせが来ないことがあるので、自分で見切る
+  const openTimer = setTimeout(() => { if(!opened) retry(); }, WS_OPEN_TIMEOUT);
+  sock.onopen = () => {
+    opened = true; clearTimeout(openTimer);
+    // つながっていない間に送った・動いていたジョブがあれば、最初に届くキューの知らせで取りこぼしを拾う
+    reconcileOnSnapshot = wsBlind && (jobs.length > 0 || pendingIds.size > 0);
+    setBlind(false);
+  };
+  sock.onmessage = e => typeof e.data === 'string' ? onMsg(JSON.parse(e.data)) : onBinary(e.data);
+  sock.onclose = retry;
+}
+// ---------- WebSocket がつながっていないあいだの代わり ----------
+let blindTimer = null;
+function setBlind(on){
+  wsBlind = on;
+  if(on && !blindTimer) blindTimer = setInterval(blindPoll, 2000);
+  else if(!on && blindTimer){ clearInterval(blindTimer); blindTimer = null; }
+}
+async function blindPoll(){
+  if(!wsBlind || document.hidden) return;
+  if(!jobs.length && !pendingIds.size) return;   // 見守るジョブがなければ問い合わせない
+  try{
+    const r = await fetch('/api/queue');
+    if(!r.ok || !wsBlind) return;
+    const prev = knownIds();
+    onQueue((await r.json()).jobs || []);
+    reconcileBlind(prev);
+  }catch{}
+}
+function knownIds(){ return new Set([...jobs.map(j => j.id), ...pendingIds]); }
+// 知らせが届かないあいだに終わったジョブがあれば、進み具合の表示を片付けて、保存された画像を履歴から拾う
+function reconcileBlind(prevIds){
+  const now = new Set(jobs.map(j => j.id));
+  for(const id of [...pendingIds]) if(now.has(id)) pendingIds.delete(id);   // キューに出たので以後はふつうに追える
+  const finished = [...prevIds].filter(id => !now.has(id));
+  if(!finished.length) return;
+  for(const id of finished) pendingIds.delete(id);
+  if(!jobs.length){ runBase = null; setProgress(0, ''); }
+  catchUpHistory();
+}
+// 履歴の先頭より新しい画像をサーバーから取って前に足す（保存の知らせを取りこぼした分）
+async function catchUpHistory(){
+  try{
+    const r = await (await fetch('/api/gallery?scope=all&limit=' + HIST_MAX)).json();
+    const seen = new Set(appState.history.map(h => h.url));
+    const fresh = [];
+    for(const x of r.items || []){
+      if(seen.has(x.url)) break;
+      fresh.push({url:x.url, rel:x.rel, temp:!!x.temp, params:x.params, t:x.t});
+    }
+    if(!fresh.length) return;
+    appState.history = [...fresh, ...appState.history].slice(0, HIST_MAX);
+    if(!$('gallery').hidden) glSoon();
+    if(!isI2iFamilyMode() && !hasUnsentStageEdit()){
+      showImage(fresh[0].url, fresh[0].params, {fromGeneration: true, rel: fresh[0].rel, temp: fresh[0].temp});
+    }
+    renderHistory();
+  }catch{}
 }
 function onBinary(buf){
   if(!runningId) return;
@@ -106,7 +187,11 @@ function isCurrentInputJob(id){
 function restTag(){ const n = jobs.length - 1; return n > 0 ? t('studio.queue.more', {n}) : ''; }
 function onMsg(m){
   const d = m.data || {};
-  if(m.type==='hub_queue') onQueue(d.jobs || []);
+  if(m.type==='hub_queue'){
+    const prev = reconcileOnSnapshot ? knownIds() : null;
+    onQueue(d.jobs || []);
+    if(prev){ reconcileOnSnapshot = false; reconcileBlind(prev); }
+  }
   else if(m.type==='hub_saved') onSaved(d);
   else if(m.type==='hub_done') onDone(d);
   else if(m.type==='hub_notice' && d.message){ toast(d.message, 4500); pollSoon(700); }
@@ -405,6 +490,13 @@ async function generateOnce(overridePayload){
     const r = await postGenerate(false);
     const j = await r.json().catch(()=>({}));
     if(!r.ok) throw new Error(j.detail || r.statusText);
+    // WebSocket がつながっていないと、キューの知らせが来ず「送信中…」のまま残る。待機中にして、キューを問い合わせて追う
+    if(wsBlind && Array.isArray(j.jobs) && j.jobs.length){
+      for(const jb of j.jobs) if(jb?.id && !jobs.some(x => x.id === jb.id)) pendingIds.add(jb.id);
+      if(!jobs.length) setProgress(0.01, t('studio.queue.waiting'));
+      setBlind(true);
+      setTimeout(blindPoll, 300);
+    }
     // 送信が確定したので、この対象での未送信フラグを落とす（そのまま待っていれば結果表示へ切り替わる）
     if(targetSnap) markStageEditSent(targetSnap.key);
     if(isI2iReq && targetSnap && Array.isArray(j.jobs)){
