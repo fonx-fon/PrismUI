@@ -681,6 +681,101 @@ def test_sheet_toggle_off_content(tmp_path):
     assert got == {"<lora:ema:1>, EmaTracksuit, sneakers", "<lora:ema:1>, EmaTracksuit, no shoes"}
 
 
+def test_sheet_parent_and_group_parts(tmp_path):
+    # 1人シート（solo）: 親（chars[0]）に共通アクセ ON/OFF と切替を持つ
+    solo = {
+        "name": "エマ",
+        "lora_stem": "ema",
+        "weight": 0.8,
+        "chars": [{
+            "name": "エマ",
+            "content": "ema, yellow eyes",
+            "choices": [{"name": "髪型", "options": [
+                {"name": "ロング", "content": "long hair"},
+                {"name": "ポニテ", "content": "ponytail"},
+            ]}],
+            "toggles": [
+                {"name": "髪飾り", "content": "hairpin", "off_content": "no hair ornament", "default": True},
+                {"name": "眼鏡", "content": "glasses", "default": False},
+            ],
+            "outfits": [{
+                "name": "忍者",
+                "content": "EmaNinja",
+                "choices": [],
+                "toggles": [{"name": "マスク", "content": "ninja mask", "default": False}],
+            }],
+        }],
+    }
+    st = _sheet_store(tmp_path, [solo])
+    # 親単体: 既定の切替・ON/OFF が展開される
+    assert pe.expand("%エマ", st) == ("<lora:ema:0.8>, ema, yellow eyes, long hair, hairpin", [])
+    # 親単体で ON/OFF・切替を上書き
+    assert pe.expand("%エマ(-髪飾り, +眼鏡, ポニテ)", st) == (
+        "<lora:ema:0.8>, ema, yellow eyes, ponytail, no hair ornament, glasses",
+        [],
+    )
+    # パターン指定時も親のパーツが既定展開され、同じ括弧内で親・パターン両方を操作できる
+    assert pe.expand("%エマ/忍者", st) == ("<lora:ema:0.8>, ema, yellow eyes, long hair, hairpin, EmaNinja", [])
+    assert pe.expand("%エマ/忍者(-髪飾り, +マスク, ポニテ)", st) == (
+        "<lora:ema:0.8>, ema, yellow eyes, ponytail, no hair ornament, EmaNinja, ninja mask",
+        [],
+    )
+    # 選択構文 {a|b} で選ばれなかった枝の親指定は選ばれた枝に影響しない
+    seen = {pe.expand("{%エマ/忍者(-髪飾り)|%エマ/忍者}", st, random.Random(i))[0] for i in range(20)}
+    assert seen == {
+        "<lora:ema:0.8>, ema, yellow eyes, long hair, no hair ornament, EmaNinja",
+        "<lora:ema:0.8>, ema, yellow eyes, long hair, hairpin, EmaNinja",
+    }
+    # 親の切替ランダムは全パターン展開（expand_all）でも列挙される
+    pats, warns, over = pe.expand_all("%エマ(髪型:*)", st, 10, seed=0)
+    assert warns == [] and over is False
+    assert {p["text"] for p in pats} == {
+        "<lora:ema:0.8>, ema, yellow eyes, long hair, hairpin",
+        "<lora:ema:0.8>, ema, yellow eyes, ponytail, hairpin",
+    }
+
+
+def test_sheet_parent_parts_empty_content_and_multi_group(tmp_path):
+    # content が空でも toggles のみある親が展開される + 複数グループでのシート親・グループ・パターンの 3 段
+    multi = {
+        "name": "作品",
+        "lora_stem": "duo",
+        "weight": 0.9,
+        "common": "",
+        "toggles": [{"name": "ロゴ", "content": "series_badge", "default": True}],
+        "chars": [
+            {
+                "name": "A",
+                "content": "",
+                "toggles": [{"name": "イヤリング", "content": "earrings", "default": True}],
+                "outfits": [{"name": "制服", "content": "blazer", "choices": [], "toggles": [
+                    {"name": "靴", "content": "loafers", "default": True},
+                ]}],
+            },
+            {
+                "name": "B",
+                "content": "char_b",
+                "toggles": [],
+                "outfits": [{"name": "私服", "content": "hoodie", "choices": [], "toggles": []}],
+            },
+        ],
+    }
+    st = _sheet_store(tmp_path, [multi])
+    assert pe.expand("%作品", st) == ("<lora:duo:0.9>, series_badge", [])
+    assert pe.expand("%作品(-ロゴ)", st) == ("<lora:duo:0.9>", [])
+    assert pe.expand("%作品/A", st) == ("<lora:duo:0.9>, series_badge, earrings", [])
+    assert pe.expand("%作品/A/制服(-イヤリング, -ロゴ, -靴)", st) == ("<lora:duo:0.9>, blazer", [])
+    # 2 キャラ併記: 後ろのトークンでシート親の共通パーツを外しても反映され、シート親は 1 回だけ展開される
+    assert pe.expand("%作品/A/制服, %作品/B/私服(-ロゴ)", st) == (
+        "<lora:duo:0.9>, earrings, blazer, loafers, char_b, hoodie",
+        [],
+    )
+    # 存在しないオプションは親単体でも警告が出る
+    out, warns = pe.expand("%作品(-存在しない)", st)
+    assert out == "<lora:duo:0.9>, series_badge"
+    assert warns == [pe.tr("server.expand.unknownSheetOption", name="作品", opt="-存在しない")]
+
+
 # ---------- 全パターン生成（expand_all） ----------
 def test_expand_all_product_and_labels(store):
     pats, warns, over = pe.expand_all("__hair__, {smile|frown}, __chara/*__", store, 100, seed=0)

@@ -100,33 +100,43 @@ export function sheetPickTargets(path, profile = null){
   }
   return [];
 }
-// %名前/衣装(パーツ) の 1 オプションが有効か（ハイライトの未定義チェック用）
-export function sheetOptionValid(outfit, rawTok){
+// %名前[:重み][/グループ][/パターン](パーツ) の解決結果から、パーツ探索対象の階層（近い順）を返す
+export function sheetOptionLayers(target){
+  if(!target) return [];
+  if('sheet' in target || 'char' in target || 'outfit' in target){
+    return [target.outfit, target.char, target.sheet].filter(Boolean);
+  }
+  return [target];
+}
+// %名前[/衣装](パーツ) の 1 オプションが有効か（ハイライトの未定義チェック用）
+export function sheetOptionValid(target, rawTok){
   const tok = (rawTok || '').trim();
   if(!tok) return true;
-  if(!outfit) return false;
-  if(tok === '*') return true;
-  const choices = (outfit.choices || []).filter(c => c.options?.length);
-  const toggles = outfit.toggles || [];
+  const layers = sheetOptionLayers(target);
+  if(!layers.length) return false;
+  if(tok === '*') return !!target?.outfit || layers.some(l => (l.choices || []).some(c => c.options?.length));
   if(/^[+\-?]/.test(tok)){
     const nm = tok.slice(1).trim();
-    return toggles.some(t => t.name === nm);
+    return layers.some(l => (l.toggles || []).some(t => t.name === nm));
   }
   const ci = tok.indexOf(':');
   if(ci >= 0){
     const gn = tok.slice(0, ci).trim(), on = tok.slice(ci + 1).trim();
-    const ch = choices.find(c => c.name === gn);
-    return !!ch && (on === '*' || ch.options.some(o => o.name === on));
+    for(const l of layers){
+      const ch = (l.choices || []).find(c => c.options?.length && c.name === gn);
+      if(ch) return on === '*' || ch.options.some(o => o.name === on);
+    }
+    return false;
   }
-  return choices.some(c => c.options.some(o => o.name === tok)) || toggles.some(t => t.name === tok);
+  return layers.some(l => (l.choices || []).some(c => c.options?.length && c.options.some(o => o.name === tok)))
+    || layers.some(l => (l.toggles || []).some(t => t.name === tok));
 }
 export function sheetTokenValid(path, rawOpts, isPick, profile = null){
   if(isPick) return sheetPickTargets(path, profile).length > 0;
   const r = resolveSheet(path, profile);
   if(!r.sheet) return false;
   if(rawOpts == null || !rawOpts.trim()) return true;
-  if(!r.outfit) return false;
-  return rawOpts.split(',').every(tok => sheetOptionValid(r.outfit, tok));
+  return rawOpts.split(',').every(tok => sheetOptionValid(r, tok));
 }
 // ---- 辞書の親子（$親/子/孫。docs/dict-hierarchy.md）----
 export const DICT_MAX_DEPTH = 3;
