@@ -199,7 +199,7 @@ function openSheetCtx(x, y, name, prof){
 }
 
 async function deleteSheet(name, prof){
-  if(!await askConfirm({title: t('studio.sheet.delete'), message: t('studio.sheet.deleteConfirm', {name}), okLabel: t('studio.sheet.delete'), danger: true})) return;
+  if(!await askConfirm({title: t('studio.sheet.delete'), message: t('studio.sheet.deleteConfirm', {name}), okLabel: t('studio.sheet.delete')})) return;   // OK ボタンは askConfirm が赤くする
   try{
     const r = await fetch('/api/lora-sheets/' + encodeURIComponent(name) + '?profile=' + encodeURIComponent(prof), {method: 'DELETE'});
     if(!r.ok) throw new Error((await r.json()).detail || r.statusText);
@@ -209,6 +209,8 @@ async function deleteSheet(name, prof){
     // 開いていたシートを消したら、編集画面も閉じる（消えたシートを保存し直してしまわないように）
     curName = null;
     renderEmpty(!sheetsForProfile(prof).length);
+  }else if(!hasEditor && activeProf() === prof && !sheetsForProfile(prof).length){
+    renderEmpty(true);   // 何も開いていないまま最後の 1 件を消したら、右の案内も「まだありません」にする
   }
   renderProfBar(); renderList();
   toast(t('studio.sheet.deleted', {name}), 2200);
