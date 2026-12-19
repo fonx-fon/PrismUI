@@ -242,10 +242,13 @@ export function initPresets() {
     if(!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
     if(e.code !== 'KeyS' && e.key.toLowerCase() !== 's') return;
     e.preventDefault();
-    if(document.querySelector('dialog[open]')){
-      // モデル詳細モーダルの「LoRA シート」タブが開いているときはシートを保存する
-      const detSave = $('det')?.open && $('det').querySelector('.lsheet .ls-headbar button.go:not(:disabled)');
-      if(detSave) detSave.click();
+    const openDlgs = document.querySelectorAll('dialog[open]');
+    if(openDlgs.length){
+      // 開いているダイアログがモデル詳細（#det）だけのとき、LoRA シートタブが開いていれば保存する
+      if(openDlgs.length === 1 && openDlgs[0] === $('det')){
+        const detSave = $('det').querySelector('.lsheet .ls-headbar button.go:not(:disabled)');
+        if(detSave) detSave.click();
+      }
       return;
     }
     if(!$('sozai').hidden){

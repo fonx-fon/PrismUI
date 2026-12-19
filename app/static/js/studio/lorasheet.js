@@ -1,11 +1,11 @@
-// LoRA シート: LoRA / セット / 差分パーツのシートを作り保存する。LLM が使えるときはトリガーワード・説明文（＋選んだサンプル）から下書きを作る
+// LoRA シート: LoRA / パターン / 差分パーツのシートを作り保存する。LLM が使えるときはトリガーワード・説明文（＋選んだサンプル）から下書きを作る
 // 設計は docs/lora-sheet.md。モデル詳細の「LoRA シート」タブと、独立した「LoRA シート」タブ（views/sheets.js）に出す
 import { t } from '../core/i18n.js';
 import { $, askConfirm, el, store, toast } from '../core/dom.js';
 import { closePop } from '../core/menus.js';
 import { appState } from '../core/state.js';
 import { DICT_NAME, syncPromptHl } from '../prompt/highlight.js';
-import { loadSozai, sheetByStem, sheetCat, sheetCategories, sheetLlm, sheetLoraParts, sheetNames } from '../prompt/sozai-core.js';
+import { loadSozai, sheetByName, sheetByStem, sheetCat, sheetCategories, sheetLlm, sheetLoraParts, sheetNames } from '../prompt/sozai-core.js';
 import { browsers, renderChips, stemOf, switchProfile } from './models.js';
 import { save } from './form.js';
 
@@ -344,11 +344,11 @@ export function createSheet(ctx, opts = {}){
   const bIns = el('button', 'ghost', t('studio.sheet.insertPrompt')); bIns.type = 'button'; bIns.hidden = true;
   bIns.onclick = () => {
     if(!savedName) return;
-    let firstOut = '';
-    if(isSolo()){
-      const outs = charaEls()[0]?._get().outfits || [];
-      if(outs.length === 1 && outs[0].name) firstOut = '/' + outs[0].name;
-    }
+    // 未保存のフォーム編集内容ではなく、保存済みシートの実データから挿入文字列を組み立てる
+    const s = sheetByName(savedName, sheetProf);
+    const chars = s?.chars || [];
+    const firstOut = chars.length === 1 && (chars[0].outfits?.length || 0) === 1 && chars[0].outfits[0].name
+      ? '/' + chars[0].outfits[0].name : '';
     insertToPrompt('%' + savedName + firstOut, !!opts.standalone, sheetProf);
   };
 

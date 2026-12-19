@@ -1265,7 +1265,7 @@ body.mode-sheets .ckpt-bar, body.mode-sheets .seg-group { display: none; }
 .lsheet .ls-add-split { flex: none; padding: 0 0.9375rem; }
 .lsheet .ls-chara > .ls-outs { margin: 0.375rem 0.625rem 0 0.625rem; }
 
-/* 1人(solo)モード: グループ枠は出さず、直下のセット群を 1 段目ツリーとしてぶら下げる */
+/* 1人(solo)モード: グループ枠は出さず、直下のパターン群を 1 段目ツリーとしてぶら下げる */
 .lsheet .ls-chara.solo { border: 0; padding: 0; background: none; border-radius: 0; }
 .lsheet .ls-chara.solo > .ls-head, .lsheet .ls-chara.solo > .ls-ta { display: none; }
 .lsheet .ls-chara.solo > .ls-outs { margin: 0; }
@@ -1292,7 +1292,7 @@ body.mode-sheets .ckpt-bar, body.mode-sheets .seg-group { display: none; }
 .lsheet .ls-x { width: 1.625rem; min-height: 1.625rem; padding: 0; font-size: 0.875rem; line-height: 1; border-color: transparent; color: var(--mute); border-radius: 0.4375rem; flex: none; }
 .lsheet .ls-x:hover { color: var(--err); border-color: rgb(242 109 125 / .35); background: rgb(242 109 125 / .10); }
 
-/* セット内 差分パーツ領域（切替 / ON・OFF） */
+/* パターン内 差分パーツ領域（切替 / ON・OFF） */
 .lsheet .ls-parts { display: flex; flex-direction: column; gap: 0.375rem; padding: 0.4375rem 0.625rem; border-top: 1px solid var(--line); background: var(--surface); border-radius: 0 0 0.6875rem 0.6875rem; }
 .lsheet .ls-choices, .lsheet .ls-toggles { display: flex; flex-direction: column; gap: 0.3125rem; }
 .lsheet .ls-choices:empty, .lsheet .ls-toggles:empty { display: none; }

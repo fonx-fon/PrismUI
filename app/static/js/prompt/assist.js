@@ -522,6 +522,10 @@ export function attachAutocomplete(ta, opts = {}){
         if(e.key === 'Escape') e.preventDefault();
         acClose(); acManual = null; return;
       }
+      if(e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Home' || e.key === 'End'){
+        setTimeout(() => acState?.ta === ta && acUpdate(ta, 'nav'));
+      }
+      return;
     }
     if(acState.mode === 'sheetCats'){
       if(e.key === 'ArrowDown'){
