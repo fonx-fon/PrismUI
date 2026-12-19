@@ -175,7 +175,8 @@ def strip_comments(text: str, names=None) -> str:
             continue
         # $親/* のすぐ後ろのコメントを取り除いて、あとにカンマのない語が続くなら印を置く
         # （置かないと $親/* と読めなくなり、/* から後ろがコメントになる）
-        if not _PICK_END_AT.match(text, e) and _pick_tail_re().search("".join(out)[-512:]):
+        # （前の書き方の @シート名/* も。本文は書き換えないので、ここだけ読み替えて見る）
+        if not _PICK_END_AT.match(text, e) and _pick_tail_re().search(legacy_sheet("".join(out)[-512:], names)):
             out.append(PICK_SEP)
         pos = e
     out.append(text[pos:])
@@ -448,10 +449,10 @@ def _pick(rng, items: list, labels: list[str] | None = None):
     return rng.choice(items)
 
 
-def _expand_sheet_outfit(outfit: dict, raw_opts: str | None, path: str, rng: random.Random, warn) -> list[str]:
+def _expand_sheet_outfit(outfit: dict, raw_opts: str | None, path: str, rng: random.Random, warn, names=None) -> list[str]:
     """衣装の基本タグと、括弧内の差分（択一・ON/OFF）を展開する"""
     pieces: list[str] = []
-    base = strip_comments(outfit.get("content") or "").strip()
+    base = strip_comments(outfit.get("content") or "", names).strip()
     if base:
         pieces.append(base)
     choices = [c for c in (outfit.get("choices") or []) if isinstance(c, dict) and (c.get("options") or [])]
@@ -511,12 +512,12 @@ def _expand_sheet_outfit(outfit: dict, raw_opts: str | None, path: str, rng: ran
             continue
         warn(tr("server.expand.unknownSheetOption", name=path, opt=tok))
     for i, ch in enumerate(choices):
-        c = strip_comments((ch["options"][chosen[i]].get("content") or "")).strip()
+        c = strip_comments((ch["options"][chosen[i]].get("content") or ""), names).strip()
         if c:
             pieces.append(c)
     for i, t in enumerate(toggles):
         raw_c = t.get("content") if tog_on[i] else t.get("off_content")
-        c = strip_comments(raw_c or "").strip()
+        c = strip_comments(raw_c or "", names).strip()
         if c:
             pieces.append(c)
     return pieces
@@ -783,7 +784,7 @@ def expand(text: str, store: Store, rng: random.Random | None = None):
                 ck = f"{s['name']}/" if len(s.get("chars") or []) == 1 else f"{s['name']}/{ch.get('name', '')}"
                 pieces.append(mark("sheet_char", ck))
             if out is not None:
-                pieces += [seal(lg(x)) for x in _expand_sheet_outfit(out, raw_opts, path, rng, warn)]
+                pieces += [seal(lg(x)) for x in _expand_sheet_outfit(out, raw_opts, path, rng, warn, snames)]
             elif raw_opts and raw_opts.strip():
                 for raw in raw_opts.split(","):
                     if tok := raw.strip():

@@ -119,3 +119,16 @@ def test_llm_keeps_legacy_sheet_text(tmp_path):
     assert llm.unmask(t, toks)[0] == "@エマ/忍者, @artist, 1girl"
     assert llm.unmask("[[0]] 1girl", ["@エマ/*"])[0] == "@エマ/*,  1girl"
     assert [i["text"] for i in llm.split_items("@エマ/*, x */, 1girl")] == ["@エマ/*", "x */", "1girl"]
+
+
+def test_legacy_pick_then_comment_keeps_following_word(tmp_path):
+    # @シート名/* のすぐ後ろのコメントを取り除いても、続く語が /* のコメントに飲まれない
+    p = _two_profiles(tmp_path)
+    assert pe.PICK_SEP in pe.strip_comments("@エマ/* /* memo */ 1girl")
+    wc = tmp_path / "wc"
+    wc.mkdir()
+    (wc / "line.txt").write_text("@エマ/* /* memo */ 1girl\n", encoding="utf-8")
+    st = pe.Store(tmp_path / "dict.json", wc, p, profile="sdxl")
+    out, w = pe.expand("__line__", st)
+    assert out.split()[-1] == "1girl" and out.split()[0] in ("ninja", "uniform") and w == []
+    assert savename._prompt_words("@エマ/* /* memo */ 1girl") == "1girl"
