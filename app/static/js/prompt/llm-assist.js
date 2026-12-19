@@ -272,7 +272,7 @@ function closeMenu(){ menuEl?.remove(); menuEl = null; }
 function openMenu(anchor, items, opts = {}){
   closeMenu();
   const m = el('div', 'llm-menu'); m.setAttribute('role', 'menu');
-  if(opts.width) m.style.width = opts.width + 'px';
+  if(opts.width) m.style.width = `min(${opts.width / 16}rem, calc(100vw - 1rem))`;
   for(const it of items){
     if(it.sep){ m.append(el('div', 'lm-sep')); continue; }
     const b = el('button', 'lm-it'); b.type = 'button'; b.setAttribute('role', 'menuitem');

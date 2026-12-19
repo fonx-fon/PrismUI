@@ -162,6 +162,21 @@ function applyTheme(tx){
     : '<circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>';
 }
 
+// ---------- 文字・UIサイズ（モニタ解像度など端末依存のため localStorage のみ） ----------
+export const UI_SCALES = [90, 100, 110, 120, 130, 140, 150];
+const VALID_UI_SCALES = new Set(UI_SCALES);
+export function getUiScale(){
+  const v = Number(store.get('uiScale', 100));
+  return VALID_UI_SCALES.has(v) ? v : 100;
+}
+export function applyUiScale(pct, persist = true){
+  const v = VALID_UI_SCALES.has(Number(pct)) ? Number(pct) : 100;
+  document.documentElement.style.setProperty('--ui-scale', String(v / 100));
+  if(persist) store.set('uiScale', v);
+  window.dispatchEvent(new CustomEvent('hub:ui-scale', {detail: {scale: v / 100, pct: v}}));
+  return v;
+}
+
 function setFilmstrip(collapsed){
   $('filmstrip').classList.toggle('collapsed', collapsed);
   $('fsTog').textContent = collapsed ? '›' : '‹';
@@ -206,6 +221,7 @@ export function initDom() {
   }
   applySaveMode(saveMode);
   applyTheme(store.get('theme', 'dark'));
+  applyUiScale(getUiScale(), false);
   $('themeBtn').onclick = () => applyTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
   setFilmstrip(store.get('fsCollapsed', false));
   $('fsTog').onclick = () => setFilmstrip(!$('filmstrip').classList.contains('collapsed'));

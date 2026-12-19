@@ -34,13 +34,13 @@ export function applyPreset(p){
 // cls: 小窓に足すクラス（高さを測る前に付けるため引数で受け取る）
 export function showPanel(anchor, content, width = 396, cls = ''){
   closePop();
-  const pop = el('div', cls ? 'pop ' + cls : 'pop'); pop.style.width = width + 'px'; pop.append(content); document.body.append(pop); appState.popEl = pop;
+  const pop = el('div', cls ? 'pop ' + cls : 'pop'); pop.style.width = `min(${width / 16}rem, calc(100vw - 1rem))`; pop.append(content); document.body.append(pop); appState.popEl = pop;
   const r = typeof anchor.getBoundingClientRect === 'function' ? anchor.getBoundingClientRect() : anchor;
-  const left = r.right != null ? r.right - width : r.left;
   const pr = pop.getBoundingClientRect();
+  const left = r.right != null ? r.right - pr.width : r.left;
   const rawTop = (r.bottom ?? r.top ?? 60) + 6;
   const top = rawTop + pr.height > innerHeight - 8 ? Math.max(8, (r.top ?? rawTop) - pr.height - 6) : rawTop;
-  pop.style.left = Math.max(8, Math.min(left, innerWidth - width - 8)) + 'px';
+  pop.style.left = Math.max(8, Math.min(left, innerWidth - pr.width - 8)) + 'px';
   pop.style.top = Math.max(8, Math.min(top, innerHeight - pr.height - 8)) + 'px';
   return pop;
 }
