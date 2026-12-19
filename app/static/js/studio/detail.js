@@ -56,9 +56,9 @@ function trainingKvRows(cur){
     ['dim / alpha', tr.network_dim ? `${tr.network_dim} / ${tr.network_alpha ?? '-'}` : null],
   ].filter(([, v]) => v);
 }
-function richOpts(cur){
+function richOpts(nsfw){
   return {
-    nsfw: !!cur.info?.nsfw,
+    nsfw: !!nsfw,
     blurNsfw: !nsfwOk(),
     copyLabel: t('common.copy'),
     addPromptLabel: t('studio.detail.addPromptShort'),
@@ -67,25 +67,24 @@ function richOpts(cur){
   };
 }
 
-// 説明文ブロック（概要タブ左カラム・LoRA シート参照ドロワー共通）
-function buildDescriptionNodes(cur){
+// 説明文ブロック（モデル詳細ダイアログ・Civitai ダウンロード詳細共通）
+export function buildModelDescription({ memo = '', versionHtml = '', modelHtml = '', versionName = '', nsfw = false } = {}){
   const wrap = el('div', 'det-desc-stack');
-  const memo = (cur.memo || '').trim();
-  if(memo){
+  const memoTx = String(memo || '').trim();
+  if(memoTx){
     const mc = el('div', 'det-memo-box');
-    mc.append(el('span', 'det-memo-lbl', t('studio.detail.myMemo')), el('div', 'det-memo-tx', memo));
+    mc.append(el('span', 'det-memo-lbl', t('studio.detail.myMemo')), el('div', 'det-memo-tx', memoTx));
     wrap.append(mc);
   }
-  const inf = cur.info || {};
-  const vRaw = (inf.version_description_html || inf.version_description || '').trim();
-  const mRaw = (inf.description_html || inf.description || '').trim();
-  const opts = richOpts(cur);
+  const vRaw = String(versionHtml || '').trim();
+  const mRaw = String(modelHtml || '').trim();
+  const opts = richOpts(nsfw);
 
   if(vRaw){
     const vc = el('section', 'det-vdesc');
     const vh = el('div', 'det-vdesc-h');
     vh.append(el('span', 'det-vdesc-badge', t('studio.detail.versionNotes')));
-    if(inf.version_name) vh.append(el('span', 'det-vdesc-ver', inf.version_name));
+    if(versionName) vh.append(el('span', 'det-vdesc-ver', versionName));
     const vb = el('div', 'rh');
     vb.append(renderRichHtml(vRaw, opts));
     vc.append(vh, vb);
@@ -101,6 +100,18 @@ function buildDescriptionNodes(cur){
     wrap.append(mc);
   }
   return wrap;
+}
+
+// 説明文ブロック（概要タブ左カラム・LoRA シート参照ドロワー共通）
+function buildDescriptionNodes(cur){
+  const inf = cur.info || {};
+  return buildModelDescription({
+    memo: cur.memo,
+    versionHtml: inf.version_description_html || inf.version_description,
+    modelHtml: inf.description_html || inf.description,
+    versionName: inf.version_name,
+    nsfw: !!inf.nsfw,
+  });
 }
 
 function renderHeaderThumb(cur){
