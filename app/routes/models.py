@@ -10,7 +10,7 @@ from modellib import modelinfo
 from modellib import modelmgr
 from backends import BackendError
 from modellib.modelscan import model_path, scan_items
-from services import comfy_backend, forge_backend, get_backend
+from services import comfy_backend, forge_backend, get_backend, model_registry
 from core.settings import (
     KIND_DIR,
     MODEL_EXT,
@@ -114,7 +114,12 @@ async def model_detail(kind: str, rel: str, profile: str | None = None):
     stem = str(f.with_suffix(""))
     sides = {sc: Path(stem + sc) for sc in modelinfo.SIDECARS if Path(stem + sc).is_file()}
     info = modelinfo.sidecar_info(sides)
-    info["description"] = modelinfo.html_to_text(info.get("description", ""))
+    raw_desc = info.get("description") or ""
+    raw_vdesc = info.get("version_description") or ""
+    info["description_html"] = raw_desc
+    info["version_description_html"] = raw_vdesc
+    info["description"] = modelinfo.html_to_text(raw_desc)
+    info["version_description"] = modelinfo.html_to_text(raw_vdesc)
     train = await run_in_threadpool(modelinfo.training_info, f) if f.suffix.lower() == ".safetensors" else {}
     try:
         fs = await run_in_threadpool(modelmgr.collect_fileset, root, rel, kind)
@@ -127,6 +132,12 @@ async def model_detail(kind: str, rel: str, profile: str | None = None):
         mtime = f.stat().st_mtime
     except OSError:
         mtime = 0.0
+    try:
+        rel_norm = f.relative_to(root).as_posix()
+    except ValueError:
+        rel_norm = rel.replace("\\", "/")
+    reg_entry = model_registry.get(modelmgr.entry_id_of(kind, root, rel_norm))
+    memo = str((reg_entry or {}).get("memo") or "")
     refs = {"dict": [], "presets": []}
     if kind == "lora":
         ref_idx = await run_in_threadpool(modelmgr.build_lora_ref_index, pstore().load_dict(), load_presets())
@@ -135,6 +146,7 @@ async def model_detail(kind: str, rel: str, profile: str | None = None):
         "name": rel,
         "info": info,
         "training": train,
+        "memo": memo,
         "size": size,
         "total_size": total_size,
         "mtime": mtime,

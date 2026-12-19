@@ -62,6 +62,18 @@ export function clearUpdateCache(target = null) {
   clientCache.delete(targetKey(target));
 }
 
+/** 更新チェック結果だけをキャッシュ共有で取得する（ヘッダーの新着バッジ表示用） */
+export async function checkModelUpdate(target, { force = false } = {}) {
+  const key = targetKey(target);
+  const cached = !force ? clientCache.get(key) : null;
+  if (cached && Date.now() - cached.at < CLIENT_CACHE_TTL_MS) return cached.data;
+  const r = await fetch(buildQuery(target, force));
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.detail || r.statusText);
+  clientCache.set(key, { at: Date.now(), data: j });
+  return j;
+}
+
 function renderProgressBlock(tx) {
   const wrap = el('div', 'upd-prog');
   const pct = tx.status === 'verifying' ? 100 : (tx.total ? Math.min(100, Math.round((tx.done / tx.total) * 100)) : 0);

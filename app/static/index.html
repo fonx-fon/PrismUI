@@ -5,8 +5,6 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>PrismUI — Studio</title>
 <script>try{var _s=JSON.parse(localStorage.getItem('hub:uiScale')||'100');if([90,100,110,120,130,140,150].indexOf(+_s)>=0)document.documentElement.style.setProperty('--ui-scale',String(+_s/100));}catch(e){}</script>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/css/base.css">
 <link rel="stylesheet" href="/css/topbar.css">
 <link rel="stylesheet" href="/css/studio.css">
@@ -1660,27 +1658,31 @@
 
 <!-- モデル詳細モーダル -->
 <dialog id="det"><div class="dwrap">
-  <header>
-    <div><h2 id="dTitle"></h2><div class="sub" id="dSub"></div></div>
+  <header class="det-head">
+    <button type="button" class="det-thumb" id="dThumb" hidden title="クリックで拡大" data-i18n-title="modelsMgr.clickEnlarge"></button>
+    <div class="det-title-wrap">
+      <div class="det-title-row">
+        <h2 id="dTitle"></h2>
+        <button type="button" class="det-upd-pill" id="dUpdPill" hidden></button>
+      </div>
+      <div class="sub" id="dSub"></div>
+    </div>
     <div class="act">
-      <button type="button" id="dOpenMgr" data-i18n="nav.models">モデル管理</button>
       <a id="dLink" target="_blank" rel="noopener"><button type="button" data-i18n="nav.openCivitai">Civitaiで開く</button></a>
       <button type="button" id="dRec" data-i18n="studio.paramPresets.setAsRecommended" title="今のサンプラー・ステップ・CFG・サイズを、このモデルの推奨設定として保存" data-i18n-title="studio.paramPresets.setAsRecommendedTitle">今の設定を推奨にする</button>
       <button type="button" id="dUse" class="go"></button>
       <button type="button" class="ghost xclose" id="dClose" title="閉じる" data-i18n-title="common.close" aria-label="閉じる" data-i18n-aria-label="common.close">×</button>
     </div>
   </header>
-  <div class="dbody">
-    <div class="dl" id="dLeft"></div>
-    <div class="dr">
-      <div class="gtabs">
-        <button type="button" class="on" data-g="samples" data-i18n="dialogs.authorSSamples">作者のサンプル</button>
-        <button type="button" data-g="gallery" data-i18n="dialogs.gallery">ギャラリー</button>
-        <button type="button" data-g="sheet" id="dSheetTab" data-i18n="dialogs.charaSheet" title="この LoRA のタグをセット・差分に分けて、LoRA シートにまとめる" data-i18n-title="dialogs.charaSheetTitle">LoRA シート</button>
-      </div>
-      <div class="gal" id="dGal"></div>
-    </div>
+  <div class="det-triggers" id="dTriggers" hidden></div>
+  <div class="gtabs" id="dTabs" role="tablist">
+    <button type="button" class="on" data-g="overview" id="dOvTab" role="tab" data-i18n="dialogs.overview">概要</button>
+    <button type="button" data-g="samples" id="dSamplesTab" role="tab" data-i18n="dialogs.authorSSamples">作者のサンプル</button>
+    <button type="button" data-g="gallery" id="dGalleryTab" role="tab" data-i18n="dialogs.gallery">ギャラリー</button>
+    <button type="button" data-g="sheet" id="dSheetTab" role="tab" data-i18n="dialogs.charaSheet" title="この LoRA のタグをパターン・差分に分けて、LoRA シートにまとめる" data-i18n-title="dialogs.charaSheetTitle">LoRA シート</button>
+    <button type="button" data-g="tech" id="dTechTab" role="tab" data-i18n="dialogs.trainingDetails">学習・詳細</button>
   </div>
+  <div class="det-main" id="dMain"></div>
 </div></dialog>
 
 <!-- 拡大ライトボックス -->

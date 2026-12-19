@@ -112,10 +112,12 @@
     }
   },
   "dialogs": {
+    "overview": "Overview",
     "authorSSamples": "Author's samples",
     "gallery": "Gallery",
     "charaSheet": "LoRA sheet",
-    "charaSheetTitle": "Organize this LoRA's tags into patterns and options as a LoRA sheet"
+    "charaSheetTitle": "Organize this LoRA's tags into patterns and options as a LoRA sheet",
+    "trainingDetails": "Training & Details"
   },
   "downloads": {
     "active": "{n} active · ",
@@ -1529,7 +1531,27 @@
       "triggerWords": "Trigger words",
       "useAllSettings": "Use all settings",
       "useModel": "Use this model",
-      "usePrompt": "Use prompt"
+      "usePrompt": "Use prompt",
+      "addPromptShort": "+ Prompt",
+      "myMemo": "Note",
+      "versionNotes": "Version notes",
+      "modelDescription": "Model description",
+      "showAllTriggers": "Show all (+{n})",
+      "collapseTriggers": "Collapse",
+      "showRefDesc": "Show description",
+      "hideRefDesc": "Hide description",
+      "refDescTitle": "Reference: Description",
+      "noDescription": "No description available",
+      "openTrainingDetails": "View training tags & info →",
+      "viewAllSamples": "View all →",
+      "viewAllSamplesCount": "View all {n} samples →",
+      "localPreview": "Preview",
+      "trainingTagsHint": "Click to add to prompt ({n} tags)",
+      "filterTrainingTags": "Filter tags…",
+      "noMatchingTags": "No matching tags",
+      "updateSection": "Updates",
+      "fileInfo": "File info",
+      "filePath": "File"
     },
     "detectionConfidence": "Detection confidence",
     "detectionModel": "Detection model",

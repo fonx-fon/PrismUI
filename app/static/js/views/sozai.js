@@ -882,7 +882,6 @@ export function renderSzRight(type, name, text, previewText, dParent = ''){
 
 export function initSozaiView() {
   for(const b of $('modeTabs').querySelectorAll('button[data-mode]')) b.onclick = () => setMode(b.dataset.mode);
-  window.addEventListener('hub:open-model-mgr', e => setMode('models', { sub: 'list', target: e.detail || null }));
 
   $('szQ').addEventListener('input', renderSzTree);
   for(const b of $('szFilter').querySelectorAll('button[data-flt]')){

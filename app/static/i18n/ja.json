@@ -112,10 +112,12 @@
     }
   },
   "dialogs": {
+    "overview": "概要",
     "authorSSamples": "作者のサンプル",
     "gallery": "ギャラリー",
     "charaSheet": "LoRA シート",
-    "charaSheetTitle": "この LoRA のタグをパターン・差分に分けて、LoRA シートにまとめる"
+    "charaSheetTitle": "この LoRA のタグをパターン・差分に分けて、LoRA シートにまとめる",
+    "trainingDetails": "学習・詳細"
   },
   "downloads": {
     "active": "{n}件進行中 · ",
@@ -1529,7 +1531,27 @@
       "triggerWords": "トリガーワード",
       "useAllSettings": "設定もすべて合わせる",
       "useModel": "このモデルを使う",
-      "usePrompt": "プロンプトを使う"
+      "usePrompt": "プロンプトを使う",
+      "addPromptShort": "+ プロンプト",
+      "myMemo": "メモ",
+      "versionNotes": "このバージョンの説明",
+      "modelDescription": "モデルの説明",
+      "showAllTriggers": "すべて表示 (+{n})",
+      "collapseTriggers": "折りたたむ",
+      "showRefDesc": "説明文を横に開く",
+      "hideRefDesc": "説明文を閉じる",
+      "refDescTitle": "参照用：説明文",
+      "noDescription": "説明文はありません",
+      "openTrainingDetails": "学習タグ・学習時の情報を見る →",
+      "viewAllSamples": "すべて見る →",
+      "viewAllSamplesCount": "全 {n} 枚を見る →",
+      "localPreview": "プレビュー",
+      "trainingTagsHint": "クリックでプロンプトに追加（全 {n} 件）",
+      "filterTrainingTags": "タグを絞り込み…",
+      "noMatchingTags": "一致するタグがありません",
+      "updateSection": "更新",
+      "fileInfo": "ファイル情報",
+      "filePath": "ファイル"
     },
     "detectionConfidence": "検出信頼度",
     "detectionModel": "検出モデル",
