@@ -1158,7 +1158,7 @@ export function initXyPlot() {
   document.addEventListener('keydown', e => {
     if (!liveSession || liveSession.open || !liveSession.activeCell) return;
     if ($('lb')?.open || document.querySelector('dialog[open]')) return;
-    if (document.body.classList.contains('mode-sozai') || document.body.classList.contains('mode-gallery')) return;
+    if (document.body.classList.contains('mode-prompts') || document.body.classList.contains('mode-gallery')) return;
     const tag = document.activeElement?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || document.activeElement?.isContentEditable) return;
     if ($('view')?.hidden) return;

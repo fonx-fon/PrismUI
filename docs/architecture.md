@@ -124,7 +124,7 @@ PrismUI/                    # リポジトリの直下 = 配布 zip の直下（
             ├── core/
             │   ├── i18n.js         # 表示言語（ja/en）・t()・index.html の固定文言の自動翻訳（最初に読み込む）
             │   ├── state.js        # 共有定数（DEF, FIELDS, A1111変換表）と appState
-            │   ├── dom.js          # DOM ヘルパー（$, el, store, toast, postJSON, confirm 等）
+            │   ├── dom.js          # DOM ヘルパー（$, el, store, toast, postJSON, confirm, 開いている画面を URL の # に書く setViewHash 等）
             │   ├── layout-ui.js    # テーマ・パネル開閉・タブ切替・レイアウト制御
             │   ├── mdlite.js       # 小さな Markdown の表示（リリースノート用。innerHTML を使わずに組み立てる）
             │   ├── richhtml.js     # Civitai 説明文などの外部 HTML を安全に描画するホワイトリスト DOM レンダラ
@@ -157,7 +157,7 @@ PrismUI/                    # リポジトリの直下 = 配布 zip の直下（
             │   ├── spectrum.js     # Spectrum 高速化の設定 UI（プロファイルごと。範囲は gen/spectrum.py と揃える）
             │   └── compare-zoom.js # 元画像と生成後の比較で同じ場所をズーム（img2img / ADetailer / Upscale）
             └── views/
-                ├── sozai.js        # プロンプト管理ビュー（辞書・ワイルドカード編集・参照ジャンプ・循環チェック）
+                ├── sozai.js        # プロンプト管理ビュー（辞書・ワイルドカード編集・参照ジャンプ・循環チェック）。画面の切り替え setMode と読み込み直し後の復元もここ
                 ├── gallery.js      # ギャラリービュー（検索/絞り込み・キーボード操作・ボツ箱・一時画像昇格）
                 ├── models-mgr.js   # モデル管理ビュー（一覧・フィルタ・容量集計・削除・Civitai/CivArchive情報補完・DLサブビュー統合）
                 ├── model-update.js # Civitai モデル更新チェックボックス＆置き換え確認ダイアログ（モデル詳細・モデル管理共通）

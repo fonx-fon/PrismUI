@@ -1,5 +1,5 @@
 import { t } from '../core/i18n.js';
-import { $, askConfirm, el, store, toast } from '../core/dom.js';
+import { $, askConfirm, el, setViewHash, store, toast } from '../core/dom.js';
 import { openFolder } from '../core/folders.js';
 import { closePop, dictItems, loraItems, openCtxMenu, pick, wildItems, wildSampleText } from '../core/menus.js';
 import { appState } from '../core/state.js';
@@ -18,15 +18,36 @@ export function setMode(m, opts = null){
   if(m === 'llm' && !appState.llmAdvanced) m = 'gen';   // LLM タブは詳細設定がオンのときだけ
   const eff = m === 'dl' ? 'models' : m;
   for(const b of $('modeTabs').querySelectorAll('button[data-mode]')) b.classList.toggle('on', b.dataset.mode === eff);
-  document.body.classList.toggle('mode-sozai', eff === 'sozai'); $('sozai').hidden = eff !== 'sozai';
+  document.body.classList.toggle('mode-prompts', eff === 'prompts'); $('promptsView').hidden = eff !== 'prompts';
   document.body.classList.toggle('mode-gallery', eff === 'gallery'); $('gallery').hidden = eff !== 'gallery';
   document.body.classList.toggle('mode-models', eff === 'models'); $('modelsView').hidden = eff !== 'models';
   document.body.classList.toggle('mode-sheets', eff === 'sheets'); $('sheetsView').hidden = eff !== 'sheets';
   document.body.classList.toggle('mode-llm', eff === 'llm'); $('llmView').hidden = eff !== 'llm';
+  restoringLlm = false;   // 自分で画面を選んだら、読み込み直し前の LLM 画面には戻さない
+  // モデル管理はサブタブまで書くので、openModelsView の中（setModelsSub）で書く
+  if(eff !== 'models') setViewHash(eff === 'gen' ? '' : eff);
   window.dispatchEvent(new CustomEvent('modechange', {detail: eff}));
   if(eff === 'models') openModelsView(m === 'dl' ? 'dl' : (opts?.sub ?? null), opts?.target ?? null);
-  if(eff === 'sozai'){ renderSzTree(); if(!appState.szSel) renderSzEmpty(); }
+  if(eff === 'prompts'){ renderSzTree(); if(!appState.szSel) renderSzEmpty(); }
   if(eff === 'gallery') glLoad(true);
+}
+
+// 読み込み直したとき、URL の # に書いておいた画面を開く（どの画面も初期化が済んでから呼ぶ）
+let restoringLlm = false;
+export function restoreModeFromUrl(){
+  const [m, sub] = location.hash.slice(1).split('/');
+  const known = [...$('modeTabs').querySelectorAll('button[data-mode]')].some(b => b.dataset.mode === m);
+  if(!known || m === 'gen'){ setViewHash(''); return; }
+  // LLM タブを出すかどうかはサーバーの状態を最初に受け取るまでわからないので、受け取ってから開く（finishLlmRestore）
+  if(m === 'llm'){ restoringLlm = true; return; }
+  setMode(m, m === 'models' ? {sub: sub === 'dl' ? 'dl' : 'list'} : null);
+}
+// サーバーの状態を最初に受け取ったあとに呼ぶ。LLM タブが出せないなら、スタジオのまま # を消す
+export function finishLlmRestore(){
+  if(!restoringLlm) return;
+  restoringLlm = false;
+  if(appState.llmEnabled && appState.llmAdvanced) setMode('llm');
+  else setViewHash('');
 }
 
 // ---------- 素材タブ ----------
@@ -125,7 +146,7 @@ export const newDictChild = parent => trySelect({type: 'dict', name: '', isNew: 
 export function createSozai(type, name, {switchMode = false, toastNew = false} = {}){
   if(type === 'dict' && dictDepth(name) > DICT_MAX_DEPTH){ toast(t('sozai.dictTooDeepCreate', {name: '$' + name}), 3500); return false; }
   const missing = type === 'dict' ? dictAncestors(name).find(a => !dictNames().has(a)) : null;
-  if(switchMode) setMode('sozai');
+  if(switchMode) setMode('prompts');
   if(!trySelect({type, name: '', isNew: true, newName: missing || name})) return false;
   if(missing) toast(t('prompt.assist.parentFirst', {name: '$' + missing}), 2500);
   else if(toastNew) toast((type === 'dict' ? `$${name}` : `__${name}__`) + t('prompt.assist.doesnTExistYetCreating'), 2500);
@@ -193,7 +214,7 @@ function szItemCtx(e, type, item){
 }
 
 export function renderSzEmpty(){
-  $('sozai').classList.add('is-empty');
+  $('promptsView').classList.add('is-empty');
   const M = $('szMain'); M.innerHTML = '';
   $('szRight').innerHTML = '';
   const dash = el('div', 'sz-dash');
@@ -298,7 +319,7 @@ export function trySelect(sel){
   else renderSzEditor();
   return true;
 }
-export function openSozai(type, name){ setMode('sozai'); trySelect({type, name}); }
+export function openSozai(type, name){ setMode('prompts'); trySelect({type, name}); }
 
 export function renderSzTree(){
   const T = $('szTree'), w = $('szQ').value.trim().toLowerCase();
@@ -547,7 +568,7 @@ export function buildSzCard({kind, title, ed, ro = false, sepComma = true, gutte
 export async function renderSzEditor(){
   const M = $('szMain'); M.innerHTML = '';
   if(!appState.szSel){ renderSzEmpty(); return; }
-  $('sozai').classList.remove('is-empty');
+  $('promptsView').classList.remove('is-empty');
   if(appState.szSel.type === 'preset') return renderPresetEditor();
   const isD = appState.szSel.type === 'dict';
   let data;

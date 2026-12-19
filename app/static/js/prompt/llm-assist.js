@@ -197,7 +197,7 @@ function render(){
       return {
         icon: '$', label: key ? `${key} · ${g.category}` : g.category,
         desc: g.text.length > 46 ? g.text.slice(0, 45) + '…' : g.text,
-        action: () => { setMode('sozai'); trySelect({type: 'dict', name: '', isNew: true, seed: {name: key, category: g.category, content: g.text, memo: ''}}); },
+        action: () => { setMode('prompts'); trySelect({type: 'dict', name: '', isNew: true, seed: {name: key, category: g.category, content: g.text, memo: ''}}); },
       };
     }), {width: 340});
     ft.append(dr);

@@ -229,7 +229,7 @@ const isFileDrag = e => [...(e.dataTransfer?.types || [])].includes('Files');
 
 function isStudioVisible(){
   const cl = document.body.classList;
-  return !cl.contains('mode-sozai') && !cl.contains('mode-gallery') && !cl.contains('mode-models') && !cl.contains('mode-llm');
+  return !cl.contains('mode-prompts') && !cl.contains('mode-gallery') && !cl.contains('mode-models') && !cl.contains('mode-llm');
 }
 
 export function initPngInfo() {

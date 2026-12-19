@@ -237,3 +237,11 @@ export function initDom() {
   $('toggleInfo').onclick = toggleSheet;
   $('infoClose').onclick = () => { $('infoSheet').hidden = true; $('toggleInfo').classList.remove('on'); };
 }
+
+// 今の画面を URL の # に書いておく（例: #gallery、#models/dl）。読み込み直しても同じ画面に戻すため。
+// 履歴は足さない（戻るの動きは変えない）。history.state は Civitai の詳細が戻る操作に使っているのでそのまま残す。
+// スタジオ（空文字）のときは # を付けない
+export function setViewHash(h){
+  const url = location.pathname + location.search + (h ? '#' + h : '');
+  if(url !== location.pathname + location.search + location.hash) history.replaceState(history.state, '', url);
+}

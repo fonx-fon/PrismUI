@@ -325,7 +325,7 @@ function buildPromptCtxItems(ta, x, y, opts = {}){
     items.push({label: hasSel ? t('core.menus.wrapChoices') : t('core.menus.insertChoices'), action: () => wrapChoice(ta)});
     if(hasSel && sel.trim()){
       items.push({label: t('core.menus.addSelectionDictionary'), action: () => {
-        setMode('sozai');
+        setMode('prompts');
         trySelect({type: 'dict', name: '', isNew: true, seed: {name: '', category: '', content: sel.trim(), memo: ''}});
       }});
     }

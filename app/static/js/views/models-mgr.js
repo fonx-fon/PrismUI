@@ -1,5 +1,5 @@
 import { t } from '../core/i18n.js';
-import { $, askConfirm, el, postJSON, store, toast } from '../core/dom.js';
+import { $, askConfirm, el, postJSON, setViewHash, store, toast } from '../core/dom.js';
 import { appState } from '../core/state.js';
 import { addToPrompt, civModelUrl, nsfwOk, openDetail } from '../studio/detail.js';
 import { browsers, loadCheckpoints, loadComponents, loadLoras, loraTags, stemOf, switchProfile, toggleLora } from '../studio/models.js';
@@ -83,6 +83,8 @@ export function setModelsSub(sub) {
   $('mmListPane').hidden = mm.sub !== 'list';
   $('mmListTools').hidden = mm.sub !== 'list';
   $('dlv').hidden = mm.sub !== 'dl';
+  // 読み込み直してもこのサブタブに戻れるよう URL に書く（モデル管理を開いているときだけ）
+  if (isModelsTabOpen()) setViewHash(mm.sub === 'dl' ? 'models/dl' : 'models');
   if (mm.sub === 'dl') {
     cvRender();
     cvEnsureBrowse();

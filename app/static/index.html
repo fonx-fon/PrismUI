@@ -30,7 +30,7 @@
 
   <nav class="tabs" id="modeTabs">
     <button class="on" type="button" data-mode="gen" data-i18n="nav.studio">スタジオ</button>
-    <button type="button" data-mode="sozai" data-i18n="nav.prompts">プロンプト管理</button>
+    <button type="button" data-mode="prompts" data-i18n="nav.prompts">プロンプト管理</button>
     <button type="button" data-mode="gallery" data-i18n="nav.gallery">ギャラリー</button>
     <button type="button" data-mode="models"><span data-i18n="nav.models">モデル管理</span><span class="tbadge" id="dlBadge" hidden>0</span></button>
     <button type="button" id="sheetsModeTab" data-mode="sheets" data-i18n="nav.sheets">LoRA シート</button>
@@ -892,7 +892,7 @@
 </div>
 
 <!-- プロンプト管理 -->
-<section class="sz is-empty" id="sozai" hidden>
+<section class="sz is-empty" id="promptsView" hidden>
   <div class="szl">
     <div class="szl-top">
       <input type="search" id="szQ" placeholder="プリセット・辞書・WCを検索…" autocomplete="off" data-i18n-placeholder="sozai.searchPresetsDictionaryWildcards">

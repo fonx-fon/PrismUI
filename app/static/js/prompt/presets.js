@@ -12,7 +12,7 @@ import { buildSzCard, renderSzEditor, renderSzEmpty, renderSzRight, renderSzTree
 // プリセット
 // ======================================================================
 export let presets = [], lastAppliedPreset = null;
-export async function loadPresets(){ try{ presets = (await (await fetch('/api/presets')).json()).presets || []; }catch{ presets = []; } if(!$('sozai').hidden){ renderSzTree(); if(!appState.szSel) renderSzEmpty(); } }
+export async function loadPresets(){ try{ presets = (await (await fetch('/api/presets')).json()).presets || []; }catch{ presets = []; } if(!$('promptsView').hidden){ renderSzTree(); if(!appState.szSel) renderSzEmpty(); } }
 export const prExcerpt = p => {
   const pos = (p.positive || '').trim(), neg = (p.negative || '').trim();
   if(pos && neg) return pos.replace(/\s+/g, ' ').slice(0, 80);
@@ -251,7 +251,7 @@ export function initPresets() {
       }
       return;
     }
-    if(!$('sozai').hidden){
+    if(!$('promptsView').hidden){
       const btn = $('szMain').querySelector('.szhead button.go:not(:disabled)');
       if(btn) btn.click();
       return;
