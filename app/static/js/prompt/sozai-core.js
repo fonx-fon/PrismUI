@@ -157,7 +157,7 @@ export async function loadSozai(){
   $('catList').innerHTML = ''; for(const c of cats) $('catList').append(new Option(c));
   renderChips(); syncPromptHl();
   window.dispatchEvent(new CustomEvent('hub:sozai-loaded'));
-  if(!$('sozai').hidden){ renderSzTree(); if(!appState.szSel) renderSzEmpty(); }
+  if(!$('promptsView').hidden){ renderSzTree(); if(!appState.szSel) renderSzEmpty(); }
 }
 
 export function makeEditor(small, opts = {}){

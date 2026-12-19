@@ -34,7 +34,7 @@ import { initSheetsView } from './views/sheets.js';
 import { initSetup } from './views/setup.js';
 import { initUpdate } from './views/update.js';
 import { initKeys } from './views/keys.js';
-import { initSozaiView } from './views/sozai.js';
+import { finishLlmRestore, initSozaiView, restoreModeFromUrl } from './views/sozai.js';
 
 initDom();
 initHighlight();
@@ -70,6 +70,7 @@ initAdetailer();
 initAdPreview();
 initXyPlot();
 initParamPresets();
+restoreModeFromUrl();   // 読み込み直す前に開いていた画面へ戻す（どの画面も初期化が済んでから）
 
 syncPromptHl(); updCanvasUI(); renderAdUnit(); syncMaskStyleUI();
-connect(); poll().then(() => { initGenByProfile(); loadCheckpoints(); loadComponents(); loadLoras().then(loadSozai); loadOptions(); loadUpscalers(); loadAdModels(); }); loadPresets(); loadParamPresets(); loadHistory();
+connect(); poll().then(() => { finishLlmRestore(); initGenByProfile(); loadCheckpoints(); loadComponents(); loadLoras().then(loadSozai); loadOptions(); loadUpscalers(); loadAdModels(); }); loadPresets(); loadParamPresets(); loadHistory();

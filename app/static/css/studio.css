@@ -1,5 +1,5 @@
 /* ---------- 生成スタジオ・メインレイアウト ---------- */
-body.mode-sozai .app, body.mode-gallery .app { display: none !important; }
+body.mode-prompts .app, body.mode-gallery .app { display: none !important; }
 .app {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) 7px var(--rw, clamp(33.75rem, 42%, 46.25rem));

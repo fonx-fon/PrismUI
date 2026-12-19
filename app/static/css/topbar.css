@@ -128,8 +128,8 @@
 .cmp-pop .cmp-src code { font: 0.6875rem "JetBrains Mono", monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cmp-pop .cmp-src button { min-height: 1.5rem; font-size: 0.71875rem; padding: 0 0.5rem; flex: none; }
 .cmp-pop .pi.on { background: var(--acc-soft); }
-body.mode-sozai .ckpt-bar, body.mode-gallery .ckpt-bar,
-body.mode-sozai .seg-group, body.mode-gallery .seg-group { display: none; }
+body.mode-prompts .ckpt-bar, body.mode-gallery .ckpt-bar,
+body.mode-prompts .seg-group, body.mode-gallery .seg-group { display: none; }
 
 .seg-group {
   display: flex;
