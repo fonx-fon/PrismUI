@@ -963,9 +963,9 @@ dialog#lb::backdrop { background: transparent; }
   .split { display: none; }
   .left { overflow: visible; }
   .deck-scroll { overflow: visible; }
-  .sz, .sz.is-empty, .gl, .cv { grid-template-columns: 1fr; }
-  .sz > div, .gl > div, .cv > div { overflow: visible; }
-  .sz-create-grid, .sz-meta-bar { grid-template-columns: 1fr; }
+  .pm, .pm.is-empty, .gl, .cv { grid-template-columns: 1fr; }
+  .pm > div, .gl > div, .cv > div { overflow: visible; }
+  .pm-create-grid, .pm-meta-bar { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) {
   .bar, .toast, .filmstrip, .card, .gi { transition: none; animation: none; }

@@ -850,7 +850,7 @@ async def sheet(materials: str | Callable[[str], str], use: str | None = None) -
             continue
         if res["answer"].get("characters") or last:
             break
-        notes.append(tr("server.llm.sheetTryNext", name=_choice_name(kind, model), reason=tr("server.sozai.sheetLlmNoAnswer")))
+        notes.append(tr("server.llm.sheetTryNext", name=_choice_name(kind, model), reason=tr("server.prompts.sheetLlmNoAnswer")))
     res["warnings"] = notes + res["warnings"]
     return res
 

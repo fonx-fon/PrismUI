@@ -684,7 +684,7 @@
       "useCurrentImageAsThumbnail": "Use the current image as thumbnail",
       "useStudio": "Use in studio"
     },
-    "sozai": {
+    "promptsCore": {
       "background": "Background",
       "canTLoadDictionaryWildcards": "Can't load dictionary/wildcards",
       "character": "Character",
@@ -1000,7 +1000,7 @@
       "generatingOutpaintStep": "{img_prefix}Generating outpaint ({i}/{n})…",
       "n12GeneratingOutpaintStep": "[1/2] {img_prefix}Generating outpaint ({i}/{n})…"
     },
-    "sozai": {
+    "prompts": {
       "alreadyExists": "\"${name}\" already exists",
       "alreadyExists2": "\"__{name}__\" already exists",
       "alreadyExists3": "\"{name}\" already exists",
@@ -1277,7 +1277,7 @@
     "cardAutostart": "Engine auto-start",
     "unsavedChanges": "You have unsaved changes"
   },
-  "sozai": {
+  "prompts": {
     "addDictionaryEntry": "Add dictionary entry",
     "addWildcard": "Add wildcard",
     "autocomplete": "autocomplete",

@@ -5,13 +5,13 @@ import { acClose, openToken, tokExists, tokenAt, tryExpand } from '../prompt/ass
 import { adjustWeight, findCommentAt, findTagRangeAt, replaceRange, toggleBlockComment, toggleLineComment } from '../prompt/highlight.js';
 import { llmCtxItems } from '../prompt/llm-assist.js';
 import { openPrSave } from '../prompt/presets.js';
-import { dictCat, insertAt, loraByStem, sz, thumbUrl } from '../prompt/sozai-core.js';
+import { dictCat, insertAt, loraByStem, pm, thumbUrl } from '../prompt/prompts-core.js';
 import { applyMeta, openDetail } from '../studio/detail.js';
 import { editItem, isI2iFamilyMode, migrateTargetKey, syncTargetFromStage } from '../studio/i2i-canvas.js';
 import { LORA_RE, browsers, stemOf } from '../studio/models.js';
 import { bGridOn, batchOf, candidatesOfInput, closeBatchGrid, infoText, openLightbox, openLightboxOf, renderHistory, renderInfo, showBatchGrid, showImage, showInputView, syncStageTempUI, updBatchBar, useParamsOf } from '../studio/stage.js';
 import { glDeleteTemp, glHasPicks, glOpen, glPickMenu, glPromote, glSoon, glTrash, glUse } from '../views/gallery.js';
-import { setMode, trySelect } from '../views/sozai.js';
+import { setMode, trySelect } from '../views/prompts.js';
 import { remapXyUrl, syncXyActiveUrl } from '../studio/xyplot.js';
 
 // ---------- 汎用ピッカー ----------
@@ -61,7 +61,7 @@ const dictNameCmp = (a, b) => {
   return x.length - y.length;
 };
 const dictCatLabel = e => dictCat(e) || t('core.menus.uncategorized');
-export const dictItems = (filterCat) => sz.dict.filter(e => !filterCat || dictCatLabel(e) === filterCat)
+export const dictItems = (filterCat) => pm.dict.filter(e => !filterCat || dictCatLabel(e) === filterCat)
   .map(e => ({e, g: dictCatLabel(e)}))
   .sort((a, b) => a.g.localeCompare(b.g, 'ja') || dictNameCmp(a.e.name, b.e.name))
   .map(({e, g}) => {
@@ -69,7 +69,7 @@ export const dictItems = (filterCat) => sz.dict.filter(e => !filterCat || dictCa
     return {label: '$' + e.name, value: '$' + e.name, sub: e.memo || e.content, group: filterCat ? null : g, thumb: lm ? thumbUrl('lora', li) : undefined};
   });
 export const wildSampleText = (w, max = 3) => (w.samples || []).slice(0, max).join(' / ');
-export const wildItems = () => sz.wildcards.map(w => {
+export const wildItems = () => pm.wildcards.map(w => {
   const smp = wildSampleText(w, 3);
   return {label: `__${w.name}__`, value: `__${w.name}__`, sub: smp ? t('core.menus.options', {count: w.count, smp}) : t('core.menus.options2', {count: w.count})};
 });
@@ -304,9 +304,9 @@ function buildPromptCtxItems(ta, x, y, opts = {}){
     items.push({sep: true});
 
     // 3) 挿入（右クリック座標のすぐ横にピッカーを開く）
-    if(sz.dict.length){
+    if(pm.dict.length){
       const counts = new Map();
-      for(const d of sz.dict){ const c = dictCatLabel(d); counts.set(c, (counts.get(c) || 0) + 1); }
+      for(const d of pm.dict){ const c = dictCatLabel(d); counts.set(c, (counts.get(c) || 0) + 1); }
       const cats = [...counts.keys()].sort((a, b) => a.localeCompare(b, 'ja'));
       const sub = [
         {label: t('core.menus.searchEverything'), action: () => pick(anchor, dictItems(), it => insertAt(ta, it.value, sepComma), {placeholder: t('core.menus.pickDictionary')})},
@@ -318,7 +318,7 @@ function buildPromptCtxItems(ta, x, y, opts = {}){
       ];
       items.push({label: t('core.menus.insertDictionaryEntry'), submenu: sub});
     }
-    if(sz.wildcards.length){
+    if(pm.wildcards.length){
       items.push({label: t('core.menus.insertWildcard'), action: () => pick(anchor, wildItems(), it => insertAt(ta, it.value, sepComma), {placeholder: t('core.menus.pickWildcard')})});
     }
     items.push({label: t('core.menus.insertLoRA'), action: () => pick(anchor, loraItems(), it => insertAt(ta, it.value, sepComma), {placeholder: t('core.menus.pickLoRAInsertsTagTrigger'), empty: t('core.menus.noLoRAs')})});

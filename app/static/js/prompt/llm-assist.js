@@ -3,10 +3,10 @@ import { $, copyText, el, postJSON, store, toast } from '../core/dom.js';
 import { t } from '../core/i18n.js';
 import { appState } from '../core/state.js';
 import { escHtml, replaceRange, syncPromptHl } from './highlight.js';
-import { dictNames } from './sozai-core.js';
+import { dictNames } from './prompts-core.js';
 import { save } from '../studio/form.js';
 import { renderChips } from '../studio/models.js';
-import { setMode, trySelect } from '../views/sozai.js';
+import { setMode, trySelect } from '../views/prompts.js';
 
 export const LLM_FUNCS = [
   {id: 'convert', icon: t('prompt.llm.text'), label: t('prompt.llm.tagsSentence')},

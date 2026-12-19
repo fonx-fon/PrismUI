@@ -81,7 +81,7 @@
    - 消えてはいけない個人設定・資産はすべて `userdata/` に集約（再生成可能な `.cache/` と明確に分離）。
    - 画面の状態は `store`（`static/js/core/dom.js`）経由で保存する。localStorage はブラウザ・オリジン（localhost / 127.0.0.1・ポート）ごとに別物なので、消えると困るキーは `SYNC_KEYS` に入れて `userdata/ui_state.json` にも保存する（起動時にトップレベル await で読込、変更は 0.8 秒まとめて送信、画面を閉じる直前は sendBeacon）。パネル幅・開閉・一覧の絞り込みなど表示の好みは localStorage のみ。新しく `store.set` するキーを足すときは、どちらに置くかを決めること。
    - `server.py` は `127.0.0.1` で画面（`/`）を開いたときに `localhost` へ 307 転送する（同じ理由の保険）。
-   - 開いている画面（タブ・モデル管理のサブタブ）だけは `store` ではなく URL の `#`（`#gallery`・`#models/dl` など。`dom.js` の `setViewHash`）に書き、読み込み直したら `sozai.js` の `restoreModeFromUrl` で戻す。タブごとに持つので、新しく開くとスタジオから始まる。履歴は足さない（`replaceState`）。
+   - 開いている画面（タブ・モデル管理のサブタブ）だけは `store` ではなく URL の `#`（`#gallery`・`#models/dl` など。`dom.js` の `setViewHash`）に書き、読み込み直したら `views/prompts.js` の `restoreModeFromUrl` で戻す。タブごとに持つので、新しく開くとスタジオから始まる。履歴は足さない（`replaceState`）。
    - モデル管理タブは毎回ディスク走査・判定を行わず `userdata/models_registry.json`（台帳）から即表示する。差分同期時のみ新規・変更ファイルに対してサイドカー→safetensorsヘッダの順でベースモデルを1回だけ判定し、ユーザーが手動確定した分類（`base_source == "manual"`）やメモは再同期・補完でも保護する。
 
 ---

@@ -39,8 +39,8 @@ from routes import (
     models,
     models_manage,
     param_presets,
+    prompts,
     setup,
-    sozai,
     system,
     tags,
     ui_state,
@@ -160,7 +160,7 @@ app.add_middleware(RedirectLoopbackIp)
 
 
 # API ルート（パスの重なりはないので順不同。静的ファイルの mount より前に登録すること）
-for r in (system, models, downloads, models_manage, inputs_ad, generate, sozai, param_presets, images, tags, config, ui_state, setup,
+for r in (system, models, downloads, models_manage, inputs_ad, generate, prompts, param_presets, images, tags, config, ui_state, setup,
           engines_routes, llm_routes):
     app.include_router(r.router)
 

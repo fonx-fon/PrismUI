@@ -313,7 +313,7 @@ def test_from_llm_choices_and_toggles_and_empty_parent():
 
 def test_lora_sheet_api_crud(tmp_path, monkeypatch):
     import asyncio
-    from routes import sozai as rs
+    from routes import prompts as rs
     from prompt import promptexpand as pe
 
     st = pe.Store(tmp_path / "dict.json", tmp_path / "wc", tmp_path / "sheets.json")

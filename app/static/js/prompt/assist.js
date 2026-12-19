@@ -4,10 +4,10 @@ import { wildItems } from '../core/menus.js';
 import { appState } from '../core/state.js';
 import { DICT_TOKEN, DNAME, SHEET_SEG, SHEET_TOKEN, SHEET_W, WILD_TOKEN, isCursorInComment, maskComments, replaceRange } from './highlight.js';
 import { displayName, fmtCount, formatTag, hasJp, hideAlias, loadTagIndex, removeAlias, searchJp, searchTags, segments, tagIndexOff, tagIndexReady, tagKey, tagKeysIn } from './tagindex.js';
-import { DICT_MAX_DEPTH, dictCat, dictChildren, dictLeaf, dictNames, globRe, loraByStem, refsOf, resolveSheet, sheetByName, sheetCat, sheetSyntaxOn, sheetsForProfile, sz, wildExists, wildNames } from './sozai-core.js';
+import { DICT_MAX_DEPTH, dictCat, dictChildren, dictLeaf, dictNames, globRe, loraByStem, refsOf, resolveSheet, sheetByName, sheetCat, sheetSyntaxOn, sheetsForProfile, pm, wildExists, wildNames } from './prompts-core.js';
 import { openDetail } from '../studio/detail.js';
 import { LORA_RE } from '../studio/models.js';
-import { createSozai, openSozai } from '../views/sozai.js';
+import { createPromptItem, openPromptItem } from '../views/prompts.js';
 
 export async function tryExpand(){
   $('xprev').hidden = false; $('xList').innerHTML = '<div>…</div>';
@@ -128,7 +128,7 @@ function dictAcItems(ta, tok){
   const used = new Set(refsOf(usedScopeText(ta, tok.start, ta.selectionStart)).dict);
   const list = tok.parent
     ? dictChildren(tok.parent)
-    : sz.dict.filter(x => !x.name.includes('/') && (!tok.cat || (dictCat(x) || '') === tok.cat));
+    : pm.dict.filter(x => !x.name.includes('/') && (!tok.cat || (dictCat(x) || '') === tok.cat));
   const items = list.filter(x => dictLeaf(x.name).toLowerCase().includes(tok.q)).map(x => {
     const n = dictChildren(x.name).length;
     const sub = [n ? t('prompt.assist.childCount', {n}) : '', used.has(x.name) ? t('prompt.assist.inPrompt') : '', x.memo || x.content || ''].filter(Boolean).join('　');
@@ -596,12 +596,12 @@ export function openToken(tk){
     return;
   }
   if(/[*?]/.test(tk.name)){ toast(t('prompt.assist.openFolderWildcardsTreePrompts')); return; }
-  if(tokExists(tk)){ openSozai(tk.type, tk.name); return; }
-  createSozai(tk.type, tk.name, {switchMode: true, toastNew: true});
+  if(tokExists(tk)){ openPromptItem(tk.type, tk.name); return; }
+  createPromptItem(tk.type, tk.name, {switchMode: true, toastNew: true});
 }
 export const wcPeekCache = new Map();
 async function peekText(tk){
-  if(tk.type === 'dict'){ const e = sz.dict.find(x => x.name === tk.name); return e ? (e.content || t('common.emptyParen')) : null; }
+  if(tk.type === 'dict'){ const e = pm.dict.find(x => x.name === tk.name); return e ? (e.content || t('common.emptyParen')) : null; }
   if(tk.type === 'sheet'){ const r = resolveSheet(tk.name); return r.outfit ? (r.outfit.content || r.sheet.lora) : r.sheet ? (r.sheet.lora || t('common.emptyParen')) : null; }
   if(/[*?]/.test(tk.name)) return wildNames().filter(n => globRe(tk.name).test(n)).map(n => `__${n}__`).join(' / ') || null;
   if(!wildExists(tk.name)) return null;
