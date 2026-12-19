@@ -59,9 +59,63 @@ def test_legacy_at_sheet_name_reads_as_pct(tmp_path):
     _use_sheets(tmp_path, 2)
     assert pe.legacy_sheet("@s0/*, @s1:0.8, @artist, x@s0") == "%s0/*, %s1:0.8, @artist, x@s0"
     assert pe.has_dynamic("@s1")
-    # @シート名/* の /* はコメントの始まりにしない（位置もずれない）
-    assert pe.strip_comments("@s0/*, 1girl // memo").rstrip() == "%s0/*, 1girl"
+    # @シート名/* の /* はコメントの始まりにしない（本文の @ は書き換えない）
+    assert pe.strip_comments("@s0/*, 1girl // memo").rstrip() == "@s0/*, 1girl"
     assert savename._prompt_words("@s0, @artist, 1girl") == "@artist 1girl"
     # シートがないときは何も変えない
     _use_sheets(tmp_path, 0)
     assert pe.legacy_sheet("@s0") == "@s0"
+
+
+def _two_profiles(tmp_path):
+    # sdxl にだけシート「エマ」（衣装 2 つ）、anima にだけシート「alisa」
+    p = tmp_path / "sheets.json"
+    p.write_text(json.dumps({"sheets": [
+        {"name": "エマ", "profile": "sdxl", "lora_stem": "", "chars": [
+            {"name": "エマ", "content": "", "outfits": [{"name": "忍者", "content": "ninja"}, {"name": "制服", "content": "uniform"}]}]},
+        {"name": "alisa", "profile": "anima", "lora_stem": "", "chars": [
+            {"name": "alisa", "content": "", "outfits": [{"name": "既定", "content": "silver hair"}]}]},
+    ]}, ensure_ascii=False), encoding="utf-8")
+    pe.use_sheet_file(p)
+    return p
+
+
+def test_legacy_reads_only_current_profile_sheets(tmp_path):
+    p = _two_profiles(tmp_path)
+    st_anima = pe.Store(tmp_path / "dict.json", None, p, profile="anima")
+    st_sdxl = pe.Store(tmp_path / "dict.json", None, p, profile="sdxl")
+    # anima では sdxl にしかない名前の @エマ は絵師タグなどのまま（% に化けない・注意も出ない）
+    assert pe.expand("@エマ, 1girl", st_anima) == ("@エマ, 1girl", [])
+    assert pe.expand("@alisa/既定, 1girl", st_anima) == ("silver hair, 1girl", [])
+    assert pe.expand("@エマ/忍者, 1girl", st_sdxl) == ("ninja, 1girl", [])
+
+
+def test_strip_comments_keeps_at(tmp_path):
+    _two_profiles(tmp_path)
+    # 本文の @ は書き換えない（@シート名/* の /* はコメントにしない）
+    assert pe.strip_comments("@エマ/*, 1girl // memo").rstrip() == "@エマ/*, 1girl"
+    assert pe.strip_comments("@artist /* memo */ 1girl").split() == ["@artist", "1girl"]
+
+
+def test_legacy_pick_from_wildcards_and_dict(tmp_path):
+    p = _two_profiles(tmp_path)
+    wc = tmp_path / "wc"
+    wc.mkdir()
+    (wc / "set.yaml").write_text("pick:\n  - '@エマ/*'\n", encoding="utf-8")
+    (wc / "line.txt").write_text("@エマ/*\n", encoding="utf-8")
+    d = tmp_path / "dict.json"
+    d.write_text(json.dumps([{"name": "e", "content": "@エマ/*"}], ensure_ascii=False), encoding="utf-8")
+    st = pe.Store(d, wc, p, profile="sdxl")
+    for src in ("__pick__ 1girl", "__line__ 1girl", "$e 1girl"):
+        out, w = pe.expand(src, st)
+        assert out in ("ninja 1girl", "uniform 1girl"), (src, out)
+        assert w == []
+
+
+def test_llm_keeps_legacy_sheet_text(tmp_path):
+    _two_profiles(tmp_path)
+    t, toks = llm.mask("@エマ/忍者, @artist, 1girl")
+    assert toks == ["@エマ/忍者"] and "@artist" in t
+    assert llm.unmask(t, toks)[0] == "@エマ/忍者, @artist, 1girl"
+    assert llm.unmask("[[0]] 1girl", ["@エマ/*"])[0] == "@エマ/*,  1girl"
+    assert [i["text"] for i in llm.split_items("@エマ/*, x */, 1girl")] == ["@エマ/*", "x */", "1girl"]

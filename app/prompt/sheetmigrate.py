@@ -1,12 +1,14 @@
 """LoRA シートの記号を @ から % に変えたときの、保存済みデータの書き換え（起動時に 1 回だけ）
 
 前の書き方の @シート名 を %シート名 にする。名前がどれかのプロファイルのシートと完全に一致するものだけで、
-それ以外の @（Anima の絵師タグなど）は触らない（決まりは promptexpand.legacy_sheet と同じ）。
-対象は辞書・プリセット・画面の状態・シート・ワイルドカードのファイル。ギャラリーの画像に埋め込んだ設定は
-書き換えず、展開するときに legacy_sheet で読み替える。
+それ以外の @（Anima の絵師タグなど）は触らない（promptexpand.legacy_sheet）。
+対象は辞書・プリセット・画面の状態・シートのプロンプトの欄（PROMPT_KEYS）と、ワイルドカードのファイル。
+名前・ファイル名などほかの欄は書き換えない。ギャラリーの画像に埋め込んだ設定や、ここで書き換えなかったものは、
+展開するときに legacy_sheet で読み替える。
 
 書き換える前のファイルは userdata/backup/sheet-pct-<日時>/ に同じ並びで残す。終わったら
-userdata/migrations.json に印を残し、2 回目からは何もしない。書き換えた件数は、画面が最初に
+userdata/migrations.json に印を残し、2 回目からは何もしない（書き込めなかったファイルがあっても印は残し、
+起動のたびに失敗を繰り返さない。書き込めなかったファイルは印とログに残す）。書き換えた数は、画面が最初に
 /api/lora-sheet/status を読んだときに 1 回だけ知らせる（take_notice）。
 """
 import json
@@ -20,35 +22,51 @@ from prompt import promptexpand as pexp
 
 KEY = "sheet_pct"
 WILDCARD_EXTS = (".txt", ".yaml", ".yml")
+# プロンプトを入れる欄の名前（辞書・シートの content / off_content / common、プリセットの positive / negative、
+# 画面の状態の pos / neg / prompt / negative_prompt、XYZ Plot の軸の values）
+PROMPT_KEYS = frozenset({"content", "off_content", "common", "positive", "negative",
+                         "pos", "neg", "prompt", "negative_prompt", "values"})
 
 
 def _atomic_write_bytes(path: Path, data: bytes) -> None:
-    # 改行（CRLF / LF）や BOM をそのまま残すため、テキストではなくバイト列で書く
+    # 改行（CRLF / LF）や BOM・文字コードをそのまま残すため、テキストではなくバイト列で書く
     tmp = path.with_name(path.name + ".tmp")
-    tmp.write_bytes(data)
-    os.replace(tmp, path)
+    try:
+        tmp.write_bytes(data)
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
-def _walk(v):
-    """JSON の値の中の文字列をすべて読み替える → (新しい値, 書き換えた数)"""
+def _walk(v, in_prompt: bool = False):
+    """JSON の値の中の、プロンプトの欄（PROMPT_KEYS。その中のリストも）の文字列を読み替える → (新しい値, 読み替えた数)"""
     if isinstance(v, str):
-        nv = pexp.legacy_sheet(v)
-        return nv, int(nv != v)
+        return pexp.legacy_sheet_n(v) if in_prompt else (v, 0)
     if isinstance(v, list):
         out, n = [], 0
         for x in v:
-            nx, k = _walk(x)
+            nx, k = _walk(x, in_prompt)
             out.append(nx)
             n += k
         return out, n
     if isinstance(v, dict):
         out, n = {}, 0
         for key, x in v.items():
-            nx, k = _walk(x)
+            nx, k = _walk(x, key in PROMPT_KEYS)
             out[key] = nx
             n += k
         return out, n
     return v, 0
+
+
+def _decode(data: bytes) -> tuple[str, str] | None:
+    # ワイルドカードの読み方（promptexpand._txt_lines）と同じく UTF-8、だめなら cp932。どちらでもなければ触らない
+    for enc in ("utf-8", "cp932"):
+        try:
+            return data.decode(enc), enc
+        except UnicodeDecodeError:
+            continue
+    return None
 
 
 def _load_marks(path: Path) -> dict:
@@ -67,6 +85,7 @@ def run(userdata: Path, json_files: list[Path], wildcard_dir: Path | None) -> di
         return None
     backup = userdata / "backup" / time.strftime("sheet-pct-%Y%m%d-%H%M%S")
     changed: list[str] = []
+    failed: list[str] = []
     count = 0
 
     def keep(p: Path, rel: str):
@@ -74,11 +93,11 @@ def run(userdata: Path, json_files: list[Path], wildcard_dir: Path | None) -> di
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(p, dst)
 
-    # シートが 1 つもなければ読み替えるものはない（legacy_sheet が何も変えない）
+    # シートが 1 つもなければ読み替えるものはない（legacy_sheet_n が何も変えない）
     for p in json_files:
         try:
             raw = p.read_text(encoding="utf-8")
-        except OSError:
+        except (OSError, UnicodeDecodeError):
             continue
         if "@" not in raw:
             continue
@@ -89,8 +108,13 @@ def run(userdata: Path, json_files: list[Path], wildcard_dir: Path | None) -> di
         new, n = _walk(data)
         if not n:
             continue
-        keep(p, p.name)
-        atomic_write_json(p, new)
+        try:
+            keep(p, p.name)
+            atomic_write_json(p, new)
+        except OSError as e:
+            failed.append(p.name)
+            print(f"[PrismUI] LoRA sheet syntax: could not rewrite {p}: {e}")
+            continue
         changed.append(p.name)
         count += n
 
@@ -99,23 +123,27 @@ def run(userdata: Path, json_files: list[Path], wildcard_dir: Path | None) -> di
             if not p.is_file() or p.suffix.lower() not in WILDCARD_EXTS:
                 continue
             try:
-                data = p.read_bytes()
-                text = data.decode("utf-8")
-            except (OSError, UnicodeDecodeError):
+                dec = _decode(p.read_bytes())
+            except OSError:
                 continue
-            if "@" not in text:
+            if not dec or "@" not in dec[0]:
                 continue
-            new = "".join(pexp.legacy_sheet(line) for line in text.splitlines(keepends=True))
-            if new == text:
+            text, enc = dec
+            new, n = pexp.legacy_sheet_n(text)
+            if not n:
                 continue
-            n = sum(a != b for a, b in zip(text.splitlines(), new.splitlines()))
-            rel = p.relative_to(wildcard_dir).as_posix()
-            keep(p, "wildcards/" + rel)
-            _atomic_write_bytes(p, new.encode("utf-8"))
-            changed.append("wildcards/" + rel)
+            rel = "wildcards/" + p.relative_to(wildcard_dir).as_posix()
+            try:
+                keep(p, rel)
+                _atomic_write_bytes(p, new.encode(enc))
+            except (OSError, UnicodeEncodeError) as e:
+                failed.append(rel)
+                print(f"[PrismUI] LoRA sheet syntax: could not rewrite {p}: {e}")
+                continue
+            changed.append(rel)
             count += n
 
-    res = {"at": time.strftime("%Y-%m-%d %H:%M:%S"), "count": count, "files": changed,
+    res = {"at": time.strftime("%Y-%m-%d %H:%M:%S"), "count": count, "files": changed, "failed": failed,
            "backup": str(backup) if changed else "", "notified": not changed}
     marks[KEY] = res
     atomic_write_json(marks_path, marks)
@@ -125,7 +153,7 @@ def run(userdata: Path, json_files: list[Path], wildcard_dir: Path | None) -> di
 
 
 def take_notice(userdata: Path) -> dict | None:
-    """書き換えたことをまだ画面に知らせていなければ、件数を返して知らせ済みにする"""
+    """書き換えたことをまだ画面に知らせていなければ、数を返して知らせ済みにする"""
     marks_path = userdata / "migrations.json"
     marks = _load_marks(marks_path)
     res = marks.get(KEY)

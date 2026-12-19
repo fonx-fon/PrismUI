@@ -49,8 +49,11 @@ _SHEET_W = r"(?::(-?\d+(?:\.\d+)?)(?::(-?\d+(?:\.\d+)?))?)?"
 SHEET_RE = re.compile(rf"(?<![%\w])%({_SHEET_SEG}){_SHEET_W}((?:/{_SHEET_SEG})*)(?:\(([^()\r\n]*)\))?")
 SHEET_PICK_RE = re.compile(rf"(?<![%\w])%({_SHEET_SEG}){_SHEET_W}((?:/{_SHEET_SEG})*)/\*{_PICK_END}")
 SHEET_PICK_UNSEP_RE = re.compile(rf"((?<![%\w])%(?:{_SHEET_SEG}){_SHEET_W}(?:/{_SHEET_SEG})*/\*)(?!{_PICK_END_CH})")
-# 前の書き方（@名前）の頭。名前がどれかのシートと一致するときだけ % に読み替える
+# 前の書き方（@名前）。名前がシートと一致するときだけシートとして扱う（legacy_sheet・LLM の記法の保護）
 _LEGACY_SHEET_HEAD = re.compile(rf"(?<![@\w])@({_SHEET_SEG})")
+LEGACY_SHEET_RE = re.compile(rf"(?<![@\w])@({_SHEET_SEG}){_SHEET_W}((?:/{_SHEET_SEG})*)(?:\(([^()\r\n]*)\))?")
+LEGACY_SHEET_PICK_RE = re.compile(rf"(?<![@\w])@({_SHEET_SEG}){_SHEET_W}((?:/{_SHEET_SEG})*)/\*{_PICK_END}")
+LEGACY_SHEET_PICK_UNSEP_RE = re.compile(rf"((?<![@\w])@({_SHEET_SEG}){_SHEET_W}(?:/{_SHEET_SEG})*/\*)(?!{_PICK_END_CH})")
 # コメントの直前が $親/* または %親/*（あいだは空白・タブだけ）か
 _PICK_TAIL_RE = re.compile(rf"(?:(?<![\$\w])\$(?:{DICT_NAME})|(?<![%\w])%(?:{_SHEET_SEG}){_SHEET_W}(?:/{_SHEET_SEG})*)/\*[ \t]*\Z")
 _DICT_PICK_TAIL_RE = re.compile(rf"(?<![\$\w])\$(?:{DICT_NAME})/\*[ \t]*\Z")
@@ -81,7 +84,8 @@ def use_sheet_file(path: Path | None):
     _sheet_file, _sheet_seen = path, (None, frozenset())
 
 
-def _sheet_names() -> frozenset:
+def sheet_names() -> frozenset:
+    """全プロファイルのシート名（ファイルが変わったときだけ読み直す）"""
     global _sheet_seen
     p = _sheet_file
     if not p:
@@ -97,42 +101,56 @@ def _sheet_names() -> frozenset:
 
 
 def sheets_on() -> bool:
-    return bool(_sheet_names())
+    return bool(sheet_names())
 
 
-def legacy_sheet(text: str) -> str:
-    """前の書き方の @名前 を %名前 に読み替える（前に作った画像の設定・保存したプロンプト・辞書の中身のため）。
-    名前がどれかのプロファイルのシートと一致するときだけ。それ以外の @（Anima の絵師タグなど）はそのまま。
+def legacy_sheet_n(text: str, names=None) -> tuple[str, int]:
+    """前の書き方の @名前 を %名前 に読み替える → (読み替えたテキスト, 読み替えた数)。
+    names（シート名の集合）にある名前だけ。省くと全プロファイルのシート名。それ以外の @（Anima の絵師タグなど）はそのまま。
     1 文字を 1 文字に置き換えるので、文字の位置は変わらない"""
     if not text or "@" not in text:
-        return text
-    names = _sheet_names()
+        return text, 0
+    names = sheet_names() if names is None else names
     if not names:
-        return text
-    return _LEGACY_SHEET_HEAD.sub(lambda m: "%" + m.group(1) if m.group(1) in names else m.group(0), text)
+        return text, 0
+    n = 0
+
+    def rep(m):
+        nonlocal n
+        if m.group(1) in names:
+            n += 1
+            return "%" + m.group(1)
+        return m.group(0)
+    return _LEGACY_SHEET_HEAD.sub(rep, text), n
+
+
+def legacy_sheet(text: str, names=None) -> str:
+    """legacy_sheet_n のテキストだけ。展開では、そのプロファイルのシート名を names に渡す
+    （別プロファイルにだけある名前の @ は、そのプロファイルの絵師タグなどかもしれないので触らない）"""
+    return legacy_sheet_n(text, names)[0]
 
 
 def _pick_tail_re() -> re.Pattern:
     return _PICK_TAIL_RE if sheets_on() else _DICT_PICK_TAIL_RE
 
 
-def _comments(text: str) -> list[re.Match]:
+def _comments(text: str, names=None) -> list[re.Match]:
     # ワイルドカード（__…__）と $親/*・%親/* は飛ばし、/ で始まるもの（コメント）だけを返す
-    # （前の書き方の @親/* も読み替えてから探す。文字の位置は変わらない）
+    # （前の書き方の @親/* も、読み替えたテキストで探す。文字の位置は変わらないので、位置は元のテキストにそのまま使える）
     scan = _COMMENT_SCAN if sheets_on() else _COMMENT_SCAN_NO_SHEET
-    return [m for m in scan.finditer(legacy_sheet(text or "")) if m.group(0).startswith("/")]
+    return [m for m in scan.finditer(legacy_sheet(text or "", names)) if m.group(0).startswith("/")]
 
 
 def has_comments(text: str) -> bool:
     return bool(_comments(text))
 
 
-def strip_comments(text: str) -> str:
-    """// 行コメント と /* ... */ 範囲コメントを取り除く（前の書き方の @名前 は %名前 にして返す）"""
+def strip_comments(text: str, names=None) -> str:
+    """// 行コメント と /* ... */ 範囲コメントを取り除く。本文の @ は書き換えない
+    （前の書き方の @シート名/* の /* をコメントと取り違えないことだけ。names は legacy_sheet と同じ）"""
     if not text:
         return ""
-    text = legacy_sheet(text)
-    comments = _comments(text)
+    comments = _comments(text, names)
     if not comments:
         return text
     out: list[str] = []
@@ -605,7 +623,6 @@ def expand(text: str, store: Store, rng: random.Random | None = None):
     {a|b}・ワイルドカード・ほかの辞書の展開が全部終わってから、印を左から見て置き換える。
     """
     rng = rng or random.Random()
-    text = legacy_sheet(text)
     # 全パターン生成では {…} を外側から選び、{…} の中の「1 つ選ぶ」ものは、その {…} を選んだあとに展開する
     # （選ばれなかった側の中まで総当たりにしない・ラベルを選んだものだけにするため。ふだんは今までどおり内側から）
     enum = hasattr(rng, "pick")
@@ -616,6 +633,12 @@ def expand(text: str, store: Store, rng: random.Random | None = None):
 
     dmap = store.dict_map()
     smap = store.sheet_map()
+    # 前の書き方の @シート名 は、このプロファイルのシート名と一致するものだけ %シート名 にする。
+    # 入力・辞書の中身・ワイルドカードの行・シートの中身が入るところで読み替える
+    snames = frozenset(smap)
+
+    def lg(s: str) -> str:
+        return legacy_sheet(s, snames)
     parents = dict_parents(dmap)
     marks: list[tuple[str, str]] = []   # 印の番号 → (種類, 名前)
     placed: set[tuple[str, str]] = set()  # もう中身を入れた親
@@ -637,7 +660,7 @@ def expand(text: str, store: Store, rng: random.Random | None = None):
         return s + PICK_SEP if _pick_tail_re().search(s) else s
 
     def body_text(s: str) -> str:
-        return seal(strip_comments(s or "").strip())
+        return seal(strip_comments(lg(s or ""), snames).strip())
 
     def body(e):
         # 辞書の中身はコメントを除いてから入れる（末尾の // が、後ろに続く子や語を巻き込まないように）
@@ -681,11 +704,11 @@ def expand(text: str, store: Store, rng: random.Random | None = None):
         return "".join(out)
 
     # 入力に印と同じ形の文字（私用領域）が紛れていても、親の印と取り違えないよう先に除く
-    text = _MARK_RE.sub("", text or "").replace(PICK_SEP, "")
+    text = lg(_MARK_RE.sub("", text or "").replace(PICK_SEP, ""))
 
     for _ in range(MAX_ROUNDS):
         before = text
-        text = strip_comments(text)
+        text = strip_comments(text, snames)
 
         def rep_pick(m):
             # $親/* はすぐ下の子のどれか 1 つの $親/子 に書き換え、続く DICT_RE で祖先ごと展開する
@@ -760,7 +783,7 @@ def expand(text: str, store: Store, rng: random.Random | None = None):
                 ck = f"{s['name']}/" if len(s.get("chars") or []) == 1 else f"{s['name']}/{ch.get('name', '')}"
                 pieces.append(mark("sheet_char", ck))
             if out is not None:
-                pieces += [seal(x) for x in _expand_sheet_outfit(out, raw_opts, path, rng, warn)]
+                pieces += [seal(lg(x)) for x in _expand_sheet_outfit(out, raw_opts, path, rng, warn)]
             elif raw_opts and raw_opts.strip():
                 for raw in raw_opts.split(","):
                     if tok := raw.strip():
@@ -793,7 +816,7 @@ def expand(text: str, store: Store, rng: random.Random | None = None):
                 if w not in warnings:
                     warnings.append(w)
                 return m.group(0)
-            return seal(_pick(rng, lines))
+            return seal(lg(_pick(rng, lines)))
 
         spans = _brace_spans(text) if enum else []
         text = WILD_RE.sub(rep_wild, text)
@@ -815,7 +838,7 @@ def expand(text: str, store: Store, rng: random.Random | None = None):
         warnings.append(tr("server.expand.expansionWentTooDeepStopped"))
         text = _MARK_RE.sub("", text)
     # $親/* の後ろに置いた印は、展開が終わったら要らない
-    text = strip_comments(text).replace(PICK_SEP, "")
+    text = strip_comments(text, snames).replace(PICK_SEP, "")
     text = re.sub(r"\s*,\s*(,\s*)+", ", ", text)
     # 中身が空の親を入れたあとに残る、括弧のすぐ内側のカンマ（($ミク/服装1:1.2) で親が空のとき など）
     text = re.sub(r"([(\[])\s*,\s*", r"\1", text)

@@ -236,8 +236,9 @@ function usedTagKeys(ta, tok){
   // コメントと、いま打っている語は除いて数える
   return tagKeysIn(usedScopeText(ta, tok.start, ta.selectionStart));
 }
-function tagItems(ta, tok){
-  if(!tagIndexReady()){ loadTagIndex(() => { if(document.activeElement === ta) acUpdate(ta); }); return []; }
+function tagItems(ta, tok, how){
+  // 読み込みが終わったら、出したときと同じ扱い（文字を打った・カーソルを動かした）で出し直す
+  if(!tagIndexReady()){ loadTagIndex(() => { if(document.activeElement === ta) acUpdate(ta, how); }); return []; }
   const style = tagStyle();
   const opt = {categories: tagCats(), used: usedTagKeys(ta, tok)};
   return (tok.jp ? searchJp(tok.q, opt) : searchTags(tok.q, opt)).map(r => ({
@@ -283,7 +284,7 @@ function placeBox(ta, box){
 function acUpdate(ta, how){
   const tk = acToken(ta); if(!tk){ acClose(); return; }
   let items;
-  if(tk.kind === 'tag') items = tagItems(ta, tk);
+  if(tk.kind === 'tag') items = tagItems(ta, tk, how);
   else if(tk.kind === 'dict') items = dictAcItems(ta, tk);
   else if(tk.kind === 'sheet') items = sheetAcItems(ta, tk);
   else if(tk.kind === 'sheetOpt') items = sheetOptAcItems(ta, tk);
