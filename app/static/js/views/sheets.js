@@ -1,9 +1,9 @@
 // LoRA シート専用管理画面（独立タブ #sheetsView）
 import { t } from '../core/i18n.js';
-import { $, askConfirm, copyText, el, toast } from '../core/dom.js';
+import { $, askConfirm, copyText, el, store, toast } from '../core/dom.js';
 import { openCtxMenu, pick } from '../core/menus.js';
 import { appState } from '../core/state.js';
-import { loadSozai, sheetByName, sheetByStem, sheetLoraParts, sheetsForProfile } from '../prompt/sozai-core.js';
+import { loadSozai, sheetByName, sheetByStem, sheetCat, sheetLoraParts, sheetsForProfile } from '../prompt/sozai-core.js';
 import { createSheet, sheetDefaultName } from '../studio/lorasheet.js';
 import { browsers, stemOf } from '../studio/models.js';
 import { setMode } from './sozai.js';
@@ -15,6 +15,7 @@ let curView = null, curStem = '';   // 開いている編集画面と、その L
 let openingTarget = false;
 let listEl = null, mainEl = null, qEl = null, cntEl = null, profBar = null;
 const loraCache = new Map();   // profile -> [{name, preview, info}, ...]
+const shvClosed = new Set(store.get('shvClosed', []));
 
 function activeProf(){
   return curProf || appState.curProfile || 'sdxl';
@@ -55,7 +56,7 @@ async function ensureLoras(prof){
 }
 
 function sheetHaystack(s){
-  const parts = [s.name, s.lora_stem || ''];
+  const parts = [s.name, sheetCat(s), s.lora_stem || ''];
   for(const c of s.chars || []){
     parts.push(c.name || '');
     for(const o of c.outfits || []) parts.push(o.name || '');
@@ -63,11 +64,36 @@ function sheetHaystack(s){
   return parts.join(' ').toLowerCase();
 }
 
+async function openLoraPicker(anchor){
+  const prof = activeProf();
+  const list = await ensureLoras(prof);
+  const items = list.map(it => {
+    const stem = stemOf(it.name);
+    const ex = sheetByStem(stem, prof);
+    return {
+      label: it.info?.model_name || stem,
+      sub: ex ? t('studio.sheet.alreadyHasSheet', {name: ex.name}) : it.name,
+      thumb: profThumbUrl(it, prof),
+      it,
+    };
+  });
+  pick(anchor, items, sel => openNewForLora(sel.it, prof), {placeholder: t('studio.sheet.pickLoraTitle')});
+}
+
 function renderEmpty(noSheets){
   if(!mainEl) return;
   hasEditor = false;
   curView = null; curStem = '';
-  mainEl.replaceChildren(el('div', 'shv-empty hint', noSheets ? t('studio.sheet.noSheetsYet') : t('studio.sheet.selectSheetHint')));
+  const box = el('div', 'shv-empty');
+  box.append(el('div', 'shv-empty-ico', '%'));
+  box.append(el('div', 'hint', noSheets ? t('studio.sheet.noSheetsShort') : t('studio.sheet.selectSheetHint')));
+  if(noSheets){
+    const btn = el('button', 'go', t('studio.sheet.newFromLora'));
+    btn.type = 'button'; btn.dataset.popbtn = '1';
+    btn.onclick = () => openLoraPicker(btn);
+    box.append(btn);
+  }
+  mainEl.replaceChildren(box);
 }
 
 function mountEditor(ctx){
@@ -75,7 +101,15 @@ function mountEditor(ctx){
   hasEditor = true;
   const view = createSheet(ctx, {
     standalone: true,
-    onSaved: name => { curName = name; renderProfBar(); renderList(); },
+    onSaved: name => {
+      curName = name;
+      const saved = sheetByName(name, activeProf());
+      if(saved){
+        const k = `${activeProf()}:${sheetCat(saved)}`;
+        if(shvClosed.delete(k)) store.set('shvClosed', [...shvClosed]);
+      }
+      renderProfBar(); renderList();
+    },
     onDeleted: () => { curName = null; renderProfBar(); renderList(); renderEmpty(!sheetsForProfile(activeProf()).length); },
   });
   mainEl.replaceChildren(view);
@@ -152,10 +186,10 @@ export function renderList(){
   if(cntEl) cntEl.textContent = String(all.length);
   listEl.innerHTML = '';
   if(!items.length){
-    listEl.append(el('div', 'hint shv-none', all.length ? t('studio.models.noMatches') : t('studio.sheet.noSheetsYet')));
+    listEl.append(el('div', 'hint shv-none', all.length ? t('studio.models.noMatches') : t('studio.sheet.noSheetsShort')));
     return;
   }
-  for(const s of items){
+  const makeCard = s => {
     const card = el('button', 'shv-item' + (s.name === curName ? ' on' : ''));
     card.type = 'button';
     const lp = sheetLoraParts(s);
@@ -177,7 +211,42 @@ export function renderList(){
     card.append(th, info);
     card.onclick = () => openExisting(s.name, prof);
     card.oncontextmenu = e => { e.preventDefault(); openSheetCtx(e.clientX, e.clientY, s.name, prof); };
-    listEl.append(card);
+    return card;
+  };
+
+  // 分類が 1 つでも使われていれば分類ごとの折りたたみフォルダで並べる
+  const hasCats = all.some(s => sheetCat(s));
+  if(!hasCats){
+    for(const s of items) listEl.append(makeCard(s));
+    return;
+  }
+  const byCat = new Map();
+  for(const s of items){
+    const c = sheetCat(s);
+    if(!byCat.has(c)) byCat.set(c, []);
+    byCat.get(c).push(s);
+  }
+  const catKeys = [...byCat.keys()].sort((a, b) => {
+    if(!a) return 1;
+    if(!b) return -1;
+    return a.localeCompare(b, 'ja');
+  });
+  for(const c of catKeys){
+    const grp = byCat.get(c);
+    const key = `${prof}:${c}`;
+    const closed = !q && shvClosed.has(key);
+    const hd = el('button', 'shv-grp' + (closed ? ' closed' : ''));
+    hd.type = 'button';
+    hd.append(el('span', 'tw', closed ? '▸' : '▾'), el('span', 'shv-gname', c || t('core.menus.uncategorized')), el('span', 'shv-gcnt', String(grp.length)));
+    hd.onclick = () => {
+      if(shvClosed.has(key)) shvClosed.delete(key); else shvClosed.add(key);
+      store.set('shvClosed', [...shvClosed]);
+      renderList();
+    };
+    listEl.append(hd);
+    if(!closed){
+      for(const s of grp) listEl.append(makeCard(s));
+    }
   }
 }
 
@@ -235,21 +304,7 @@ export function initSheetsView(){
   qEl = el('input'); qEl.type = 'search'; qEl.placeholder = t('studio.sheet.searchSheets'); qEl.autocomplete = 'off';
   qEl.addEventListener('input', renderList);
   const bNew = el('button', 'go', t('studio.sheet.newFromLora')); bNew.type = 'button'; bNew.dataset.popbtn = '1';
-  bNew.onclick = async () => {
-    const prof = activeProf();
-    const list = await ensureLoras(prof);
-    const items = list.map(it => {
-      const stem = stemOf(it.name);
-      const ex = sheetByStem(stem, prof);
-      return {
-        label: it.info?.model_name || stem,
-        sub: ex ? t('studio.sheet.alreadyHasSheet', {name: ex.name}) : it.name,
-        thumb: profThumbUrl(it, prof),
-        it,
-      };
-    });
-    pick(bNew, items, sel => openNewForLora(sel.it, prof), {placeholder: t('studio.sheet.pickLoraTitle')});
-  };
+  bNew.onclick = () => openLoraPicker(bNew);
   const hrow = el('div', 'shv-hrow');
   cntEl = el('span', 'shv-cnt', '0');
   hrow.append(el('span', 'shv-ttl', t('nav.sheets')), cntEl, bNew);

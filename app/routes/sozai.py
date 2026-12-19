@@ -169,6 +169,7 @@ class SheetCharIn(BaseModel):
 class LoraSheetEntry(BaseModel):
     name: str
     profile: str = "sdxl"
+    category: str = ""
     lora_stem: str = ""
     weight: float | None = None
     clip_weight: float | None = None
@@ -268,6 +269,7 @@ async def put_lora_sheet(s: LoraSheetEntry):
     saved = {
         "name": name,
         "profile": prof,
+        "category": s.category.strip(),
         "lora_stem": stem,
         "weight": w,
         "clip_weight": wc,

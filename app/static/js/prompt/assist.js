@@ -4,7 +4,7 @@ import { wildItems } from '../core/menus.js';
 import { appState } from '../core/state.js';
 import { DICT_TOKEN, DNAME, SHEET_SEG, SHEET_TOKEN, SHEET_W, WILD_TOKEN, isCursorInComment, maskComments, replaceRange } from './highlight.js';
 import { displayName, fmtCount, formatTag, hasJp, hideAlias, loadTagIndex, removeAlias, searchJp, searchTags, segments, tagIndexOff, tagIndexReady, tagKey, tagKeysIn } from './tagindex.js';
-import { DICT_MAX_DEPTH, dictCat, dictChildren, dictLeaf, dictNames, globRe, loraByStem, refsOf, resolveSheet, sheetByName, sheetSyntaxOn, sheetsForProfile, sz, wildExists, wildNames } from './sozai-core.js';
+import { DICT_MAX_DEPTH, dictCat, dictChildren, dictLeaf, dictNames, globRe, loraByStem, refsOf, resolveSheet, sheetByName, sheetCat, sheetSyntaxOn, sheetsForProfile, sz, wildExists, wildNames } from './sozai-core.js';
 import { openDetail } from '../studio/detail.js';
 import { LORA_RE } from '../studio/models.js';
 import { createSozai, openSozai } from '../views/sozai.js';
@@ -142,6 +142,34 @@ function dictAcItems(ta, tok){
   // すでに書いてあるものは下に回す
   return [...pick, ...items.filter(i => !i.used), ...items.filter(i => i.used)].slice(0, 12);
 }
+// LoRA シートの 1 候補データを作る（一覧・2 列フォルダ補完共通）
+function sheetItemObj(s){
+  const chars = s.chars || [], outs = chars.reduce((a, c) => a + (c.outfits?.length || 0), 0);
+  const cnt = chars.length > 1 ? t('prompt.assist.sheetChars', {c: chars.length, n: outs}) : t('prompt.assist.sheetOutfits', {n: outs});
+  const cat = sheetCat(s);
+  return {kind: 'sheet', label: '%' + s.name, value: '%' + s.name, cat, sub: [cnt, s.lora_stem].filter(Boolean).join('　')};
+}
+// 分類が 1 つ以上使われているとき、% 直後の 2 列フォルダ補完用の分類バケットを返す
+function sheetCatBuckets(){
+  const all = sheetsForProfile();
+  if(!all.length || !all.some(s => sheetCat(s))) return null;
+  const byCat = new Map();
+  for(const s of all){
+    const c = sheetCat(s);
+    if(!byCat.has(c)) byCat.set(c, []);
+    byCat.get(c).push(s);
+  }
+  const keys = [...byCat.keys()].sort((a, b) => {
+    if(!a) return 1;
+    if(!b) return -1;
+    return a.localeCompare(b, 'ja');
+  });
+  return keys.map(k => ({
+    key: k,
+    label: k || t('core.menus.uncategorized'),
+    items: byCat.get(k).map(sheetItemObj),
+  }));
+}
 // LoRA シートのパス補完（% → シート一覧、%名前/ → 衣装またはキャラ一覧）
 function sheetAcItems(ta, tok){
   const partSummary = o => {
@@ -153,11 +181,13 @@ function sheetAcItems(ta, tok){
     return '';
   };
   if(!tok.parent){
-    return sheetsForProfile().filter(s => s.name.toLowerCase().includes(tok.q)).map(s => {
-      const chars = s.chars || [], outs = chars.reduce((a, c) => a + (c.outfits?.length || 0), 0);
-      const cnt = chars.length > 1 ? t('prompt.assist.sheetChars', {c: chars.length, n: outs}) : t('prompt.assist.sheetOutfits', {n: outs});
-      return {kind: 'sheet', label: '%' + s.name, value: '%' + s.name, sub: [cnt, s.lora_stem].filter(Boolean).join('　')};
-    }).slice(0, 20);
+    const q = tok.q;
+    return sheetsForProfile().filter(s => {
+      if(!q) return true;
+      return s.name.toLowerCase().includes(q)
+        || sheetCat(s).toLowerCase().includes(q)
+        || (s.lora_stem || '').toLowerCase().includes(q);
+    }).map(sheetItemObj).slice(0, 40);
   }
   const parts = tok.parent.split('/');
   const s = sheetByName(parts[0]);
@@ -278,11 +308,97 @@ function placeBox(ta, box){
   box.style.left = Math.max(8, Math.min(x - 8, innerWidth - W - 12)) + 'px';
   box.style.top = (bottom + 4 + H <= innerHeight ? bottom + 4 : Math.max(8, top - H - 4)) + 'px';
 }
+// 2 列フォルダ補完（左：分類 / 右：シート）の DOM 描画と軽量切替
+function renderSheetCatBox(ta, tk, buckets){
+  const sameMode = acState.mode === 'sheetCats' && acState.tok && acState.tok.kind === tk.kind && acState.tok.start === tk.start;
+  if(!sameMode){ acState.pane = 'cat'; acState.catIdx = 0; acState.hl = 0; }
+  acState.mode = 'sheetCats';
+  acState.cats = buckets;
+  acState.catIdx = Math.max(0, Math.min(acState.catIdx || 0, buckets.length - 1));
+  acState.items = buckets[acState.catIdx].items;
+  acState.hl = Math.max(0, Math.min(acState.hl || 0, acState.items.length - 1));
+  acState.tok = tk;
+
+  const box = acState.box;
+  box.classList.add('ac-cols');
+  box.style.width = 'min(30rem, calc(100vw - 1.5rem))';
+  box.style.maxHeight = 'min(21rem, calc(100vh - 1.5rem))';
+
+  const split = el('div', 'ac-split');
+  const left = el('div', 'ac-cats pl');
+  const right = el('div', 'ac-items pl');
+  const foot = el('div', 'ac-foot', t('prompt.assist.sheetCatKeys'));
+  split.append(left, right);
+  box.replaceChildren(split, foot);
+
+  const renderRight = () => {
+    const items = acState.cats[acState.catIdx]?.items || [];
+    acState.items = items;
+    acState.hl = Math.max(0, Math.min(acState.hl, Math.max(0, items.length - 1)));
+    right.innerHTML = '';
+    items.forEach((it, i) => {
+      const row = el('div', 'pi' + (acState.active && acState.pane === 'item' && i === acState.hl ? ' hl' : ''));
+      const tx = el('div', 'tx');
+      tx.append(el('b', null, it.label));
+      if(it.sub) tx.append(el('small', null, it.sub));
+      row.append(tx);
+      row.onmousedown = e => { e.preventDefault(); acAccept(i); };
+      right.append(row);
+    });
+    if(acState.pane === 'item') right.querySelector('.hl')?.scrollIntoView({block: 'nearest'});
+  };
+
+  const syncLeft = () => {
+    [...left.children].forEach((row, ci) => {
+      row.classList.toggle('sel', ci === acState.catIdx);
+      row.classList.toggle('hl', acState.active && acState.pane === 'cat' && ci === acState.catIdx);
+    });
+    left.querySelector('.sel')?.scrollIntoView({block: 'nearest'});
+  };
+
+  buckets.forEach((b, ci) => {
+    const row = el('div', 'pi ac-cat-row');
+    row.append(el('span', 'ac-cname', b.label), el('span', 'cnt', String(b.items.length)), el('span', 'ac-arr', '▸'));
+    row.onmouseenter = () => {
+      if(acState.catIdx === ci) return;
+      acState.catIdx = ci;
+      acState.hl = 0;
+      syncLeft();
+      renderRight();
+    };
+    row.onmousedown = e => {
+      e.preventDefault();
+      acState.active = true;
+      acState.catIdx = ci;
+      acState.hl = 0;
+      acState.pane = 'item';
+      syncLeft();
+      renderRight();
+    };
+    left.append(row);
+  });
+
+  syncLeft();
+  renderRight();
+  placeBox(ta, box);
+}
+
 // how: 'type' は文字を打った・Ctrl+Space で出したとき。'nav' はクリックや ←→ でカーソルを動かしただけのとき。
 // 'nav' のあとの一覧は見せるだけで、↑↓・Enter・Tab は受けない（プロンプトの中をカーソルで動きたいときに止まらないように）。
 // 文字を打てばまた受ける。省くと今の状態のまま
 function acUpdate(ta, how){
   const tk = acToken(ta); if(!tk){ acClose(); return; }
+  const buckets = (tk.kind === 'sheet' && !tk.parent && !tk.q) ? sheetCatBuckets() : null;
+  if(buckets){
+    if(!acState || acState.ta !== ta){
+      acClose(); const box = el('div', 'pop ac-pop');
+      (ta.closest('dialog[open]') || document.body).append(box);   // モーダルの中では dialog に入れないと裏に隠れる
+      acState = {ta, box, hl: 0, active: how === 'type', mode: null, pane: 'cat', catIdx: 0};
+    }
+    if(how) acState.active = how === 'type';
+    renderSheetCatBox(ta, tk, buckets);
+    return;
+  }
   let items;
   if(tk.kind === 'tag') items = tagItems(ta, tk, how);
   else if(tk.kind === 'dict') items = dictAcItems(ta, tk);
@@ -291,10 +407,14 @@ function acUpdate(ta, how){
   else items = wildItems().filter(i => i.label.toLowerCase().includes(tk.q)).slice(0, 12);
   if(!items.length){ acClose(); return; }
   if(!acState || acState.ta !== ta){
-    acClose(); const box = el('div', 'pop ac-pop'); box.style.width = 'min(22.5rem, calc(100vw - 1.5rem))'; box.style.maxHeight = 'min(20rem, calc(100vh - 1.5rem))';
+    acClose(); const box = el('div', 'pop ac-pop');
     (ta.closest('dialog[open]') || document.body).append(box);   // モーダルの中では dialog に入れないと裏に隠れる
-    acState = {ta, box, hl: 0, active: how === 'type'};
+    acState = {ta, box, hl: 0, active: how === 'type', mode: null};
   }
+  acState.mode = null;
+  acState.box.classList.remove('ac-cols');
+  acState.box.style.width = 'min(22.5rem, calc(100vw - 1.5rem))';
+  acState.box.style.maxHeight = 'min(20rem, calc(100vh - 1.5rem))';
   if(how) acState.active = how === 'type';
   if(acState.tok && (acState.tok.kind !== tk.kind || acState.tok.start !== tk.start)) acState.hl = 0;
   acState.items = items; acState.tok = tk; acState.hl = Math.min(acState.hl, items.length - 1);
@@ -318,6 +438,7 @@ function acUpdate(ta, how){
       }
     } else {
       tx.append(el('b', null, it.label)); if(it.sub) tx.append(el('small', null, it.sub)); row.append(tx);
+      if(it.kind === 'sheet' && it.cat) row.append(el('span', 'cat ac-scat', it.cat));
     }
     row.onmousedown = e => { e.preventDefault(); acAccept(i); }; list.append(row);
   });
@@ -401,6 +522,46 @@ export function attachAutocomplete(ta, opts = {}){
         if(e.key === 'Escape') e.preventDefault();
         acClose(); acManual = null; return;
       }
+      if(e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Home' || e.key === 'End'){
+        setTimeout(() => acState?.ta === ta && acUpdate(ta, 'nav'));
+      }
+      return;
+    }
+    if(acState.mode === 'sheetCats'){
+      if(e.key === 'ArrowDown'){
+        e.preventDefault();
+        if(acState.pane === 'cat'){ acState.catIdx = Math.min(acState.catIdx + 1, acState.cats.length - 1); acState.hl = 0; }
+        else acState.hl = Math.min(acState.hl + 1, acState.items.length - 1);
+        acUpdate(ta);
+        return;
+      }
+      if(e.key === 'ArrowUp'){
+        e.preventDefault();
+        if(acState.pane === 'cat'){ acState.catIdx = Math.max(acState.catIdx - 1, 0); acState.hl = 0; }
+        else acState.hl = Math.max(acState.hl - 1, 0);
+        acUpdate(ta);
+        return;
+      }
+      if(e.key === 'ArrowRight'){
+        e.preventDefault();
+        if(acState.pane === 'cat'){ acState.pane = 'item'; acState.hl = 0; acUpdate(ta); }
+        return;
+      }
+      if(e.key === 'ArrowLeft' && acState.pane === 'item'){
+        e.preventDefault();
+        acState.pane = 'cat';
+        acUpdate(ta);
+        return;
+      }
+      if(e.key === 'Enter' || e.key === 'Tab'){
+        e.preventDefault();
+        if(acState.pane === 'cat'){ acState.pane = 'item'; acState.hl = 0; acUpdate(ta); }
+        else acAccept(acState.hl);
+        return;
+      }
+      if(e.key === 'Escape'){ e.preventDefault(); acClose(); acManual = null; return; }
+      if(e.key === 'ArrowLeft' || e.key === 'Home' || e.key === 'End'){ setTimeout(() => acState?.ta === ta && acUpdate(ta, 'nav')); }
+      return;
     }
     if(e.key === 'ArrowDown'){ e.preventDefault(); acState.hl = Math.min(acState.hl + 1, acState.items.length - 1); acUpdate(ta); }
     else if(e.key === 'ArrowUp'){ e.preventDefault(); acState.hl = Math.max(acState.hl - 1, 0); acUpdate(ta); }
