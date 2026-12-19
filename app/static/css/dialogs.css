@@ -302,8 +302,8 @@ dialog#det {
   white-space: nowrap;
 }
 
-#det h3 { font-size: 0.75rem; font-weight: 700; margin: 0 0 0.4375rem; color: var(--mute); display: flex; align-items: center; gap: 0.5rem; }
-#det h3 button { margin-left: auto; }
+#det .det-ov-sh h3, #det .det-card > h3, #det .det-tech-head h3 { font-size: 0.75rem; font-weight: 700; margin: 0 0 0.4375rem; color: var(--mute); display: flex; align-items: center; gap: 0.5rem; }
+#det .det-ov-sh h3 button, #det .det-card > h3 button, #det .det-tech-head h3 button { margin-left: auto; }
 .tags { display: flex; flex-wrap: wrap; gap: 0.3125rem; }
 .tag { font: 0.71875rem var(--mono); padding: 0.1875rem 0.5rem; border-radius: 0.4375rem; background: var(--surface); border: 1px solid var(--line); cursor: pointer; color: var(--ink); }
 .tag:hover { border-color: var(--acc); color: var(--acc); }

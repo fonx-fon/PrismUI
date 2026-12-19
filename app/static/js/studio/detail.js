@@ -200,6 +200,8 @@ function setTab(cur, nextTab, { user = false } = {}){
   if(user) cur.tabPicked = true;
   cur.gtab = nextTab;
   cur.oneImg = null;
+  // ギャラリー初回取得に失敗したあと別タブから戻ったときに再試行できるようにする
+  if(nextTab === 'gallery' && !cur.galleryLoaded && !cur.galleryPromise) cur.galleryError = null;
   updateTabChrome(cur);
   renderMain(cur);
 }
@@ -247,10 +249,11 @@ export async function openDetail(kind, it, opts = {}){
     sidecars: [],
     samplesPromise: null,
     samples: null,
+    galleryPromise: null,
+    galleryError: null,
     galleryImages: [],
     galleryNext: null,
     galleryLoaded: false,
-    galleryLoading: false,
     oneImg: null,
     tagFilter: '',
     tagLimit: TAG_PAGE_SIZE,
@@ -489,8 +492,35 @@ async function renderSamplesTab(cur){
   for(const im of res.images) M.append(makeSampleCard(im, cur));
 }
 
-// ---------- ギャラリータブ（全幅・ページング対応） ----------
-async function renderGalleryTab(cur, append = false){
+// ---------- ギャラリータブ（全幅・Promise 共有＆キャッシュ再描画） ----------
+function fetchGalleryPage(cur){
+  const vid = cur.info?.version_id;
+  if(!vid) return Promise.resolve();
+  if(cur.galleryPromise) return cur.galleryPromise;
+  cur.galleryError = null;
+  const cursor = cur.galleryNext;
+  cur.galleryPromise = (async () => {
+    try{
+      const url = `/api/civitai/gallery/${vid}` + (cursor ? `?cursor=${encodeURIComponent(cursor)}` : '');
+      const r = await fetch(url);
+      const j = await r.json();
+      if(!r.ok) throw new Error(j.detail || r.statusText);
+      cur.galleryLoaded = true;
+      cur.galleryImages.push(...(j.images || []));
+      cur.galleryNext = j.next || null;
+    }catch(e){
+      cur.galleryError = e.message;
+    }finally{
+      cur.galleryPromise = null;
+      if(det === cur && cur.gtab === 'gallery' && !cur.oneImg && $('det').open){
+        renderGalleryTab(cur);
+      }
+    }
+  })();
+  return cur.galleryPromise;
+}
+
+function renderGalleryTab(cur, loadMore = false){
   const M = $('dMain');
   const vid = cur.info?.version_id;
   M.className = 'det-main gal';
@@ -498,47 +528,34 @@ async function renderGalleryTab(cur, append = false){
     M.replaceChildren(el('div', 'msg', t('studio.detail.cannotFetchSampleImagesBecause')));
     return;
   }
-  if(!append && cur.galleryLoaded){
-    M.innerHTML = '';
-    if(!cur.galleryImages.length){ M.append(el('div', 'msg', t('studio.detail.noImages'))); return; }
-    for(const im of cur.galleryImages) M.append(makeSampleCard(im, cur));
-    if(cur.galleryNext){
-      const m = el('button', 'more', t('studio.detail.loadMore'));
-      m.type = 'button';
-      m.onclick = () => renderGalleryTab(cur, true);
-      M.append(m);
-    }
+  if(loadMore && cur.galleryNext && !cur.galleryPromise){
+    fetchGalleryPage(cur);
+  }else if(!cur.galleryLoaded && !cur.galleryPromise && !cur.galleryError){
+    fetchGalleryPage(cur);
+  }
+  M.innerHTML = '';
+  for(const im of cur.galleryImages) M.append(makeSampleCard(im, cur));
+  if(cur.galleryPromise){
+    M.append(el('div', 'msg', t('common.loading')));
     return;
   }
-  if(cur.galleryLoading) return;
-  cur.galleryLoading = true;
-  if(!append) M.innerHTML = '';
-  M.querySelector('.more')?.remove();
-  const loading = el('div', 'msg', t('common.loading'));
-  M.append(loading);
-  try{
-    const url = `/api/civitai/gallery/${vid}` + (cur.galleryNext ? `?cursor=${encodeURIComponent(cur.galleryNext)}` : '');
-    const r = await fetch(url);
-    const j = await r.json();
-    if(!r.ok) throw new Error(j.detail || r.statusText);
-    if(det !== cur) return;
-    cur.galleryLoaded = true;
-    cur.galleryImages.push(...(j.images || []));
-    cur.galleryNext = j.next || null;
-    if(cur.gtab !== 'gallery' || cur.oneImg || !$('det').open) return;
-    loading.remove();
-    if(!cur.galleryImages.length){ M.append(el('div', 'msg', t('studio.detail.noImages'))); return; }
-    for(const im of j.images || []) M.append(makeSampleCard(im, cur));
-    if(cur.galleryNext){
-      const m = el('button', 'more', t('studio.detail.loadMore'));
-      m.type = 'button';
-      m.onclick = () => renderGalleryTab(cur, true);
-      M.append(m);
-    }
-  }catch(e){
-    if(det === cur && cur.gtab === 'gallery' && !cur.oneImg) loading.textContent = t('studio.detail.couldnTFetch') + e.message;
-  }finally{
-    cur.galleryLoading = false;
+  if(cur.galleryError){
+    M.append(el('div', 'msg', t('studio.detail.couldnTFetch') + cur.galleryError));
+    const retry = el('button', 'more', t('downloads.retry'));
+    retry.type = 'button';
+    retry.onclick = () => { fetchGalleryPage(cur); renderGalleryTab(cur); };
+    M.append(retry);
+    return;
+  }
+  if(!cur.galleryImages.length){
+    M.append(el('div', 'msg', t('studio.detail.noImages')));
+    return;
+  }
+  if(cur.galleryNext){
+    const m = el('button', 'more', t('studio.detail.loadMore'));
+    m.type = 'button';
+    m.onclick = () => renderGalleryTab(cur, true);
+    M.append(m);
   }
 }
 
