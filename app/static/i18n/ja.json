@@ -122,7 +122,6 @@
   "downloads": {
     "active": "{n}件進行中 · ",
     "addAll": "まとめて追加",
-    "addedPrompt": "プロンプトに追加しました",
     "base": "ベース {base}",
     "baseModel": "ベースモデル",
     "basedOn": "推測の根拠: ",
@@ -174,7 +173,6 @@
     "size": "サイズ",
     "text": "{label}の{kind_label}",
     "text2": "{n}件",
-    "thisVersion": "【このバージョン】\n",
     "topLevel": "（直下）",
     "triggerWords": "トリガーワード",
     "verifying": "確認中",

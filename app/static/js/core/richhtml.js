@@ -35,6 +35,16 @@ function safeHttpUrl(raw) {
   return null;
 }
 
+// 画像の読み込み先にループバック（PrismUI 自身や手元の ComfyUI など）は許さない。
+// 説明文を開いただけで手元のサービスへ GET が飛ばないようにする（リンクはクリックが要るので対象外）
+const LOOPBACK_HOST_RE = /^(?:localhost|.*\.localhost|127(?:\.\d{1,3}){3}|0\.0\.0\.0|\[::1?\]|\[::ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4}\]|\[::ffff:127(?:\.\d{1,3}){3}\])$/i;
+function safeImageUrl(raw) {
+  const href = safeHttpUrl(raw);
+  if (!href) return null;
+  // 末尾ドット付き（localhost. など）もループバックに解決されるので、外してから判定する
+  return LOOPBACK_HOST_RE.test(new URL(href).hostname.replace(/\.$/, '')) ? null : href;
+}
+
 function clampInt(raw, min, max) {
   const n = Number.parseInt(String(raw || ''), 10);
   if (!Number.isFinite(n)) return null;
@@ -155,7 +165,7 @@ export function renderRichHtml(src, opts = {}) {
       }
 
       if (tag === 'img') {
-        const href = safeHttpUrl(child.getAttribute('src'));
+        const href = safeImageUrl(child.getAttribute('src'));
         if (!href) continue;
         const img = document.createElement('img');
         img.src = href;

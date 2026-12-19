@@ -308,13 +308,15 @@ def _installed_versions() -> dict[int, list[str]]:
 
 
 def _ver(v: dict) -> dict:
+    raw_desc = v.get("description") or ""
     return {
         "id": v.get("id"),
         "name": v.get("name"),
         "base_model": v.get("baseModel"),
         "published": v.get("publishedAt") or v.get("createdAt"),
         "trained_words": v.get("trainedWords") or [],
-        "description": modelinfo.html_to_text(v.get("description") or ""),
+        "description": modelinfo.html_to_text(raw_desc),
+        "description_html": raw_desc,
         "early_access": (v.get("availability") or "") == "EarlyAccess",
         "files": [{
             "id": f.get("id"),
@@ -372,6 +374,7 @@ async def civitai_model(ref: str):
                          "by_profile": {pid: organize.suggest(kind, v["base_model"], m.get("tags") or [], labels, subs, pid=pid)
                                         for pid in labels}}
     nsfw = bool(m.get("nsfw"))
+    raw_desc = m.get("description") or ""
     return {
         "id": m.get("id"),
         "name": m.get("name"),
@@ -382,7 +385,8 @@ async def civitai_model(ref: str):
         "tags": m.get("tags") or [],
         "nsfw": nsfw,
         "host": civdl.resolve_host(in_host, nsfw),
-        "description": modelinfo.html_to_text(m.get("description") or ""),
+        "description": modelinfo.html_to_text(raw_desc),
+        "description_html": raw_desc,
         "stats": m.get("stats") or {},
         "versions": versions,
         "version_id": vid,

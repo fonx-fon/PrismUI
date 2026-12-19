@@ -122,7 +122,6 @@
   "downloads": {
     "active": "{n} active · ",
     "addAll": "Add all",
-    "addedPrompt": "Added to prompt",
     "base": "Base {base}",
     "baseModel": "Base model",
     "basedOn": "Based on: ",
@@ -174,7 +173,6 @@
     "size": "Size",
     "text": "{label} {kind_label}",
     "text2": "{n}",
-    "thisVersion": "[This version]\n",
     "topLevel": "(top level)",
     "triggerWords": "Trigger words",
     "verifying": "Verifying",

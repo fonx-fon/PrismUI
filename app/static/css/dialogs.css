@@ -963,7 +963,7 @@ dialog#lb::backdrop { background: transparent; }
   .split { display: none; }
   .left { overflow: visible; }
   .deck-scroll { overflow: visible; }
-  .sz, .sz.is-empty, .gl, .cv, .cvgrid { grid-template-columns: 1fr; }
+  .sz, .sz.is-empty, .gl, .cv { grid-template-columns: 1fr; }
   .sz > div, .gl > div, .cv > div { overflow: visible; }
   .sz-create-grid, .sz-meta-bar { grid-template-columns: 1fr; }
 }
