@@ -242,13 +242,23 @@ export function initPresets() {
     if(!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
     if(e.code !== 'KeyS' && e.key.toLowerCase() !== 's') return;
     e.preventDefault();
-    if(document.querySelector('dialog[open]')) return;
+    if(document.querySelector('dialog[open]')){
+      // モデル詳細モーダルの「LoRA シート」タブが開いているときはシートを保存する
+      const detSave = $('det')?.open && $('det').querySelector('.lsheet .ls-headbar button.go:not(:disabled)');
+      if(detSave) detSave.click();
+      return;
+    }
     if(!$('sozai').hidden){
       const btn = $('szMain').querySelector('.szhead button.go:not(:disabled)');
       if(btn) btn.click();
       return;
     }
-    if($('gallery').hidden && $('dlv').hidden){
+    if(!$('sheetsView')?.hidden){
+      const btn = $('sheetsView').querySelector('.lsheet .ls-headbar button.go:not(:disabled)');
+      if(btn) btn.click();
+      return;
+    }
+    if($('gallery').hidden && $('modelsView')?.hidden && $('llmView')?.hidden){
       openPrSave($('prLoad'));
     }
   });

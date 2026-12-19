@@ -2,9 +2,10 @@
 // 設計は docs/lora-sheet.md。モデル詳細の「LoRA シート」タブと、独立した「LoRA シート」タブ（views/sheets.js）に出す
 import { t } from '../core/i18n.js';
 import { $, askConfirm, el, store, toast } from '../core/dom.js';
+import { closePop } from '../core/menus.js';
 import { appState } from '../core/state.js';
 import { DICT_NAME, syncPromptHl } from '../prompt/highlight.js';
-import { loadSozai, sheetByStem, sheetLlm, sheetLoraParts, sheetNames } from '../prompt/sozai-core.js';
+import { loadSozai, sheetByStem, sheetCat, sheetCategories, sheetLlm, sheetLoraParts, sheetNames } from '../prompt/sozai-core.js';
 import { browsers, renderChips, stemOf, switchProfile } from './models.js';
 import { save } from './form.js';
 
@@ -41,6 +42,45 @@ async function insertToPrompt(text, standalone, prof){
   toast(t('studio.detail.added') + text, 1500);
 }
 
+// 記法・使い方のコンパクトなヘルプポップ（dialog 内でも背面へ隠れないよう最寄り dialog に載せる）
+function showSheetHelp(anchor, llmOn){
+  if(appState.popEl?.dataset?.kind === 'sheet-help'){ closePop(); return; }
+  closePop();
+  const box = el('div', 'sz-help-pop');
+  box.append(el('b', null, t('studio.sheet.helpTitle')));
+  const rows = [
+    ['tk-s', '%name', t('prompt.syntax.row.sheetBase')],
+    ['tk-s', '%name/pattern', t('prompt.syntax.row.sheetOutfit')],
+    ['tk-s', '%name:0.8/pattern', t('prompt.syntax.row.sheetWeight')],
+    ['tk-s', '%name/pattern(opt, +on, -off)', t('prompt.syntax.row.sheetOpt')],
+    ['tk-s', '%name/*', t('prompt.syntax.row.sheetPick')],
+  ];
+  for(const [cls, code, desc] of rows){
+    const r = el('div', 'sz-help-row');
+    r.append(el('code', cls, code), el('span', null, desc));
+    box.append(r);
+  }
+  const foot = el('div', 'hint');
+  foot.style.marginTop = '4px';
+  foot.textContent = (llmOn ? t('studio.sheet.helpClickTag') + ' · ' : '') + t('studio.sheet.helpCtrlS');
+  box.append(foot);
+
+  const pop = el('div', 'pop');
+  pop.dataset.kind = 'sheet-help';
+  pop.style.width = 'min(24rem, calc(100vw - 1rem))';
+  pop.append(box);
+  const host = anchor.closest('dialog') || document.body;
+  host.append(pop);
+  appState.popEl = pop;
+  const r = anchor.getBoundingClientRect();
+  const pr = pop.getBoundingClientRect();
+  const left = r.right - pr.width;
+  const rawTop = r.bottom + 6;
+  const top = rawTop + pr.height > innerHeight - 8 ? Math.max(8, r.top - pr.height - 6) : rawTop;
+  pop.style.left = Math.max(8, Math.min(left, innerWidth - pr.width - 8)) + 'px';
+  pop.style.top = Math.max(8, Math.min(top, innerHeight - pr.height - 8)) + 'px';
+}
+
 // シート名の初期値（Civitai のモデル名の頭、なければファイル名から）
 export function sheetDefaultName(it){
   const mn = (it?.info?.model_name || '').split(/\s[(\-–|]|\(/)[0].trim().replace(/[^A-Za-z0-9_\-\u3040-\u30ff\u3400-\u9fff\uff00-\uffef]+/g, '_').replace(/^_|_$/g, '');
@@ -56,6 +96,8 @@ export function createSheet(ctx, opts = {}){
   const sheetProf = ctx.profile || appState.curProfile || 'sdxl';
   let lastTa = null;
   let savedName = null;
+  let dirty = false;
+  let filling = false;
 
   // 作者のサンプル一覧（選択は既定 0 件。推奨強さ推定には全サンプルの meta を使う）
   let allSamples = [], promptSamples = [], civitaiTrained = null;
@@ -67,7 +109,19 @@ export function createSheet(ctx, opts = {}){
   const selectedLinks = new Set();
   let descReady = Promise.resolve();
 
-  const field = (cls, ph, val) => { const i = el('input', cls); i.placeholder = ph; i.value = val || ''; i.oninput = () => i.classList.remove('ng'); return i; };
+  const dirtyBadge = el('span', 'ls-dirty', t('studio.sheet.dirty'));
+  dirtyBadge.hidden = true;
+  const setDirty = on => {
+    dirty = !!on;
+    dirtyBadge.hidden = !dirty;
+  };
+  const markDirty = () => { if(!filling && !dirty) setDirty(true); };
+
+  const field = (cls, ph, val) => {
+    const i = el('input', cls); i.placeholder = ph; i.value = val || '';
+    i.oninput = () => { i.classList.remove('ng'); markDirty(); };
+    return i;
+  };
   const bindTarget = elm => {
     elm.onfocus = () => {
       lastTa = elm;
@@ -76,9 +130,11 @@ export function createSheet(ctx, opts = {}){
     };
     return elm;
   };
-  const area = val => {
+  const area = (val, ph = '') => {
     const ta = el('textarea', 'ls-ta'); ta.value = val || ''; ta.rows = 2; ta.spellcheck = false;
-    ta.addEventListener('input', () => fit(ta)); requestAnimationFrame(() => fit(ta));
+    if(ph) ta.placeholder = ph;
+    ta.addEventListener('input', () => { fit(ta); markDirty(); });
+    requestAnimationFrame(() => fit(ta));
     return bindTarget(ta);
   };
   const tagInput = (val, ph) => {
@@ -86,15 +142,20 @@ export function createSheet(ctx, opts = {}){
     return bindTarget(i);
   };
 
-  // 段の名前の欄: 親の部分（固定）＋ 自分の段
-  const nameRow = (prefix, input) => { const r = el('div', 'ls-name'); r.append(el('span', 'ls-pre', '%' + prefix), input); return r; };
+  // パス入力ボックス（固定の親プレフィックス + 自分の段を一体化）
+  const segWrap = (input, preEl) => {
+    const w = el('div', 'ls-segwrap');
+    w.append(preEl, input);
+    return w;
+  };
 
   // ---- パーツ編集 UI（択一 / ON-OFF） ----
   function optionRow(opt, isFirst){
-    const r = el('div', 'ls-part-row');
+    const r = el('div', 'ls-part-row ls-opt-row');
     const nm = field('ls-pnm', isFirst ? t('studio.sheet.optionDefaultPh') : t('studio.sheet.optionName'), opt.name);
     const tg = tagInput(opt.content, t('studio.sheet.tagsPh'));
-    const x = el('button', 'ghost', '×'); x.type = 'button'; x.onclick = () => r.remove();
+    const x = el('button', 'ghost ls-x', '×'); x.type = 'button';
+    x.onclick = () => { r.remove(); markDirty(); };
     r.append(nm, tg, x);
     r._get = () => ({name: nm.value.trim(), content: tg.value.trim(), input: nm});
     return r;
@@ -104,12 +165,13 @@ export function createSheet(ctx, opts = {}){
     const box = el('div', 'ls-choice');
     const head = el('div', 'ls-part-head');
     const nm = field('ls-pnm', t('studio.sheet.choiceName'), ch.name);
-    const add = el('button', 'ghost', t('studio.sheet.addOption')); add.type = 'button';
-    const x = el('button', 'ghost', '×'); x.type = 'button'; x.onclick = () => box.remove();
-    head.append(el('span', 'ls-badge', t('studio.sheet.choiceLabel')), nm, add, x);
+    const add = el('button', 'ghost ls-mini', t('studio.sheet.addOption')); add.type = 'button';
+    const x = el('button', 'ghost ls-x', '×'); x.type = 'button';
+    x.onclick = () => { box.remove(); markDirty(); };
+    head.append(el('span', 'ls-badge ls-badge-ch', t('studio.sheet.choiceLabel')), nm, add, x);
     const list = el('div', 'ls-opt-list');
     (ch.options || []).forEach((o, i) => list.append(optionRow(o, i === 0)));
-    add.onclick = () => list.append(optionRow({name: '', content: ''}, list.children.length === 0));
+    add.onclick = () => { list.append(optionRow({name: '', content: ''}, list.children.length === 0)); markDirty(); };
     box.append(head, list);
     box._get = () => ({name: nm.value.trim(), input: nm, options: [...list.children].map(r => r._get())});
     return box;
@@ -118,12 +180,16 @@ export function createSheet(ctx, opts = {}){
   function toggleRow(tg){
     const r = el('div', 'ls-part-row ls-toggle');
     const def = el('input'); def.type = 'checkbox'; def.checked = !!tg.default; def.title = t('studio.sheet.toggleDefaultTitle');
+    def.onchange = () => markDirty();
+    const badge = el('span', 'ls-badge ls-badge-tg', t('studio.sheet.toggleLabel'));
+    badge.title = t('studio.sheet.toggleDefaultTitle');
     const nm = field('ls-pnm', t('studio.sheet.toggleName'), tg.name);
     const tags = tagInput(tg.content, t('studio.sheet.tagsOnPh'));
     const offTags = tagInput(tg.off_content, t('studio.sheet.tagsOffPh'));
     offTags.classList.add('ls-off-in');
-    const x = el('button', 'ghost', '×'); x.type = 'button'; x.onclick = () => r.remove();
-    r.append(def, nm, tags, offTags, x);
+    const x = el('button', 'ghost ls-x', '×'); x.type = 'button';
+    x.onclick = () => { r.remove(); markDirty(); };
+    r.append(def, badge, nm, tags, offTags, x);
     r._get = () => ({name: nm.value.trim(), content: tags.value.trim(), off_content: offTags.value.trim(), default: def.checked, input: nm});
     return r;
   }
@@ -132,13 +198,13 @@ export function createSheet(ctx, opts = {}){
     const c = el('div', 'ls-card ls-outfit');
     const nm = field('nmin', t('studio.sheet.outfitName'), o.name || t('studio.sheet.outfitN', {n: idx + 1}));
     const head = el('div', 'ls-head');
-    const x = el('button', 'ghost', '×'); x.type = 'button'; x.title = t('studio.sheet.removeOutfit');
-    x.onclick = () => { c.remove(); chara.relabel(); };
+    const x = el('button', 'ghost ls-x', '×'); x.type = 'button'; x.title = t('studio.sheet.removeOutfit');
+    x.onclick = () => { c.remove(); chara.relabel(); syncTreeMeta(); markDirty(); };
     const pre = el('span', 'ls-pre');
-    head.append(pre, nm);
-    if(o.samples > 0) head.append(el('span', 'hint', t('studio.sheet.samplesN', {n: o.samples})));
+    head.append(segWrap(nm, pre));
+    if(o.samples > 0) head.append(el('span', 'ls-pill', t('studio.sheet.samplesN', {n: o.samples})));
     head.append(x);
-    const ta = area(o.content);
+    const ta = area(o.content, t('studio.sheet.tagsPh'));
 
     // パーツ領域（択一・ON/OFF）
     const parts = el('div', 'ls-parts');
@@ -147,10 +213,10 @@ export function createSheet(ctx, opts = {}){
     (o.choices || []).forEach(ch => chBox.append(choiceBlock(ch)));
     (o.toggles || []).forEach(tg => tgBox.append(toggleRow(tg)));
     const pBtns = el('div', 'ls-pbtns');
-    const bCh = el('button', 'ghost', t('studio.sheet.addChoice')); bCh.type = 'button';
-    bCh.onclick = () => chBox.append(choiceBlock({name: '', options: [{name: '', content: ''}, {name: '', content: ''}]}));
-    const bTg = el('button', 'ghost', t('studio.sheet.addToggle')); bTg.type = 'button';
-    bTg.onclick = () => tgBox.append(toggleRow({name: '', content: '', default: false}));
+    const bCh = el('button', 'ghost ls-mini', t('studio.sheet.addChoice')); bCh.type = 'button';
+    bCh.onclick = () => { chBox.append(choiceBlock({name: '', options: [{name: '', content: ''}, {name: '', content: ''}]})); markDirty(); };
+    const bTg = el('button', 'ghost ls-mini', t('studio.sheet.addToggle')); bTg.type = 'button';
+    bTg.onclick = () => { tgBox.append(toggleRow({name: '', content: '', default: false})); markDirty(); };
     pBtns.append(bCh, bTg);
     parts.append(chBox, tgBox, pBtns);
 
@@ -163,107 +229,236 @@ export function createSheet(ctx, opts = {}){
       toggles: [...tgBox.children].map(x => x._get()),
     });
     c._pre = pre;
+    c._nm = nm;
     return c;
   }
+
+  const outfitEls = outs => [...outs.querySelectorAll(':scope > .ls-outfit')];
+  const charaEls = () => [...charas.querySelectorAll(':scope > .ls-chara')];
 
   function charaCard(ch, idx){
     const c = el('div', 'ls-card ls-chara');
     const nm = field('nmin', t('studio.sheet.charaName'), ch.name || t('studio.sheet.charaN', {n: idx + 1}));
     const head = el('div', 'ls-head');
     const pre = el('span', 'ls-pre');
-    const add = el('button', 'ghost ls-addo', t('studio.sheet.addOutfit')); add.type = 'button';
-    const x = el('button', 'ghost', '×'); x.type = 'button'; x.title = t('studio.sheet.removeChara');
-    head.append(pre, nm, add, x);
-    const ta = area(ch.content);
-    const outs = el('div', 'ls-outs');
+    const x = el('button', 'ghost ls-x', '×'); x.type = 'button'; x.title = t('studio.sheet.removeChara');
+    head.append(el('span', 'ls-badge ls-badge-grp', t('studio.sheet.groupBadge')), segWrap(nm, pre), x);
+    const ta = area(ch.content, t('studio.sheet.tagsPh'));
+    const outs = el('div', 'ls-outs ls-branch');
+    const footRow = el('div', 'ls-foot-row');
+    const footAdd = el('button', 'ls-add-foot', t('studio.sheet.addOutfit')); footAdd.type = 'button';
+    const footSplit = el('button', 'ls-add-foot ls-add-split', t('studio.sheet.splitGroups')); footSplit.type = 'button';
+    footSplit.title = t('studio.sheet.splitGroupsTitle');
+    footRow.append(footAdd, footSplit);
+    outs.append(footRow);
     c.append(head, ta, outs);
     c.relabel = () => {
       // 1 人だけの形では、衣装はシート名の直下（%名前/衣装）
       const base = (loraName.value.trim() || '?') + '/' + (c.classList.contains('solo') ? '' : (nm.value.trim() || '?') + '/');
-      for(const o of outs.children) o._pre.textContent = '%' + base;
+      for(const o of outfitEls(outs)) o._pre.textContent = '%' + base;
+    };
+    c.addOutfit = (focus = true) => {
+      const card = outfitCard({name: '', content: '', choices: [], toggles: []}, c, outfitEls(outs).length);
+      outs.insertBefore(card, footRow);
+      c.relabel();
+      syncTreeMeta();
+      markDirty();
+      if(focus){
+        card.scrollIntoView({block: 'nearest', behavior: 'smooth'});
+        card._nm.focus();
+        card._nm.select();
+      }
+      return card;
     };
     nm.addEventListener('input', c.relabel);
-    add.onclick = () => { outs.append(outfitCard({name: '', content: '', choices: [], toggles: []}, c, outs.children.length)); c.relabel(); };
-    x.onclick = () => { c.remove(); relabel(); };
-    (ch.outfits || []).forEach((o, i) => outs.append(outfitCard(o, c, i)));
-    c._get = () => ({name: nm.value.trim(), content: ta.value, input: nm, outfits: [...outs.children].map(o => o._get())});
+    footAdd.onclick = () => c.addOutfit(true);
+    footSplit.onclick = () => addGroup();
+    x.onclick = () => { c.remove(); maybeReSolo(); relabel(); syncTreeMeta(); markDirty(); };
+    (ch.outfits || []).forEach((o, i) => outs.insertBefore(outfitCard(o, c, i), footRow));
+    c._get = () => ({name: nm.value.trim(), content: ta.value, input: nm, outfits: outfitEls(outs).map(o => o._get())});
     c._pre = pre;
-    c._nm = nm; c._ta = ta;
+    c._nm = nm; c._ta = ta; c._outs = outs; c._footSplit = footSplit;
     return c;
   }
 
   // キャラが 1 人のときは 2 段（%名前 = LoRA 特別枠＋共通特徴、%名前/衣装）にする
-  const isSolo = () => charas.children.length === 1 && charas.firstElementChild.classList.contains('solo');
+  const isSolo = () => { const cs = charaEls(); return cs.length === 1 && cs[0].classList.contains('solo'); };
   const unSolo = () => {
-    const c = charas.firstElementChild;
+    const c = charaEls()[0];
     if(!c?.classList.contains('solo')) return;
     c._ta.value = loraTa.value.trim(); requestAnimationFrame(() => fit(c._ta));
     loraTa.value = ''; fit(loraTa);
     c._nm.value = loraName.value.trim();
     c.classList.remove('solo');
   };
+  // グループを削除して残り 1 件（または 0 件）になったら 2 段（solo）へ戻す
+  const maybeReSolo = () => {
+    let cs = charaEls();
+    if(!cs.length){
+      const c = charaCard({name: loraName.value.trim(), content: '', outfits: []}, 0);
+      c.classList.add('solo');
+      charas.insertBefore(c, addCharaRow);
+      return;
+    }
+    if(cs.length === 1 && !cs[0].classList.contains('solo')){
+      const c = cs[0];
+      loraTa.value = [loraTa.value, c._ta.value].map(s => (s || '').trim()).filter(Boolean).join(', ');
+      c._ta.value = '';
+      c.classList.add('solo');
+      requestAnimationFrame(() => fit(loraTa));
+    }
+  };
 
-  // ---- 上部バー ----
-  const bar = el('div', 'ls-bar');
-  const stat = el('span', 'hint');
-  const note = el('div', 'ls-note'); note.hidden = true;
+  // ---- 上部統一ヘッダー（シート名 + 分類 + アクション） ----
+  const headbar = el('div', 'ls-headbar');
+  const loraName = field('nmin', t('studio.sheet.loraName'), ctx.defaultName || '');
+  const nameWrap = el('div', 'ls-namewrap');
+  nameWrap.append(el('span', 'ls-affix', '%'), loraName);
+
+  const catIn = field('ls-cat', t('studio.sheet.categoryPh'), '');
+  const catListId = 'lsCatList-' + sheetProf;
+  catIn.setAttribute('list', catListId);
+  const refreshCatList = () => {
+    let dl = $(catListId);
+    if(!dl){ dl = document.createElement('datalist'); dl.id = catListId; document.body.append(dl); }
+    dl.innerHTML = '';
+    for(const c of sheetCategories(sheetProf)) dl.append(new Option(c));
+  };
+  refreshCatList();
+  const catWrap = el('div', 'ls-catwrap');
+  catWrap.append(el('span', 'ls-cat-lbl', t('studio.sheet.category')), catIn);
+
+  const acts = el('div', 'ls-acts');
   let made = false;
-  const bRe = el('button', null, t('studio.sheet.make')); bRe.type = 'button'; bRe.title = t('studio.sheet.makeTitle');
-  const bSave = el('button', 'go', t('studio.sheet.save')); bSave.type = 'button'; bSave.disabled = true;
-  const bMgr = el('button', 'ghost', t('studio.sheet.openManager')); bMgr.type = 'button'; bMgr.hidden = true;
-  bMgr.onclick = () => { $('det')?.close(); window.dispatchEvent(new CustomEvent('hub:open-sheets', {detail: {name: savedName, profile: sheetProf}})); };
-  const bDel = el('button', 'ghost danger', t('studio.sheet.delete')); bDel.type = 'button'; bDel.hidden = true;
-  stat.textContent = t('studio.sheet.ready');
+
   const pick = el('select', 'ls-pick'); pick.title = t('studio.sheet.llmPick'); pick.setAttribute('aria-label', t('studio.sheet.llmPick'));
   const choices = sheetLlm.choices;
   for(const c of choices) pick.append(new Option(c, c));
   pick.hidden = choices.length < 2 || !llmOn;
-  bRe.hidden = !llmOn;
   if(choices.includes(picked)) pick.value = picked; else picked = pick.value;
   pick.onchange = () => { picked = pick.value; };
-  bar.append(stat, pick, bRe, bSave, bMgr, bDel);
+
+  const bRe = el('button', null, t('studio.sheet.make')); bRe.type = 'button'; bRe.title = t('studio.sheet.makeTitle');
+  bRe.hidden = !llmOn;
+
+  const bIns = el('button', 'ghost', t('studio.sheet.insertPrompt')); bIns.type = 'button'; bIns.hidden = true;
+  bIns.onclick = () => {
+    if(!savedName) return;
+    let firstOut = '';
+    if(isSolo()){
+      const outs = charaEls()[0]?._get().outfits || [];
+      if(outs.length === 1 && outs[0].name) firstOut = '/' + outs[0].name;
+    }
+    insertToPrompt('%' + savedName + firstOut, !!opts.standalone, sheetProf);
+  };
+
+  const bMgr = el('button', 'ghost', t('studio.sheet.openManager')); bMgr.type = 'button'; bMgr.hidden = true;
+  bMgr.onclick = () => { $('det')?.close(); window.dispatchEvent(new CustomEvent('hub:open-sheets', {detail: {name: savedName, profile: sheetProf}})); };
+
+  const bSave = el('button', 'go'); bSave.type = 'button'; bSave.disabled = true;
+  bSave.append(t('common.save'), el('kbd', null, 'Ctrl+S'));
+
+  const bDel = el('button', 'ghost danger', t('studio.sheet.delete')); bDel.type = 'button'; bDel.hidden = true;
+
+  const bHelp = el('button', 'ghost ls-help-btn', '?'); bHelp.type = 'button'; bHelp.dataset.popbtn = '1';
+  bHelp.title = t('studio.sheet.helpSyntax');
+  bHelp.onclick = () => showSheetHelp(bHelp, llmOn);
+
+  const syncSavedBtns = () => {
+    const has = !!savedName;
+    bIns.hidden = !has;
+    bDel.hidden = !has;
+    bMgr.hidden = !has || !!opts.standalone;
+  };
+
+  acts.append(pick, bRe, bIns, bMgr, bSave, bDel, bHelp);
+  headbar.append(nameWrap, catWrap, dirtyBadge, acts);
+
+  // 警告・フォールバック専用バー（通常時は出さない。閉じる可能）
+  const alertBar = el('div', 'ls-alert'); alertBar.hidden = true;
+  const alertText = el('div', 'ls-alert-tx');
+  const alertClose = el('button', 'ghost ls-x', '×'); alertClose.type = 'button';
+  alertClose.onclick = () => { alertBar.hidden = true; };
+  alertBar.append(alertText, alertClose);
+  const showAlert = lines => {
+    if(!lines.length){ alertBar.hidden = true; return; }
+    alertText.textContent = lines.join('\n');
+    alertBar.hidden = false;
+  };
 
   const main = el('div', 'ls-main');
   const side = el('div', 'ls-side');
   const body = el('div', 'ls-body'); body.append(main, side);
-  root.append(el('div', 'hint ls-lead', t(llmOn ? 'studio.sheet.lead' : 'studio.sheet.leadManual')), bar, note, body);
+  root.append(headbar, alertBar, body);
 
-  // LoRA 特別枠（シート名・LoRA ファイル名・既定の重み・TE 重み）＋ 共通タグ
-  const loraName = field('nmin', t('studio.sheet.loraName'), ctx.defaultName || '');
+  // ---- 親カード（LoRA 特別枠 + 共通タグ） ----
   const loraStemIn = field('ls-stem', t('studio.sheet.loraStem'), ctx.stem || ''); loraStemIn.spellcheck = false;
   const weightIn = field('ls-num', '1', '1'); weightIn.type = 'number'; weightIn.step = '0.05'; weightIn.min = '-2'; weightIn.max = '4';
   const clipWeightIn = field('ls-num', t('studio.sheet.clipWeightPh'), ''); clipWeightIn.type = 'number'; clipWeightIn.step = '0.05'; clipWeightIn.min = '-2'; clipWeightIn.max = '4';
-  const loraTa = area(''); loraTa.placeholder = t('studio.sheet.commonTagsPh');
-  const charas = el('div', 'ls-charas');
-  const relabel = () => {
-    const base = (loraName.value.trim() || '?') + '/';
-    for(const c of charas.children){ c._pre.textContent = '%' + base; c.relabel(); }
-  };
-  loraName.addEventListener('input', relabel);
-  const loraCard = el('div', 'ls-card ls-lora');
-  const lh = el('div', 'ls-head'); lh.append(nameRow('', loraName));
+  const loraTa = area('', t('studio.sheet.commonTagsPh'));
+
+  const loraCard = el('div', 'ls-card ls-root');
   const specRow = el('div', 'ls-loraspec');
-  specRow.append(
-    el('span', 'ls-lbadge', 'LoRA'), loraStemIn,
+  const wGroup = el('div', 'ls-wgrp');
+  wGroup.append(
     el('label', 'ls-wlbl', t('studio.sheet.weight')), weightIn,
     el('label', 'ls-wlbl', t('studio.sheet.clipWeight')), clipWeightIn,
   );
-  loraCard.append(lh, specRow, loraTa);
-  const addChara = el('button', 'ghost ls-addc', t('studio.sheet.addChara')); addChara.type = 'button';
-  addChara.onclick = () => { unSolo(); charas.append(charaCard({name: '', content: '', outfits: [{name: '', content: '', choices: [], toggles: []}]}, charas.children.length)); relabel(); };
-  main.append(loraCard, charas, addChara);
+  specRow.append(el('span', 'ls-dot'), el('span', 'ls-lbadge', 'LoRA'), loraStemIn, wGroup);
+  loraCard.append(specRow, loraTa);
+
+  // ---- ツリー領域（親カードから直接グループ / パターンへ接続） ----
+  const treeSec = el('div', 'ls-tree');
+  const charas = el('div', 'ls-charas');
+  const addCharaRow = el('div', 'ls-foot-row');
+  const addCharaFoot = el('button', 'ls-add-foot', t('studio.sheet.addChara')); addCharaFoot.type = 'button';
+  addCharaRow.append(addCharaFoot);
+  charas.append(addCharaRow);
+
+  const syncTreeMeta = () => {
+    const solo = isSolo();
+    charas.classList.toggle('ls-branch', !solo);
+    addCharaRow.hidden = solo;
+    for(const c of charaEls()){
+      if(c._footSplit) c._footSplit.hidden = !c.classList.contains('solo');
+    }
+  };
+
+  const relabel = () => {
+    const base = (loraName.value.trim() || '?') + '/';
+    for(const c of charaEls()){ c._pre.textContent = '%' + base; c.relabel(); }
+  };
+  loraName.addEventListener('input', relabel);
+
+  const addGroup = () => {
+    unSolo();
+    const card = charaCard({name: '', content: '', outfits: []}, charaEls().length);
+    charas.insertBefore(card, addCharaRow);
+    relabel();
+    syncTreeMeta();
+    markDirty();
+    card.scrollIntoView({block: 'nearest', behavior: 'smooth'});
+    card._nm.focus();
+    card._nm.select();
+  };
+  addCharaFoot.onclick = addGroup;
+
+  treeSec.append(loraCard, charas);
+  main.append(treeSec);
 
   // ---- 右サイドバー: サンプル選択（既定 0 件） ----
-  const sampBox = el('details', 'ls-samples'); sampBox.open = true;
-  const sampSum = el('summary');
+  const sampBox = el('details', 'ls-panel ls-samples'); sampBox.open = true;
+  const sampSum = el('summary'); sampSum.title = t('studio.sheet.pickSamplesHint');
   const sampCnt = el('span', 'n', '0 / 0');
-  sampSum.append(t('studio.sheet.pickSamples'), ' ', sampCnt);
+  sampSum.append(el('span', 'ls-sum-lbl', t('studio.sheet.pickSamples')), sampCnt);
   const sampCtrl = el('div', 'ls-sctrl');
-  const bSelAll = el('button', 'ghost', t('studio.sheet.selectAll')); bSelAll.type = 'button';
-  const bClrAll = el('button', 'ghost', t('studio.sheet.clearAll')); bClrAll.type = 'button';
+  const bSelAll = el('button', 'ghost ls-mini', t('studio.sheet.selectAll')); bSelAll.type = 'button';
+  const bClrAll = el('button', 'ghost ls-mini', t('studio.sheet.clearAll')); bClrAll.type = 'button';
   sampCtrl.append(bSelAll, bClrAll);
   const sampGrid = el('div', 'ls-sgrid');
-  sampBox.append(sampSum, el('div', 'hint', t('studio.sheet.pickSamplesHint')), sampCtrl, sampGrid);
+  const sampBody = el('div', 'ls-pbody');
+  sampBody.append(sampCtrl, sampGrid);
+  sampBox.append(sampSum, sampBody);
   sampBox.hidden = !ctx.versionId;
 
   const updSampUi = () => {
@@ -313,20 +508,22 @@ export function createSheet(ctx, opts = {}){
   }
 
   // ---- 右サイドバー: 説明文のリンク先（まとめ LoRA 向け・既定 0 件） ----
-  const linkBox = el('details', 'ls-links'); linkBox.open = false;
-  const linkSum = el('summary');
+  const linkBox = el('details', 'ls-panel ls-links'); linkBox.open = false;
+  const linkSum = el('summary'); linkSum.title = t('studio.sheet.pickLinksHint');
   const linkCnt = el('span', 'n', '0 / 0');
-  linkSum.append(t('studio.sheet.pickLinks'), ' ', linkCnt);
+  linkSum.append(el('span', 'ls-sum-lbl', t('studio.sheet.pickLinks')), linkCnt);
   const linkCtrl = el('div', 'ls-sctrl');
-  const bLinkAll = el('button', 'ghost', t('studio.sheet.selectAll')); bLinkAll.type = 'button';
-  const bLinkClr = el('button', 'ghost', t('studio.sheet.clearAll')); bLinkClr.type = 'button';
+  const bLinkAll = el('button', 'ghost ls-mini', t('studio.sheet.selectAll')); bLinkAll.type = 'button';
+  const bLinkClr = el('button', 'ghost ls-mini', t('studio.sheet.clearAll')); bLinkClr.type = 'button';
   linkCtrl.append(bLinkAll, bLinkClr);
   const linkList = el('div', 'ls-llist');
   const linkAddRow = el('div', 'ls-ladd');
-  const linkIn = field('', t('studio.sheet.addLinkPh'), '');
-  const bLinkAdd = el('button', 'ghost', t('studio.sheet.addLinkBtn')); bLinkAdd.type = 'button';
+  const linkIn = el('input'); linkIn.placeholder = t('studio.sheet.addLinkPh');
+  const bLinkAdd = el('button', 'ghost ls-mini', t('studio.sheet.addLinkBtn')); bLinkAdd.type = 'button';
   linkAddRow.append(linkIn, bLinkAdd);
-  linkBox.append(linkSum, el('div', 'hint', t('studio.sheet.pickLinksHint')), linkCtrl, linkList, linkAddRow);
+  const linkBody = el('div', 'ls-pbody');
+  linkBody.append(linkCtrl, linkList, linkAddRow);
+  linkBox.append(linkSum, linkBody);
 
   const linkKey = it => `${it.model_id}:${it.version_id || ''}`;
   const renderLinks = () => {
@@ -384,11 +581,14 @@ export function createSheet(ctx, opts = {}){
   }
 
   // ---- 右サイドバー: 保留・残さない・プロンプトを足す ----
-  const chipBox = (title, hint, open) => {
-    const d = el('details', 'ls-chips'); d.open = open;
-    const s = el('summary'); const cnt = el('span', 'n', '0'); s.append(title, ' ', cnt); d.append(s);
-    if(hint) d.append(el('div', 'hint', hint));
-    const box = el('div', 'tags'); d.append(box);
+  const chipBox = (title, tip, open) => {
+    const d = el('details', 'ls-panel ls-chips'); d.open = open;
+    const s = el('summary'); if(tip) s.title = tip;
+    const cnt = el('span', 'n', '0');
+    s.append(el('span', 'ls-sum-lbl', title), cnt);
+    const pbody = el('div', 'ls-pbody');
+    const box = el('div', 'tags'); pbody.append(box);
+    d.append(s, pbody);
     d.fill = tags => {
       box.innerHTML = ''; cnt.textContent = String(tags.length);
       for(const tg of tags){
@@ -398,6 +598,7 @@ export function createSheet(ctx, opts = {}){
           const v = lastTa.value.replace(/[\s,]+$/, '');
           lastTa.value = v ? v + ', ' + tg : tg;
           fit(lastTa);
+          markDirty();
           b.remove(); cnt.textContent = String(box.children.length);
         };
         box.append(b);
@@ -405,12 +606,15 @@ export function createSheet(ctx, opts = {}){
     };
     return d;
   };
-  const pend = chipBox(t('studio.sheet.pending'), t('studio.sheet.pendingHint'), true);
+  const pend = chipBox(t('studio.sheet.pending'), t('studio.sheet.pendingHint'), false);
   const drop = chipBox(t('studio.sheet.dropped'), t('studio.sheet.droppedHint'), false);
-  const pasteBox = el('details', 'ls-paste');
-  const ps = el('summary'); ps.append(t('studio.sheet.addPrompts')); pasteBox.append(ps);
-  const pta = el('textarea'); pta.rows = 5; pta.placeholder = t('studio.sheet.addPromptsPh');
-  pasteBox.append(el('div', 'hint', t('studio.sheet.addPromptsHint')), pta);
+  const pasteBox = el('details', 'ls-panel ls-paste');
+  const ps = el('summary'); ps.title = t('studio.sheet.addPromptsHint');
+  ps.append(el('span', 'ls-sum-lbl', t('studio.sheet.addPrompts')));
+  const pta = el('textarea'); pta.rows = 4; pta.placeholder = t('studio.sheet.addPromptsPh');
+  const pBody = el('div', 'ls-pbody'); pBody.append(pta);
+  pasteBox.append(ps, pBody);
+
   if(llmOn) side.append(sampBox, linkBox, pend, drop, pasteBox);
   else{
     // LLM がないときは下書きの材料・結果の欄は出さず、トリガーワードをクリックで足せるようにだけする
@@ -430,24 +634,31 @@ export function createSheet(ctx, opts = {}){
   }
 
   // ---- フォームへ流し込む（下書き / 保存済みシート共通） ----
-  const fillForm = (spec, charList, sheetName) => {
-    loraStemIn.value = spec.stem || '';
-    weightIn.value = spec.weight != null ? String(spec.weight) : '1';
-    clipWeightIn.value = spec.clip_weight != null ? String(spec.clip_weight) : '';
-    loraTa.value = spec.common || '';
-    charas.innerHTML = '';
-    (charList || []).forEach((ch, i) => charas.append(charaCard(ch, i)));
-    if(charList?.length === 1){
-      const ch = charList[0];
-      loraTa.value = [loraTa.value, ch.content].map(s => (s || '').trim()).filter(Boolean).join(', ');
-      if(sheetName) loraName.value = sheetName;
-      else if(ch.name && !savedName) loraName.value = ch.name;
-      charas.firstElementChild.classList.add('solo');
-    }else if(sheetName){
-      loraName.value = sheetName;
+  const fillForm = (spec, charList, sheetName, category = undefined) => {
+    filling = true;
+    try{
+      loraStemIn.value = spec.stem || '';
+      if(category !== undefined) catIn.value = category;
+      weightIn.value = spec.weight != null ? String(spec.weight) : '1';
+      clipWeightIn.value = spec.clip_weight != null ? String(spec.clip_weight) : '';
+      loraTa.value = spec.common || '';
+      charas.replaceChildren(addCharaRow);
+      (charList || []).forEach((ch, i) => charas.insertBefore(charaCard(ch, i), addCharaRow));
+      if(charList?.length === 1){
+        const ch = charList[0];
+        loraTa.value = [loraTa.value, ch.content].map(s => (s || '').trim()).filter(Boolean).join(', ');
+        if(sheetName) loraName.value = sheetName;
+        else if(ch.name && !savedName) loraName.value = ch.name;
+        charaEls()[0].classList.add('solo');
+      }else if(sheetName){
+        loraName.value = sheetName;
+      }
+      requestAnimationFrame(() => fit(loraTa));
+      relabel();
+      syncTreeMeta();
+    }finally{
+      filling = false;
     }
-    requestAnimationFrame(() => fit(loraTa));
-    relabel();
   };
 
   const fillDraft = d => {
@@ -455,14 +666,26 @@ export function createSheet(ctx, opts = {}){
       ? {stem: d.lora.stem || ctx.stem || '', weight: d.lora.weight, clip_weight: null, common: d.lora.common || ''}
       : sheetLoraParts({lora_stem: ctx.stem || '', lora: d.lora?.content || ''});
     fillForm(lp, d.chars || [], savedName || '');
+    setDirty(true);
     pend.fill(d.pending || []); drop.fill(d.dropped || []);
-    stat.textContent = t('studio.sheet.stat', {samples: d.stats?.samples ?? 0, bundles: d.stats?.bundles ?? 0});
-    const lines = [];
-    if(d.llm) lines.push(t('studio.sheet.byLlm', {model: d.model, s: (d.ms / 1000).toFixed(1)}));
-    else lines.push(t('studio.sheet.noLlm') + (d.reason ? ' ' + t('studio.sheet.noLlmReason', {reason: d.reason}) : ''));
-    if(d.stats?.llm_dropped) lines.push(t('studio.sheet.llmDropped', {n: d.stats.llm_dropped}));
-    for(const w of d.warnings || []) lines.push('⚠ ' + w);
-    note.textContent = lines.join('\n'); note.hidden = false; note.classList.toggle('warn', !d.llm);
+    if((d.pending || []).length) pend.open = true;
+
+    const warns = [];
+    if(!d.llm){
+      warns.push(t('studio.sheet.noLlm') + (d.reason ? ' ' + t('studio.sheet.noLlmReason', {reason: d.reason}) : ''));
+    }
+    for(const w of d.warnings || []) warns.push('⚠ ' + w);
+    showAlert(warns);
+
+    if(d.llm){
+      const s = (d.ms / 1000).toFixed(1);
+      const droppedN = d.stats?.llm_dropped || 0;
+      toast(droppedN
+        ? t('studio.sheet.byLlmToastDropped', {model: d.model, s, n: droppedN})
+        : t('studio.sheet.byLlmToast', {model: d.model, s}), 3200);
+    }else{
+      toast(t('studio.sheet.noLlm'), 3200);
+    }
   };
 
   // 保存済みシートがあれば最初から編集状態で開く
@@ -470,17 +693,17 @@ export function createSheet(ctx, opts = {}){
   if(existing){
     savedName = existing.name;
     made = true;
-    fillForm(sheetLoraParts(existing), existing.chars, existing.name);
-    const bundles = (existing.chars || []).reduce((a, c) => a + (c.outfits?.length || 0), 0);
-    stat.textContent = t('studio.sheet.statSaved', {name: existing.name, bundles});
+    fillForm(sheetLoraParts(existing), existing.chars, existing.name, sheetCat(existing));
+    setDirty(false);
     bRe.textContent = t('studio.sheet.remake'); bRe.title = t('studio.sheet.remakeTitle');
-    bSave.disabled = false; bDel.hidden = false; bMgr.hidden = !!opts.standalone;
-  }else if(opts.standalone || !llmOn){
-    // 管理画面で新規作成するとき・LLM がないときは、空の 1 人シートを用意して、手で書いてすぐ保存できるようにする
-    made = true;
-    fillForm({stem: ctx.stem || '', weight: 1, clip_weight: null, common: ''}, [{name: ctx.defaultName || '', content: '', outfits: [{name: '', content: '', choices: [], toggles: []}]}], ctx.defaultName || '');
-    if(!llmOn) stat.textContent = t('studio.sheet.readyManual');
     bSave.disabled = false;
+    syncSavedBtns();
+  }else{
+    // 新規作成時はパターン 0 件の 2 段シートで開始（共通タグだけでもそのまま保存可。必要ならパターン追加・グループ分け）
+    fillForm({stem: ctx.stem || '', weight: 1, clip_weight: null, common: ''}, [{name: ctx.defaultName || '', content: '', outfits: []}], ctx.defaultName || '', '');
+    setDirty(false);
+    bSave.disabled = false;
+    syncSavedBtns();
   }
 
   // ---- 下書き取得 ----
@@ -490,7 +713,7 @@ export function createSheet(ctx, opts = {}){
     let linked = [], linkErrors = [];
     const chosenLinks = linkItems.filter(it => selectedLinks.has(linkKey(it)));
     if(chosenLinks.length){
-      stat.textContent = t('studio.sheet.fetchingLinks');
+      bRe.textContent = t('studio.sheet.fetchingLinks');
       try{
         const lr = await fetch('/api/civitai/linked-materials', {
           method: 'POST', headers: {'Content-Type': 'application/json'},
@@ -500,7 +723,7 @@ export function createSheet(ctx, opts = {}){
         if(lr.ok){ linked = lj.items || []; linkErrors = lj.errors || []; }
         else linkErrors = [lj.detail || lr.statusText];
       }catch(e){ linkErrors = [e.message]; }
-      stat.textContent = t('studio.sheet.making');
+      bRe.textContent = t('studio.sheet.making');
     }
     const selImages = [...selectedIdx].sort((a, b) => a - b).map(i => ({meta: promptSamples[i].meta || {}}));
     const strImages = allSamples.map(im => ({meta: im.meta || {}}));
@@ -519,21 +742,32 @@ export function createSheet(ctx, opts = {}){
   }
 
   const make = async () => {
-    stat.textContent = t('studio.sheet.making'); note.hidden = true; bRe.disabled = bSave.disabled = pick.disabled = bDel.disabled = true;
+    const prevLabel = made ? t('studio.sheet.remake') : t('studio.sheet.make');
+    bRe.textContent = t('studio.sheet.making');
+    alertBar.hidden = true;
+    bRe.disabled = bSave.disabled = pick.disabled = bDel.disabled = true;
     try{
       fillDraft(await fetchDraft(splitPasted(pta.value)));
-      if(!made){ made = true; bRe.textContent = t('studio.sheet.remake'); bRe.title = t('studio.sheet.remakeTitle'); }
+      made = true;
+      bRe.textContent = t('studio.sheet.remake'); bRe.title = t('studio.sheet.remakeTitle');
+    }catch(e){
+      bRe.textContent = prevLabel;
+      toast(t('studio.sheet.failed') + e.message, 4500);
+    }finally{
+      bRe.disabled = pick.disabled = bDel.disabled = false;
+      bSave.disabled = false;
     }
-    catch(e){ stat.textContent = t('studio.sheet.failed') + e.message; }
-    finally{ bRe.disabled = pick.disabled = bDel.disabled = false; bSave.disabled = !made; }
   };
   bRe.onclick = async () => {
-    if(made && !await askConfirm({title: t('studio.sheet.remake'), message: t('studio.sheet.remakeConfirm'), okLabel: t('studio.sheet.remake')})) return;
+    if(made || dirty){
+      if(!await askConfirm({title: t('studio.sheet.remake'), message: t('studio.sheet.remakeConfirm'), okLabel: t('studio.sheet.remake')})) return;
+    }
     make();
   };
 
   // ---- 保存（PUT /api/lora-sheets） ----
-  bSave.onclick = async () => {
+  const doSave = async () => {
+    if(bSave.disabled) return;
     for(const x of root.querySelectorAll('.ng')) x.classList.remove('ng');
     const ng = (input, msg) => { input.classList.add('ng'); input.focus(); toast(msg, 3500); return null; };
     const top = loraName.value.trim().replace(/^[%@]/, '');
@@ -587,13 +821,13 @@ export function createSheet(ctx, opts = {}){
     let commonVal = '';
     const charsOut = [];
     if(isSolo()){
-      const outs = checkOutfits(charas.firstElementChild._get().outfits);
+      const outs = checkOutfits(charaEls()[0]._get().outfits);
       if(!outs) return;
       charsOut.push({name: top, content: loraTa.value.trim(), outfits: outs});
     }else{
       commonVal = loraTa.value.trim();
       const seenC = new Set();
-      for(const c of charas.children){
+      for(const c of charaEls()){
         const ch = c._get();
         if(!ch.name) return ng(ch.input, t('studio.sheet.nameEmpty'));
         if(!segOk(ch.name)) return ng(ch.input, t('studio.sheet.nameBad', {name: ch.name}));
@@ -609,26 +843,26 @@ export function createSheet(ctx, opts = {}){
       const r = await fetch('/api/lora-sheets', {
         method: 'PUT', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({
-          name: top, profile: sheetProf, lora_stem: stemVal, weight: weightVal, clip_weight: clipWeightVal,
+          name: top, profile: sheetProf, category: catIn.value.trim(), lora_stem: stemVal, weight: weightVal, clip_weight: clipWeightVal,
           common: commonVal, memo: '', chars: charsOut, old_name: savedName,
         }),
       });
       const j = await r.json(); if(!r.ok) throw new Error(j.detail || r.statusText);
-      savedName = top; bDel.hidden = false; bMgr.hidden = !!opts.standalone;
+      savedName = top;
+      made = true;
+      bRe.textContent = t('studio.sheet.remake'); bRe.title = t('studio.sheet.remakeTitle');
+      setDirty(false);
+      syncSavedBtns();
       await loadSozai();
+      refreshCatList();
       opts.onSaved?.(top);
       const totalOuts = charsOut.reduce((a, c) => a + c.outfits.length, 0);
-      stat.textContent = t('studio.sheet.statSaved', {name: top, bundles: totalOuts});
-      const done = el('div', 'ls-done');
-      done.append(el('b', null, t('studio.sheet.saved', {name: '%' + top, n: totalOuts})));
-      const ins = el('button', null, t('studio.sheet.insertPrompt')); ins.type = 'button';
-      const firstOut = charsOut.length === 1 && charsOut[0].outfits.length === 1 ? `/${charsOut[0].outfits[0].name}` : '';
-      ins.onclick = () => insertToPrompt('%' + top + firstOut, !!opts.standalone, sheetProf);
-      done.append(ins);
-      root.querySelector('.ls-done')?.remove();
-      bar.after(done);
+      toast(totalOuts
+        ? t('studio.sheet.saved', {name: '%' + top, n: totalOuts})
+        : t('studio.sheet.savedPlain', {name: '%' + top}), 2200);
     }catch(e){ toast(t('studio.sheet.canTSave') + e.message, 5000); }
   };
+  bSave.onclick = doSave;
 
   // ---- 削除（DELETE /api/lora-sheets/{name}） ----
   bDel.onclick = async () => {
@@ -637,9 +871,9 @@ export function createSheet(ctx, opts = {}){
     try{
       const r = await fetch('/api/lora-sheets/' + encodeURIComponent(savedName) + '?profile=' + encodeURIComponent(sheetProf), {method: 'DELETE'});
       if(!r.ok) throw new Error((await r.json()).detail || r.statusText);
-      const old = savedName; savedName = null; bDel.hidden = true; bMgr.hidden = true;
-      stat.textContent = t(llmOn ? 'studio.sheet.ready' : 'studio.sheet.readyManual');
-      root.querySelector('.ls-done')?.remove();
+      const old = savedName; savedName = null;
+      syncSavedBtns();
+      setDirty(false);
       await loadSozai();
       opts.onDeleted?.(old);
       toast(t('studio.sheet.deleted', {name: old}), 2200);

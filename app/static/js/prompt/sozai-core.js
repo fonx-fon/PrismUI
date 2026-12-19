@@ -23,10 +23,13 @@ fetch('/api/lora-sheet/status').then(r => r.json()).then(j => {
 }).catch(() => {});
 export const sheetSyntaxOn = () => sheetLlm.choices.length > 0 || (sz.sheets || []).length > 0;
 export const sheetProfile = s => (s?.profile || 'sdxl');
+export const sheetCat = s => String(s?.category || '').trim();
 export const sheetsForProfile = (profile = null) => {
   const p = profile || appState.curProfile || 'sdxl';
   return (sz.sheets || []).filter(s => sheetProfile(s) === p);
 };
+export const sheetCategories = (profile = null) =>
+  [...new Set(sheetsForProfile(profile).map(sheetCat).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ja'));
 export const sheetNames = (profile = null) => new Set(sheetsForProfile(profile).map(s => s.name));
 export const sheetByName = (name, profile = null) => sheetsForProfile(profile).find(s => s.name === name) || null;
 export const sheetByStem = (stem, profile = null) => {
