@@ -2,7 +2,7 @@ import { t } from '../core/i18n.js';
 import { $, store } from '../core/dom.js';
 import { appState } from '../core/state.js';
 import { cvOpen } from '../views/downloads.js';
-import { setMode } from '../views/sozai.js';
+import { setMode } from '../views/prompts.js';
 import { genMode, i2iImageInfo, syncInpaintStageUI, syncTargetDims } from './i2i-canvas.js';
 import { adoptInputAsShown, closeBatchGrid } from './stage.js';
 import { hideXyStage } from './xyplot.js';

@@ -11,7 +11,7 @@ const SECTIONS = [
   {id: 'general', rows: [
     [['Ctrl+Enter'], 'generate'],
     [['Ctrl+S'], 'savePreset', ['gen']],
-    [['Ctrl+S'], 'saveItem', ['sozai']],
+    [['Ctrl+S'], 'saveItem', ['prompts', 'sheets']],
     [['Ctrl+V'], 'pastePngInfo', ['gen']],
     [['?'], 'openKeys'],
     [['Esc'], 'close'],
@@ -65,13 +65,13 @@ const SECTIONS = [
 ];
 
 const PAIRS = [['general', 'gallery'], ['mask', 'prompt'], ['compare', 'xy']];
-const MODE_LABEL = {gen: 'nav.studio', sozai: 'nav.prompts'};
+const MODE_LABEL = {gen: 'nav.studio', prompts: 'nav.prompts', sheets: 'nav.sheets'};
 
 let showAll = false;
 
 function currentMode(){
   const c = document.body.classList;
-  for(const m of ['sozai', 'gallery', 'models', 'llm']) if(c.contains('mode-' + m)) return m;
+  for(const m of ['prompts', 'sheets', 'gallery', 'models', 'llm']) if(c.contains('mode-' + m)) return m;
   return 'gen';
 }
 
@@ -82,7 +82,7 @@ function xyInUse(){
 // 今のタブで効く節（先頭がいちばん関係の深い節）
 function relevantSections(mode){
   if(mode === 'gallery') return ['gallery', 'general'];
-  if(mode === 'sozai') return ['prompt', 'general'];
+  if(mode === 'prompts') return ['prompt', 'general'];
   if(mode !== 'gen') return ['general'];
   const list = ['general', 'prompt'];
   if(isInpaintActive()) list.push('mask');

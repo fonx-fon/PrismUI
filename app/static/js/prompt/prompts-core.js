@@ -5,31 +5,38 @@ import { appState } from '../core/state.js';
 import { attachAutocomplete } from './assist.js';
 import { DICT_PICK, DICT_TOKEN, WILD_TOKEN, attachWeightKeys, highlight, maskComments, syncPromptHl } from './highlight.js';
 import { browsers, findLoraName, renderChips } from '../studio/models.js';
-import { renderSzEmpty, renderSzTree } from '../views/sozai.js';
+import { renderPmEmpty, renderPmTree } from '../views/prompts.js';
 
 // ======================================================================
-// 辞書（$名前）・ワイルドカード（__名前__）・キャラシート（@名前）
+// 辞書（$名前）・ワイルドカード（__名前__）・LoRA シート（%名前）
 // ======================================================================
-export const sz = {dict: [], sheets: [], wildcards: [], loaded: false};
-export const dictNames = () => new Set(sz.dict.map(e => e.name));
-// LoRA シートの @名前 は、LLM の下書きが使えるか、シートが 1 つでもあるときだけ記法として扱う。
-// どちらもないときは @ をただの文字にする（@_@ などのタグのため。色付け・補完・未定義の表示・カーソル位置のヒントを出さない）
+export const pm = {dict: [], sheets: [], wildcards: [], loaded: false};
+export const dictNames = () => new Set(pm.dict.map(e => e.name));
+// LoRA シートの %名前 は、LLM の下書きが使えるか、シートが 1 つでもあるときだけ記法として扱う。
+// どちらもないときは % をただの文字にする（記法として扱う理由がないため。色付け・補完・未定義の表示・カーソル位置のヒントを出さない）
 // sheetLlm.choices は下書きに使える LLM（空なら下書きは出さず、シートは手で書く）
 export const sheetLlm = {choices: []};
-fetch('/api/lora-sheet/status').then(r => r.json()).then(j => { sheetLlm.choices = j.choices || []; if(sheetLlm.choices.length){ renderChips(); syncPromptHl(); } }).catch(() => {});
-export const sheetSyntaxOn = () => sheetLlm.choices.length > 0 || (sz.sheets || []).length > 0;
+fetch('/api/lora-sheet/status').then(r => r.json()).then(j => {
+  sheetLlm.choices = j.choices || []; if(sheetLlm.choices.length){ renderChips(); syncPromptHl(); }
+  // 保存済みの @シート名 を %シート名 に書き換えたとき（サーバーが最初の 1 回だけ返す）
+  if(j.migrated) toast(t('studio.sheet.migrated', {count: j.migrated.count, files: j.migrated.files}), 10000);
+}).catch(() => {});
+export const sheetSyntaxOn = () => sheetLlm.choices.length > 0 || (pm.sheets || []).length > 0;
 export const sheetProfile = s => (s?.profile || 'sdxl');
+export const sheetCat = s => String(s?.category || '').trim();
 export const sheetsForProfile = (profile = null) => {
   const p = profile || appState.curProfile || 'sdxl';
-  return (sz.sheets || []).filter(s => sheetProfile(s) === p);
+  return (pm.sheets || []).filter(s => sheetProfile(s) === p);
 };
+export const sheetCategories = (profile = null) =>
+  [...new Set(sheetsForProfile(profile).map(sheetCat).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ja'));
 export const sheetNames = (profile = null) => new Set(sheetsForProfile(profile).map(s => s.name));
 export const sheetByName = (name, profile = null) => sheetsForProfile(profile).find(s => s.name === name) || null;
 export const sheetByStem = (stem, profile = null) => {
   const k = (stem || '').toLowerCase();
   return k ? sheetsForProfile(profile).find(s => (s.lora_stem || '').toLowerCase() === k) || null : null;
 };
-// キャラシートの LoRA 特別枠を返す（旧形式 lora 文字列のみでも自動解釈）
+// LoRA シートの LoRA 特別枠を返す（旧形式 lora 文字列のみでも自動解釈）
 export function sheetLoraParts(sheet){
   if(!sheet) return {stem: '', weight: 1, clip_weight: null, common: ''};
   let stem = String(sheet.lora_stem || '').trim();
@@ -55,7 +62,7 @@ export function sheetLoraParts(sheet){
   rest = rest.replace(/\s*,\s*(,\s*)+/g, ', ').replace(/^[\s,]+|[\s,]+$/g, '');
   return {stem, weight, clip_weight, common: String(sheet.common != null ? sheet.common : rest).trim()};
 }
-// @パスの解決（サーバーの promptexpand.resolve_sheet と同じ）
+// %パスの解決（サーバーの promptexpand.resolve_sheet と同じ）
 export function resolveSheet(path, profile = null){
   const parts = (path || '').split('/');
   const s = sheetByName(parts[0], profile);
@@ -77,7 +84,7 @@ export function resolveSheet(path, profile = null){
   }
   return {sheet: null, char: null, outfit: null};
 }
-// @親/* で選べるすぐ下の候補（サーバーの promptexpand.sheet_pick_targets と同じ）
+// %親/* で選べるすぐ下の候補（サーバーの promptexpand.sheet_pick_targets と同じ）
 export function sheetPickTargets(path, profile = null){
   const parts = (path || '').split('/');
   const s = sheetByName(parts[0], profile);
@@ -93,7 +100,7 @@ export function sheetPickTargets(path, profile = null){
   }
   return [];
 }
-// @名前/衣装(パーツ) の 1 オプションが有効か（ハイライトの未定義チェック用）
+// %名前/衣装(パーツ) の 1 オプションが有効か（ハイライトの未定義チェック用）
 export function sheetOptionValid(outfit, rawTok){
   const tok = (rawTok || '').trim();
   if(!tok) return true;
@@ -129,13 +136,13 @@ export const dictLeaf = name => name.slice(name.lastIndexOf('/') + 1);
 export const dictTop = name => name.split('/')[0];
 export const dictAncestors = name => { const p = name.split('/'); return p.slice(0, -1).map((_, i) => p.slice(0, i + 1).join('/')); };
 // 直下の子（孫は含まない）
-export const dictChildren = name => sz.dict.filter(e => dictParentOf(e.name) === name);
+export const dictChildren = name => pm.dict.filter(e => dictParentOf(e.name) === name);
 // 分類を持つのは一番上の親だけ。子・孫は一番上の親の分類で並ぶ
 export const dictCat = e => {
   if(!e.name.includes('/')) return e.category || '';
-  return sz.dict.find(x => x.name === dictTop(e.name))?.category || '';
+  return pm.dict.find(x => x.name === dictTop(e.name))?.category || '';
 };
-export const wildNames = () => sz.wildcards.map(w => w.name);
+export const wildNames = () => pm.wildcards.map(w => w.name);
 export const globRe = g => new RegExp('^' + g.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$');
 export const wildExists = n => /[*?]/.test(n) ? wildNames().some(x => globRe(n).test(x)) : wildNames().includes(n);
 // dict: $名前（$親/* は親の名前で数える）、pick: $親/* の親の名前、wild: __名前__
@@ -143,14 +150,14 @@ export const refsOf = tx => { const c = maskComments(tx); return {dict: [...c.ma
 export const loraByStem = stem => { const hit = findLoraName(stem); return hit ? browsers.lora.items().find(i => i.name === hit) : undefined; };
 export const thumbUrl = (kind, it) => it?.preview ? `/api/thumb/${kind}/` + it.preview.split('/').map(encodeURIComponent).join('/') + '?profile=' + encodeURIComponent(appState.curProfile) : null;
 
-export async function loadSozai(){
-  try{ const j = await (await fetch('/api/sozai')).json(); Object.assign(sz, j, {loaded: true}); }
-  catch{ toast(t('prompt.sozai.canTLoadDictionaryWildcards')); }
-  const cats = [...new Set([t('prompt.sozai.character'), t('prompt.sozai.outfit'), t('prompt.sozai.style'), t('prompt.sozai.quality'), t('prompt.sozai.pose'), t('prompt.sozai.background'), ...sz.dict.map(e => e.category).filter(Boolean)])];
+export async function loadPrompts(){
+  try{ const j = await (await fetch('/api/prompts')).json(); Object.assign(pm, j, {loaded: true}); }
+  catch{ toast(t('prompt.promptsCore.canTLoadDictionaryWildcards')); }
+  const cats = [...new Set([t('prompt.promptsCore.character'), t('prompt.promptsCore.outfit'), t('prompt.promptsCore.style'), t('prompt.promptsCore.quality'), t('prompt.promptsCore.pose'), t('prompt.promptsCore.background'), ...pm.dict.map(e => e.category).filter(Boolean)])];
   $('catList').innerHTML = ''; for(const c of cats) $('catList').append(new Option(c));
   renderChips(); syncPromptHl();
-  window.dispatchEvent(new CustomEvent('hub:sozai-loaded'));
-  if(!$('sozai').hidden){ renderSzTree(); if(!appState.szSel) renderSzEmpty(); }
+  window.dispatchEvent(new CustomEvent('hub:prompts-loaded'));
+  if(!$('promptsView').hidden){ renderPmTree(); if(!appState.pmSel) renderPmEmpty(); }
 }
 
 export function makeEditor(small, opts = {}){

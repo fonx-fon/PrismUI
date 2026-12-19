@@ -150,6 +150,18 @@ def make_root_label(root: Path | str) -> str:
     return "/".join(tail) or str(p)
 
 
+# 同じ仕組みで互いに使えるベースモデルのまとまり（正規化した名前 → 系統）。ここにないものはその名前が系統
+_BASE_FAMILY = {"Illustrious": "SDXL", "NoobAI": "SDXL", "Pony": "SDXL"}
+
+
+def base_family(raw: str | None) -> str:
+    """ベースモデルの系統（Illustrious・NoobAI・Pony → SDXL）。わからなければ空（Civitai の Other・Unknown も不明）"""
+    norm = normalize_base_model(raw)
+    if norm.lower() in ("other", "unknown"):
+        return ""
+    return _BASE_FAMILY.get(norm, norm)
+
+
 def normalize_base_model(raw: str | None) -> str:
     """Civitai 等の表記ゆれを管理しやすいベースモデル名へ正規化（未知の表記はそのまま残す）"""
     s = (raw or "").strip()

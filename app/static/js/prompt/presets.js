@@ -3,16 +3,16 @@ import { $, askConfirm, el, toast } from '../core/dom.js';
 import { closePop, pick } from '../core/menus.js';
 import { appState } from '../core/state.js';
 import { syncPromptHl } from './highlight.js';
-import { makeEditor } from './sozai-core.js';
+import { makeEditor } from './prompts-core.js';
 import { save } from '../studio/form.js';
 import { browsers, renderChips } from '../studio/models.js';
-import { buildSzCard, renderSzEditor, renderSzEmpty, renderSzRight, renderSzTree, setMode, szPromptStatText, trySelect } from '../views/sozai.js';
+import { buildPmCard, renderPmEditor, renderPmEmpty, renderPmRight, renderPmTree, setMode, pmPromptStatText, trySelect } from '../views/prompts.js';
 
 // ======================================================================
 // プリセット
 // ======================================================================
 export let presets = [], lastAppliedPreset = null;
-export async function loadPresets(){ try{ presets = (await (await fetch('/api/presets')).json()).presets || []; }catch{ presets = []; } if(!$('sozai').hidden){ renderSzTree(); if(!appState.szSel) renderSzEmpty(); } }
+export async function loadPresets(){ try{ presets = (await (await fetch('/api/presets')).json()).presets || []; }catch{ presets = []; } if(!$('promptsView').hidden){ renderPmTree(); if(!appState.pmSel) renderPmEmpty(); } }
 export const prExcerpt = p => {
   const pos = (p.positive || '').trim(), neg = (p.negative || '').trim();
   if(pos && neg) return pos.replace(/\s+/g, ' ').slice(0, 80);
@@ -34,13 +34,13 @@ export function applyPreset(p){
 // cls: 小窓に足すクラス（高さを測る前に付けるため引数で受け取る）
 export function showPanel(anchor, content, width = 396, cls = ''){
   closePop();
-  const pop = el('div', cls ? 'pop ' + cls : 'pop'); pop.style.width = width + 'px'; pop.append(content); document.body.append(pop); appState.popEl = pop;
+  const pop = el('div', cls ? 'pop ' + cls : 'pop'); pop.style.width = `min(${width / 16}rem, calc(100vw - 1rem))`; pop.append(content); document.body.append(pop); appState.popEl = pop;
   const r = typeof anchor.getBoundingClientRect === 'function' ? anchor.getBoundingClientRect() : anchor;
-  const left = r.right != null ? r.right - width : r.left;
   const pr = pop.getBoundingClientRect();
+  const left = r.right != null ? r.right - pr.width : r.left;
   const rawTop = (r.bottom ?? r.top ?? 60) + 6;
   const top = rawTop + pr.height > innerHeight - 8 ? Math.max(8, (r.top ?? rawTop) - pr.height - 6) : rawTop;
-  pop.style.left = Math.max(8, Math.min(left, innerWidth - width - 8)) + 'px';
+  pop.style.left = Math.max(8, Math.min(left, innerWidth - pr.width - 8)) + 'px';
   pop.style.top = Math.max(8, Math.min(top, innerHeight - pr.height - 8)) + 'px';
   return pop;
 }
@@ -126,35 +126,35 @@ export function openPrSave(anchor){
 }
 
 export async function renderPresetEditor(){
-  const M = $('szMain'); M.innerHTML = '';
-  const data = appState.szSel.isNew ? (appState.szSel.seed || {name: '', positive: $('pos').value, negative: $('neg').value, thumb: null}) : presets.find(p => p.name === appState.szSel.name);
-  if(!data){ M.append(el('div', 'szempty', t('prompt.presets.notFound'))); return; }
+  const M = $('pmMain'); M.innerHTML = '';
+  const data = appState.pmSel.isNew ? (appState.pmSel.seed || {name: '', positive: $('pos').value, negative: $('neg').value, thumb: null}) : presets.find(p => p.name === appState.pmSel.name);
+  if(!data){ M.append(el('div', 'pmempty', t('prompt.presets.notFound'))); return; }
   let thumb = data.thumb || null;
 
-  const head = el('div', 'szhead');
-  const bBack = el('button', 'sz-back', '←'); bBack.type = 'button'; bBack.title = t('prompt.presets.backOverview');
+  const head = el('div', 'pmhead');
+  const bBack = el('button', 'pm-back', '←'); bBack.type = 'button'; bBack.title = t('prompt.presets.backOverview');
   bBack.onclick = () => trySelect(null);
   head.append(bBack, el('span', 'pill', t('prompt.presets.presets')));
 
-  const nwrap = el('div', 'sz-namewrap t-preset');
+  const nwrap = el('div', 'pm-namewrap t-preset');
   const nm = el('input', 'nmin'); nm.value = data.name || ''; nm.placeholder = t('prompt.presets.presetNameEGJapanese');
   nwrap.append(nm);
   head.append(nwrap);
 
-  const dirtyPill = el('span', 'sz-dirty', t('prompt.presets.unsaved')); dirtyPill.hidden = true;
+  const dirtyPill = el('span', 'pm-dirty', t('prompt.presets.unsaved')); dirtyPill.hidden = true;
   head.append(dirtyPill);
 
-  const acts = el('div', 'sz-acts');
+  const acts = el('div', 'pm-acts');
   const bUse = el('button', null, t('prompt.presets.useStudio')); bUse.type = 'button';
   const bDup = el('button', null, t('common.duplicate')); bDup.type = 'button';
   const bDel = el('button', 'danger', t('common.delete')); bDel.type = 'button';
   const bSave = el('button', 'go'); bSave.type = 'button'; bSave.append(t('common.save'), ' ', el('kbd', null, 'Ctrl+S'));
-  if(appState.szSel.isNew){ bDup.disabled = bDel.disabled = true; }
+  if(appState.pmSel.isNew){ bDup.disabled = bDel.disabled = true; }
   acts.append(bUse, bDup, bDel, bSave);
   head.append(acts);
   M.append(head);
 
-  const prBar = el('div', 'sz-pr-bar');
+  const prBar = el('div', 'pm-pr-bar');
   M.append(prBar);
   const drawThumb = () => {
     prBar.innerHTML = '';
@@ -165,11 +165,11 @@ export async function renderPresetEditor(){
     } else {
       prBar.append(el('div', 'none', t('prompt.presets.noThumb')));
     }
-    const info = el('div', 'sz-pr-bar-info');
+    const info = el('div', 'pm-pr-bar-info');
     info.append(
       el('b', null, thumb ? t('prompt.presets.thumbnailSet') : t('prompt.presets.thumbnail'))
     );
-    const btns = el('div', 'sz-pr-bar-btns');
+    const btns = el('div', 'pm-pr-bar-btns');
     const ch = el('button', null, thumb ? t('prompt.presets.changeImage') : t('prompt.presets.pickHistory')); ch.type = 'button'; ch.dataset.popbtn = '1';
     ch.onclick = () => pick(ch, appState.history.filter(h => h.url.startsWith('/api/out/')).map(h => ({label: (h.params.positive || '').slice(0, 40) || t('prompt.presets.noPrompt'), sub: new Date(h.t).toLocaleString(), thumb: h.url, url: h.url})),
       it => { thumb = it.url; markDirty(); drawThumb(); }, {placeholder: t('prompt.presets.pickHistoryImages'), empty: t('prompt.presets.noSavedImagesYet')});
@@ -182,10 +182,10 @@ export async function renderPresetEditor(){
     prBar.append(info, btns);
   };
 
-  const stack = el('div', 'sz-edstack');
+  const stack = el('div', 'pm-edstack');
   const posEd = makeEditor(false, {sepComma: true}), negEd = makeEditor(false, {sepComma: true});
-  const posCard = buildSzCard({kind: 't-pos', title: t('prompt.presets.positive'), ed: posEd, sepComma: true, statFn: szPromptStatText});
-  const negCard = buildSzCard({kind: 't-neg', title: t('prompt.presets.negative'), ed: negEd, sepComma: true, statFn: szPromptStatText});
+  const posCard = buildPmCard({kind: 't-pos', title: t('prompt.presets.positive'), ed: posEd, sepComma: true, statFn: pmPromptStatText});
+  const negCard = buildPmCard({kind: 't-neg', title: t('prompt.presets.negative'), ed: negEd, sepComma: true, statFn: pmPromptStatText});
   stack.append(posCard.card, negCard.card);
   M.append(stack);
 
@@ -193,10 +193,10 @@ export async function renderPresetEditor(){
   posEd.ta.placeholder = '1girl, $quality, __hair_color__, {smile|grin}, <lora:name:0.8>';
   posCard.updStat(); negCard.updStat();
 
-  const markDirty = () => { appState.szDirty = true; dirtyPill.hidden = false; };
+  const markDirty = () => { appState.pmDirty = true; dirtyPill.hidden = false; };
   drawThumb();
 
-  const refresh = () => renderSzRight('preset', appState.szSel.name, posEd.value + '\n' + negEd.value, posEd.value);
+  const refresh = () => renderPmRight('preset', appState.pmSel.name, posEd.value + '\n' + negEd.value, posEd.value);
   nm.addEventListener('input', markDirty);
   for(const ed of [posEd, negEd]) ed.ta.addEventListener('input', () => { markDirty(); refresh(); });
 
@@ -204,35 +204,35 @@ export async function renderPresetEditor(){
     const name = nm.value.trim(); if(!name){ toast(t('prompt.presets.enterName')); nm.focus(); return; }
     try{
       const r = await fetch('/api/presets', {method: 'PUT', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({name, positive: posEd.value, negative: negEd.value, thumb, old_name: appState.szSel.isNew ? null : appState.szSel.name})});
+        body: JSON.stringify({name, positive: posEd.value, negative: negEd.value, thumb, old_name: appState.pmSel.isNew ? null : appState.pmSel.name})});
       const j = await r.json(); if(!r.ok) throw new Error(j.detail || r.statusText);
-      if(lastAppliedPreset === appState.szSel.name && !appState.szSel.isNew){ lastAppliedPreset = name; }
-      appState.szDirty = false; await loadPresets(); appState.szSel = {type: 'preset', name}; renderSzTree(); renderSzEditor(); toast(t('common.saved'), 1200);
+      if(lastAppliedPreset === appState.pmSel.name && !appState.pmSel.isNew){ lastAppliedPreset = name; }
+      appState.pmDirty = false; await loadPresets(); appState.pmSel = {type: 'preset', name}; renderPmTree(); renderPmEditor(); toast(t('common.saved'), 1200);
     }catch(e){ toast(t('prompt.presets.canTSave') + e.message, 5000); }
   };
   bUse.onclick = () => {
-    if(appState.szDirty){ toast(t('prompt.presets.saveFirst')); return; }
+    if(appState.pmDirty){ toast(t('prompt.presets.saveFirst')); return; }
     applyPreset({...data, name: data.name});
     setMode('gen');
   };
   bDup.onclick = () => {
-    appState.szDirty = false;
-    appState.szSel = {type: 'preset', name: '', isNew: true, seed: {name: nm.value.trim() + t('prompt.presets.copy'), positive: posEd.value, negative: negEd.value, thumb}};
-    renderSzTree(); renderSzEditor();
+    appState.pmDirty = false;
+    appState.pmSel = {type: 'preset', name: '', isNew: true, seed: {name: nm.value.trim() + t('prompt.presets.copy'), positive: posEd.value, negative: negEd.value, thumb}};
+    renderPmTree(); renderPmEditor();
   };
   bDel.onclick = async () => {
     const ok = await askConfirm({
       title: t('prompt.presets.deletePreset'),
-      message: t('prompt.presets.deletePresetCanTUndone', {name: appState.szSel.name}),
+      message: t('prompt.presets.deletePresetCanTUndone', {name: appState.pmSel.name}),
       okLabel: t('common.deleteAction'),
     });
     if(!ok) return;
-    await fetch('/api/presets/' + encodeURIComponent(appState.szSel.name), {method: 'DELETE'});
-    appState.szDirty = false; appState.szSel = null; await loadPresets(); renderSzTree(); renderSzEmpty(); toast(t('prompt.presets.deleted'), 1200);
+    await fetch('/api/presets/' + encodeURIComponent(appState.pmSel.name), {method: 'DELETE'});
+    appState.pmDirty = false; appState.pmSel = null; await loadPresets(); renderPmTree(); renderPmEmpty(); toast(t('prompt.presets.deleted'), 1200);
   };
-  if(appState.szSel.isNew || appState.szSel.seed){ markDirty(); }
+  if(appState.pmSel.isNew || appState.pmSel.seed){ markDirty(); }
   refresh();
-  if(appState.szSel.isNew) nm.focus();
+  if(appState.pmSel.isNew) nm.focus();
 }
 
 export function initPresets() {
@@ -242,13 +242,26 @@ export function initPresets() {
     if(!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
     if(e.code !== 'KeyS' && e.key.toLowerCase() !== 's') return;
     e.preventDefault();
-    if(document.querySelector('dialog[open]')) return;
-    if(!$('sozai').hidden){
-      const btn = $('szMain').querySelector('.szhead button.go:not(:disabled)');
+    const openDlgs = document.querySelectorAll('dialog[open]');
+    if(openDlgs.length){
+      // 開いているダイアログがモデル詳細（#det）だけのとき、LoRA シートタブが開いていれば保存する
+      if(openDlgs.length === 1 && openDlgs[0] === $('det')){
+        const detSave = $('det').querySelector('.lsheet .ls-headbar button.go:not(:disabled)');
+        if(detSave) detSave.click();
+      }
+      return;
+    }
+    if(!$('promptsView').hidden){
+      const btn = $('pmMain').querySelector('.pmhead button.go:not(:disabled)');
       if(btn) btn.click();
       return;
     }
-    if($('gallery').hidden && $('dlv').hidden){
+    if(!$('sheetsView')?.hidden){
+      const btn = $('sheetsView').querySelector('.lsheet .ls-headbar button.go:not(:disabled)');
+      if(btn) btn.click();
+      return;
+    }
+    if($('gallery').hidden && $('modelsView')?.hidden && $('llmView')?.hidden){
       openPrSave($('prLoad'));
     }
   });

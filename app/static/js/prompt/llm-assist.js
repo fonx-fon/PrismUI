@@ -3,10 +3,10 @@ import { $, copyText, el, postJSON, store, toast } from '../core/dom.js';
 import { t } from '../core/i18n.js';
 import { appState } from '../core/state.js';
 import { escHtml, replaceRange, syncPromptHl } from './highlight.js';
-import { dictNames } from './sozai-core.js';
+import { dictNames } from './prompts-core.js';
 import { save } from '../studio/form.js';
 import { renderChips } from '../studio/models.js';
-import { setMode, trySelect } from '../views/sozai.js';
+import { setMode, trySelect } from '../views/prompts.js';
 
 export const LLM_FUNCS = [
   {id: 'convert', icon: t('prompt.llm.text'), label: t('prompt.llm.tagsSentence')},
@@ -197,7 +197,7 @@ function render(){
       return {
         icon: '$', label: key ? `${key} · ${g.category}` : g.category,
         desc: g.text.length > 46 ? g.text.slice(0, 45) + '…' : g.text,
-        action: () => { setMode('sozai'); trySelect({type: 'dict', name: '', isNew: true, seed: {name: key, category: g.category, content: g.text, memo: ''}}); },
+        action: () => { setMode('prompts'); trySelect({type: 'dict', name: '', isNew: true, seed: {name: key, category: g.category, content: g.text, memo: ''}}); },
       };
     }), {width: 340});
     ft.append(dr);
@@ -272,7 +272,7 @@ function closeMenu(){ menuEl?.remove(); menuEl = null; }
 function openMenu(anchor, items, opts = {}){
   closeMenu();
   const m = el('div', 'llm-menu'); m.setAttribute('role', 'menu');
-  if(opts.width) m.style.width = opts.width + 'px';
+  if(opts.width) m.style.width = `min(${opts.width / 16}rem, calc(100vw - 1rem))`;
   for(const it of items){
     if(it.sep){ m.append(el('div', 'lm-sep')); continue; }
     const b = el('button', 'lm-it'); b.type = 'button'; b.setAttribute('role', 'menuitem');

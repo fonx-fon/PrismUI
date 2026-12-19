@@ -28,7 +28,7 @@
 - **構成**: ビルドツール・フレームワーク不使用の **Vanilla HTML + CSS + ネイティブ ES Modules**
 - **エントリポイント**: `static/index.html` → `<script type="module" src="/js/main.js">`
 - **通信**: `fetch` (`/api/*`) + WebSocket (`/ws`: キュー状態・ステップ進捗・バイナリプレビュー・保存/完了通知)
-- **フォント**: IBM Plex Sans JP / JetBrains Mono
+- **フォント**: システムフォント（`system-ui` / `ui-monospace`）
 
 ### 連携する外部サービス
 - **ComfyUI** (既定 `http://127.0.0.1:8188`): REST + WebSocket
@@ -50,7 +50,7 @@
 - `docs/engine-install.md` — ComfyUI / Forge Neo を PrismUI から入れて起動を管理する機能（`feature/engine-install`）の設計・決定事項・段階の計画。この機能を実装・レビューするときに読む。
 - `docs/self-update.md` — 本体を `app/` に分ける・版から消えたファイルの片付け・アプリ内アップデートの設計（`fix/self-update-design` で作成）。この機能を実装・レビューするとき、フォルダの並びや更新の仕組みを変えるときに読む。
 - `docs/dict-hierarchy.md` — 辞書（`$名前`）の親子（`$親/子`。親は 1 つのプロンプトに 1 回だけ入る・3 段まで）の設計と、LoRA キャラシートとの関係。辞書の展開・補完・プロンプト管理のツリーを直すときに読む。
-- `docs/lora-sheet.md` — LoRA シート（LoRA ごとのセット・差分パーツをシートにまとめて `@名前` で展開する。LLM で下書きを作るところは試作中）の設計・下書きの作り方・段階の計画。この機能を実装・レビューするときに読む。
+- `docs/lora-sheet.md` — LoRA シート（LoRA ごとのセット・差分パーツをシートにまとめて `%名前` で展開する。LLM で下書きを作るところは試作中）の設計・下書きの作り方・段階の計画。この機能を実装・レビューするときに読む。
 - `docs/branching.md` — ブランチの種類・切る元とマージ先・レビューの要否。ブランチを切る・マージする・リリースするときに読む。
 - `docs/review-protocol.md` — Claude Code と Antigravity の相互レビューの進め方（`.review/` のファイルで受け渡す。実装側がもう片方の CLI を画面なしで起動してレビューを頼む）。レビューに出す・レビューする・指摘に答えるときに読む。
 - `docs/dev-environment.md` — PC ごとの開発環境の準備（Antigravity CLI・Claude Code CLI の許可やログインなど）。新しい PC で開発を始めるとき、開発に使う道具が思ったとおりに動かないときに読む。
@@ -81,6 +81,7 @@
    - 消えてはいけない個人設定・資産はすべて `userdata/` に集約（再生成可能な `.cache/` と明確に分離）。
    - 画面の状態は `store`（`static/js/core/dom.js`）経由で保存する。localStorage はブラウザ・オリジン（localhost / 127.0.0.1・ポート）ごとに別物なので、消えると困るキーは `SYNC_KEYS` に入れて `userdata/ui_state.json` にも保存する（起動時にトップレベル await で読込、変更は 0.8 秒まとめて送信、画面を閉じる直前は sendBeacon）。パネル幅・開閉・一覧の絞り込みなど表示の好みは localStorage のみ。新しく `store.set` するキーを足すときは、どちらに置くかを決めること。
    - `server.py` は `127.0.0.1` で画面（`/`）を開いたときに `localhost` へ 307 転送する（同じ理由の保険）。
+   - 開いている画面（タブ・モデル管理のサブタブ）だけは `store` ではなく URL の `#`（`#gallery`・`#models/dl` など。`dom.js` の `setViewHash`）に書き、読み込み直したら `views/prompts.js` の `restoreModeFromUrl` で戻す。タブごとに持つので、新しく開くとスタジオから始まる。履歴は足さない（`replaceState`）。
    - モデル管理タブは毎回ディスク走査・判定を行わず `userdata/models_registry.json`（台帳）から即表示する。差分同期時のみ新規・変更ファイルに対してサイドカー→safetensorsヘッダの順でベースモデルを1回だけ判定し、ユーザーが手動確定した分類（`base_source == "manual"`）やメモは再同期・補完でも保護する。
 
 ---

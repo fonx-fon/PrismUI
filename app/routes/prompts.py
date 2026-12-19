@@ -1,4 +1,4 @@
-"""素材（辞書・ワイルドカード）・プリセット・展開プレビュー"""
+"""プロンプト管理（辞書・ワイルドカード・LoRA シート）・プリセット・展開プレビュー"""
 import re
 
 from fastapi import APIRouter, HTTPException
@@ -9,15 +9,16 @@ from gen import xyplot as xy_mod
 from modellib import lorasheet
 from prompt import llm
 from prompt import promptexpand as pexp
-from core.settings import CFG, get_profile, load_presets, pstore, save_presets, wildcard_root
+from prompt import sheetmigrate
+from core.settings import CFG, USERDATA_DIR, get_profile, load_presets, pstore, save_presets, wildcard_root
 from core.util import atomic_write_text
 from core.i18n import tr
 
 router = APIRouter()
 
-# ---------- 辞書・ワイルドカード（素材） ----------
-@router.get("/api/sozai")
-async def sozai():
+# ---------- 辞書・ワイルドカード ----------
+@router.get("/api/prompts")
+async def prompts():
     st = pstore()
     wcs = []
     for name, v in st.wildcards().items():
@@ -59,14 +60,14 @@ def _check_dict_name(name: str, old: str | None, names: set[str]):
     """辞書の名前の決まり（docs/dict-hierarchy.md 2 章）。合わなければ HTTPException"""
     parts = name.split("/")
     if not all(re.fullmatch(rf"[{pexp.NAME_CH}]+", p) for p in parts):
-        raise HTTPException(400, tr("server.sozai.namesCanUseLettersDigits"))
+        raise HTTPException(400, tr("server.prompts.namesCanUseLettersDigits"))
     if len(parts) > pexp.DICT_MAX_DEPTH:
-        raise HTTPException(400, tr("server.sozai.dictTooDeep"))
+        raise HTTPException(400, tr("server.prompts.dictTooDeep"))
     parent = "/".join(parts[:-1])
     if old is not None and (old.rsplit("/", 1)[0] if "/" in old else "") != parent:
-        raise HTTPException(400, tr("server.sozai.dictParentChanged"))
+        raise HTTPException(400, tr("server.prompts.dictParentChanged"))
     if parent and parent not in names:
-        raise HTTPException(400, tr("server.sozai.dictNoParent", name=parent))
+        raise HTTPException(400, tr("server.prompts.dictNoParent", name=parent))
 
 
 @router.put("/api/dict")
@@ -80,7 +81,7 @@ async def put_dict(e: DictEntry):
         old = None
     _check_dict_name(name, old, names)
     if name != old and name in names:
-        raise HTTPException(409, tr("server.sozai.alreadyExists", name=name))
+        raise HTTPException(409, tr("server.prompts.alreadyExists", name=name))
     # 子と孫は分類を持たない（一番上の親の分類で並ぶ）
     category = "" if "/" in name else e.category.strip()
     out = []
@@ -112,7 +113,7 @@ async def put_dict_batch(b: DictBatch):
         name = e.name.strip().lstrip("$")
         _check_dict_name(name, None, names)
         if name in names:
-            raise HTTPException(409, tr("server.sozai.alreadyExists", name=name))
+            raise HTTPException(409, tr("server.prompts.alreadyExists", name=name))
         names.add(name)
         new.append({"name": name, "category": "" if "/" in name else e.category.strip(),
                     "content": e.content.strip(), "memo": e.memo.strip()})
@@ -168,6 +169,7 @@ class SheetCharIn(BaseModel):
 class LoraSheetEntry(BaseModel):
     name: str
     profile: str = "sdxl"
+    category: str = ""
     lora_stem: str = ""
     weight: float | None = None
     clip_weight: float | None = None
@@ -180,7 +182,7 @@ class LoraSheetEntry(BaseModel):
 
 def _check_seg(name: str):
     if not name or not re.fullmatch(rf"[{pexp.NAME_CH}]+", name):
-        raise HTTPException(400, tr("server.sozai.namesCanUseLettersDigits"))
+        raise HTTPException(400, tr("server.prompts.namesCanUseLettersDigits"))
 
 
 @router.get("/api/lora-sheets")
@@ -191,18 +193,18 @@ async def list_lora_sheets(profile: str | None = None):
 
 @router.put("/api/lora-sheets")
 async def put_lora_sheet(s: LoraSheetEntry):
-    """LoRA シート（@名前）をプロファイル単位で保存する（作成・上書き・改名）"""
-    name = s.name.strip().lstrip("@")
+    """LoRA シート（%名前）をプロファイル単位で保存する（作成・上書き・改名）"""
+    name = s.name.strip().lstrip("%@")
     prof, _ = get_profile((s.profile or "sdxl").strip() or "sdxl")
     _check_seg(name)
     st = pstore()
     sheets = st.load_sheets()
-    old = (s.old_name or "").strip().lstrip("@") or None
+    old = (s.old_name or "").strip().lstrip("%@") or None
     existing = {x["name"] for x in sheets if (x.get("profile") or "sdxl") == prof}
     if old not in existing:
         old = None
     if name != old and name in existing:
-        raise HTTPException(409, tr("server.sozai.alreadyExists3", name="@" + name))
+        raise HTTPException(409, tr("server.prompts.alreadyExists3", name="%" + name))
     clean_chars = []
     seen_c: set[str] = set()
     multi = len(s.chars) > 1
@@ -211,7 +213,7 @@ async def put_lora_sheet(s: LoraSheetEntry):
         _check_seg(cname)
         if multi:
             if cname in seen_c:
-                raise HTTPException(409, tr("server.sozai.alreadyExists3", name=cname))
+                raise HTTPException(409, tr("server.prompts.alreadyExists3", name=cname))
             seen_c.add(cname)
         clean_outs = []
         seen_o: set[str] = set()
@@ -219,7 +221,7 @@ async def put_lora_sheet(s: LoraSheetEntry):
             oname = o.name.strip()
             _check_seg(oname)
             if oname in seen_o:
-                raise HTTPException(409, tr("server.sozai.alreadyExists3", name=oname))
+                raise HTTPException(409, tr("server.prompts.alreadyExists3", name=oname))
             seen_o.add(oname)
             clean_ch = []
             seen_g: set[str] = set()
@@ -227,7 +229,7 @@ async def put_lora_sheet(s: LoraSheetEntry):
                 gname = ch.name.strip()
                 _check_seg(gname)
                 if gname in seen_g:
-                    raise HTTPException(409, tr("server.sozai.alreadyExists3", name=gname))
+                    raise HTTPException(409, tr("server.prompts.alreadyExists3", name=gname))
                 seen_g.add(gname)
                 clean_opts = []
                 seen_op: set[str] = set()
@@ -235,7 +237,7 @@ async def put_lora_sheet(s: LoraSheetEntry):
                     opn = op.name.strip()
                     _check_seg(opn)
                     if opn in seen_op:
-                        raise HTTPException(409, tr("server.sozai.alreadyExists3", name=opn))
+                        raise HTTPException(409, tr("server.prompts.alreadyExists3", name=opn))
                     seen_op.add(opn)
                     clean_opts.append({"name": opn, "content": op.content.strip()})
                 if clean_opts:
@@ -246,7 +248,7 @@ async def put_lora_sheet(s: LoraSheetEntry):
                 tname = tg.name.strip()
                 _check_seg(tname)
                 if tname in seen_t:
-                    raise HTTPException(409, tr("server.sozai.alreadyExists3", name=tname))
+                    raise HTTPException(409, tr("server.prompts.alreadyExists3", name=tname))
                 seen_t.add(tname)
                 tg_obj = {"name": tname, "content": tg.content.strip(), "default": bool(tg.default)}
                 if off_c := tg.off_content.strip():
@@ -267,6 +269,7 @@ async def put_lora_sheet(s: LoraSheetEntry):
     saved = {
         "name": name,
         "profile": prof,
+        "category": s.category.strip(),
         "lora_stem": stem,
         "weight": w,
         "clip_weight": wc,
@@ -293,7 +296,9 @@ async def delete_lora_sheet(name: str, profile: str = "sdxl"):
 @router.get("/api/lora-sheet/status")
 async def lora_sheet_status():
     ch = llm.sheet_choices()
-    return {"enabled": bool(ch), "choices": ch}
+    # 保存済みの @シート名 を %シート名 に書き換えたことを、最初の 1 回だけ知らせる（prompt/sheetmigrate.py）
+    notice = await run_in_threadpool(sheetmigrate.take_notice, USERDATA_DIR)
+    return {"enabled": bool(ch), "choices": ch, "migrated": notice}
 
 
 @router.post("/api/lora-sheet/draft")
@@ -320,7 +325,7 @@ async def lora_sheet_draft(r: SheetDraftReq):
                 d = lorasheet.from_llm(res["answer"], prompts, r.trained_words, r.description,
                                        lora_stem=r.lora_stem, strength=strength, linked=r.linked)
                 return {**d, "llm": True, "model": res["model"], "ms": res["ms"], "warnings": res["warnings"]}
-            reason = "\n".join(res["warnings"] + [tr("server.sozai.sheetLlmNoAnswer")])
+            reason = "\n".join(res["warnings"] + [tr("server.prompts.sheetLlmNoAnswer")])
         except HTTPException as e:
             reason = str(e.detail)
     d = lorasheet.make_draft(prompts, r.trained_words, lora_stem=r.lora_stem, strength=strength)
@@ -340,7 +345,7 @@ async def get_wildcard(name: str):
     st = pstore()
     v = st.wildcards().get(name)
     if not v:
-        raise HTTPException(404, tr("server.sozai.wildcardNotFound"))
+        raise HTTPException(404, tr("server.prompts.wildcardNotFound"))
     raw = st.wildcard_raw(name) if v.get("editable") else None
     # lines には $親/* の後ろの印（PICK_SEP）が入ることがあるので、画面に出す前に除く
     lines = [ln.replace(pexp.PICK_SEP, "") for ln in v["lines"]]
@@ -361,7 +366,7 @@ async def put_wildcard(name: str, w: WildText):
         raise HTTPException(400, str(e))
     if w.old_name and w.old_name != name:
         if path.exists():
-            raise HTTPException(409, tr("server.sozai.alreadyExists2", name=name))
+            raise HTTPException(409, tr("server.prompts.alreadyExists2", name=name))
         old = st.wildcard_path(w.old_name)
         if old.exists():
             old.unlink()
@@ -399,13 +404,13 @@ class PresetReq(BaseModel):
 async def put_preset(req: PresetReq):
     name = req.name.strip()
     if not name:
-        raise HTTPException(400, tr("server.sozai.enterName"))
+        raise HTTPException(400, tr("server.prompts.enterName"))
     if req.thumb and not req.thumb.startswith("/api/out/"):
-        raise HTTPException(400, tr("server.sozai.useSavedGeneratedImageAs"))
+        raise HTTPException(400, tr("server.prompts.useSavedGeneratedImageAs"))
     items = load_presets()
     clash = any(x["name"] == name for x in items) and name != (req.old_name or None)
     if clash and not req.overwrite:
-        raise HTTPException(409, tr("server.sozai.alreadyExists3", name=name))
+        raise HTTPException(409, tr("server.prompts.alreadyExists3", name=name))
     items = [x for x in items if x["name"] not in (name, req.old_name)]
     items.append({"name": name, "positive": req.positive, "negative": req.negative, "thumb": req.thumb or None})
     save_presets(items)

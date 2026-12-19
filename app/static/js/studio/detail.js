@@ -1,138 +1,715 @@
 import { t } from '../core/i18n.js';
 import { $, el, store, toast } from '../core/dom.js';
+import { renderRichHtml } from '../core/richhtml.js';
 import { A1111_SAMPLER, A1111_SAMPLER_REV, A1111_SCHED, A1111_SCHED_REV, appState } from '../core/state.js';
 import { syncPromptHl } from '../prompt/highlight.js';
-import { dictNames, insertAt, loadSozai, makeEditor, sz } from '../prompt/sozai-core.js';
+import { sheetByStem } from '../prompt/prompts-core.js';
 import { applyForm, save } from './form.js';
 import { restoreHiresParams } from './hires.js';
 import { restoreSpectrumParams } from './spectrum.js';
 import { openPpSave } from './param-presets.js';
 import { LORA_RE, browsers, clipSkipUsable, fixLoraNames, parseClipSkip, loraTags, markCkpt, renderChips, setSubPane, stemOf, toggleLora } from './models.js';
+import { openLb } from './stage.js';
 import { cv, cvRender } from '../views/downloads.js';
-import { mountUpdateBox } from '../views/model-update.js';
-import { openSozai } from '../views/sozai.js';
-import { createSheet } from './lorasheet.js';
+import { checkModelUpdate, mountUpdateBox, openReplaceDialog } from '../views/model-update.js';
+import { createSheet, sheetDefaultName } from './lorasheet.js';
 
-// ---------- モデル詳細（Civitai・学習タグ・辞書登録） ----------
+// ---------- モデル詳細（概要・説明文・サンプル・LoRA シート・学習情報） ----------
 const civHost = (host, nsfw) => host === 'civitai.red' ? 'civitai.red' : nsfw ? 'civitai.red' : (host === 'civitai.green' ? 'civitai.green' : 'civitai.com');
 export const civModelUrl = (mid, vid, host, nsfw) => `https://${civHost(host, nsfw)}/models/${mid}` + (vid ? `?modelVersionId=${vid}` : '');
+const TRIGGER_COLLAPSE_LIMIT = 14;
+const TAG_PAGE_SIZE = 120;
+
 let det = null;
 let thumbBust = 0;
+
+const fmtBytes = b => !b ? '' : b >= 1e9 ? (b / 1e9).toFixed(2) + ' GB' : b >= 1e6 ? (b / 1e6).toFixed(b >= 1e8 ? 0 : 1) + ' MB' : (b / 1e3).toFixed(0) + ' KB';
+
 export function addToPrompt(text){
   const ta = $('pos'), v = ta.value.replace(/\s+$/, '');
   ta.value = v + (v && !/,$/.test(v) ? ', ' : (v ? ' ' : '')) + text; renderChips(); syncPromptHl(); save(); browsers.lora.mark(); toast(t('studio.detail.added') + text, 1200);
 }
+const canAddPrompt = cur => !cur?.refOnly && (!cur?.profile || cur.profile === appState.curProfile);
+const copyDetailText = text => navigator.clipboard.writeText(text).then(() => toast(t('studio.detail.copied'), 1200));
 function tagList(words, withCount){
   const box = el('div', 'tags');
+  const addOk = canAddPrompt(det);
   for(const w of words){ const [tx, n] = withCount ? w : [w];
-    const b = el('span', 'tag', tx); if(n) b.append(el('small', null, n));
-    b.onclick = () => { if(reg){ insertAt(reg.ed.ta, tx); markRegTags(); } else addToPrompt(tx); }; box.append(b); }
+    const b = el('span', 'tag', tx); if(n) b.append(el('small', null, String(n)));
+    if(!addOk) b.title = t('studio.detail.clickToCopy');
+    b.onclick = () => canAddPrompt(det) ? addToPrompt(tx) : copyDetailText(tx); box.append(b); }
   return box;
 }
-function section(title, body, extra){ const d = el('div'); const h = el('h3', null, title); if(extra) h.append(extra); d.append(h, body); return d; }
+function thumbUrlOf(cur){
+  if(!cur?.it?.preview) return '';
+  return `/api/thumb/${cur.kind}/` + cur.it.preview.split('/').map(encodeURIComponent).join('/') + '?profile=' + encodeURIComponent(cur.profile) + (thumbBust ? '&v=' + thumbBust : '');
+}
+function hasDescContent(cur){
+  const inf = cur?.info || {};
+  return Boolean((cur?.memo || '').trim() || (inf.version_description_html || inf.version_description || '').trim() || (inf.description_html || inf.description || '').trim());
+}
+function trainingKvRows(cur){
+  const tr = cur?.training || {};
+  return [
+    [t('studio.detail.baseModel'), cur?.info?.base_model],
+    [t('studio.detail.trainedOn'), tr.sd_model_name],
+    [t('studio.detail.baseFamily'), tr.base_model_version],
+    [t('studio.detail.resolution'), tr.resolution],
+    [t('studio.detail.epochs'), tr.epochs],
+    [t('studio.detail.trainingImages'), tr.images],
+    ['dim / alpha', tr.network_dim ? `${tr.network_dim} / ${tr.network_alpha ?? '-'}` : null],
+  ].filter(([, v]) => v);
+}
+function richOpts(nsfw, allowAddPrompt = true){
+  return {
+    nsfw: !!nsfw,
+    blurNsfw: !nsfwOk(),
+    copyLabel: t('common.copy'),
+    addPromptLabel: t('studio.detail.addPromptShort'),
+    onCopy: copyDetailText,
+    onAddPrompt: allowAddPrompt ? text => addToPrompt(text) : null,
+  };
+}
+
+// 説明文ブロック（モデル詳細ダイアログ・Civitai ダウンロード詳細共通）
+export function buildModelDescription({ memo = '', versionHtml = '', modelHtml = '', versionName = '', nsfw = false, allowAddPrompt = true } = {}){
+  const wrap = el('div', 'det-desc-stack');
+  const memoTx = String(memo || '').trim();
+  if(memoTx){
+    const mc = el('div', 'det-memo-box');
+    mc.append(el('span', 'det-memo-lbl', t('studio.detail.myMemo')), el('div', 'det-memo-tx', memoTx));
+    wrap.append(mc);
+  }
+  const vRaw = String(versionHtml || '').trim();
+  const mRaw = String(modelHtml || '').trim();
+  const opts = richOpts(nsfw, allowAddPrompt);
+  // 空の段落（<p></p> など）や除外タグだけの説明文は、描画しても中身がないので枠ごと出さない
+  const render = raw => {
+    if(!raw) return null;
+    const frag = renderRichHtml(raw, opts);
+    return frag.textContent.trim() || frag.querySelector('img, hr, table') ? frag : null;
+  };
+  const vFrag = render(vRaw);
+  // バージョン説明とモデル説明が同一文のときは重複表示しない
+  const mFrag = mRaw !== vRaw ? render(mRaw) : null;
+
+  if(vFrag){
+    const vc = el('section', 'det-vdesc');
+    const vh = el('div', 'det-vdesc-h');
+    vh.append(el('span', 'det-vdesc-badge', t('studio.detail.versionNotes')));
+    if(versionName) vh.append(el('span', 'det-vdesc-ver', versionName));
+    const vb = el('div', 'rh');
+    vb.append(vFrag);
+    vc.append(vh, vb);
+    wrap.append(vc);
+  }
+  if(mFrag){
+    const mc = el('section', 'det-mdesc');
+    if(vFrag) mc.append(el('h3', 'det-sec-h', t('studio.detail.modelDescription')));
+    const mb = el('div', 'rh');
+    mb.append(mFrag);
+    mc.append(mb);
+    wrap.append(mc);
+  }
+  return wrap;
+}
+
+// 説明文ブロック（概要タブ左カラム・LoRA シート参照ドロワー共通）
+function buildDescriptionNodes(cur){
+  const inf = cur.info || {};
+  return buildModelDescription({
+    memo: cur.memo,
+    versionHtml: inf.version_description_html || inf.version_description,
+    modelHtml: inf.description_html || inf.description,
+    versionName: inf.version_name,
+    nsfw: !!inf.nsfw,
+    allowAddPrompt: canAddPrompt(cur),
+  });
+}
+
+function renderHeaderThumb(cur){
+  const btn = $('dThumb');
+  const src = thumbUrlOf(cur);
+  btn.innerHTML = '';
+  btn.hidden = !src;
+  btn.classList.remove('blur');
+  delete btn.dataset.nsfw;
+  if(!src) return;
+  const im = el('img');
+  im.alt = '';
+  im.src = src;
+  btn.append(im);
+  if(cur.info?.nsfw){
+    btn.dataset.nsfw = '1';
+    btn.classList.toggle('blur', !nsfwOk());
+  }
+  btn.onclick = () => {
+    if(btn.classList.contains('blur')){ btn.classList.remove('blur'); return; }
+    openLb(src);
+  };
+}
+
+function renderTriggers(cur){
+  const bar = $('dTriggers');
+  const tw = cur.info?.trained_words || [];
+  bar.innerHTML = '';
+  bar.hidden = !tw.length;
+  if(!tw.length) return;
+
+  bar.append(el('span', 'det-trig-lbl', t('studio.detail.triggerWords')));
+  const listWrap = el('div', 'det-trig-tags');
+  const collapsed = !cur.triggersOpen && tw.length > TRIGGER_COLLAPSE_LIMIT;
+  const shown = collapsed ? tw.slice(0, TRIGGER_COLLAPSE_LIMIT) : tw;
+  listWrap.append(tagList(shown));
+  if(tw.length > TRIGGER_COLLAPSE_LIMIT){
+    const tog = el('button', 'ghost det-trig-more', collapsed
+      ? t('studio.detail.showAllTriggers', { n: tw.length - TRIGGER_COLLAPSE_LIMIT })
+      : t('studio.detail.collapseTriggers'));
+    tog.type = 'button';
+    tog.onclick = () => { cur.triggersOpen = !cur.triggersOpen; renderTriggers(cur); };
+    listWrap.append(tog);
+  }
+  bar.append(listWrap);
+
+  if(canAddPrompt(cur)){
+    const all = el('button', 'ghost det-trig-all', t('studio.detail.addAll'));
+    all.type = 'button';
+    all.onclick = () => addToPrompt(tw.join(', '));
+    bar.append(all);
+  }
+}
+
+function updateTabChrome(cur){
+  const tabs = $('dTabs');
+  for(const b of tabs.querySelectorAll('button[data-g]')){
+    const on = b.dataset.g === cur.gtab;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-selected', String(on));
+  }
+  // サンプル件数バッジ
+  const sBtn = $('dSamplesTab');
+  sBtn.replaceChildren(t('dialogs.authorSSamples'));
+  if(cur.samples?.images?.length){
+    sBtn.append(el('small', 'det-tcnt', String(cur.samples.images.length)));
+  }
+  // LoRA シートの保存済み名バッジ
+  const shBtn = $('dSheetTab');
+  shBtn.replaceChildren(t('dialogs.charaSheet'));
+  if(cur.kind === 'lora'){
+    const hit = sheetByStem(stemOf(cur.it.name), cur.profile);
+    if(hit?.name) shBtn.append(el('small', 'det-tcnt det-tsheet', '%' + hit.name));
+  }
+  // 学習・詳細のタグ件数バッジ
+  const tBtn = $('dTechTab');
+  tBtn.replaceChildren(t('dialogs.trainingDetails'));
+  if(cur.training?.tags?.length){
+    tBtn.append(el('small', 'det-tcnt', String(cur.training.tags.length)));
+  }
+  // LoRA シートタブ時のみ右端に「説明文を横に開く」ボタンを表示
+  tabs.querySelector('.det-sheet-reftog')?.remove();
+  if(cur.gtab === 'sheet' && hasDescContent(cur)){
+    const rb = el('button', 'det-sheet-reftog' + (cur.sheetShowDesc ? ' on' : ''),
+      cur.sheetShowDesc ? t('studio.detail.hideRefDesc') : t('studio.detail.showRefDesc'));
+    rb.type = 'button';
+    rb.onclick = () => {
+      cur.sheetShowDesc = !cur.sheetShowDesc;
+      updateTabChrome(cur);
+      renderSheet(cur);
+    };
+    tabs.append(rb);
+  }
+}
+
+function setTab(cur, nextTab, { user = false } = {}){
+  if(det !== cur) return;
+  if(nextTab === 'sheet' && (cur.kind !== 'lora' || cur.hideSheet)) nextTab = 'overview';
+  if(user) cur.tabPicked = true;
+  cur.gtab = nextTab;
+  cur.oneImg = null;
+  // ギャラリー初回取得に失敗したあと別タブから戻ったときに再試行できるようにする
+  if(nextTab === 'gallery' && !cur.galleryLoaded && !cur.galleryPromise) cur.galleryError = null;
+  updateTabChrome(cur);
+  renderMain(cur);
+}
+
+async function loadUpdatePill(cur){
+  const pill = $('dUpdPill');
+  pill.hidden = true;
+  pill.className = 'det-upd-pill';
+  if(!cur.info?.model_id) return;
+  const target = { kind: cur.kind, rel: cur.it.name, profile: cur.profile };
+  try{
+    const d = await checkModelUpdate(target);
+    if(det !== cur || !$('det').open) return;
+    if(d.status === 'update_available'){
+      pill.textContent = t('modelUpdate.updateAvailable');
+      pill.className = 'det-upd-pill acc';
+      pill.title = t('modelUpdate.updateReplace');
+      pill.onclick = () => openReplaceDialog(d, target);
+      pill.hidden = false;
+    }else if(d.status === 'file_replaced'){
+      pill.textContent = t('modelUpdate.fileReplaced');
+      pill.className = 'det-upd-pill warn';
+      pill.title = t('modelUpdate.redownloadReplace');
+      pill.onclick = () => openReplaceDialog(d, target);
+      pill.hidden = false;
+    }
+  }catch{
+    // ヘッダーの自動確認失敗は静かに無視（学習・詳細タブ側で詳細表示＆再試行できる）
+  }
+}
+
 export async function openDetail(kind, it, opts = {}){
-  const curDet = {kind, it, gtab: opts.tab || 'samples'};
-  det = curDet; reg = null; updRegBtn();
-  const hasSheet = kind === 'lora';
-  $('dSheetTab').hidden = !hasSheet;
-  if(curDet.gtab === 'sheet' && !hasSheet) curDet.gtab = 'samples';
-  for(const x of document.querySelectorAll('#det .gtabs button')) x.classList.toggle('on', x.dataset.g === curDet.gtab);
   const info0 = it.info || {};
-  $('dTitle').textContent = info0.model_name || stemOf(it.name);
-  $('dSub').textContent = [info0.version_name, info0.base_model, it.name].filter(Boolean).join(' · ');
+  const curDet = {
+    kind,
+    it,
+    profile: opts.profile || appState.curProfile,
+    hideSheet: !!opts.hideSheet,
+    refOnly: !!opts.refOnly,
+    gtab: opts.tab || 'overview',
+    tabPicked: !!opts.tab,
+    info: info0,
+    training: {},
+    memo: '',
+    size: 0,
+    totalSize: 0,
+    sidecars: [],
+    samplesPromise: null,
+    samples: null,
+    galleryPromise: null,
+    galleryError: null,
+    galleryImages: [],
+    galleryNext: null,
+    galleryLoaded: false,
+    oneImg: null,
+    tagFilter: '',
+    tagLimit: TAG_PAGE_SIZE,
+    triggersOpen: false,
+    sheetShowDesc: false,
+    sheet: null,
+    detailLoaded: false,
+  };
+  det = curDet;
+  const hasSheet = kind === 'lora' && !curDet.hideSheet;
+  $('dSheetTab').hidden = !hasSheet;
+  if(curDet.gtab === 'sheet' && !hasSheet) curDet.gtab = 'overview';
+
+  const setHeadText = inf => {
+    const title = inf?.model_name || stemOf(it.name);
+    const sub = [inf?.version_name, inf?.base_model, it.name].filter(Boolean).join(' · ');
+    $('dTitle').textContent = title;
+    $('dTitle').title = title;
+    $('dSub').textContent = sub;
+    $('dSub').title = sub;
+  };
+  setHeadText(info0);
   const setDLink = inf => {
     $('dLink').hidden = !inf?.model_id;
     if(inf?.model_id) $('dLink').href = civModelUrl(inf.model_id, inf.version_id, inf.host, inf.nsfw);
   };
   setDLink(info0);
+  const allowAdd = canAddPrompt(curDet);
   const updUse = () => { $('dUse').textContent = kind === 'lora' ? (loraTags()[stemOf(it.name).toLowerCase()] !== undefined ? t('studio.detail.removePrompt') : t('studio.detail.addPrompt')) : t('studio.detail.useModel'); };
+  $('dUse').hidden = !allowAdd;
   $('dUse').onclick = () => { kind === 'lora' ? toggleLora(it.name) : browsers.ckpt.click(it); updUse(); };
-  updUse();
-  $('dRec').hidden = kind !== 'ckpt';
+  if(allowAdd) updUse();
+  $('dRec').hidden = kind !== 'ckpt' || !allowAdd;
   $('dRec').onclick = () => {
     const vid = (det.info || info0).version_id;
     $('det').close();
     openPpSave($('ppSave'), {model: vid ? {name: it.name, version_id: vid} : {name: it.name}});
   };
-  $('dLeft').replaceChildren(el('div', 'hint', t('common.loading')));
-  $('dGal').innerHTML = '';
+
+  renderHeaderThumb(curDet);
+  $('dUpdPill').hidden = true;
+  renderTriggers(curDet);
+  updateTabChrome(curDet);
+  const M = $('dMain');
+  M.className = 'det-main';
+  M.replaceChildren(el('div', 'det-msg', t('common.loading')));
   $('det').showModal();
+
   let d;
-  try{ d = await (await fetch(`/api/model-detail/${kind}/` + it.name.split('/').map(encodeURIComponent).join('/') + '?profile=' + encodeURIComponent(appState.curProfile))).json(); }
-  catch{ d = {info:info0, training:{}}; }
+  try{
+    d = await (await fetch(`/api/model-detail/${kind}/` + it.name.split('/').map(encodeURIComponent).join('/') + '?profile=' + encodeURIComponent(curDet.profile))).json();
+  }catch{
+    d = {info: info0, training: {}, memo: ''};
+  }
   if(det !== curDet || !$('det').open) return;
-  det.info = d.info || info0;
-  setDLink(det.info);
-  const L = $('dLeft'); L.innerHTML = '';
-  if(it.preview){
-    const im = el('img', 'pv'); im.src = `/api/thumb/${kind}/` + it.preview.split('/').map(encodeURIComponent).join('/') + '?profile=' + encodeURIComponent(appState.curProfile) + (thumbBust ? '&v=' + thumbBust : '');
-    if(det.info?.nsfw){ im.dataset.nsfw = '1'; im.classList.toggle('blur', !nsfwOk()); im.onclick = () => { if(im.classList.contains('blur')) im.classList.remove('blur'); }; }
-    L.append(im);
+
+  curDet.info = d.info || info0;
+  curDet.training = d.training || {};
+  curDet.memo = d.memo || '';
+  curDet.size = d.size || 0;
+  curDet.totalSize = d.total_size || 0;
+  curDet.sidecars = d.sidecars || [];
+  curDet.detailLoaded = true;
+
+  setHeadText(curDet.info);
+  setDLink(curDet.info);
+  renderHeaderThumb(curDet);
+  renderTriggers(curDet);
+  loadUpdatePill(curDet);
+
+  // 初期タブの自動判定（ユーザー指定・クリックが無い場合のみ）
+  if(!curDet.tabPicked){
+    if(hasDescContent(curDet)) curDet.gtab = 'overview';
+    else if(curDet.info?.version_id) curDet.gtab = 'samples';
+    else if(curDet.training?.tags?.length || trainingKvRows(curDet).length) curDet.gtab = 'tech';
+    else curDet.gtab = 'overview';
   }
-  if(det.info?.model_id){
-    const updSlot = el('div');
-    L.append(updSlot);
-    const curProf = appState.curProfile;
-    mountUpdateBox(updSlot, { kind, rel: it.name, profile: curProf }, {
-      isCurrent: () => $('det').open && det?.kind === kind && det?.it?.name === it.name,
-      compact: true,
-    });
-  }
-  const tw = det.info.trained_words || [];
-  if(tw.length){ const all = el('button', 'ghost', t('studio.detail.addAll')); all.type = 'button'; all.onclick = () => addToPrompt(tw.join(', '));
-    L.append(section(t('studio.detail.triggerWords'), tagList(tw), all)); }
-  const tr = d.training || {};
-  if(tr.tags?.length){
-    let n = 60; const body = el('div'); const draw = () => { body.innerHTML = ''; body.append(tagList(tr.tags.slice(0, n), true));
-      if(tr.tags.length > n){ const m = el('button', 'ghost', t('studio.detail.showMore', {n: tr.tags.length - n})); m.type = 'button'; m.onclick = () => { n = tr.tags.length; draw(); }; body.append(m); } };
-    draw(); L.append(section(t('studio.detail.trainingTags'), body));
-  }
-  const kv = [[t('studio.detail.baseModel'), det.info.base_model], [t('studio.detail.trainedOn'), tr.sd_model_name], [t('studio.detail.baseFamily'), tr.base_model_version], [t('studio.detail.resolution'), tr.resolution],
-              [t('studio.detail.epochs'), tr.epochs], [t('studio.detail.trainingImages'), tr.images], ['dim / alpha', tr.network_dim ? `${tr.network_dim} / ${tr.network_alpha ?? '-'}` : null]].filter(([, v]) => v);
-  if(kv.length){ const dl = el('dl', 'kv'); for(const [k, v] of kv) dl.append(el('dt', null, k), el('dd', null, v)); L.append(section(t('studio.detail.trainingInfo'), dl)); }
-  if(det.info.description) L.append(section(t('studio.detail.description'), el('div', 'desc', det.info.description)));
-  if(det.info.tags?.length) L.append(section(t('studio.detail.civitaiTags'), el('div', 'hint', det.info.tags.join(', '))));
-  if(!tw.length && !tr.tags?.length && !kv.length) L.append(el('div', 'hint', t('studio.detail.noInfoFileCmInfo')));
-  updRegBtn();
-  loadGallery();
+  updateTabChrome(curDet);
+  renderMain(curDet);
 }
+
 // 成人向けの画像をぼかすか（設定画面で一律に切り替え）
 export const nsfwOk = () => store.get('civNsfw', false);
 export function applyNsfw(){
-  for(const g of $('dGal').querySelectorAll('.gi')) g.classList.toggle('blur', !nsfwOk() && g.dataset.adult === '1');
+  const main = $('dMain');
+  if(main){
+    for(const g of main.querySelectorAll('.gi')) g.classList.toggle('blur', !nsfwOk() && g.dataset.adult === '1');
+  }
   for(const e of document.querySelectorAll('[data-nsfw="1"]')) e.classList.toggle('blur', !nsfwOk());
   if(typeof cv !== 'undefined') cvRender();
 }
 export const isAdult = n => typeof n === 'number' ? n >= 4 : /mature|x/i.test(String(n || ''));
 const civThumb = u => (u || '').replace(/\/(width=\d+|original=true)\//, '/width=400/');
-async function loadGallery(){
-  const G = $('dGal'), vid = det.info?.version_id;
-  if(det.gtab === 'sheet'){
-    // キャラシート: 一度作った下書きは、タブを切り替えても詳細を閉じるまで残す
-    G.className = 'gal sheet';
-    det.sheet ??= createSheet({stem: stemOf(det.it.name), profile: appState.curProfile || 'sdxl', versionId: vid || null, trainedWords: det.info?.trained_words || [],
-      defaultName: nameCandidates(det.it)[0] || '', category: guessCategory(det.it)});
-    G.replaceChildren(det.sheet);
+
+function makeSampleCard(im, cur){
+  const g = el('div', 'gi');
+  g.dataset.adult = isAdult(im.nsfw) ? '1' : '';
+  g.classList.toggle('blur', !nsfwOk() && g.dataset.adult === '1');
+  const i = el('img');
+  i.loading = 'lazy';
+  i.src = civThumb(im.url);
+  g.append(i);
+  if(!Object.keys(im.meta || {}).length) g.append(el('span', 'nm', t('studio.detail.noParameters')));
+  g.onclick = () => showOne(im, cur);
+  return g;
+}
+
+function ensureSamples(cur){
+  const vid = cur.info?.version_id;
+  if(!vid) return Promise.resolve({ images: [], noVid: true });
+  if(cur.samples) return Promise.resolve(cur.samples);
+  if(cur.samplesPromise) return cur.samplesPromise;
+  cur.samplesPromise = (async () => {
+    try{
+      const r = await fetch(`/api/civitai/samples/${vid}`);
+      const j = await r.json();
+      if(!r.ok) throw new Error(j.detail || r.statusText);
+      cur.samples = { images: j.images || [], error: null };
+    }catch(e){
+      cur.samples = { images: [], error: e.message };
+    }
+    if(det === cur && $('det').open) updateTabChrome(cur);
+    return cur.samples;
+  })();
+  return cur.samplesPromise;
+}
+
+function renderMain(cur){
+  if(!cur.detailLoaded && cur.gtab !== 'sheet'){
+    const M = $('dMain');
+    M.className = 'det-main';
+    M.replaceChildren(el('div', 'det-msg', t('common.loading')));
     return;
   }
-  if(!vid){ G.className = 'gal'; G.replaceChildren(el('div', 'msg', t('studio.detail.cannotFetchSampleImagesBecause'))); return; }
-  G.className = 'gal';
-  const loading = el('div', 'msg', t('common.loading')); G.querySelector('.more')?.remove(); G.append(loading);
-  try{
-    const url = det.gtab === 'samples' ? `/api/civitai/samples/${vid}` : `/api/civitai/gallery/${vid}` + (det.next ? `?cursor=${encodeURIComponent(det.next)}` : '');
-    const r = await fetch(url); const j = await r.json(); if(!r.ok) throw new Error(j.detail || r.statusText);
-    loading.remove();
-    if(!j.images.length && !G.querySelector('.gi')){ G.append(el('div', 'msg', t('studio.detail.noImages'))); return; }
-    for(const im of j.images){
-      const g = el('div', 'gi'); g.dataset.adult = isAdult(im.nsfw) ? '1' : ''; g.classList.toggle('blur', !nsfwOk() && g.dataset.adult === '1');
-      const i = el('img'); i.loading = 'lazy'; i.src = civThumb(im.url); g.append(i);
-      if(!Object.keys(im.meta || {}).length) g.append(el('span', 'nm', t('studio.detail.noParameters')));
-      g.onclick = () => showOne(im); G.append(g);
-    }
-    det.next = j.next || null;
-    if(det.gtab === 'gallery' && det.next){ const m = el('button', 'more', t('studio.detail.loadMore')); m.type = 'button'; m.onclick = loadGallery; G.append(m); }
-  }catch(e){ loading.textContent = t('studio.detail.couldnTFetch') + e.message; }
+  if(cur.oneImg){
+    showOne(cur.oneImg, cur);
+    return;
+  }
+  if(cur.gtab === 'overview') renderOverview(cur);
+  else if(cur.gtab === 'samples') renderSamplesTab(cur);
+  else if(cur.gtab === 'gallery') renderGalleryTab(cur);
+  else if(cur.gtab === 'sheet') renderSheet(cur);
+  else renderTech(cur);
 }
+
+// ---------- 概要タブ（左: 説明文 58% / 右: サンプル 42%） ----------
+async function renderOverview(cur){
+  const M = $('dMain');
+  M.className = 'det-main det-ov';
+  M.innerHTML = '';
+
+  const left = el('div', 'det-ov-desc');
+  if(hasDescContent(cur)){
+    left.append(buildDescriptionNodes(cur));
+  }else{
+    const noInfo = !(cur.info?.trained_words?.length) && !(cur.training?.tags?.length) && !trainingKvRows(cur).length && !cur.info?.model_id;
+    left.append(el('div', 'det-empty', noInfo ? t('studio.detail.noInfoFileCmInfo') : t('studio.detail.noDescription')));
+  }
+  // 学習タグ・学習時情報があるときは奥タブへの控えめな導線を添える
+  const hasTech = !!(cur.training?.tags?.length || trainingKvRows(cur).length || cur.info?.tags?.length);
+  if(hasTech){
+    const foot = el('div', 'det-ov-foot');
+    const goTech = el('button', 'ghost', t('studio.detail.openTrainingDetails'));
+    goTech.type = 'button';
+    goTech.onclick = () => setTab(cur, 'tech', { user: true });
+    foot.append(goTech);
+    left.append(foot);
+  }
+
+  const right = el('aside', 'det-ov-side');
+  const vid = cur.info?.version_id;
+  if(vid){
+    const sh = el('div', 'det-ov-sh');
+    sh.append(el('h3', null, t('dialogs.authorSSamples')));
+    const allBtn = el('button', 'ghost', t('studio.detail.viewAllSamples'));
+    allBtn.type = 'button';
+    allBtn.onclick = () => setTab(cur, 'samples', { user: true });
+    sh.append(allBtn);
+    right.append(sh);
+    const body = el('div', 'det-ov-sbody');
+    body.append(el('div', 'det-msg', t('common.loading')));
+    right.append(body);
+    M.append(left, right);
+
+    const res = await ensureSamples(cur);
+    if(det !== cur || cur.gtab !== 'overview' || cur.oneImg || !$('det').open) return;
+    body.innerHTML = '';
+    if(res.error){
+      body.append(el('div', 'det-msg', t('studio.detail.couldnTFetch') + res.error));
+    }else if(!res.images.length){
+      body.append(el('div', 'det-msg', t('studio.detail.noImages')));
+    }else{
+      const grid = el('div', 'det-ov-grid');
+      for(const im of res.images.slice(0, 8)) grid.append(makeSampleCard(im, cur));
+      body.append(grid);
+      if(res.images.length > 8){
+        const more = el('button', 'ghost det-ov-more', t('studio.detail.viewAllSamplesCount', { n: res.images.length }));
+        more.type = 'button';
+        more.onclick = () => setTab(cur, 'samples', { user: true });
+        body.append(more);
+      }
+    }
+  }else{
+    // Civitai ID がないローカルモデルはプレビュー画像を右ペインに出す
+    const src = thumbUrlOf(cur);
+    if(src){
+      const sh = el('div', 'det-ov-sh');
+      sh.append(el('h3', null, t('studio.detail.localPreview')));
+      right.append(sh);
+      const pv = el('img', 'det-ov-pv');
+      pv.src = src;
+      pv.alt = '';
+      if(cur.info?.nsfw){ pv.dataset.nsfw = '1'; pv.classList.toggle('blur', !nsfwOk()); }
+      pv.onclick = () => { if(pv.classList.contains('blur')){ pv.classList.remove('blur'); return; } openLb(src); };
+      right.append(pv);
+    }else{
+      right.append(el('div', 'det-msg', t('studio.detail.cannotFetchSampleImagesBecause')));
+    }
+    M.append(left, right);
+  }
+}
+
+// ---------- 作者のサンプルタブ（全幅） ----------
+async function renderSamplesTab(cur){
+  const M = $('dMain');
+  const vid = cur.info?.version_id;
+  M.className = 'det-main gal';
+  if(!vid){
+    M.replaceChildren(el('div', 'msg', t('studio.detail.cannotFetchSampleImagesBecause')));
+    return;
+  }
+  M.replaceChildren(el('div', 'msg', t('common.loading')));
+  const res = await ensureSamples(cur);
+  if(det !== cur || cur.gtab !== 'samples' || cur.oneImg || !$('det').open) return;
+  M.innerHTML = '';
+  if(res.error){ M.append(el('div', 'msg', t('studio.detail.couldnTFetch') + res.error)); return; }
+  if(!res.images.length){ M.append(el('div', 'msg', t('studio.detail.noImages'))); return; }
+  for(const im of res.images) M.append(makeSampleCard(im, cur));
+}
+
+// ---------- ギャラリータブ（全幅・Promise 共有＆キャッシュ再描画） ----------
+function fetchGalleryPage(cur){
+  const vid = cur.info?.version_id;
+  if(!vid) return Promise.resolve();
+  if(cur.galleryPromise) return cur.galleryPromise;
+  cur.galleryError = null;
+  const cursor = cur.galleryNext;
+  cur.galleryPromise = (async () => {
+    try{
+      const url = `/api/civitai/gallery/${vid}` + (cursor ? `?cursor=${encodeURIComponent(cursor)}` : '');
+      const r = await fetch(url);
+      const j = await r.json();
+      if(!r.ok) throw new Error(j.detail || r.statusText);
+      cur.galleryLoaded = true;
+      cur.galleryImages.push(...(j.images || []));
+      cur.galleryNext = j.next || null;
+    }catch(e){
+      cur.galleryError = e.message;
+    }finally{
+      cur.galleryPromise = null;
+      if(det === cur && cur.gtab === 'gallery' && !cur.oneImg && $('det').open){
+        renderGalleryTab(cur);
+      }
+    }
+  })();
+  return cur.galleryPromise;
+}
+
+function renderGalleryTab(cur, loadMore = false){
+  const M = $('dMain');
+  const vid = cur.info?.version_id;
+  M.className = 'det-main gal';
+  if(!vid){
+    M.replaceChildren(el('div', 'msg', t('studio.detail.cannotFetchSampleImagesBecause')));
+    return;
+  }
+  if(loadMore && cur.galleryNext && !cur.galleryPromise){
+    fetchGalleryPage(cur);
+  }else if(!cur.galleryLoaded && !cur.galleryPromise && !cur.galleryError){
+    fetchGalleryPage(cur);
+  }
+  M.innerHTML = '';
+  for(const im of cur.galleryImages) M.append(makeSampleCard(im, cur));
+  if(cur.galleryPromise){
+    M.append(el('div', 'msg', t('common.loading')));
+    return;
+  }
+  if(cur.galleryError){
+    M.append(el('div', 'msg', t('studio.detail.couldnTFetch') + cur.galleryError));
+    const retry = el('button', 'more', t('downloads.retry'));
+    retry.type = 'button';
+    retry.onclick = () => { fetchGalleryPage(cur); renderGalleryTab(cur); };
+    M.append(retry);
+    return;
+  }
+  if(!cur.galleryImages.length){
+    M.append(el('div', 'msg', t('studio.detail.noImages')));
+    return;
+  }
+  if(cur.galleryNext){
+    const m = el('button', 'more', t('studio.detail.loadMore'));
+    m.type = 'button';
+    m.onclick = () => renderGalleryTab(cur, true);
+    M.append(m);
+  }
+}
+
+// ---------- LoRA シートタブ（全幅＋説明文参照ドロワー） ----------
+function renderSheet(cur){
+  const M = $('dMain');
+  const vid = cur.info?.version_id;
+  cur.sheet ??= createSheet({
+    stem: stemOf(cur.it.name),
+    profile: cur.profile || 'sdxl',
+    versionId: vid || null,
+    trainedWords: cur.info?.trained_words || [],
+    defaultName: sheetDefaultName(cur.it),
+  });
+  const showRef = cur.sheetShowDesc && hasDescContent(cur);
+  M.className = 'det-main det-sheet-host' + (showRef ? ' with-ref' : '');
+  M.innerHTML = '';
+  const edWrap = el('div', 'det-sheet-ed');
+  edWrap.append(cur.sheet);
+  M.append(edWrap);
+  if(showRef){
+    const refPane = el('aside', 'det-sheet-ref');
+    refPane.append(el('h3', 'det-sec-h', t('studio.detail.refDescTitle')), buildDescriptionNodes(cur));
+    M.append(refPane);
+  }
+}
+
+// ---------- 学習・詳細タブ（学習タグ検索・学習時情報・Civitai タグ・更新チェック） ----------
+function renderTech(cur){
+  const M = $('dMain');
+  const tr = cur.training || {};
+  const hasTags = !!(tr.tags?.length);
+  M.className = 'det-main det-tech' + (hasTags ? '' : ' no-tags');
+  M.innerHTML = '';
+
+  if(hasTags){
+    const tagCard = el('section', 'det-card det-tech-tags');
+    const head = el('div', 'det-tech-head');
+    const titleBox = el('div');
+    titleBox.append(el('h3', null, t('studio.detail.trainingTags')), el('div', 'hint', t(canAddPrompt(cur) ? 'studio.detail.trainingTagsHint' : 'studio.detail.trainingTagsCopyHint', { n: tr.tags.length })));
+    const search = el('input', 'det-tag-search');
+    search.type = 'search';
+    search.placeholder = t('studio.detail.filterTrainingTags');
+    search.value = cur.tagFilter;
+    head.append(titleBox, search);
+
+    const listBox = el('div', 'det-tech-taglist');
+    const drawTags = () => {
+      listBox.innerHTML = '';
+      const q = cur.tagFilter.trim().toLowerCase();
+      const matched = q ? tr.tags.filter(([tx]) => tx.toLowerCase().includes(q)) : tr.tags;
+      if(!matched.length){
+        listBox.append(el('div', 'hint', t('studio.detail.noMatchingTags')));
+        return;
+      }
+      const slice = q ? matched : matched.slice(0, cur.tagLimit);
+      listBox.append(tagList(slice, true));
+      if(!q && matched.length > cur.tagLimit){
+        const more = el('button', 'ghost det-tag-more', t('studio.detail.showMore', { n: matched.length - cur.tagLimit }));
+        more.type = 'button';
+        more.onclick = () => { cur.tagLimit = matched.length; drawTags(); };
+        listBox.append(more);
+      }
+    };
+    search.oninput = () => { cur.tagFilter = search.value; drawTags(); };
+    drawTags();
+    tagCard.append(head, listBox);
+    M.append(tagCard);
+  }
+
+  const side = el('div', 'det-tech-side');
+
+  const kv = trainingKvRows(cur);
+  if(kv.length){
+    const c = el('section', 'det-card');
+    c.append(el('h3', null, t('studio.detail.trainingInfo')));
+    const dl = el('dl', 'kv');
+    for(const [k, v] of kv) dl.append(el('dt', null, k), el('dd', null, String(v)));
+    c.append(dl);
+    side.append(c);
+  }
+
+  if(cur.info?.tags?.length){
+    const c = el('section', 'det-card');
+    c.append(el('h3', null, t('studio.detail.civitaiTags')));
+    const chips = el('div', 'det-ctags');
+    for(const tag of cur.info.tags) chips.append(el('span', 'det-ctag', '#' + tag));
+    c.append(chips);
+    side.append(c);
+  }
+
+  if(cur.info?.model_id){
+    const c = el('section', 'det-card');
+    c.append(el('h3', null, t('studio.detail.updateSection')));
+    const updSlot = el('div');
+    c.append(updSlot);
+    side.append(c);
+    mountUpdateBox(updSlot, { kind: cur.kind, rel: cur.it.name, profile: cur.profile }, {
+      isCurrent: () => $('det').open && det === cur && cur.gtab === 'tech',
+      compact: true,
+    });
+  }
+
+  const fileRows = [
+    [t('studio.detail.filePath'), cur.it.name],
+    [t('downloads.size'), fmtBytes(cur.totalSize || cur.size)],
+  ].filter(([, v]) => v);
+  if(fileRows.length){
+    const c = el('section', 'det-card');
+    c.append(el('h3', null, t('studio.detail.fileInfo')));
+    const dl = el('dl', 'kv');
+    for(const [k, v] of fileRows) dl.append(el('dt', null, k), el('dd', null, String(v)));
+    c.append(dl);
+    side.append(c);
+  }
+
+  if(!hasTags && !side.childNodes.length){
+    M.append(el('div', 'det-empty', t('studio.detail.noInfoFileCmInfo')));
+    return;
+  }
+  M.append(side);
+}
+
+// ---------- サンプル 1 枚詳細＆プロンプト/パラメータ適用 ----------
 function metaText(m){
   const skip = new Set(['prompt', 'negativePrompt', 'resources', 'hashes', 'civitaiResources', 'comfy', 'workflow', 'additionalResources', 'TI hashes', 'Lora hashes']);
   const lines = [m.prompt || ''];
@@ -141,22 +718,38 @@ function metaText(m){
   return lines.filter(Boolean).join('\n');
 }
 const detCtx = () => det.kind === 'lora' ? {lora: det.it.name} : {ckpt: det.it.name};
-function showOne(im){
-  const G = $('dGal'), m = im.meta || {};
-  G.className = 'one'; G.innerHTML = '';
-  const big = el('img'); big.src = im.url; if(!nsfwOk() && isAdult(im.nsfw)) big.style.filter = 'blur(18px)';
+function showOne(im, cur = det){
+  cur.oneImg = im;
+  const M = $('dMain'), m = im.meta || {};
+  M.className = 'det-main one';
+  M.innerHTML = '';
+  const big = el('img');
+  big.src = im.url;
+  if(isAdult(im.nsfw)){
+    big.dataset.nsfw = '1';
+    big.classList.toggle('blur', !nsfwOk());
+    big.onclick = () => { if(big.classList.contains('blur')) big.classList.remove('blur'); };
+  }
   const side = el('div', 'meta');
-  const back = el('button', null, t('studio.detail.backList')); back.type = 'button';
-  back.onclick = () => { det.next = null; G.innerHTML = ''; loadGallery(); };
+  const back = el('button', null, t('studio.detail.backList'));
+  back.type = 'button';
+  back.onclick = () => { cur.oneImg = null; renderMain(cur); };
   side.append(back);
-  if(!Object.keys(m).length){ side.append(el('div', 'hint', t('studio.detail.imageHasNoGenerationParameters'))); G.append(big, side); return; }
+  if(!Object.keys(m).length){
+    side.append(el('div', 'hint', t('studio.detail.imageHasNoGenerationParameters')));
+    M.append(big, side);
+    return;
+  }
   const btns = el('div', 'btns');
-  const pr = el('button', 'go', t('studio.detail.usePrompt')); pr.type = 'button'; pr.onclick = () => applyMeta(m, false, detCtx());
-  const all = el('button', null, t('studio.detail.useAllSettings')); all.type = 'button'; all.title = t('studio.detail.alsoApplyStepsCFGSeed'); all.onclick = () => applyMeta(m, true, detCtx());
-  const cp = el('button', null, t('common.copy')); cp.type = 'button'; cp.onclick = () => navigator.clipboard.writeText(metaText(m)).then(() => toast(t('studio.detail.copied'), 1200));
-  btns.append(pr, all, cp);
+  if(canAddPrompt(cur)){
+    const pr = el('button', 'go', t('studio.detail.usePrompt')); pr.type = 'button'; pr.onclick = () => applyMeta(m, false, detCtx());
+    const all = el('button', null, t('studio.detail.useAllSettings')); all.type = 'button'; all.title = t('studio.detail.alsoApplyStepsCFGSeed'); all.onclick = () => applyMeta(m, true, detCtx());
+    btns.append(pr, all);
+  }
+  const cp = el('button', null, t('common.copy')); cp.type = 'button'; cp.onclick = () => copyDetailText(metaText(m));
+  btns.append(cp);
   side.append(btns, metaView(m, detCtx()));
-  G.append(big, side);
+  M.append(big, side);
 }
 // 生成情報を「ポジティブ / ネガティブ / パラメータ表 / その他」に分けて見せる
 function metaView(m, ctx){
@@ -285,89 +878,23 @@ export function applyMeta(m, all, ctx = {}){
   toast((all ? t('studio.detail.settingsApplied') : t('studio.detail.promptApplied')) + (notes.length ? t('studio.detail.text') + notes.join(' / ') + t('studio.detail.text2') : ''), notes.length ? 7000 : 2000);
 }
 
-
-// LoRA詳細 → 辞書に登録
-const CAT_GUESS = [[/character|characters|chara|キャラ/i, t('studio.detail.character')], [/cloth|outfit|costume|服/i, t('studio.detail.outfit')], [/style|artstyle|画風/i, t('studio.detail.style')],
-  [/pose|ポーズ/i, t('studio.detail.pose')], [/background|背景/i, t('studio.detail.background')], [/concept/i, t('studio.detail.concept')]];
-function guessCategory(it){
-  const hay = [it.name.split('/').slice(0, -1).join(' '), ...(it.info?.tags || [])].join(' ');
-  for(const [re, c] of CAT_GUESS) if(re.test(hay)) return c;
-  return '';
-}
-function nameCandidates(it){
-  const out = [];
-  const mn = (it.info?.model_name || '').split(/\s[(\-–|]|\(/)[0].trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
-  if(mn) out.push(mn);
-  const words = mn.split('_'); if(words.length > 1) out.push(words[words.length - 1]);
-  const st = stemOf(it.name).toLowerCase().replace(/[^a-z0-9_\-]+/g, '_').slice(0, 40); if(st) out.push(st);
-  const taken = dictNames();
-  return [...new Set(out)].filter(n => n && !taken.has(n)).slice(0, 3);
-}
-const loraEntries = it => sz.dict.filter(e => [...(e.content || '').matchAll(LORA_RE)].some(m => m[1].split(/[\\/]/).pop().toLowerCase() === stemOf(it.name).toLowerCase()));
-let reg = null;
-function updRegBtn(){
-  const b = $('dReg'); if(!det || det.kind !== 'lora'){ b.hidden = true; return; } b.hidden = false;
-  const ents = loraEntries(det.it);
-  b.classList.toggle('open', !!reg);
-  b.textContent = reg ? t('studio.detail.addDictionary') : (ents.length ? t('studio.detail.dictionary') + ents.map(e => '$' + e.name).join(' ') : t('studio.detail.addDictionary2'));
-  b.title = ents.length && !reg ? t('studio.detail.clickOpenPromptsShiftClick') : '';
-}
-function markRegTags(){
-  const have = new Set((reg?.ed.value || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean));
-  for(const tx of $('dLeft').querySelectorAll('.tag')){ const k = tx.firstChild.textContent.trim().toLowerCase(); tx.classList.toggle('in', !!reg && have.has(k)); }
-}
-function openReg(){
-  const it = det.it; const L = $('dLeft');
-  const p = el('div', 'regp');
-  const h = el('div', 'rh'); h.append(el('b', null, t('studio.detail.addDictionary3'))); const x = el('button', 'ghost', '×'); x.type = 'button'; x.title = t('studio.detail.close'); x.onclick = closeReg; h.append(x);
-  const cands = nameCandidates(it);
-  const r1 = el('div', 'row2'); const nm = el('input', 'nmin'); nm.value = '$' + (cands[0] || ''); nm.placeholder = t('studio.detail.name');
-  const cat = el('input'); cat.value = guessCategory(it); cat.placeholder = t('common.category'); cat.style.width = '120px'; cat.setAttribute('list', 'catList'); r1.append(nm, cat);
-  const ed = makeEditor(true); ed.value = [`<lora:${stemOf(it.name)}:1>`, ...(det.info?.trained_words || [])].join(', ');
-  ed.ta.addEventListener('input', markRegTags);
-  const r2 = el('div', 'row2'); const cn = el('span', 'hint'); cn.textContent = cands.length ? t('studio.detail.suggestions') + cands.map(c => '$' + c).join(' / ') : '';
-  const go = el('button', 'go', t('studio.detail.add')); go.type = 'button'; r2.append(cn, go);
-  go.onclick = async () => {
-    const name = nm.value.trim().replace(/^\$/, ''); if(!name){ toast(t('studio.detail.enterName')); nm.focus(); return; }
-    try{ const r = await fetch('/api/dict', {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({name, category: cat.value, content: ed.value, memo: ''})});
-      const j = await r.json(); if(!r.ok) throw new Error(j.detail || r.statusText);
-      await loadSozai(); closeReg(); toast(t('studio.detail.added2', {name: j.name}), 2000);
-    }catch(e){ toast(t('studio.detail.canTAdd') + e.message, 5000); }
-  };
-  p.append(h, r1, ed.el, r2);
-  L.querySelector('.pv')?.setAttribute('hidden', ''); L.prepend(p);
-  reg = {ed, it, el: p}; updRegBtn(); markRegTags(); nm.focus(); nm.setSelectionRange(nm.value.length, nm.value.length);
-}
-function closeReg(){ reg?.el.remove(); reg = null; $('dLeft').querySelector('.pv')?.removeAttribute('hidden'); updRegBtn(); markRegTags(); }
-
 export function initDetail() {
-  for(const b of document.querySelectorAll('#det .gtabs button')) b.onclick = () => {
-    for(const x of document.querySelectorAll('#det .gtabs button')) x.classList.toggle('on', x === b);
-    det.gtab = b.dataset.g; det.next = null; $('dGal').innerHTML = ''; loadGallery();
+  for(const b of document.querySelectorAll('#dTabs button[data-g]')) b.onclick = () => {
+    if(!det) return;
+    setTab(det, b.dataset.g, { user: true });
   };
   $('dClose').onclick = () => $('det').close();
-  $('dOpenMgr').onclick = () => {
-    if(!det) return;
-    const payload = { profile: appState.curProfile, kind: det.kind, name: det.it.name };
-    $('det').close();
-    window.dispatchEvent(new CustomEvent('hub:open-model-mgr', { detail: payload }));
-  };
-  $('dReg').onclick = e => {
-    if(reg){ closeReg(); return; }
-    const ents = loraEntries(det.it);
-    if(ents.length && !e.shiftKey){ $('det').close(); openSozai('dict', ents[0].name); return; }
-    openReg();
-  };
-  $('det').addEventListener('close', () => { reg = null; });
   window.addEventListener('hub:models-changed', e => {
     const rr = e.detail?.replace_result;
     if(rr) thumbBust = Date.now();
     if(!rr || !$('det').open || !det) return;
     if(e.detail.kind !== det.kind || rr.old_rel !== det.it?.name) return;
+    if(e.detail.profile && e.detail.profile !== det.profile) return;
     const targetKind = det.kind;
-    const list = browsers[targetKind]?.items?.() || [];
+    const optsKeep = { profile: det.profile, hideSheet: det.hideSheet, refOnly: det.refOnly };
+    const list = det.profile === appState.curProfile ? (browsers[targetKind]?.items?.() || []) : [];
     const hit = list.find(x => x.name === rr.new_rel);
-    if(hit) openDetail(targetKind, hit);
+    if(hit) openDetail(targetKind, hit, optsKeep);
     else $('det').close();
   });
 }

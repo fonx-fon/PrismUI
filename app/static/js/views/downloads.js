@@ -1,13 +1,13 @@
 import { t } from '../core/i18n.js';
 import { $, askConfirm, el, store, toast } from '../core/dom.js';
 import { appState } from '../core/state.js';
-import { addToPrompt, civModelUrl, isAdult, nsfwOk } from '../studio/detail.js';
+import { addToPrompt, buildModelDescription, civModelUrl, isAdult, nsfwOk } from '../studio/detail.js';
 import { loadCheckpoints, loadComponents, loadLoras } from '../studio/models.js';
 import { loadParamPresets } from '../studio/param-presets.js';
 import { openLb } from '../studio/stage.js';
 import { loadPresets } from '../prompt/presets.js';
-import { loadSozai } from '../prompt/sozai-core.js';
-import { setMode } from './sozai.js';
+import { loadPrompts } from '../prompt/prompts-core.js';
+import { setMode } from './prompts.js';
 
 // ---------- ダウンロード（Civitai） ----------
 // 種別・ベースは複数選べる（配列で保存）。前は 1 つの文字列で、"lora" は LoCon・DoRA も含んでいた
@@ -19,7 +19,8 @@ function loadBases(){
   const v = store.get('cv:base', []);
   return Array.isArray(v) ? v : v ? [v] : [];
 }
-export const cv = {model: null, vid: null, img: 0, fileId: null, profile: null, sub: '', name: '', armed: false, busy: false};
+const CV_TRIGGER_LIMIT = 12;
+export const cv = {model: null, vid: null, img: 0, fileId: null, profile: null, sub: '', name: '', armed: false, busy: false, triggersOpen: false};
 export const dl = {tasks: []};
 const cvSearch = {
   items: [],
@@ -27,6 +28,7 @@ const cvSearch = {
   nextPage: null,
   loading: false,
   loaded: false,
+  msDirty: false,   // 種別・ベースモデルのメニューで選び直して、まだ検索していない
   q: '',
   tag: '',
   username: '',
@@ -59,7 +61,7 @@ const cvKind = f => f?.kind || cv.model?.kind;
 const cvSubFor = (v, f, pid) => ['ckpt', 'lora'].includes(cvKind(f)) ? (cvDest(v, pid)?.subdir || '') : '';
 function cvSetFile(v, f){ cv.fileId = f?.id ?? null; cv.name = f?.name || ''; cv.sub = cvSubFor(v, f, cv.profile); cv.armed = false; }
 function cvPick(vid){
-  cv.vid = vid; cv.img = 0;
+  cv.vid = vid; cv.img = 0; cv.triggersOpen = false;
   const v = cvVer(); const f = v?.files.find(x => x.primary) || v?.files.find(x => ['ckpt', 'lora'].includes(x.kind)) || v?.files[0];
   cv.profile = v?.dest?.default || cv.model.profiles[0]?.id || 'sdxl';
   cvSetFile(v, f);
@@ -156,6 +158,7 @@ async function cvRunSearch(reset = true){
   const reqId = ++cvSearch.reqId;
   cvSearch.loading = true;
   if(reset){
+    cvSearch.msDirty = false;   // 絞り込みメニューで選び直した分も、この検索に入る
     cvSearch.items = [];
     cvSearch.nextCursor = null;
     cvSearch.nextPage = null;
@@ -382,7 +385,8 @@ export function cvRender(){
     B.append(vt);
   }
   const grid = el('div', 'cvgrid');
-  // 左：プレビュー
+  // 左：プレビュー＋説明（右カラムのトリガーワード量に押し出されないよう同じ左列に積む）
+  const mainCol = el('div', 'cvmain');
   const pv = el('div', 'cvpv'), imgs = cvImgs(), big = el('div', 'big');
   const cur = imgs[cv.img];
   if(cur){
@@ -408,7 +412,24 @@ export function cvRender(){
       const ti = el('img'); ti.loading = 'lazy'; ti.src = x.thumb.replace('/width=450/', '/width=120/'); b.append(ti); b.onclick = () => { cv.img = i; cvRender(); }; th.append(b); });
     pv.append(th);
   }
-  grid.append(pv);
+  mainCol.append(pv);
+  const vDesc = (v?.description_html || v?.description || '').trim();
+  const mDesc = (m.description_html || m.description || '').trim();
+  if(vDesc || mDesc){
+    const body = buildModelDescription({
+      versionHtml: vDesc,
+      modelHtml: mDesc,
+      versionName: v?.name || '',
+      nsfw: !!m.nsfw,
+    });
+    // 空の HTML だけの説明文では、見出しだけのカードを出さない
+    if(body.childElementCount){
+      const dd = el('div', 'cvcard cvdesc');
+      dd.append(el('h3', null, t('downloads.description')), body);
+      mainCol.append(dd);
+    }
+  }
+  grid.append(mainCol);
   // 右：情報＋ダウンロード
   const side = el('div', 'cvside');
   const f = v?.files.find(x => x.id === cv.fileId) || v?.files[0];
@@ -477,15 +498,39 @@ export function cvRender(){
   } else dc.append(el('div', 'cvwarn', t('downloads.versionHasNoFiles')));
   side.append(dc);
   if(v?.trained_words?.length){
-    const tw = el('div', 'cvcard'); const all = el('button', 'ghost', t('downloads.addAll')); all.type = 'button';
-    all.onclick = () => { addToPrompt(v.trained_words.join(', ')); toast(t('downloads.addedPrompt'), 1500); };
+    const twList = v.trained_words;
+    const tw = el('div', 'cvcard cvtrig');
+    const all = el('button', 'ghost', t('downloads.addAll')); all.type = 'button';
+    all.onclick = () => addToPrompt(twList.join(', '));
     const h = el('h3', null, t('downloads.triggerWords')); h.append(all); tw.append(h);
-    const tags = el('div', 'tags'); for(const w of v.trained_words){ const tx = el('span', 'tag', w); tx.title = t('downloads.clickAddPrompt'); tx.onclick = () => { addToPrompt(w); toast(t('downloads.addedPrompt'), 1200); }; tags.append(tx); }
-    tw.append(tags); side.append(tw);
+    const twBody = el('div', 'cvtrig-body');
+    const drawTriggers = () => {
+      twBody.innerHTML = '';
+      const canCollapse = twList.length > CV_TRIGGER_LIMIT;
+      const collapsed = canCollapse && !cv.triggersOpen;
+      tw.classList.toggle('open', !collapsed);
+      const tags = el('div', 'tags');
+      for(const w of (collapsed ? twList.slice(0, CV_TRIGGER_LIMIT) : twList)){
+        const tx = el('span', 'tag', w);
+        tx.title = t('downloads.clickAddPrompt');
+        tx.onclick = () => addToPrompt(w);
+        tags.append(tx);
+      }
+      twBody.append(tags);
+      if(canCollapse){
+        const tog = el('button', 'ghost cvtrig-more', collapsed
+          ? t('studio.detail.showAllTriggers', { n: twList.length - CV_TRIGGER_LIMIT })
+          : t('studio.detail.collapseTriggers'));
+        tog.type = 'button';
+        tog.onclick = () => { cv.triggersOpen = !cv.triggersOpen; drawTriggers(); };
+        twBody.append(tog);
+      }
+    };
+    drawTriggers();
+    tw.append(twBody);
+    side.append(tw);
   }
   grid.append(side); B.append(grid);
-  const desc = [v?.description && v.description.trim() ? t('downloads.thisVersion') + v.description.trim() : '', m.description?.trim()].filter(Boolean).join('\n\n');
-  if(desc){ const dd = el('div', 'cvcard'); dd.append(el('h3', null, t('downloads.description'))); const tx = el('div', 'desc', desc); tx.style.maxHeight = '420px'; dd.append(tx); B.append(dd); }
 }
 async function cvDownload(v, f, btn, forceOverwrite = false){
   btn.disabled = true;
@@ -538,7 +583,7 @@ async function dlFinished(tx){
         : t('modelUpdate.toastReplaced', { name: tx.name }));
     if(rr.warnings?.length) msg = t('modelUpdate.toastWithWarning', { msg, warn: rr.warnings[0] });
     toast(msg, rr.warnings?.length ? 7000 : 4000);
-    if(rr.refs_updated?.dict?.length) loadSozai();
+    if(rr.refs_updated?.dict?.length) loadPrompts();
     if(rr.refs_updated?.presets?.length) loadPresets();
     if(rr.refs_updated?.param_presets?.length) loadParamPresets();
   } else {
@@ -593,7 +638,8 @@ export function dlRender(){
   }
 }
 
-// チェックで複数選ぶメニュー（<details class="cvms">）。何も選ばなければ「すべて」
+// チェックで複数選ぶメニュー（<details class="cvms">）。何も選ばなければ「すべて」。
+// いくつも続けてチェックできるよう、検索はチェックのたびではなく、メニューを閉じたときに 1 回だけする（選び直していなければしない）
 function msInit(id, key){
   const d = $(id), sum = d.querySelector('summary');
   const boxes = [...d.querySelectorAll('input[type=checkbox]')];
@@ -611,6 +657,11 @@ function msInit(id, key){
     cvSearch[key] = boxes.filter(b => b.checked).map(b => b.value);
     store.set('cv:' + key, cvSearch[key]);
     sync();
+    cvSearch.msDirty = true;
+  });
+  d.addEventListener('toggle', () => {
+    if(d.open || !cvSearch.msDirty) return;   // 閉じる前にほかの操作で検索していれば、もう検索しない
+    if(cv.model || cv.busy){ cvSearch.msDirty = false; cvSearch.loaded = false; return; }   // モデルの詳細を開いた・開いている途中なら、一覧に戻ったときに検索する
     cvRunSearch(true);
   });
 }

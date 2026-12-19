@@ -4,7 +4,7 @@ import { A1111_SAMPLER, A1111_SCHED } from '../core/state.js';
 import { applyMeta } from './detail.js';
 import { genMode, uploadInputFile } from './i2i-canvas.js';
 import { setSubPane, stemOf } from './models.js';
-import { setMode } from '../views/sozai.js';
+import { setMode } from '../views/prompts.js';
 
 // ---------- PNG Info ----------
 const td8 = new TextDecoder('utf-8');
@@ -229,7 +229,7 @@ const isFileDrag = e => [...(e.dataTransfer?.types || [])].includes('Files');
 
 function isStudioVisible(){
   const cl = document.body.classList;
-  return !cl.contains('mode-sozai') && !cl.contains('mode-gallery') && !cl.contains('mode-models') && !cl.contains('mode-llm');
+  return !cl.contains('mode-prompts') && !cl.contains('mode-gallery') && !cl.contains('mode-models') && !cl.contains('mode-llm');
 }
 
 export function initPngInfo() {

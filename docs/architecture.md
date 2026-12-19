@@ -34,7 +34,7 @@ PrismUI/                    # リポジトリの直下 = 配布 zip の直下（
     │   ├── models_manage.py    # モデル管理タブ（台帳・同期・編集・削除・情報補完・Civitai 更新チェック＆置き換え）
     │   ├── inputs_ad.py        # 入力画像/マスクと After Detailer（検出モデル・マスク下書き・実行前の検出プレビュー）
     │   ├── generate.py         # 生成リクエスト・キュー操作
-    │   ├── sozai.py            # 辞書・ワイルドカード・プリセット・展開プレビュー
+    │   ├── prompts.py          # 辞書・ワイルドカード・プリセット・展開プレビュー
     │   ├── images.py           # ギャラリー（保存/一時/ボツ箱）と画像・サムネ配信
     │   ├── tags.py             # Danbooru タグ補完（語彙・更新・日本語別名）
     │   ├── llm.py              # LLM 機能（Ollama）の設定・履歴・実行の API。Ollama への依頼や設定の保存は prompt/llm.py
@@ -63,7 +63,8 @@ PrismUI/                    # リポジトリの直下 = 配布 zip の直下（
     │   └── gallery.py          # 出力画像（output_dir）・一時画像（temp_dir）・ボツ箱（_trash）の索引と PNG Info 読取
     │
     ├── prompt/                 # プロンプト
-    │   ├── promptexpand.py     # プロンプト展開（辞書 $name・親子 $親/子・ワイルドカード __name__・{a|b}・コメント除去）・総当たり（expand_all）
+    │   ├── promptexpand.py     # プロンプト展開（辞書 $name・親子 $親/子・LoRA シート %name・ワイルドカード __name__・{a|b}・コメント除去）・総当たり（expand_all）
+    │   ├── sheetmigrate.py     # LoRA シートの記号を @ から % に変えたときの保存済みデータの書き換え（起動時に 1 回だけ・userdata/migrations.json に印）
     │   ├── llm.py              # LLM 機能（Ollama：タグ→自然文・説明文から作る・プロンプト整理。設定と履歴の保存・Ollama への依頼。API は routes/llm.py）
     │   └── tagdb.py            # Danbooru タグ補完の語彙（同梱版 / Hugging Face から更新・日本語別名）
     │
@@ -113,7 +114,7 @@ PrismUI/                    # リポジトリの直下 = 配布 zip の直下（
         │   ├── params-models.css   # 生成パラメータ・モデル/LoRA カード
         │   ├── i2i-ad.css          # I2I / Inpaint キャンバス・マスクツール・After Detailer UI
         │   ├── xyplot.css          # X/Y/Z Plot 設定パネル・ライブマトリクス表
-        │   ├── sozai.css           # プロンプト管理（辞書・ワイルドカード・プリセット）
+        │   ├── prompts.css         # プロンプト管理（辞書・ワイルドカード・プリセット）
         │   ├── gallery-dl.css      # ギャラリー・ダウンロードサブビュー
         │   ├── models-mgr.css      # モデル管理タブ（3ペイン一覧・詳細インスペクタ・一括補完・削除）
         │   ├── llm.css             # LLM（スタジオの ✦ LLM ボタン・メニュー・結果欄）
@@ -123,16 +124,17 @@ PrismUI/                    # リポジトリの直下 = 配布 zip の直下（
             ├── core/
             │   ├── i18n.js         # 表示言語（ja/en）・t()・index.html の固定文言の自動翻訳（最初に読み込む）
             │   ├── state.js        # 共有定数（DEF, FIELDS, A1111変換表）と appState
-            │   ├── dom.js          # DOM ヘルパー（$, el, store, toast, postJSON, confirm 等）
+            │   ├── dom.js          # DOM ヘルパー（$, el, store, toast, postJSON, confirm, 開いている画面を URL の # に書く setViewHash 等）
             │   ├── layout-ui.js    # テーマ・パネル開閉・タブ切替・レイアウト制御
             │   ├── mdlite.js       # 小さな Markdown の表示（リリースノート用。innerHTML を使わずに組み立てる）
+            │   ├── richhtml.js     # Civitai 説明文などの外部 HTML を安全に描画するホワイトリスト DOM レンダラ
             │   ├── menus.js        # コンテキストメニュー・ポップオーバー・共通ピッカー
             │   └── folders.js      # エクスプローラーでフォルダを開く（サーバーが決めたフォルダだけ）
             ├── prompt/
             │   ├── highlight.js    # プロンプト構文ハイライト・コメント切替・重み調整（Ctrl+↑↓）
             │   ├── assist.js       # 補完ポップアップ（$辞書 / __ワイルドカード__ / LoRA）・展開プレビュー
             │   ├── presets.js      # プロンプトプリセット管理（presets.json）
-            │   ├── sozai-core.js   # 素材データ読込・共通状態
+            │   ├── prompts-core.js # プロンプト管理のデータ（辞書・ワイルドカード・LoRA シート）の読込・共通状態
             │   ├── syntax-help.js  # プロンプト記法の早見表（ポジティブ見出しの「?」から開く小窓）
             │   ├── tagindex.js     # Danbooru タグ補完（一覧の読み込み・検索・確定時の書き方・日本語補完の設定）
             │   └── llm-assist.js   # LLM 補助（スタジオの ✦ LLM メニュー・右クリック・結果欄）
@@ -148,14 +150,14 @@ PrismUI/                    # リポジトリの直下 = 配布 zip の直下（
             │   ├── adetailer.js    # After Detailer ユニット設定
             │   ├── ad-preview.js   # After Detailer の検出プレビュー（中央の画像に検出枠・マスク・描き直す範囲を重ねる）
             │   ├── xyplot.js       # X/Y/Z Plot 設定UI・枚数見積もり・中央ステージライブマトリクス表
-            │   ├── detail.js       # モデル詳細モーダル（.cm-info.json / safetensors タグ / Civitai サンプル）
-            │   ├── lorasheet.js    # LoRA シートの編集画面（モデル詳細の「LoRA シート」タブと views/sheets.js が使う。パーツ編集・@名前シートの保存・LLM の下書きが使えるときはサンプル選択）
+            │   ├── detail.js       # モデル詳細モーダル（概要・リッチHTML説明文・トリガー帯・Civitaiサンプル・LoRAシート・学習情報）
+            │   ├── lorasheet.js    # LoRA シートの編集画面（モデル詳細の「LoRA シート」タブと views/sheets.js が使う。パーツ編集・%名前シートの保存・LLM の下書きが使えるときはサンプル選択）
             │   ├── png-info.js     # D&D / 貼付による PNG Info 解析（A1111 / ComfyUI / NovelAI 対応）
             │   ├── param-presets.js # パラメータプリセット（プロファイルごと。保存した項目だけを適用時に切り替える）
             │   ├── spectrum.js     # Spectrum 高速化の設定 UI（プロファイルごと。範囲は gen/spectrum.py と揃える）
             │   └── compare-zoom.js # 元画像と生成後の比較で同じ場所をズーム（img2img / ADetailer / Upscale）
             └── views/
-                ├── sozai.js        # プロンプト管理ビュー（辞書・ワイルドカード編集・参照ジャンプ・循環チェック）
+                ├── prompts.js      # プロンプト管理ビュー（辞書・ワイルドカード編集・参照ジャンプ・循環チェック）。画面の切り替え setMode と読み込み直し後の復元もここ
                 ├── gallery.js      # ギャラリービュー（検索/絞り込み・キーボード操作・ボツ箱・一時画像昇格）
                 ├── models-mgr.js   # モデル管理ビュー（一覧・フィルタ・容量集計・削除・Civitai/CivArchive情報補完・DLサブビュー統合）
                 ├── model-update.js # Civitai モデル更新チェックボックス＆置き換え確認ダイアログ（モデル詳細・モデル管理共通）
@@ -180,6 +182,7 @@ PrismUI/                    # リポジトリの直下 = 配布 zip の直下（
   - `models_registry.json`: モデル管理台帳（ベースモデル確定値・手動分類・メモ・計算済みSHA256・付随ファイル情報）
   - `presets.json`, `prompt_dict.json`, `lora_sheets.json`, `gallery_marks.json`: プロンプト資産・LoRA シート・ギャラリー個人データ
   - `ui_state.json`: 画面の状態（入力中のプロンプト・プロファイル別の生成設定/モデル・ADetailer・テーマ等。`static/js/core/dom.js` の `SYNC_KEYS`）
+  - `migrations.json`: 起動時に 1 回だけ行うデータの書き換えの印（`prompt/sheetmigrate.py`）。`backup/`: その書き換えの前のファイル（`backup/sheet-pct-<日時>/`）
 - `.cache/`: 再生成可能な一時キャッシュ（`thumbs/`, `thumbs_temp/`, `gallery.json`, `downloads.json`, `inputs/`, ultralytics / SAM キャッシュ, `engines/install.json`: エンジン導入の進み具合, `obsolete/<版>/`: 版から消えたファイルの退避。直近 3 回分）
 - `workflows/`: 利用者が足した ComfyUI のワークフロー雛形（同梱の `app/workflows/` と合わせて使う）
 - `logs/`: ログ（`prismui-*.log`・`comfy-*.log`・`forge-*.log`・`install-*.log`。起動ごとに新しいファイル、種類ごとに直近 5 回分）

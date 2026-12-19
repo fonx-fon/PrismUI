@@ -4,10 +4,10 @@ import { wildItems } from '../core/menus.js';
 import { appState } from '../core/state.js';
 import { DICT_TOKEN, DNAME, SHEET_SEG, SHEET_TOKEN, SHEET_W, WILD_TOKEN, isCursorInComment, maskComments, replaceRange } from './highlight.js';
 import { displayName, fmtCount, formatTag, hasJp, hideAlias, loadTagIndex, removeAlias, searchJp, searchTags, segments, tagIndexOff, tagIndexReady, tagKey, tagKeysIn } from './tagindex.js';
-import { DICT_MAX_DEPTH, dictCat, dictChildren, dictLeaf, dictNames, globRe, loraByStem, refsOf, resolveSheet, sheetByName, sheetSyntaxOn, sheetsForProfile, sz, wildExists, wildNames } from './sozai-core.js';
+import { DICT_MAX_DEPTH, dictCat, dictChildren, dictLeaf, dictNames, globRe, loraByStem, refsOf, resolveSheet, sheetByName, sheetCat, sheetSyntaxOn, sheetsForProfile, pm, wildExists, wildNames } from './prompts-core.js';
 import { openDetail } from '../studio/detail.js';
 import { LORA_RE } from '../studio/models.js';
-import { createSozai, openSozai } from '../views/sozai.js';
+import { createPromptItem, openPromptItem } from '../views/prompts.js';
 
 export async function tryExpand(){
   $('xprev').hidden = false; $('xList').innerHTML = '<div>…</div>';
@@ -65,7 +65,7 @@ function tagToken(ta){
   const lt = before.lastIndexOf('<');
   if(lt >= 0 && before.indexOf('>', lt) < 0) return null;  // <lora:…> の中
   const {start, word} = tagWordAt(v, pos);
-  if(!word || word.startsWith('$') || (word.startsWith('@') && sheetSyntaxOn()) || word.includes('__')) return null;
+  if(!word || word.startsWith('$') || (word.startsWith('%') && sheetSyntaxOn()) || word.includes('__')) return null;
   if(/:\s*-?[\d.]*$/.test(word)) return null;              // (語:1.2) の数値部分
   const jp = hasJp(word);                                  // 日本語なら日本語の alias から引く
   if(word.replace(/\s/g, '').length < (jp ? 1 : 2)) return null;
@@ -75,9 +75,9 @@ function acToken(ta){
   if(ta.selectionStart !== ta.selectionEnd) return null;
   if(isCursorInComment(ta.value, ta.selectionStart)) return null;
   const before = ta.value.slice(0, ta.selectionStart);
-  // @名前[:重み]/衣装(パーツ... の括弧内オプション補完（キャラシートを使っていないときは @ に反応しない）
+  // %名前[:重み]/衣装(パーツ... の括弧内オプション補完（LoRA シートを使っていないときは % に反応しない）
   const sheetsOn = sheetSyntaxOn();
-  let ms = sheetsOn && before.match(new RegExp(`(?:^|[^@\\p{L}\\p{M}\\p{N}_])@(${SHEET_SEG})${SHEET_W}((?:\\/${SHEET_SEG})*)\\(([^()\\r\\n]*)$`, 'u'));
+  let ms = sheetsOn && before.match(new RegExp(`(?:^|[^%\\p{L}\\p{M}\\p{N}_])%(${SHEET_SEG})${SHEET_W}((?:\\/${SHEET_SEG})*)\\(([^()\\r\\n]*)$`, 'u'));
   if(ms){
     const inside = ms[5], lastComma = inside.lastIndexOf(',');
     const usedRaw = lastComma >= 0 ? inside.slice(0, lastComma) : '';
@@ -85,14 +85,14 @@ function acToken(ta){
     const trimmed = tail.replace(/^\s+/, '');
     return {kind: 'sheetOpt', path: ms[1] + (ms[4] || ''), start: before.length - trimmed.length, q: trimmed.toLowerCase(), usedRaw};
   }
-  // @名前 / @名前[:重み]/衣装 / @作品[:重み]/キャラ/衣装 のパス補完
-  ms = sheetsOn && before.match(new RegExp(`(?:^|[^@\\p{L}\\p{M}\\p{N}_])(@(${SHEET_SEG})${SHEET_W}((?:\\/${SHEET_SEG})*\\/)([${DNAME}]*))$`, 'u'));
+  // %名前 / %名前[:重み]/衣装 / %作品[:重み]/キャラ/衣装 のパス補完
+  ms = sheetsOn && before.match(new RegExp(`(?:^|[^%\\p{L}\\p{M}\\p{N}_])(%(${SHEET_SEG})${SHEET_W}((?:\\/${SHEET_SEG})*\\/)([${DNAME}]*))$`, 'u'));
   if(ms){
     const wPart = ms[3] !== undefined ? ':' + ms[3] + (ms[4] !== undefined ? ':' + ms[4] : '') : '';
     const rest = ms[5].replace(/\/$/, '');
     return {kind: 'sheet', start: before.length - ms[1].length, parent: ms[2] + rest, wPart, q: ms[6].toLowerCase()};
   }
-  ms = sheetsOn && before.match(new RegExp(`(?:^|[^@\\p{L}\\p{M}\\p{N}_])(@([${DNAME}]*))$`, 'u'));
+  ms = sheetsOn && before.match(new RegExp(`(?:^|[^%\\p{L}\\p{M}\\p{N}_])(%([${DNAME}]*))$`, 'u'));
   if(ms){
     return {kind: 'sheet', start: before.length - ms[1].length, parent: '', wPart: '', q: ms[2].toLowerCase()};
   }
@@ -128,7 +128,7 @@ function dictAcItems(ta, tok){
   const used = new Set(refsOf(usedScopeText(ta, tok.start, ta.selectionStart)).dict);
   const list = tok.parent
     ? dictChildren(tok.parent)
-    : sz.dict.filter(x => !x.name.includes('/') && (!tok.cat || (dictCat(x) || '') === tok.cat));
+    : pm.dict.filter(x => !x.name.includes('/') && (!tok.cat || (dictCat(x) || '') === tok.cat));
   const items = list.filter(x => dictLeaf(x.name).toLowerCase().includes(tok.q)).map(x => {
     const n = dictChildren(x.name).length;
     const sub = [n ? t('prompt.assist.childCount', {n}) : '', used.has(x.name) ? t('prompt.assist.inPrompt') : '', x.memo || x.content || ''].filter(Boolean).join('　');
@@ -142,7 +142,35 @@ function dictAcItems(ta, tok){
   // すでに書いてあるものは下に回す
   return [...pick, ...items.filter(i => !i.used), ...items.filter(i => i.used)].slice(0, 12);
 }
-// キャラシートのパス補完（@ → シート一覧、@名前/ → 衣装またはキャラ一覧）
+// LoRA シートの 1 候補データを作る（一覧・2 列フォルダ補完共通）
+function sheetItemObj(s){
+  const chars = s.chars || [], outs = chars.reduce((a, c) => a + (c.outfits?.length || 0), 0);
+  const cnt = chars.length > 1 ? t('prompt.assist.sheetChars', {c: chars.length, n: outs}) : t('prompt.assist.sheetOutfits', {n: outs});
+  const cat = sheetCat(s);
+  return {kind: 'sheet', label: '%' + s.name, value: '%' + s.name, cat, sub: [cnt, s.lora_stem].filter(Boolean).join('　')};
+}
+// 分類が 1 つ以上使われているとき、% 直後の 2 列フォルダ補完用の分類バケットを返す
+function sheetCatBuckets(){
+  const all = sheetsForProfile();
+  if(!all.length || !all.some(s => sheetCat(s))) return null;
+  const byCat = new Map();
+  for(const s of all){
+    const c = sheetCat(s);
+    if(!byCat.has(c)) byCat.set(c, []);
+    byCat.get(c).push(s);
+  }
+  const keys = [...byCat.keys()].sort((a, b) => {
+    if(!a) return 1;
+    if(!b) return -1;
+    return a.localeCompare(b, 'ja');
+  });
+  return keys.map(k => ({
+    key: k,
+    label: k || t('core.menus.uncategorized'),
+    items: byCat.get(k).map(sheetItemObj),
+  }));
+}
+// LoRA シートのパス補完（% → シート一覧、%名前/ → 衣装またはキャラ一覧）
 function sheetAcItems(ta, tok){
   const partSummary = o => {
     const c = (o.choices || []).filter(x => x.options?.length).length;
@@ -153,11 +181,13 @@ function sheetAcItems(ta, tok){
     return '';
   };
   if(!tok.parent){
-    return sheetsForProfile().filter(s => s.name.toLowerCase().includes(tok.q)).map(s => {
-      const chars = s.chars || [], outs = chars.reduce((a, c) => a + (c.outfits?.length || 0), 0);
-      const cnt = chars.length > 1 ? t('prompt.assist.sheetChars', {c: chars.length, n: outs}) : t('prompt.assist.sheetOutfits', {n: outs});
-      return {kind: 'sheet', label: '@' + s.name, value: '@' + s.name, sub: [cnt, s.lora_stem].filter(Boolean).join('　')};
-    }).slice(0, 20);
+    const q = tok.q;
+    return sheetsForProfile().filter(s => {
+      if(!q) return true;
+      return s.name.toLowerCase().includes(q)
+        || sheetCat(s).toLowerCase().includes(q)
+        || (s.lora_stem || '').toLowerCase().includes(q);
+    }).map(sheetItemObj).slice(0, 40);
   }
   const parts = tok.parent.split('/');
   const s = sheetByName(parts[0]);
@@ -165,18 +195,18 @@ function sheetAcItems(ta, tok){
   const chars = s.chars || [];
   const prefix = parts[0] + (tok.wPart || '') + (parts.length > 1 ? '/' + parts.slice(1).join('/') : '');
   const outfitItems = (base, outs) => {
-    const pick = !tok.q && outs.length ? [{kind: 'sheet', label: `@${base}/*`, value: `@${base}/*`, sub: t('prompt.assist.sheetPickOutfit', {n: outs.length})}] : [];
+    const pick = !tok.q && outs.length ? [{kind: 'sheet', label: `%${base}/*`, value: `%${base}/*`, sub: t('prompt.assist.sheetPickOutfit', {n: outs.length})}] : [];
     const list = outs.filter(o => o.name && (o.name.toLowerCase().includes(tok.q) || (o.content || '').toLowerCase().includes(tok.q))).map(o => ({
-      kind: 'sheet', label: `@${base}/${o.name}`, value: `@${base}/${o.name}`,
+      kind: 'sheet', label: `%${base}/${o.name}`, value: `%${base}/${o.name}`,
       sub: [partSummary(o), o.content || ''].filter(Boolean).join('　'),
     }));
     return [...pick, ...list].slice(0, 24);
   };
   if(parts.length === 1 && chars.length === 1) return outfitItems(prefix, chars[0].outfits || []);
   if(parts.length === 1 && chars.length > 1){
-    const pick = !tok.q ? [{kind: 'sheet', label: `@${prefix}/*`, value: `@${prefix}/*`, sub: t('prompt.assist.sheetPickChara', {n: chars.length})}] : [];
+    const pick = !tok.q ? [{kind: 'sheet', label: `%${prefix}/*`, value: `%${prefix}/*`, sub: t('prompt.assist.sheetPickChara', {n: chars.length})}] : [];
     const list = chars.filter(c => c.name && c.name.toLowerCase().includes(tok.q)).map(c => ({
-      kind: 'sheet', label: `@${prefix}/${c.name}`, value: `@${prefix}/${c.name}`,
+      kind: 'sheet', label: `%${prefix}/${c.name}`, value: `%${prefix}/${c.name}`,
       sub: [t('prompt.assist.sheetOutfits', {n: (c.outfits || []).length}), c.content || ''].filter(Boolean).join('　'),
     }));
     return [...pick, ...list].slice(0, 24);
@@ -187,7 +217,7 @@ function sheetAcItems(ta, tok){
   }
   return [];
 }
-// キャラシートの衣装オプション補完（@エマ/忍者( で択一・ON/OFF 候補を出す）
+// LoRA シートの衣装オプション補完（%エマ/忍者( で択一・ON/OFF 候補を出す）
 function sheetOptAcItems(ta, tok){
   const {outfit} = resolveSheet(tok.path);
   if(!outfit) return [];
@@ -236,8 +266,9 @@ function usedTagKeys(ta, tok){
   // コメントと、いま打っている語は除いて数える
   return tagKeysIn(usedScopeText(ta, tok.start, ta.selectionStart));
 }
-function tagItems(ta, tok){
-  if(!tagIndexReady()){ loadTagIndex(() => { if(document.activeElement === ta) acUpdate(ta); }); return []; }
+function tagItems(ta, tok, how){
+  // 読み込みが終わったら、出したときと同じ扱い（文字を打った・カーソルを動かした）で出し直す
+  if(!tagIndexReady()){ loadTagIndex(() => { if(document.activeElement === ta) acUpdate(ta, how); }); return []; }
   const style = tagStyle();
   const opt = {categories: tagCats(), used: usedTagKeys(ta, tok)};
   return (tok.jp ? searchJp(tok.q, opt) : searchTags(tok.q, opt)).map(r => ({
@@ -270,32 +301,126 @@ function caretXY(ta){
   return {x, top: y, bottom: y + lh};
 }
 function placeBox(ta, box){
-  const W = 360, H = Math.min(box.offsetHeight || 300, 320);
+  const W = box.offsetWidth || 360, H = box.offsetHeight || 300;
   const r = ta.getBoundingClientRect();
   let {x, top, bottom} = caretXY(ta);
   top = Math.max(r.top, Math.min(top, r.bottom)); bottom = Math.max(r.top, Math.min(bottom, r.bottom));
   box.style.left = Math.max(8, Math.min(x - 8, innerWidth - W - 12)) + 'px';
   box.style.top = (bottom + 4 + H <= innerHeight ? bottom + 4 : Math.max(8, top - H - 4)) + 'px';
 }
-function acUpdate(ta){
+// 2 列フォルダ補完（左：分類 / 右：シート）の DOM 描画と軽量切替
+function renderSheetCatBox(ta, tk, buckets){
+  const sameMode = acState.mode === 'sheetCats' && acState.tok && acState.tok.kind === tk.kind && acState.tok.start === tk.start;
+  if(!sameMode){ acState.pane = 'cat'; acState.catIdx = 0; acState.hl = 0; }
+  acState.mode = 'sheetCats';
+  acState.cats = buckets;
+  acState.catIdx = Math.max(0, Math.min(acState.catIdx || 0, buckets.length - 1));
+  acState.items = buckets[acState.catIdx].items;
+  acState.hl = Math.max(0, Math.min(acState.hl || 0, acState.items.length - 1));
+  acState.tok = tk;
+
+  const box = acState.box;
+  box.classList.add('ac-cols');
+  box.style.width = 'min(30rem, calc(100vw - 1.5rem))';
+  box.style.maxHeight = 'min(21rem, calc(100vh - 1.5rem))';
+
+  const split = el('div', 'ac-split');
+  const left = el('div', 'ac-cats pl');
+  const right = el('div', 'ac-items pl');
+  const foot = el('div', 'ac-foot', t('prompt.assist.sheetCatKeys'));
+  split.append(left, right);
+  box.replaceChildren(split, foot);
+
+  const renderRight = () => {
+    const items = acState.cats[acState.catIdx]?.items || [];
+    acState.items = items;
+    acState.hl = Math.max(0, Math.min(acState.hl, Math.max(0, items.length - 1)));
+    right.innerHTML = '';
+    items.forEach((it, i) => {
+      const row = el('div', 'pi' + (acState.active && acState.pane === 'item' && i === acState.hl ? ' hl' : ''));
+      const tx = el('div', 'tx');
+      tx.append(el('b', null, it.label));
+      if(it.sub) tx.append(el('small', null, it.sub));
+      row.append(tx);
+      row.onmousedown = e => { e.preventDefault(); acAccept(i); };
+      right.append(row);
+    });
+    if(acState.pane === 'item') right.querySelector('.hl')?.scrollIntoView({block: 'nearest'});
+  };
+
+  const syncLeft = () => {
+    [...left.children].forEach((row, ci) => {
+      row.classList.toggle('sel', ci === acState.catIdx);
+      row.classList.toggle('hl', acState.active && acState.pane === 'cat' && ci === acState.catIdx);
+    });
+    left.querySelector('.sel')?.scrollIntoView({block: 'nearest'});
+  };
+
+  buckets.forEach((b, ci) => {
+    const row = el('div', 'pi ac-cat-row');
+    row.append(el('span', 'ac-cname', b.label), el('span', 'cnt', String(b.items.length)), el('span', 'ac-arr', '▸'));
+    row.onmouseenter = () => {
+      if(acState.catIdx === ci) return;
+      acState.catIdx = ci;
+      acState.hl = 0;
+      syncLeft();
+      renderRight();
+    };
+    row.onmousedown = e => {
+      e.preventDefault();
+      acState.active = true;
+      acState.catIdx = ci;
+      acState.hl = 0;
+      acState.pane = 'item';
+      syncLeft();
+      renderRight();
+    };
+    left.append(row);
+  });
+
+  syncLeft();
+  renderRight();
+  placeBox(ta, box);
+}
+
+// how: 'type' は文字を打った・Ctrl+Space で出したとき。'nav' はクリックや ←→ でカーソルを動かしただけのとき。
+// 'nav' のあとの一覧は見せるだけで、↑↓・Enter・Tab は受けない（プロンプトの中をカーソルで動きたいときに止まらないように）。
+// 文字を打てばまた受ける。省くと今の状態のまま
+function acUpdate(ta, how){
   const tk = acToken(ta); if(!tk){ acClose(); return; }
+  const buckets = (tk.kind === 'sheet' && !tk.parent && !tk.q) ? sheetCatBuckets() : null;
+  if(buckets){
+    if(!acState || acState.ta !== ta){
+      acClose(); const box = el('div', 'pop ac-pop');
+      (ta.closest('dialog[open]') || document.body).append(box);   // モーダルの中では dialog に入れないと裏に隠れる
+      acState = {ta, box, hl: 0, active: how === 'type', mode: null, pane: 'cat', catIdx: 0};
+    }
+    if(how) acState.active = how === 'type';
+    renderSheetCatBox(ta, tk, buckets);
+    return;
+  }
   let items;
-  if(tk.kind === 'tag') items = tagItems(ta, tk);
+  if(tk.kind === 'tag') items = tagItems(ta, tk, how);
   else if(tk.kind === 'dict') items = dictAcItems(ta, tk);
   else if(tk.kind === 'sheet') items = sheetAcItems(ta, tk);
   else if(tk.kind === 'sheetOpt') items = sheetOptAcItems(ta, tk);
   else items = wildItems().filter(i => i.label.toLowerCase().includes(tk.q)).slice(0, 12);
   if(!items.length){ acClose(); return; }
   if(!acState || acState.ta !== ta){
-    acClose(); const box = el('div', 'pop ac-pop'); box.style.width = '360px'; box.style.maxHeight = '320px';
+    acClose(); const box = el('div', 'pop ac-pop');
     (ta.closest('dialog[open]') || document.body).append(box);   // モーダルの中では dialog に入れないと裏に隠れる
-    acState = {ta, box, hl: 0};
+    acState = {ta, box, hl: 0, active: how === 'type', mode: null};
   }
+  acState.mode = null;
+  acState.box.classList.remove('ac-cols');
+  acState.box.style.width = 'min(22.5rem, calc(100vw - 1.5rem))';
+  acState.box.style.maxHeight = 'min(20rem, calc(100vh - 1.5rem))';
+  if(how) acState.active = how === 'type';
   if(acState.tok && (acState.tok.kind !== tk.kind || acState.tok.start !== tk.start)) acState.hl = 0;
   acState.items = items; acState.tok = tk; acState.hl = Math.min(acState.hl, items.length - 1);
   const list = el('div', 'pl'); acState.box.innerHTML = ''; acState.box.append(list);
   items.forEach((it, i) => {
-    const row = el('div', 'pi' + (i === acState.hl ? ' hl' : '') + (it.used ? ' used' : ''));
+    const row = el('div', 'pi' + (acState.active && i === acState.hl ? ' hl' : '') + (it.used ? ' used' : ''));
     const tx = el('div', 'tx');
     if(it.kind === 'tag'){
       if(it.sub) tx.append(el('small', 'via', it.sub));
@@ -313,6 +438,7 @@ function acUpdate(ta){
       }
     } else {
       tx.append(el('b', null, it.label)); if(it.sub) tx.append(el('small', null, it.sub)); row.append(tx);
+      if(it.kind === 'sheet' && it.cat) row.append(el('span', 'cat ac-scat', it.cat));
     }
     row.onmousedown = e => { e.preventDefault(); acAccept(i); }; list.append(row);
   });
@@ -373,16 +499,16 @@ export function attachAutocomplete(ta, opts = {}){
   // IME 変換中も候補の表示は更新する（見るだけ）。変換中のキー操作は IME に任せ、
   // 確定の Enter で候補を選んでしまわないよう keydown では isComposing / 229 を無視する
   ta.addEventListener('focus', () => { if(tagAutoOn()) loadTagIndex(); }, {once: true});
-  ta.addEventListener('compositionend', () => { acUpdate(ta); });
+  ta.addEventListener('compositionend', () => { acUpdate(ta, 'type'); });
   ta.addEventListener('input', e => {
     if(acSuppress || !e.isTrusted){ acClose(); return; }
-    acUpdate(ta);
+    acUpdate(ta, 'type');
   });
   ta.addEventListener('blur', () => setTimeout(() => { if(acState?.ta === ta) acClose(); if(acManual === ta) acManual = null; }, 100));
   ta.addEventListener('keydown', e => {
     if(e.isComposing || e.keyCode === 229) return;
     if((e.ctrlKey || e.metaKey) && !e.altKey && (e.code === 'Space' || e.key === ' ')){
-      e.preventDefault(); acManual = ta; acUpdate(ta); return;
+      e.preventDefault(); acManual = ta; acUpdate(ta, 'type'); return;
     }
     if(!acState || acState.ta !== ta) return;
     if(e.ctrlKey || e.metaKey || e.altKey){
@@ -390,16 +516,63 @@ export function attachAutocomplete(ta, opts = {}){
       if(e.key === 'ArrowUp' || e.key === 'ArrowDown') acClose();
       return;
     }
+    if(!acState.active){
+      // カーソルを動かしただけで出た一覧: ↑↓・Enter・Tab はふつうのキーとして通し、一覧は閉じる
+      if(['ArrowUp', 'ArrowDown', 'Enter', 'Tab', 'Escape'].includes(e.key)){
+        if(e.key === 'Escape') e.preventDefault();
+        acClose(); acManual = null; return;
+      }
+      if(e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Home' || e.key === 'End'){
+        setTimeout(() => acState?.ta === ta && acUpdate(ta, 'nav'));
+      }
+      return;
+    }
+    if(acState.mode === 'sheetCats'){
+      if(e.key === 'ArrowDown'){
+        e.preventDefault();
+        if(acState.pane === 'cat'){ acState.catIdx = Math.min(acState.catIdx + 1, acState.cats.length - 1); acState.hl = 0; }
+        else acState.hl = Math.min(acState.hl + 1, acState.items.length - 1);
+        acUpdate(ta);
+        return;
+      }
+      if(e.key === 'ArrowUp'){
+        e.preventDefault();
+        if(acState.pane === 'cat'){ acState.catIdx = Math.max(acState.catIdx - 1, 0); acState.hl = 0; }
+        else acState.hl = Math.max(acState.hl - 1, 0);
+        acUpdate(ta);
+        return;
+      }
+      if(e.key === 'ArrowRight'){
+        e.preventDefault();
+        if(acState.pane === 'cat'){ acState.pane = 'item'; acState.hl = 0; acUpdate(ta); }
+        return;
+      }
+      if(e.key === 'ArrowLeft' && acState.pane === 'item'){
+        e.preventDefault();
+        acState.pane = 'cat';
+        acUpdate(ta);
+        return;
+      }
+      if(e.key === 'Enter' || e.key === 'Tab'){
+        e.preventDefault();
+        if(acState.pane === 'cat'){ acState.pane = 'item'; acState.hl = 0; acUpdate(ta); }
+        else acAccept(acState.hl);
+        return;
+      }
+      if(e.key === 'Escape'){ e.preventDefault(); acClose(); acManual = null; return; }
+      if(e.key === 'ArrowLeft' || e.key === 'Home' || e.key === 'End'){ setTimeout(() => acState?.ta === ta && acUpdate(ta, 'nav')); }
+      return;
+    }
     if(e.key === 'ArrowDown'){ e.preventDefault(); acState.hl = Math.min(acState.hl + 1, acState.items.length - 1); acUpdate(ta); }
     else if(e.key === 'ArrowUp'){ e.preventDefault(); acState.hl = Math.max(acState.hl - 1, 0); acUpdate(ta); }
     else if(e.key === 'Enter' || e.key === 'Tab'){ e.preventDefault(); acAccept(acState.hl); }
     else if(e.key === 'Escape'){ e.preventDefault(); acClose(); acManual = null; }
-    else if(e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Home' || e.key === 'End'){ setTimeout(() => acState?.ta === ta && acUpdate(ta)); }
+    else if(e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Home' || e.key === 'End'){ setTimeout(() => acState?.ta === ta && acUpdate(ta, 'nav')); }
   });
-  ta.addEventListener('click', () => { if(acState?.ta === ta) acUpdate(ta); });
+  ta.addEventListener('click', () => { if(acState?.ta === ta) acUpdate(ta, 'nav'); });
 }
 
-// ---------- カーソル位置の $名前 / @名前 / __名前__ を開く ----------
+// ---------- カーソル位置の $名前 / %名前 / __名前__ を開く ----------
 export function tokenAt(ta){
   const pos = ta.selectionStart, v = ta.value;
   for(const [re, type] of [[DICT_TOKEN, 'dict'], [SHEET_TOKEN, 'sheet'], [WILD_TOKEN, 'wild']]){
@@ -423,12 +596,12 @@ export function openToken(tk){
     return;
   }
   if(/[*?]/.test(tk.name)){ toast(t('prompt.assist.openFolderWildcardsTreePrompts')); return; }
-  if(tokExists(tk)){ openSozai(tk.type, tk.name); return; }
-  createSozai(tk.type, tk.name, {switchMode: true, toastNew: true});
+  if(tokExists(tk)){ openPromptItem(tk.type, tk.name); return; }
+  createPromptItem(tk.type, tk.name, {switchMode: true, toastNew: true});
 }
 export const wcPeekCache = new Map();
 async function peekText(tk){
-  if(tk.type === 'dict'){ const e = sz.dict.find(x => x.name === tk.name); return e ? (e.content || t('common.emptyParen')) : null; }
+  if(tk.type === 'dict'){ const e = pm.dict.find(x => x.name === tk.name); return e ? (e.content || t('common.emptyParen')) : null; }
   if(tk.type === 'sheet'){ const r = resolveSheet(tk.name); return r.outfit ? (r.outfit.content || r.sheet.lora) : r.sheet ? (r.sheet.lora || t('common.emptyParen')) : null; }
   if(/[*?]/.test(tk.name)) return wildNames().filter(n => globRe(tk.name).test(n)).map(n => `__${n}__`).join(' / ') || null;
   if(!wildExists(tk.name)) return null;
@@ -442,7 +615,7 @@ async function showTokHint(ta, h){
   const tk = tokenAt(ta);
   if(!tk){ h.hidden = true; return; }
   const key = tk.type + ':' + tk.name; h.dataset.key = key;
-  const label = tk.type === 'dict' ? '$' + tk.name : tk.type === 'sheet' ? '@' + tk.name : `__${tk.name}__`, ex = tokExists(tk);
+  const label = tk.type === 'dict' ? '$' + tk.name : tk.type === 'sheet' ? '%' + tk.name : `__${tk.name}__`, ex = tokExists(tk);
   const peek = await peekText(tk); if(h.dataset.key !== key) return;
   h.innerHTML = ''; h.append(el('code', null, label), document.createTextNode(' '));
   const a = el('a', null, ex ? t('prompt.assist.open') : t('prompt.assist.doesnTExistCreate')); a.onmousedown = e => { e.preventDefault(); openToken(tk); }; a.title = t('prompt.assist.ctrlClickF12AlsoOpens');

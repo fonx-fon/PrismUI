@@ -39,8 +39,8 @@ from routes import (
     models,
     models_manage,
     param_presets,
+    prompts,
     setup,
-    sozai,
     system,
     tags,
     ui_state,
@@ -51,6 +51,7 @@ from services import (
     http,
     hub,
     input_store,
+    migrate_sheet_syntax,
     prepare_vram_for_llm,
     startup_cleanup,
     trash_purge_loop,
@@ -113,6 +114,7 @@ async def lifespan(_app):
     asyncio.get_running_loop().set_exception_handler(quiet_connection_reset)
     # 起動時に前回の一時保存画像と一時サムネイルキャッシュ・古い入力画像を掃除する
     startup_cleanup()
+    migrate_sheet_syntax()   # 保存済みの @シート名 を %シート名 に（1 回だけ）
     selfupdate.clear_leftovers()   # 前回の更新で使わずに残った準備（start.bat が当てたあとの起動なので、残っていれば古い）
     input_store.cleanup(keep_ids=hub.active_input_ids())
     hub.start()
@@ -158,7 +160,7 @@ app.add_middleware(RedirectLoopbackIp)
 
 
 # API ルート（パスの重なりはないので順不同。静的ファイルの mount より前に登録すること）
-for r in (system, models, downloads, models_manage, inputs_ad, generate, sozai, param_presets, images, tags, config, ui_state, setup,
+for r in (system, models, downloads, models_manage, inputs_ad, generate, prompts, param_presets, images, tags, config, ui_state, setup,
           engines_routes, llm_routes):
     app.include_router(r.router)
 

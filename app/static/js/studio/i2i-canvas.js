@@ -14,7 +14,7 @@ import { hideXyStage } from './xyplot.js';
 import { generate, migrateJobOriginKey } from './queue.js';
 import { adoptInputAsShown, bGridOn, clearProgressErr, closeBatchGrid, openLb, openLightbox, renderHistory, showImage, showInputView, updBatchBar, useParamsOf } from './stage.js';
 import { HIST_MAX } from '../views/gallery.js';
-import { setMode } from '../views/sozai.js';
+import { setMode } from '../views/prompts.js';
 
 // ======================================================================
 // I2I（img2img / Inpaint / Outpaint / ADetailer / Upscale）& 入力画像の同期

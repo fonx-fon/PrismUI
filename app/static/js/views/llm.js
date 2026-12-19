@@ -6,7 +6,7 @@ import { escHtml, replaceRange, syncPromptHl } from '../prompt/highlight.js';
 import { LLM_FUNCS, composeConvert } from '../prompt/llm-assist.js';
 import { save } from '../studio/form.js';
 import { renderChips } from '../studio/models.js';
-import { setMode } from './sozai.js';
+import { setMode } from './prompts.js';
 
 let cfg = null, models = [], modelErr = '', hist = [];
 let curFunc = store.get('llmTabFunc', 'convert');

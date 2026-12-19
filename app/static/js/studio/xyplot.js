@@ -4,7 +4,7 @@ import { openStageCtx } from '../core/menus.js';
 import { A1111_SAMPLER, A1111_SCHED, appState } from '../core/state.js';
 import { isInpaintActive, syncInpaintStageUI, syncTargetFromStage } from './i2i-canvas.js';
 import { LORA_RE, browsers, clipSkipUsable, getVaeList, loras } from './models.js';
-import { sz, wildNames } from '../prompt/sozai-core.js';
+import { pm, wildNames } from '../prompt/prompts-core.js';
 import { onOutpaintResultShown } from './outpaint.js';
 import { closeBatchGrid, openLb, showImage } from './stage.js';
 
@@ -541,10 +541,10 @@ function renderWildcardBody(ax, body) {
   const row = el('div', 'xy-target-row');
   row.append(el('label', null, t('studio.xyplot.targetWildcard')));
   const wsel = el('select');
-  // 一覧は開くたびに作り直す（起動直後で素材がまだ読めていないとき・ワイルドカードを足したあとも出るように）
+  // 一覧は開くたびに作り直す（起動直後で辞書・ワイルドカードがまだ読めていないとき・ワイルドカードを足したあとも出るように）
   let shown = null;
   const fillOptions = () => {
-    const names = sz.loaded ? wildNames() : [];
+    const names = pm.loaded ? wildNames() : [];
     const key = names.join('\n');
     if (key === shown) return;  // 変わっていなければ作り直さない（開いている一覧を閉じないように）
     shown = key;
@@ -1158,7 +1158,7 @@ export function initXyPlot() {
   document.addEventListener('keydown', e => {
     if (!liveSession || liveSession.open || !liveSession.activeCell) return;
     if ($('lb')?.open || document.querySelector('dialog[open]')) return;
-    if (document.body.classList.contains('mode-sozai') || document.body.classList.contains('mode-gallery')) return;
+    if (document.body.classList.contains('mode-prompts') || document.body.classList.contains('mode-gallery')) return;
     const tag = document.activeElement?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || document.activeElement?.isContentEditable) return;
     if ($('view')?.hidden) return;

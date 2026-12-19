@@ -4,7 +4,7 @@ import { closePop, pick } from '../core/menus.js';
 import { DEF, FIELDS, GEN_KEYS, appState } from '../core/state.js';
 import { openToken } from '../prompt/assist.js';
 import { DICT_PICK, DICT_TOKEN, SHEET_PICK, SHEET_TOKEN, WILD_TOKEN, maskComments, syncPromptHl } from '../prompt/highlight.js';
-import { dictChildren, dictNames, sheetSyntaxOn, sheetTokenValid, sz, wildExists } from '../prompt/sozai-core.js';
+import { dictChildren, dictNames, sheetSyntaxOn, sheetTokenValid, pm, wildExists } from '../prompt/prompts-core.js';
 import { nsfwOk, openDetail } from './detail.js';
 import { applyForm, ensureOpt, save, updCanvasUI } from './form.js';
 import { loadUpscalers, syncHiresOptionLists } from './hires.js';
@@ -342,7 +342,7 @@ export function renderChips(){
     x.onclick = () => { removePosRange(m.index, m[0].length); renderChips(); syncPromptHl(); save(); browsers?.lora?.mark(); };
     c.append(x); box.append(c);
   });
-  if(typeof sz === 'undefined' || !sz.loaded) return;
+  if(typeof pm === 'undefined' || !pm.loaded) return;
   const dn = dictNames();
   // $親/* は /* まで 1 つとして扱う（× で $親 だけを消すと、残った /* から後ろがコメントになるため）
   const picks = new Map([...masked.matchAll(DICT_PICK)].map(m => [m.index, m]));

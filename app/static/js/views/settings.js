@@ -1,14 +1,15 @@
-import { $, el, postJSON, store, toast } from '../core/dom.js';
+import { $, UI_SCALES, applyUiScale, el, getUiScale, postJSON, store, toast } from '../core/dom.js';
 import { LANGS, lang, t } from '../core/i18n.js';
 import { attachPicker, openFolder } from '../core/folders.js';
 import { appState } from '../core/state.js';
-import { loadSozai } from '../prompt/sozai-core.js';
+import { loadPrompts } from '../prompt/prompts-core.js';
 import { addAlias, findTag, loadTagIndex, removeAlias, resetTagIndex, tagIndexOff, tagIndexReady, unhideAlias, userAliases } from '../prompt/tagindex.js';
 import { attachAutocomplete } from '../prompt/assist.js';
 import { loadAdModels } from '../studio/adetailer.js';
 import { applyNsfw, nsfwOk } from '../studio/detail.js';
 import { ensureOpt } from '../studio/form.js';
 import { loadCheckpoints, loadComponents, loadLoras, loadOptions } from '../studio/models.js';
+import { loadUpscalers } from '../studio/hires.js';
 import { poll, setSysPop } from '../studio/queue.js';
 import { engineSnap, mountEngineSettings } from './engines.js';
 import { glLoad, loadHistory } from './gallery.js';
@@ -19,6 +20,7 @@ let cfgTab = 'common';
 let engMount = null;
 let formDirty = false;
 let otherDirty = false;
+let savedUiScale = 100;
 
 function setDirty(dirty){
   formDirty = !!dirty;
@@ -247,6 +249,8 @@ export function initSettings() {
   for(const b of $('cfgNav').querySelectorAll('button[data-ctab]')) b.onclick = () => setCfgTab(b.dataset.ctab);
   $('c_autoVram')?.addEventListener('change', syncAutoVramUI);
   $('c_llm').addEventListener('change', syncLlmUI);
+  // 文字・UIサイズは選んだ瞬間にプレビューし、キャンセルで元に戻す
+  $('c_uiScale')?.addEventListener('change', () => applyUiScale($('c_uiScale').value, false));
   window.addEventListener('hub:status-updated', () => { if($('cfgDlg')?.open) syncNavStates(); });
   $('c_updApply').onclick = () => applyUpdate();
   $('c_updNotes').onclick = () => showNotes();
@@ -289,6 +293,8 @@ export function initSettings() {
       $('c_temp').placeholder = c.temp_dir_default ? t('settings.ifEmptyUses', {temp_dir_default: c.temp_dir_default}) : t('settings.ifEmptyUsesTempInside');
       $('c_nsfw').checked = nsfwOk();
       $('c_lang').replaceChildren(...LANGS.map(([v, n]) => new Option(n, v, false, v === lang)));
+      savedUiScale = getUiScale();
+      $('c_uiScale').replaceChildren(...UI_SCALES.map(v => new Option(v === 100 ? t('settings.uiScaleDefault') : `${v}%`, String(v), false, v === savedUiScale)));
       $('c_autoVram').checked = !!c.auto_vram;
       $('c_tempOnStart').value = c.temp_on_start === 'trash' ? 'trash' : 'delete';
       $('c_trashDays').value = c.trash_keep_days ?? 0;
@@ -354,7 +360,10 @@ export function initSettings() {
   };
   $('cfgCancel').onclick = $('cfgCloseTop').onclick = () => $('cfgDlg').close();
   // 閉じたらエンジン欄の見張り（状態の受け取り・ログの読み直し）と未保存状態を片付ける
-  $('cfgDlg').addEventListener('close', () => { engMount?.stop(); engMount = null; otherDirty = false; setDirty(false); });
+  $('cfgDlg').addEventListener('close', () => {
+    engMount?.stop(); engMount = null; otherDirty = false; setDirty(false);
+    if(Number($('c_uiScale')?.value) !== savedUiScale) applyUiScale(savedUiScale, false);
+  });
   $('cfgForm').addEventListener('submit', async e => {
     e.preventDefault();
     const snap = engineSnap();
@@ -410,6 +419,8 @@ export function initSettings() {
       const j = await r.json();
       if(!r.ok) throw new Error(j.detail || r.statusText);
       if($('c_nsfw').checked !== nsfwOk()){ store.set('civNsfw', $('c_nsfw').checked); applyNsfw(); }
+      const nextScale = Number($('c_uiScale').value);
+      if(nextScale !== savedUiScale){ savedUiScale = applyUiScale(nextScale, true); }
       otherDirty = false;
       setDirty(false);
       $('cfgDlg').close();
@@ -427,7 +438,7 @@ export function initSettings() {
       toast(warnMsg, (j.warnings?.length || engNeedsRestart) ? 5000 : 2400);
       resetTagIndex();
       await poll();
-      loadCheckpoints(); loadComponents(); loadLoras().then(loadSozai); loadOptions(); loadAdModels();
+      loadCheckpoints(); loadComponents(); loadLoras().then(loadPrompts); loadOptions(); loadUpscalers(); loadAdModels();
       window.dispatchEvent(new CustomEvent('hub:models-changed', { detail: { sync: true } }));
       appState.history = []; loadHistory();
       checkUpdate();

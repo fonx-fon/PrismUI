@@ -194,6 +194,8 @@ def analyze_versions(
     # ベースモデル系統は、手元の値（なければ Civitai 側の現在版の値）を正規化して使う
     cur_base_raw = (current_base_model or "").strip() or str((cur_raw or {}).get("baseModel") or "").strip()
     cur_base_norm = modelmgr.normalize_base_model(cur_base_raw)
+    # 系統は手元の値で決め、手元が Other などで不明なら Civitai 側の今の版の値で決める
+    cur_family = modelmgr.base_family(cur_base_raw) or modelmgr.base_family((cur_raw or {}).get("baseModel"))
     cur_ts = _parse_iso_ts((cur_raw or {}).get("publishedAt") or (cur_raw or {}).get("createdAt")) if cur_raw else None
 
     versions: list[dict[str, Any]] = []
@@ -205,9 +207,13 @@ def analyze_versions(
             continue
         v_base_raw = str(v.get("baseModel") or "").strip()
         v_base_norm = modelmgr.normalize_base_model(v_base_raw)
+        is_current = current_version_id is not None and vid == int(current_version_id)
+        # 系統が違う版（SDXL 系に対する Anima など）は今のモデルでは使えないので、更新の候補に出さない
+        v_family = modelmgr.base_family(v_base_raw)
+        if not is_current and cur_family and v_family and v_family.lower() != cur_family.lower():
+            continue
         pub = str(v.get("publishedAt") or v.get("createdAt") or "")
         v_ts = _parse_iso_ts(pub)
-        is_current = current_version_id is not None and vid == int(current_version_id)
         early_access = str(v.get("availability") or "") == "EarlyAccess"
         files = _extract_version_files(v, model_type, expected_kind)
 

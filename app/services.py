@@ -16,6 +16,7 @@ from prompt import llm
 from modellib import modelmgr
 from modellib import modelupdate
 from prompt import promptexpand as pexp
+from prompt import sheetmigrate
 from system import vram
 from backends import ComfyBackend, ForgeBackend
 from gen.gallery import Gallery
@@ -25,7 +26,12 @@ from modellib.modelscan import estimate_model_bytes, scan_items
 from paths import ROOT
 from core.settings import (
     CFG,
+    DICT_PATH,
     MODEL_REG_PATH,
+    PRESET_PATH,
+    SHEET_PATH,
+    UI_STATE_PATH,
+    USERDATA_DIR,
     PROFILE_DEFS,
     TEMP_THUMB_DIR,
     WORKFLOW_DIRS,
@@ -41,6 +47,7 @@ from core.settings import (
     pstore,
     sam_dirs,
     temp_root,
+    wildcard_root,
 )
 from core.i18n import tr
 
@@ -192,6 +199,14 @@ def startup_cleanup():
     except Exception as e:
         print(f"[PrismUI] Failed to clean up temporary images: {e}")
     purge_trash()
+
+
+def migrate_sheet_syntax():
+    """LoRA シートの記号を @ から % に変えたときの、保存済みデータの書き換え（1 回だけ。prompt/sheetmigrate.py）"""
+    try:
+        sheetmigrate.run(USERDATA_DIR, [DICT_PATH, PRESET_PATH, UI_STATE_PATH, SHEET_PATH], wildcard_root())
+    except Exception as e:
+        print(f"[PrismUI] Failed to update LoRA sheet syntax in saved data: {e}")
 
 
 def purge_trash() -> int:
