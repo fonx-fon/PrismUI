@@ -9,6 +9,7 @@ import { loadAdModels } from '../studio/adetailer.js';
 import { applyNsfw, nsfwOk } from '../studio/detail.js';
 import { ensureOpt } from '../studio/form.js';
 import { loadCheckpoints, loadComponents, loadLoras, loadOptions } from '../studio/models.js';
+import { loadUpscalers } from '../studio/hires.js';
 import { poll, setSysPop } from '../studio/queue.js';
 import { engineSnap, mountEngineSettings } from './engines.js';
 import { glLoad, loadHistory } from './gallery.js';
@@ -427,7 +428,7 @@ export function initSettings() {
       toast(warnMsg, (j.warnings?.length || engNeedsRestart) ? 5000 : 2400);
       resetTagIndex();
       await poll();
-      loadCheckpoints(); loadComponents(); loadLoras().then(loadSozai); loadOptions(); loadAdModels();
+      loadCheckpoints(); loadComponents(); loadLoras().then(loadSozai); loadOptions(); loadUpscalers(); loadAdModels();
       window.dispatchEvent(new CustomEvent('hub:models-changed', { detail: { sync: true } }));
       appState.history = []; loadHistory();
       checkUpdate();

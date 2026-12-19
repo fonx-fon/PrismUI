@@ -206,4 +206,12 @@ async def upscalers(backend: str | None = None):
         if nm and nm.lower() not in seen:
             seen.add(nm.lower())
             merged.append(nm)
-    return {"upscalers": merged, "backend": b.id, "backend_upscalers": b_list}
+    # 一覧が空のときは、つながっていないのか、本当に 1 つもないのかを見分ける（画面は、つながっているときだけ
+    # 「一覧にない」と出す。つながっていないだけで前に選んだものを「ない」と言わないように）
+    online = bool(b_list)
+    if not online:
+        try:
+            online = bool((await b.status()).get("ok"))
+        except Exception:
+            online = False
+    return {"upscalers": merged, "backend": b.id, "backend_upscalers": b_list, "online": online}

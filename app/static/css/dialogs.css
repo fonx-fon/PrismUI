@@ -414,7 +414,7 @@ dialog#lb::backdrop { background: transparent; }
   cursor: pointer;
 }
 .ctxm-item:hover, .ctxm-item.hl { background: var(--acc-soft); border-color: transparent; color: var(--ink); }
-.ctxm-item.danger { color: var(--err); }
+.ctxm-item.danger { color: var(--err); background: transparent; border-color: transparent; }   /* base.css の button.danger の塗りを打ち消す */
 .ctxm-item.danger:hover, .ctxm-item.danger.hl { background: rgb(242 109 125 / .14); color: var(--err); }
 .ctxm-item.save { color: var(--ok); font-weight: 600; }
 .ctxm-item.save:hover, .ctxm-item.save.hl { background: rgb(76 201 148 / .14); color: var(--ok); }
@@ -494,7 +494,7 @@ dialog#lb::backdrop { background: transparent; }
   background: var(--bg);
 }
 .cfm-foot .danger { background: var(--err); border-color: var(--err); color: #fff; font-weight: 600; }
-.cfm-foot .danger:hover { filter: brightness(1.06); }
+.cfm-foot .danger:hover { background: var(--err); border-color: var(--err); color: #fff; filter: brightness(1.06); }   /* base.css の button.danger:hover に負けないよう色も書く */
 .ctxm-item:disabled:hover { background: transparent; }
 .ctxm-lbl { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ctxm-sub {
