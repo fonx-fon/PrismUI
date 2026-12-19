@@ -1164,7 +1164,8 @@ body.mode-sheets .ckpt-bar, body.mode-sheets .seg-group { display: none; }
 .shv-pbtn.on { color: var(--ink); border-color: var(--tk-s, var(--acc)); background: var(--tk-s-bg, var(--surface)); }
 .shv-list { flex: 1; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
 .shv-none { padding: 12px 6px; font-size: 12px; }
-.shv-item { display: flex; align-items: center; gap: 9px; width: 100%; text-align: left; padding: 7px 8px; border: 1px solid transparent; border-radius: 9px; background: transparent; cursor: pointer; color: var(--ink); }
+/* flex: none … 数が増えて一覧に収まらなくなっても、カードを縦に縮めない（ボタンの min-height まで縮んで、文字や選択の枠が重なってはみ出していた） */
+.shv-item { flex: none; display: flex; align-items: center; gap: 9px; width: 100%; text-align: left; padding: 7px 8px; border: 1px solid transparent; border-radius: 9px; background: transparent; cursor: pointer; color: var(--ink); }
 .shv-item:hover { background: var(--bg); border-color: var(--line); }
 .shv-item.on { background: var(--bg); border-color: var(--tk-s, var(--acc)); }
 .shv-th { width: 42px; height: 54px; flex: none; border-radius: 6px; overflow: hidden; background: var(--bg); border: 1px solid var(--line); display: flex; align-items: center; justify-content: center; color: var(--tk-s, var(--acc)); font: 700 18px var(--mono); }
