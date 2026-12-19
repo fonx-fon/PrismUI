@@ -2,7 +2,6 @@ import { t } from '../core/i18n.js';
 import { $, el, store, toast } from '../core/dom.js';
 import { A1111_SAMPLER, A1111_SAMPLER_REV, A1111_SCHED, A1111_SCHED_REV, appState } from '../core/state.js';
 import { syncPromptHl } from '../prompt/highlight.js';
-import { dictNames, insertAt, loadSozai, makeEditor, sz } from '../prompt/sozai-core.js';
 import { applyForm, save } from './form.js';
 import { restoreHiresParams } from './hires.js';
 import { restoreSpectrumParams } from './spectrum.js';
@@ -10,10 +9,9 @@ import { openPpSave } from './param-presets.js';
 import { LORA_RE, browsers, clipSkipUsable, fixLoraNames, parseClipSkip, loraTags, markCkpt, renderChips, setSubPane, stemOf, toggleLora } from './models.js';
 import { cv, cvRender } from '../views/downloads.js';
 import { mountUpdateBox } from '../views/model-update.js';
-import { openSozai } from '../views/sozai.js';
 import { createSheet } from './lorasheet.js';
 
-// ---------- モデル詳細（Civitai・学習タグ・辞書登録） ----------
+// ---------- モデル詳細（Civitai・学習タグ） ----------
 const civHost = (host, nsfw) => host === 'civitai.red' ? 'civitai.red' : nsfw ? 'civitai.red' : (host === 'civitai.green' ? 'civitai.green' : 'civitai.com');
 export const civModelUrl = (mid, vid, host, nsfw) => `https://${civHost(host, nsfw)}/models/${mid}` + (vid ? `?modelVersionId=${vid}` : '');
 let det = null;
@@ -26,13 +24,13 @@ function tagList(words, withCount){
   const box = el('div', 'tags');
   for(const w of words){ const [tx, n] = withCount ? w : [w];
     const b = el('span', 'tag', tx); if(n) b.append(el('small', null, n));
-    b.onclick = () => { if(reg){ insertAt(reg.ed.ta, tx); markRegTags(); } else addToPrompt(tx); }; box.append(b); }
+    b.onclick = () => addToPrompt(tx); box.append(b); }
   return box;
 }
 function section(title, body, extra){ const d = el('div'); const h = el('h3', null, title); if(extra) h.append(extra); d.append(h, body); return d; }
 export async function openDetail(kind, it, opts = {}){
   const curDet = {kind, it, gtab: opts.tab || 'samples'};
-  det = curDet; reg = null; updRegBtn();
+  det = curDet;
   const hasSheet = kind === 'lora';
   $('dSheetTab').hidden = !hasSheet;
   if(curDet.gtab === 'sheet' && !hasSheet) curDet.gtab = 'samples';
@@ -93,7 +91,6 @@ export async function openDetail(kind, it, opts = {}){
   if(det.info.description) L.append(section(t('studio.detail.description'), el('div', 'desc', det.info.description)));
   if(det.info.tags?.length) L.append(section(t('studio.detail.civitaiTags'), el('div', 'hint', det.info.tags.join(', '))));
   if(!tw.length && !tr.tags?.length && !kv.length) L.append(el('div', 'hint', t('studio.detail.noInfoFileCmInfo')));
-  updRegBtn();
   loadGallery();
 }
 // 成人向けの画像をぼかすか（設定画面で一律に切り替え）
@@ -285,61 +282,6 @@ export function applyMeta(m, all, ctx = {}){
   toast((all ? t('studio.detail.settingsApplied') : t('studio.detail.promptApplied')) + (notes.length ? t('studio.detail.text') + notes.join(' / ') + t('studio.detail.text2') : ''), notes.length ? 7000 : 2000);
 }
 
-
-// LoRA詳細 → 辞書に登録
-const CAT_GUESS = [[/character|characters|chara|キャラ/i, t('studio.detail.character')], [/cloth|outfit|costume|服/i, t('studio.detail.outfit')], [/style|artstyle|画風/i, t('studio.detail.style')],
-  [/pose|ポーズ/i, t('studio.detail.pose')], [/background|背景/i, t('studio.detail.background')], [/concept/i, t('studio.detail.concept')]];
-function guessCategory(it){
-  const hay = [it.name.split('/').slice(0, -1).join(' '), ...(it.info?.tags || [])].join(' ');
-  for(const [re, c] of CAT_GUESS) if(re.test(hay)) return c;
-  return '';
-}
-function nameCandidates(it){
-  const out = [];
-  const mn = (it.info?.model_name || '').split(/\s[(\-–|]|\(/)[0].trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
-  if(mn) out.push(mn);
-  const words = mn.split('_'); if(words.length > 1) out.push(words[words.length - 1]);
-  const st = stemOf(it.name).toLowerCase().replace(/[^a-z0-9_\-]+/g, '_').slice(0, 40); if(st) out.push(st);
-  const taken = dictNames();
-  return [...new Set(out)].filter(n => n && !taken.has(n)).slice(0, 3);
-}
-const loraEntries = it => sz.dict.filter(e => [...(e.content || '').matchAll(LORA_RE)].some(m => m[1].split(/[\\/]/).pop().toLowerCase() === stemOf(it.name).toLowerCase()));
-let reg = null;
-function updRegBtn(){
-  const b = $('dReg'); if(!det || det.kind !== 'lora'){ b.hidden = true; return; } b.hidden = false;
-  const ents = loraEntries(det.it);
-  b.classList.toggle('open', !!reg);
-  b.textContent = reg ? t('studio.detail.addDictionary') : (ents.length ? t('studio.detail.dictionary') + ents.map(e => '$' + e.name).join(' ') : t('studio.detail.addDictionary2'));
-  b.title = ents.length && !reg ? t('studio.detail.clickOpenPromptsShiftClick') : '';
-}
-function markRegTags(){
-  const have = new Set((reg?.ed.value || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean));
-  for(const tx of $('dLeft').querySelectorAll('.tag')){ const k = tx.firstChild.textContent.trim().toLowerCase(); tx.classList.toggle('in', !!reg && have.has(k)); }
-}
-function openReg(){
-  const it = det.it; const L = $('dLeft');
-  const p = el('div', 'regp');
-  const h = el('div', 'rh'); h.append(el('b', null, t('studio.detail.addDictionary3'))); const x = el('button', 'ghost', '×'); x.type = 'button'; x.title = t('studio.detail.close'); x.onclick = closeReg; h.append(x);
-  const cands = nameCandidates(it);
-  const r1 = el('div', 'row2'); const nm = el('input', 'nmin'); nm.value = '$' + (cands[0] || ''); nm.placeholder = t('studio.detail.name');
-  const cat = el('input'); cat.value = guessCategory(it); cat.placeholder = t('common.category'); cat.style.width = '120px'; cat.setAttribute('list', 'catList'); r1.append(nm, cat);
-  const ed = makeEditor(true); ed.value = [`<lora:${stemOf(it.name)}:1>`, ...(det.info?.trained_words || [])].join(', ');
-  ed.ta.addEventListener('input', markRegTags);
-  const r2 = el('div', 'row2'); const cn = el('span', 'hint'); cn.textContent = cands.length ? t('studio.detail.suggestions') + cands.map(c => '$' + c).join(' / ') : '';
-  const go = el('button', 'go', t('studio.detail.add')); go.type = 'button'; r2.append(cn, go);
-  go.onclick = async () => {
-    const name = nm.value.trim().replace(/^\$/, ''); if(!name){ toast(t('studio.detail.enterName')); nm.focus(); return; }
-    try{ const r = await fetch('/api/dict', {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({name, category: cat.value, content: ed.value, memo: ''})});
-      const j = await r.json(); if(!r.ok) throw new Error(j.detail || r.statusText);
-      await loadSozai(); closeReg(); toast(t('studio.detail.added2', {name: j.name}), 2000);
-    }catch(e){ toast(t('studio.detail.canTAdd') + e.message, 5000); }
-  };
-  p.append(h, r1, ed.el, r2);
-  L.querySelector('.pv')?.setAttribute('hidden', ''); L.prepend(p);
-  reg = {ed, it, el: p}; updRegBtn(); markRegTags(); nm.focus(); nm.setSelectionRange(nm.value.length, nm.value.length);
-}
-function closeReg(){ reg?.el.remove(); reg = null; $('dLeft').querySelector('.pv')?.removeAttribute('hidden'); updRegBtn(); markRegTags(); }
-
 export function initDetail() {
   for(const b of document.querySelectorAll('#det .gtabs button')) b.onclick = () => {
     for(const x of document.querySelectorAll('#det .gtabs button')) x.classList.toggle('on', x === b);
@@ -352,13 +294,6 @@ export function initDetail() {
     $('det').close();
     window.dispatchEvent(new CustomEvent('hub:open-model-mgr', { detail: payload }));
   };
-  $('dReg').onclick = e => {
-    if(reg){ closeReg(); return; }
-    const ents = loraEntries(det.it);
-    if(ents.length && !e.shiftKey){ $('det').close(); openSozai('dict', ents[0].name); return; }
-    openReg();
-  };
-  $('det').addEventListener('close', () => { reg = null; });
   window.addEventListener('hub:models-changed', e => {
     const rr = e.detail?.replace_result;
     if(rr) thumbBust = Date.now();

@@ -521,6 +521,14 @@ async def model_replace(req: ModelReplaceReq):
         raise HTTPException(e.status_code, str(e))
     modelupdate.model_cache.set(mid, m)
 
+    # 系統が違う版（SDXL 系に対する Anima など）は今のフォルダに入れても使えないので断る
+    cur_vid = modelmgr._int_or_none(target["info"].get("version_id"))
+    cur_raw = next((x for x in m.get("modelVersions") or [] if isinstance(x, dict) and modelmgr._int_or_none(x.get("id")) == cur_vid), None)
+    cur_family = modelmgr.base_family(target["base_model"] or (cur_raw or {}).get("baseModel"))
+    new_family = modelmgr.base_family(v.get("baseModel"))
+    if cur_family and new_family and cur_family.lower() != new_family.lower():
+        raise HTTPException(400, tr("server.modelUpdate.otherFamilyVersion", base=v.get("baseModel") or new_family))
+
     fk = modelupdate.file_kind_of(f, m.get("type"))
     if fk != target["kind"]:
         raise HTTPException(400, tr("server.downloads.fileTypeDoesNotMatch"))
