@@ -5,6 +5,7 @@ import { openCtxMenu, pick } from '../core/menus.js';
 import { appState } from '../core/state.js';
 import { loadPrompts, sheetByName, sheetByStem, sheetCat, sheetLoraParts, sheetsForProfile } from '../prompt/prompts-core.js';
 import { createSheet, sheetDefaultName } from '../studio/lorasheet.js';
+import { openDetail } from '../studio/detail.js';
 import { browsers, stemOf } from '../studio/models.js';
 import { setMode } from './prompts.js';
 
@@ -48,6 +49,7 @@ async function ensureLoras(prof){
       renderList();
       const lo = curView && curStem ? loraByStemIn(curStem, prof) : null;
       if(lo) curView.fillTriggerWords?.(lo.info?.trained_words || []);
+      curView?.syncDetailBtn?.();
     }
     return items;
   }catch{
@@ -96,11 +98,19 @@ function renderEmpty(noSheets){
   mainEl.replaceChildren(box);
 }
 
+function openLoraDetail(stem, prof){
+  const lo = loraByStemIn(stem, prof);
+  if(lo) openDetail('lora', lo, { profile: prof, hideSheet: true, refOnly: true });
+}
+
 function mountEditor(ctx){
   if(!mainEl) return;
   hasEditor = true;
+  const prof = ctx.profile || activeProf();
   const view = createSheet(ctx, {
     standalone: true,
+    hasLora: stem => !!loraByStemIn(stem, prof),
+    onOpenDetail: stem => openLoraDetail(stem, prof),
     onSaved: name => {
       curName = name;
       const saved = sheetByName(name, activeProf());
@@ -253,8 +263,12 @@ export function renderList(){
 // カードの右クリック（右上の削除ボタンまで行かなくても消せるように）
 function openSheetCtx(x, y, name, prof){
   const tok = '%' + name;
+  const s = sheetByName(name, prof);
+  const stem = s ? sheetLoraParts(s).stem : '';
+  const lo = stem ? loraByStemIn(stem, prof) : null;
   openCtxMenu(x, y, [
     {label: t('prompts.ctx.open'), action: () => openExisting(name, prof)},
+    lo && {label: t('studio.sheet.openLoraDetail'), action: () => openLoraDetail(stem, prof)},
     {label: t('prompts.copyToken', {tok}), action: () => copyText(tok, tok)},
     {sep: true},
     {label: t('common.delete'), cls: 'danger', action: () => deleteSheet(name, prof)},
@@ -330,5 +344,13 @@ export function initSheetsView(){
   window.addEventListener('hub:open-sheets', e => openSheetsView(e.detail?.name || null, e.detail?.profile || null));
   window.addEventListener('hub:prompts-loaded', () => {
     if(!root.hidden){ renderProfBar(); renderList(); }
+  });
+  window.addEventListener('hub:models-changed', () => {
+    loraCache.clear();
+    if(!root.hidden){
+      renderList();
+      curView?.syncDetailBtn?.();
+      ensureLoras(activeProf());
+    }
   });
 }

@@ -29,11 +29,15 @@ export function addToPrompt(text){
   const ta = $('pos'), v = ta.value.replace(/\s+$/, '');
   ta.value = v + (v && !/,$/.test(v) ? ', ' : (v ? ' ' : '')) + text; renderChips(); syncPromptHl(); save(); browsers.lora.mark(); toast(t('studio.detail.added') + text, 1200);
 }
+const canAddPrompt = cur => !cur?.refOnly && (!cur?.profile || cur.profile === appState.curProfile);
+const copyDetailText = text => navigator.clipboard.writeText(text).then(() => toast(t('studio.detail.copied'), 1200));
 function tagList(words, withCount){
   const box = el('div', 'tags');
+  const addOk = canAddPrompt(det);
   for(const w of words){ const [tx, n] = withCount ? w : [w];
     const b = el('span', 'tag', tx); if(n) b.append(el('small', null, String(n)));
-    b.onclick = () => addToPrompt(tx); box.append(b); }
+    if(!addOk) b.title = t('studio.detail.clickToCopy');
+    b.onclick = () => canAddPrompt(det) ? addToPrompt(tx) : copyDetailText(tx); box.append(b); }
   return box;
 }
 function thumbUrlOf(cur){
@@ -56,19 +60,19 @@ function trainingKvRows(cur){
     ['dim / alpha', tr.network_dim ? `${tr.network_dim} / ${tr.network_alpha ?? '-'}` : null],
   ].filter(([, v]) => v);
 }
-function richOpts(nsfw){
+function richOpts(nsfw, allowAddPrompt = true){
   return {
     nsfw: !!nsfw,
     blurNsfw: !nsfwOk(),
     copyLabel: t('common.copy'),
     addPromptLabel: t('studio.detail.addPromptShort'),
-    onCopy: text => navigator.clipboard.writeText(text).then(() => toast(t('studio.detail.copied'), 1200)),
-    onAddPrompt: text => addToPrompt(text),
+    onCopy: copyDetailText,
+    onAddPrompt: allowAddPrompt ? text => addToPrompt(text) : null,
   };
 }
 
 // 説明文ブロック（モデル詳細ダイアログ・Civitai ダウンロード詳細共通）
-export function buildModelDescription({ memo = '', versionHtml = '', modelHtml = '', versionName = '', nsfw = false } = {}){
+export function buildModelDescription({ memo = '', versionHtml = '', modelHtml = '', versionName = '', nsfw = false, allowAddPrompt = true } = {}){
   const wrap = el('div', 'det-desc-stack');
   const memoTx = String(memo || '').trim();
   if(memoTx){
@@ -78,7 +82,7 @@ export function buildModelDescription({ memo = '', versionHtml = '', modelHtml =
   }
   const vRaw = String(versionHtml || '').trim();
   const mRaw = String(modelHtml || '').trim();
-  const opts = richOpts(nsfw);
+  const opts = richOpts(nsfw, allowAddPrompt);
   // 空の段落（<p></p> など）や除外タグだけの説明文は、描画しても中身がないので枠ごと出さない
   const render = raw => {
     if(!raw) return null;
@@ -119,6 +123,7 @@ function buildDescriptionNodes(cur){
     modelHtml: inf.description_html || inf.description,
     versionName: inf.version_name,
     nsfw: !!inf.nsfw,
+    allowAddPrompt: canAddPrompt(cur),
   });
 }
 
@@ -166,10 +171,12 @@ function renderTriggers(cur){
   }
   bar.append(listWrap);
 
-  const all = el('button', 'ghost det-trig-all', t('studio.detail.addAll'));
-  all.type = 'button';
-  all.onclick = () => addToPrompt(tw.join(', '));
-  bar.append(all);
+  if(canAddPrompt(cur)){
+    const all = el('button', 'ghost det-trig-all', t('studio.detail.addAll'));
+    all.type = 'button';
+    all.onclick = () => addToPrompt(tw.join(', '));
+    bar.append(all);
+  }
 }
 
 function updateTabChrome(cur){
@@ -215,7 +222,7 @@ function updateTabChrome(cur){
 
 function setTab(cur, nextTab, { user = false } = {}){
   if(det !== cur) return;
-  if(nextTab === 'sheet' && cur.kind !== 'lora') nextTab = 'overview';
+  if(nextTab === 'sheet' && (cur.kind !== 'lora' || cur.hideSheet)) nextTab = 'overview';
   if(user) cur.tabPicked = true;
   cur.gtab = nextTab;
   cur.oneImg = null;
@@ -257,7 +264,9 @@ export async function openDetail(kind, it, opts = {}){
   const curDet = {
     kind,
     it,
-    profile: appState.curProfile,
+    profile: opts.profile || appState.curProfile,
+    hideSheet: !!opts.hideSheet,
+    refOnly: !!opts.refOnly,
     gtab: opts.tab || 'overview',
     tabPicked: !!opts.tab,
     info: info0,
@@ -282,7 +291,7 @@ export async function openDetail(kind, it, opts = {}){
     detailLoaded: false,
   };
   det = curDet;
-  const hasSheet = kind === 'lora';
+  const hasSheet = kind === 'lora' && !curDet.hideSheet;
   $('dSheetTab').hidden = !hasSheet;
   if(curDet.gtab === 'sheet' && !hasSheet) curDet.gtab = 'overview';
 
@@ -300,10 +309,12 @@ export async function openDetail(kind, it, opts = {}){
     if(inf?.model_id) $('dLink').href = civModelUrl(inf.model_id, inf.version_id, inf.host, inf.nsfw);
   };
   setDLink(info0);
+  const allowAdd = canAddPrompt(curDet);
   const updUse = () => { $('dUse').textContent = kind === 'lora' ? (loraTags()[stemOf(it.name).toLowerCase()] !== undefined ? t('studio.detail.removePrompt') : t('studio.detail.addPrompt')) : t('studio.detail.useModel'); };
+  $('dUse').hidden = !allowAdd;
   $('dUse').onclick = () => { kind === 'lora' ? toggleLora(it.name) : browsers.ckpt.click(it); updUse(); };
-  updUse();
-  $('dRec').hidden = kind !== 'ckpt';
+  if(allowAdd) updUse();
+  $('dRec').hidden = kind !== 'ckpt' || !allowAdd;
   $('dRec').onclick = () => {
     const vid = (det.info || info0).version_id;
     $('det').close();
@@ -614,7 +625,7 @@ function renderTech(cur){
     const tagCard = el('section', 'det-card det-tech-tags');
     const head = el('div', 'det-tech-head');
     const titleBox = el('div');
-    titleBox.append(el('h3', null, t('studio.detail.trainingTags')), el('div', 'hint', t('studio.detail.trainingTagsHint', { n: tr.tags.length })));
+    titleBox.append(el('h3', null, t('studio.detail.trainingTags')), el('div', 'hint', t(canAddPrompt(cur) ? 'studio.detail.trainingTagsHint' : 'studio.detail.trainingTagsCopyHint', { n: tr.tags.length })));
     const search = el('input', 'det-tag-search');
     search.type = 'search';
     search.placeholder = t('studio.detail.filterTrainingTags');
@@ -730,10 +741,13 @@ function showOne(im, cur = det){
     return;
   }
   const btns = el('div', 'btns');
-  const pr = el('button', 'go', t('studio.detail.usePrompt')); pr.type = 'button'; pr.onclick = () => applyMeta(m, false, detCtx());
-  const all = el('button', null, t('studio.detail.useAllSettings')); all.type = 'button'; all.title = t('studio.detail.alsoApplyStepsCFGSeed'); all.onclick = () => applyMeta(m, true, detCtx());
-  const cp = el('button', null, t('common.copy')); cp.type = 'button'; cp.onclick = () => navigator.clipboard.writeText(metaText(m)).then(() => toast(t('studio.detail.copied'), 1200));
-  btns.append(pr, all, cp);
+  if(canAddPrompt(cur)){
+    const pr = el('button', 'go', t('studio.detail.usePrompt')); pr.type = 'button'; pr.onclick = () => applyMeta(m, false, detCtx());
+    const all = el('button', null, t('studio.detail.useAllSettings')); all.type = 'button'; all.title = t('studio.detail.alsoApplyStepsCFGSeed'); all.onclick = () => applyMeta(m, true, detCtx());
+    btns.append(pr, all);
+  }
+  const cp = el('button', null, t('common.copy')); cp.type = 'button'; cp.onclick = () => copyDetailText(metaText(m));
+  btns.append(cp);
   side.append(btns, metaView(m, detCtx()));
   M.append(big, side);
 }
@@ -875,10 +889,12 @@ export function initDetail() {
     if(rr) thumbBust = Date.now();
     if(!rr || !$('det').open || !det) return;
     if(e.detail.kind !== det.kind || rr.old_rel !== det.it?.name) return;
+    if(e.detail.profile && e.detail.profile !== det.profile) return;
     const targetKind = det.kind;
-    const list = browsers[targetKind]?.items?.() || [];
+    const optsKeep = { profile: det.profile, hideSheet: det.hideSheet, refOnly: det.refOnly };
+    const list = det.profile === appState.curProfile ? (browsers[targetKind]?.items?.() || []) : [];
     const hit = list.find(x => x.name === rr.new_rel);
-    if(hit) openDetail(targetKind, hit);
+    if(hit) openDetail(targetKind, hit, optsKeep);
     else $('det').close();
   });
 }
