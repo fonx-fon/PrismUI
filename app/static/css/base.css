@@ -138,6 +138,10 @@ textarea:focus, input:focus, select:focus {
   border-color: var(--acc);
   box-shadow: 0 0 0 3px var(--acc-soft);
 }
+/* 選んでいるものが今のバックエンドにない（hires.js の markMissing） */
+select.missing { border-color: var(--err); color: var(--err); }
+select option { color: var(--ink); }
+select option.missing { color: var(--err); }
 button {
   font: inherit;
   font-size: 13px;
@@ -167,15 +171,19 @@ button.go {
   font-weight: 600;
 }
 button.go:hover { background: var(--acc-hover); border-color: var(--acc-hover); }
+/* 控えめなボタン。背景はなくても、ボタンだと分かるよう薄い枠は付ける */
 button.ghost {
-  border-color: transparent;
+  border-color: var(--line);
   background: transparent;
-  color: var(--mute);
+  color: var(--ink-2);
   padding: 0 8px;
   min-height: 28px;
   font-size: 12.5px;
 }
-button.ghost:hover { color: var(--ink); background: var(--surface-hover); border-color: transparent; }
+button.ghost:hover { color: var(--ink); background: var(--surface-hover); border-color: var(--line-strong); }
+/* 消す・取り消せない操作のボタン（場所ごとの指定がなければこの見た目） */
+button.danger { color: var(--err); border-color: rgb(242 109 125 / .38); background: rgb(242 109 125 / .07); }
+button.danger:hover { color: var(--err); border-color: var(--err); background: rgb(242 109 125 / .18); }
 button.icon-btn { width: 34px; min-height: 34px; padding: 0; }
 button.icon-btn svg, .topbar svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 kbd {

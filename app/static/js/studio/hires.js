@@ -34,6 +34,7 @@ const DEFAULT_HIRES = {
 const saved = store.get('hires', null);
 export const hiresState = { ...DEFAULT_HIRES, ...(saved && typeof saved === 'object' ? saved : {}) };
 let upscalerList = ['Lanczos'];
+let upscalerOnline = false;   // バックエンドにつながって一覧を取れたか（つながっていないときは「見つかりません」と出さない）
 let inputDimGetter = () => ({ width: 0, height: 0 });
 let modeChangeNotify = () => {};
 
@@ -69,9 +70,22 @@ function fillUpscalerSelect(sel, curVal) {
     sel.add(new Option(nm === 'Lanczos' ? t('studio.hires.lanczosBuiltin') : nm, nm));
   }
   if (curVal && !list.includes(curVal)) {
-    sel.add(new Option(curVal, curVal));
+    // 前に選んだもの（別のバックエンドで選んだ・画像の設定から読んだ）が今のバックエンドにない。
+    // 選んだままにはするが、つながっていて一覧にないときは「見つかりません」と付けて、生成で止まる前に分かるようにする
+    const opt = new Option(upscalerOnline ? t('studio.hires.upscalerMissing', {name: curVal}) : curVal, curVal);
+    if (upscalerOnline) opt.className = 'missing';
+    sel.add(opt);
   }
   sel.value = curVal || 'Lanczos';
+  markMissing(sel);
+}
+
+// 選んでいるものが「見つかりません」なら欄を目立たせる（選び直したら戻す）
+function markMissing(sel) {
+  if (!sel) return;
+  const miss = !!sel.selectedOptions[0]?.classList.contains('missing');
+  sel.classList.toggle('missing', miss);
+  sel.title = miss ? t('studio.hires.upscalerMissingTitle') : '';
 }
 
 export async function loadUpscalers() {
@@ -81,7 +95,9 @@ export async function loadUpscalers() {
     if (r.ok && Array.isArray(j.upscalers) && j.upscalers.length) {
       upscalerList = j.upscalers;
     }
+    upscalerOnline = !!(r.ok && j.online);
   } catch {
+    upscalerOnline = false;
     // 接続不可時は Lanczos のみで続行
   }
   fillUpscalerSelect($('hrUpscaler'), hiresState.upscaler);
@@ -150,7 +166,7 @@ export function syncHiresUI() {
     $('hrToggle').setAttribute('aria-expanded', String(!!hiresState.open));
     $('hrToggle').textContent = hiresState.open ? '▾' : '▸';
   }
-  if ($('hrUpscaler')) $('hrUpscaler').value = hiresState.upscaler || 'Lanczos';
+  if ($('hrUpscaler')) { $('hrUpscaler').value = hiresState.upscaler || 'Lanczos'; markMissing($('hrUpscaler')); }
   if ($('hrSizeMode')) $('hrSizeMode').value = hiresState.sizeMode || 'scale';
   if ($('hrScaleRow')) $('hrScaleRow').hidden = hiresState.sizeMode === 'custom';
   if ($('hrCustomRow')) $('hrCustomRow').hidden = hiresState.sizeMode !== 'custom';
@@ -171,7 +187,7 @@ export function syncHiresUI() {
   if ($('hrAdvTog')) $('hrAdvTog').setAttribute('aria-expanded', String(!!hiresState.advOpen));
 
   // 単体 Upscale モードカード
-  if ($('upUpscaler')) $('upUpscaler').value = hiresState.upUpscaler || 'Lanczos';
+  if ($('upUpscaler')) { $('upUpscaler').value = hiresState.upUpscaler || 'Lanczos'; markMissing($('upUpscaler')); }
   if ($('upSizeMode')) $('upSizeMode').value = hiresState.upSizeMode || 'scale';
   if ($('upScaleRow')) $('upScaleRow').hidden = hiresState.upSizeMode === 'custom';
   if ($('upCustomRow')) $('upCustomRow').hidden = hiresState.upSizeMode !== 'custom';
@@ -300,7 +316,7 @@ export function initHires() {
     syncHiresUI();
   };
 
-  $('hrUpscaler').onchange = e => { hiresState.upscaler = e.target.value; saveHires(); modeChangeNotify(); };
+  $('hrUpscaler').onchange = e => { hiresState.upscaler = e.target.value; markMissing(e.target); saveHires(); modeChangeNotify(); };
   $('hrSizeMode').onchange = e => { hiresState.sizeMode = e.target.value; saveHires(); syncHiresUI(); modeChangeNotify(); };
   $('hrScale').oninput = e => {
     const v = parseFloat(e.target.value);
@@ -336,7 +352,7 @@ export function initHires() {
   $('hrAdvTog').onclick = () => { hiresState.advOpen = !hiresState.advOpen; saveHires(); syncHiresUI(); };
 
   // 単体 Upscale モードカード
-  $('upUpscaler').onchange = e => { hiresState.upUpscaler = e.target.value; saveHires(); modeChangeNotify(); };
+  $('upUpscaler').onchange = e => { hiresState.upUpscaler = e.target.value; markMissing(e.target); saveHires(); modeChangeNotify(); };
   $('upSizeMode').onchange = e => { hiresState.upSizeMode = e.target.value; saveHires(); syncHiresUI(); modeChangeNotify(); };
   $('upScale').oninput = e => {
     const v = parseFloat(e.target.value);

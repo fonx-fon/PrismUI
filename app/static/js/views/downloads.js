@@ -593,7 +593,8 @@ export function dlRender(){
   }
 }
 
-// チェックで複数選ぶメニュー（<details class="cvms">）。何も選ばなければ「すべて」
+// チェックで複数選ぶメニュー（<details class="cvms">）。何も選ばなければ「すべて」。
+// いくつも続けてチェックできるよう、検索はチェックのたびではなく、メニューを閉じたときに 1 回だけする（選び直していなければしない）
 function msInit(id, key){
   const d = $(id), sum = d.querySelector('summary');
   const boxes = [...d.querySelectorAll('input[type=checkbox]')];
@@ -607,11 +608,15 @@ function msInit(id, key){
     d.classList.toggle('on', on.length > 0);
   };
   sync();
+  let dirty = false;
   d.addEventListener('change', () => {
     cvSearch[key] = boxes.filter(b => b.checked).map(b => b.value);
     store.set('cv:' + key, cvSearch[key]);
     sync();
-    cvRunSearch(true);
+    dirty = true;
+  });
+  d.addEventListener('toggle', () => {
+    if(!d.open && dirty){ dirty = false; cvRunSearch(true); }
   });
 }
 

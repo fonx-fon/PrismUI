@@ -1997,6 +1997,8 @@
     "zoomOut": "縮小",
     "hires": {
       "lanczosBuiltin": "Lanczos（組み込み）",
+      "upscalerMissing": "{name}（見つかりません）",
+      "upscalerMissingTitle": "今のバックエンドにこのアップスケーラーがありません。このまま生成すると止まります。ほかのものを選んでください",
       "sameAsBase": "元と同じ",
       "upscaler": "アップスケーラー",
       "enableRefine": "再描画する（2nd pass img2img）",

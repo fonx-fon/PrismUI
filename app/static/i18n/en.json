@@ -1997,6 +1997,8 @@
     "zoomOut": "Zoom out",
     "hires": {
       "lanczosBuiltin": "Lanczos (Built-in)",
+      "upscalerMissing": "{name} (not found)",
+      "upscalerMissingTitle": "The current backend does not have this upscaler. Generation will stop if you keep it. Choose another one.",
       "sameAsBase": "Same as base",
       "upscaler": "Upscaler",
       "enableRefine": "Refine (2nd pass img2img)",

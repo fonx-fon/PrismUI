@@ -306,8 +306,13 @@ body.temp-mode .deck-foot .go:hover {
 
 .cards {
   overflow-y: auto;
+  /* スクロールバーの幅をいつも取っておく（出たり消えたりで幅が変わって、列の数が変わらないように） */
+  scrollbar-gutter: stable;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  /* カードの幅は決めておく。幅いっぱいに伸ばすと、パネルを広げたとき「大きくなる → 列が増えて小さくなる」を繰り返すため。
+     広げたぶんは列が増える */
+  grid-template-columns: repeat(auto-fill, 124px);
+  justify-content: start;
   grid-auto-rows: max-content;
   gap: 9px;
   align-content: start;
