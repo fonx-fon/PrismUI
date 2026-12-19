@@ -98,14 +98,16 @@ CONCEPT: 「作品が主役のクリエイティブ・スタジオ」
 
 * { box-sizing: border-box; min-width: 0; }
 [hidden] { display: none !important; }
+/* 画面サイズ（文字・UI）の設定倍率。既定 1 = 16px で従来の px 指定と完全一致 */
+html { font-size: calc(16px * var(--ui-scale, 1)); }
 html, body { height: 100%; }
 body {
   margin: 0;
   background: var(--bg);
   color: var(--ink);
-  font: 14px/1.55 var(--sans);
+  font: 0.875rem/1.55 var(--sans);
   display: grid;
-  grid-template-rows: 52px minmax(0, 1fr) 30px;
+  grid-template-rows: 3.25rem minmax(0, 1fr) 1.875rem;
   overflow: hidden;
   -webkit-font-smoothing: antialiased;
 }
@@ -116,18 +118,18 @@ body {
 ::-webkit-scrollbar-track { background: transparent; }
 
 /* ---------- 基本UI部品 ---------- */
-.hint { font-size: 12px; color: var(--mute); }
+.hint { font-size: 0.75rem; color: var(--mute); }
 .num { font-variant-numeric: tabular-nums; }
 textarea, input, select {
   font: inherit;
   color: var(--ink);
   background: var(--bg);
   border: 1px solid var(--line);
-  border-radius: 9px;
+  border-radius: 0.5625rem;
   width: 100%;
   transition: border-color .15s, box-shadow .15s, background .15s;
 }
-input, select { padding: 6px 10px; min-height: 35px; }
+input, select { padding: 0.375rem 0.625rem; min-height: 2.1875rem; }
 input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
 input[type="number"]::-webkit-outer-spin-button,
 input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
@@ -144,20 +146,20 @@ select option { color: var(--ink); }
 select option.missing { color: var(--err); }
 button {
   font: inherit;
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 500;
   border: 1px solid var(--line);
   background: var(--surface-2);
   color: var(--ink);
-  border-radius: 9px;
-  padding: 0 12px;
-  min-height: 34px;
+  border-radius: 0.5625rem;
+  padding: 0 0.75rem;
+  min-height: 2.125rem;
   cursor: pointer;
   white-space: nowrap;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 0.375rem;
   transition: background .15s, border-color .15s, color .15s, transform .1s, box-shadow .15s;
 }
 button:hover { border-color: var(--line-strong); background: var(--surface-hover); }
@@ -176,28 +178,28 @@ button.ghost {
   border-color: var(--line);
   background: transparent;
   color: var(--ink-2);
-  padding: 0 8px;
-  min-height: 28px;
-  font-size: 12.5px;
+  padding: 0 0.5rem;
+  min-height: 1.75rem;
+  font-size: 0.78125rem;
 }
 button.ghost:hover { color: var(--ink); background: var(--surface-hover); border-color: var(--line-strong); }
 /* 消す・取り消せない操作のボタン（場所ごとの指定がなければこの見た目） */
 button.danger { color: var(--err); border-color: rgb(242 109 125 / .38); background: rgb(242 109 125 / .07); }
 button.danger:hover { color: var(--err); border-color: var(--err); background: rgb(242 109 125 / .18); }
-button.icon-btn { width: 34px; min-height: 34px; padding: 0; }
-button.icon-btn svg, .topbar svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+button.icon-btn { width: 2.125rem; min-height: 2.125rem; padding: 0; }
+button.icon-btn svg, .topbar svg { width: 1rem; height: 1rem; stroke: currentColor; fill: none; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 kbd {
-  font: 500 10.5px var(--mono);
+  font: 500 0.65625rem var(--mono);
   border: 1px solid currentColor;
-  border-radius: 5px;
-  padding: 1px 5px;
+  border-radius: 0.3125rem;
+  padding: 0.0625rem 0.3125rem;
   opacity: .78;
 }
-.row { display: flex; gap: 6px; align-items: center; }
-.row2 { display: flex; gap: 8px; align-items: center; }
-.btnrow { display: flex; gap: 6px; flex-wrap: wrap; }
-.btnrow .go { min-height: 34px; font-size: 13px; }
-.f > label, .f label { display: block; font-size: 11.5px; font-weight: 500; color: var(--mute); margin-bottom: 4px; }
+.row { display: flex; gap: 0.375rem; align-items: center; }
+.row2 { display: flex; gap: 0.5rem; align-items: center; }
+.btnrow { display: flex; gap: 0.375rem; flex-wrap: wrap; }
+.btnrow .go { min-height: 2.125rem; font-size: 0.8125rem; }
+.f > label, .f label { display: block; font-size: 0.71875rem; font-weight: 500; color: var(--mute); margin-bottom: 0.25rem; }
 .f input { font-family: var(--mono); }
 
 

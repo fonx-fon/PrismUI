@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>PrismUI — Studio</title>
+<script>try{var _s=JSON.parse(localStorage.getItem('hub:uiScale')||'100');if([90,100,110,120,130,140,150].indexOf(+_s)>=0)document.documentElement.style.setProperty('--ui-scale',String(+_s/100));}catch(e){}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/css/base.css">
@@ -309,7 +310,7 @@
               <option value="scale" data-i18n="studio.scale">倍率</option>
               <option value="custom" data-i18n="studio.widthHeight">幅・高さ</option>
             </select>
-            <input id="i2iScale" type="number" min="0.25" max="3" step="0.1" value="1.5" style="max-width:66px" hidden title="倍率" data-i18n-title="studio.scale">
+            <input id="i2iScale" type="number" min="0.25" max="3" step="0.1" value="1.5" style="max-width:4.125rem" hidden title="倍率" data-i18n-title="studio.scale">
           </div>
           <div class="i2i-size-preview" id="i2iSizePreview" hidden></div>
         </div>
@@ -351,7 +352,7 @@
             </div>
             <div class="i2i-inline">
               <label for="upSteps" data-i18n="studio.hires.steps">Hires ステップ</label>
-              <input id="upSteps" type="number" min="0" max="150" step="1" value="0" style="max-width:76px" title="0 = 元のステップ数" data-i18n-title="studio.hires.zeroSameSteps">
+              <input id="upSteps" type="number" min="0" max="150" step="1" value="0" style="max-width:4.75rem" title="0 = 元のステップ数" data-i18n-title="studio.hires.zeroSameSteps">
               <span class="hr-hint" data-i18n="studio.hires.zeroSameShort">0 = 元と同じ</span>
             </div>
           </div>
@@ -692,13 +693,13 @@
 
           <div class="xy-opts">
             <div class="xy-chk-row">
-              <label style="display:flex;align-items:center;gap:6px;font-size:11.5px;cursor:pointer">
+              <label style="display:flex;align-items:center;gap:0.375rem;font-size:0.71875rem;cursor:pointer">
                 <input type="checkbox" id="xySaveGrid" checked> <span data-i18n="studio.saveCombinedGrid">結合グリッドを保存</span>
               </label>
-              <label style="display:flex;align-items:center;gap:6px;font-size:11.5px;cursor:pointer">
+              <label style="display:flex;align-items:center;gap:0.375rem;font-size:0.71875rem;cursor:pointer">
                 <input type="checkbox" id="xyDrawLegend" checked> <span data-i18n="studio.drawLabels">ラベルを描画</span>
               </label>
-              <label style="display:flex;align-items:center;gap:6px;font-size:11.5px;cursor:pointer" title="X か Y の片方だけを使うとき、一列に並べず正方形に近い形に折り返します（画面の表と結合画像）" data-i18n-title="studio.wrapSingleAxisTip">
+              <label style="display:flex;align-items:center;gap:0.375rem;font-size:0.71875rem;cursor:pointer" title="X か Y の片方だけを使うとき、一列に並べず正方形に近い形に折り返します（画面の表と結合画像）" data-i18n-title="studio.wrapSingleAxisTip">
                 <input type="checkbox" id="xyWrapSingle" checked> <span data-i18n="studio.wrapSingleAxis">1軸のときは折り返して並べる</span>
               </label>
             </div>
@@ -725,14 +726,14 @@
         <div class="ad-pane">
           <div class="ad-master">
             <label><input type="checkbox" id="adEnabled"> <span data-i18n="studio.runAutomaticallyAfterGeneration">生成後に自動実行</span></label>
-            <div style="display:flex;align-items:center;gap:6px">
+            <div style="display:flex;align-items:center;gap:0.375rem">
               <select id="adKeepBefore">
                 <option value="temp" data-i18n="studio.originalTempFolder">元画像: 一時保存</option>
                 <option value="none" data-i18n="studio.originalDonTKeep">元画像: 残さない</option>
                 <option value="save" data-i18n="studio.originalAlsoSaveOutputFolder">元画像: 通常フォルダにも保存</option>
               </select>
               <button type="button" class="ghost adp-btn" id="adPreviewBtn" data-i18n="studio.ad.preview.run" data-i18n-title="studio.ad.preview.runTip" title="中央に表示している画像で検出だけを行い、描き直す範囲を重ねて見る（CPU で実行・VRAM は使わない）">検出を試す</button>
-              <button type="button" class="ghost" id="adRescan" title="検出モデルを再読み込み" style="padding:3px 7px" data-i18n-title="studio.reloadDetectionModels">↻</button>
+              <button type="button" class="ghost" id="adRescan" title="検出モデルを再読み込み" style="padding:0.1875rem 0.4375rem" data-i18n-title="studio.reloadDetectionModels">↻</button>
             </div>
           </div>
 
@@ -747,7 +748,7 @@
 
           <div class="ad-card" id="adUnitForm">
             <div class="ad-row">
-              <label style="display:flex;align-items:center;gap:7px;font-weight:600;cursor:pointer">
+              <label style="display:flex;align-items:center;gap:0.4375rem;font-weight:600;cursor:pointer">
                 <input type="checkbox" id="adUEn"> <span id="adUTitle" data-i18n="common.enabled">有効</span>
               </label>
             </div>
@@ -773,7 +774,7 @@
             <div class="ad-field">
               <label for="adUPos">
                 <span data-i18n="studio.positive">ポジティブ</span>
-                <select id="adUPromptMode" style="width:auto;padding:2px 6px;font-size:11px">
+                <select id="adUPromptMode" style="width:auto;padding:0.125rem 0.375rem;font-size:0.6875rem">
                   <option value="override" data-i18n="studio.replaceWithThis">入力で上書き</option>
                   <option value="append" data-i18n="studio.appendMain">メインに追記</option>
                 </select>
@@ -783,7 +784,7 @@
 
             <div class="ad-field">
               <label for="adUNeg" data-i18n="studio.negative">ネガティブ</label>
-              <textarea id="adUNeg" spellcheck="false" style="min-height:40px" placeholder="空欄でメインを使用" data-i18n-placeholder="studio.leaveEmptyUseMainPrompt"></textarea>
+              <textarea id="adUNeg" spellcheck="false" style="min-height:2.5rem" placeholder="空欄でメインを使用" data-i18n-placeholder="studio.leaveEmptyUseMainPrompt"></textarea>
             </div>
 
             <div class="ad-grid2">
@@ -1115,7 +1116,7 @@
       </div>
     </div>
 
-    <div class="sys-wrap" id="sysWrap" style="gap:6px">
+    <div class="sys-wrap" id="sysWrap" style="gap:0.375rem">
       <button class="sb-vram-btn" id="vramBtn" type="button" aria-expanded="false">
         <span>VRAM</span>
         <code id="vramTotalTxt">—</code>
@@ -1235,6 +1236,11 @@
               <label for="c_lang" data-i18n="settings.language">表示言語</label>
               <select id="c_lang" class="cf-narrow"></select>
               <small data-i18n="settings.pageReloadsWhenYouChange">切り替えると画面を読み込み直します</small>
+            </div>
+            <div class="cf">
+              <label for="c_uiScale" data-i18n="settings.uiScale">文字・UIサイズ</label>
+              <select id="c_uiScale" class="cf-narrow"></select>
+              <small data-i18n="settings.uiScaleNote">このブラウザごとに保存します。選ぶとすぐに大きさを確認できます（生成画像の画質は変わりません）</small>
             </div>
             <div class="cf">
               <label class="cfchk"><input type="checkbox" id="c_nsfw"><span data-i18n="settings.donTBlurNsfwImages">成人向けの画像もぼかさない</span></label>

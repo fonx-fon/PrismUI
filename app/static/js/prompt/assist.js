@@ -271,7 +271,7 @@ function caretXY(ta){
   return {x, top: y, bottom: y + lh};
 }
 function placeBox(ta, box){
-  const W = 360, H = Math.min(box.offsetHeight || 300, 320);
+  const W = box.offsetWidth || 360, H = box.offsetHeight || 300;
   const r = ta.getBoundingClientRect();
   let {x, top, bottom} = caretXY(ta);
   top = Math.max(r.top, Math.min(top, r.bottom)); bottom = Math.max(r.top, Math.min(bottom, r.bottom));
@@ -291,7 +291,7 @@ function acUpdate(ta, how){
   else items = wildItems().filter(i => i.label.toLowerCase().includes(tk.q)).slice(0, 12);
   if(!items.length){ acClose(); return; }
   if(!acState || acState.ta !== ta){
-    acClose(); const box = el('div', 'pop ac-pop'); box.style.width = '360px'; box.style.maxHeight = '320px';
+    acClose(); const box = el('div', 'pop ac-pop'); box.style.width = 'min(22.5rem, calc(100vw - 1.5rem))'; box.style.maxHeight = 'min(20rem, calc(100vh - 1.5rem))';
     (ta.closest('dialog[open]') || document.body).append(box);   // モーダルの中では dialog に入れないと裏に隠れる
     acState = {ta, box, hl: 0, active: how === 'type'};
   }

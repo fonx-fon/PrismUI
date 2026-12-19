@@ -1,5 +1,5 @@
 import { t } from './i18n.js';
-import { $, store, toast } from './dom.js';
+import { $, getUiScale, store, toast } from './dom.js';
 import { replaceRange, syncPromptHl } from '../prompt/highlight.js';
 
 
@@ -7,8 +7,12 @@ export function initLayoutUi() {
   // ---------- 右側ワークベンチのリサイズ（幅はブラウザに記憶） ----------
   {
     const app = $('app'), sp = $('split');
-    // 下限 540px: タブ（生成・編集）と「プリセット」が 1 行に収まる幅
-    const clamp = w => Math.round(Math.max(540, Math.min(w, app.clientWidth - 420)));
+    // 下限 540px（UIサイズ連動）: タブ（生成・編集）と「プリセット」が 1 行に収まる幅（中央ステージは最低 420px 残す）
+    const clamp = w => {
+      const maxW = Math.max(320, app.clientWidth - 420);
+      const minW = Math.min(Math.round(540 * (getUiScale() / 100)), maxW);
+      return Math.round(Math.max(minW, Math.min(w, maxW)));
+    };
     const apply = w => { if(w) app.style.setProperty('--rw', clamp(w) + 'px'); else app.style.removeProperty('--rw'); };
     apply(store.get('rightW', 0));
     sp.addEventListener('pointerdown', e => {
@@ -20,7 +24,9 @@ export function initLayoutUi() {
       sp.addEventListener('pointermove', mv); sp.addEventListener('pointerup', up, {once:true}); sp.addEventListener('pointercancel', up, {once:true});
     });
     sp.addEventListener('dblclick', () => { apply(0); store.set('rightW', 0); });
-    addEventListener('resize', () => { const w = store.get('rightW', 0); if(w) apply(w); });
+    const reClamp = () => { const w = store.get('rightW', 0); if(w) apply(w); };
+    addEventListener('resize', reClamp);
+    addEventListener('hub:ui-scale', reClamp);
   }
 
   // field-sizing 非対応ブラウザ用：プロンプト欄を中身に合わせて伸ばす

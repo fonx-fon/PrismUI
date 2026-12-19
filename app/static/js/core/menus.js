@@ -21,8 +21,12 @@ export function pick(anchor, items, onPick, opts = {}){
   const pop = el('div', 'pop'), q = el('input'), list = el('div', 'pl'); q.placeholder = opts.placeholder || t('core.menus.filter');
   pop.append(q, list); document.body.append(pop); appState.popEl = pop;
   const r = typeof anchor.getBoundingClientRect === 'function' ? anchor.getBoundingClientRect() : anchor;
-  pop.style.left = Math.max(8, Math.min(r.left, innerWidth - 396)) + 'px';
-  const top = r.bottom + 6; pop.style.top = (top + 420 > innerHeight ? Math.max(8, r.top - 426) : top) + 'px';
+  const place = () => {
+    const pr = pop.getBoundingClientRect();
+    pop.style.left = Math.max(8, Math.min(r.left, innerWidth - pr.width - 8)) + 'px';
+    const top = r.bottom + 6;
+    pop.style.top = (top + pr.height > innerHeight - 8 ? Math.max(8, r.top - pr.height - 6) : top) + 'px';
+  };
   let hl = 0, shownItems = [];
   const draw = () => {
     const w = q.value.trim().toLowerCase();
@@ -47,7 +51,7 @@ export function pick(anchor, items, onPick, opts = {}){
     else if(e.key === 'Enter'){ e.preventDefault(); const it = shownItems[hl]; if(it){ closePop(); onPick(it); } }
     else if(e.key === 'Escape'){ closePop(); }
   };
-  draw(); q.focus();
+  draw(); place(); q.focus();
 }
 // 子・孫は一番上の親の分類で、親のすぐ後ろに並ぶ（名前順で ミク → ミク/服装1 になる）
 // 辞書名の並べ方: / で分けた段ごとに比べ、先に終わる方（親）を前にする（miku-alt が miku と miku/x の間に入らないように）
