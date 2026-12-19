@@ -4,7 +4,7 @@ import { $, el } from '../core/dom.js';
 import { appState } from '../core/state.js';
 import { closePop } from '../core/menus.js';
 import { showPanel } from './presets.js';
-import { sheetSyntaxOn } from './sozai-core.js';
+import { sheetSyntaxOn } from './prompts-core.js';
 
 // 書き方は訳さない（そのまま入力する文字列）。説明だけ辞書から引く
 const SECTIONS = [

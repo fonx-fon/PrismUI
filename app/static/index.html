@@ -9,7 +9,7 @@
 <link rel="stylesheet" href="/css/topbar.css">
 <link rel="stylesheet" href="/css/studio.css">
 <link rel="stylesheet" href="/css/params-models.css">
-<link rel="stylesheet" href="/css/sozai.css">
+<link rel="stylesheet" href="/css/prompts.css">
 <link rel="stylesheet" href="/css/gallery-dl.css">
 <link rel="stylesheet" href="/css/models-mgr.css">
 <link rel="stylesheet" href="/css/dialogs.css">
@@ -892,22 +892,22 @@
 </div>
 
 <!-- プロンプト管理 -->
-<section class="sz is-empty" id="promptsView" hidden>
-  <div class="szl">
-    <div class="szl-top">
-      <input type="search" id="szQ" placeholder="プリセット・辞書・WCを検索…" autocomplete="off" data-i18n-placeholder="sozai.searchPresetsDictionaryWildcards">
-      <button class="go" type="button" id="szNew" data-popbtn="1" data-i18n="sozai.new2">＋ 新規</button>
+<section class="pm is-empty" id="promptsView" hidden>
+  <div class="pml">
+    <div class="pml-top">
+      <input type="search" id="pmQ" placeholder="プリセット・辞書・WCを検索…" autocomplete="off" data-i18n-placeholder="prompts.searchPresetsDictionaryWildcards">
+      <button class="go" type="button" id="pmNew" data-popbtn="1" data-i18n="prompts.new2">＋ 新規</button>
     </div>
-    <div class="szflt" id="szFilter" role="group" aria-label="種別で絞り込み" data-i18n-aria-label="sozai.filterType">
-      <button type="button" data-flt="all" aria-pressed="true"><span data-i18n="common.all">すべて</span><small id="szCntAll">0</small></button>
-      <button type="button" data-flt="preset" aria-pressed="false"><span data-i18n="sozai.presets">プリセット</span><small id="szCntPr">0</small></button>
-      <button type="button" data-flt="dict" aria-pressed="false"><span data-i18n="sozai.dictionary">辞書</span><small id="szCntDict">0</small></button>
-      <button type="button" data-flt="wild" aria-pressed="false"><span>WC</span><small id="szCntWild">0</small></button>
+    <div class="pmflt" id="pmFilter" role="group" aria-label="種別で絞り込み" data-i18n-aria-label="prompts.filterType">
+      <button type="button" data-flt="all" aria-pressed="true"><span data-i18n="common.all">すべて</span><small id="pmCntAll">0</small></button>
+      <button type="button" data-flt="preset" aria-pressed="false"><span data-i18n="prompts.presets">プリセット</span><small id="pmCntPr">0</small></button>
+      <button type="button" data-flt="dict" aria-pressed="false"><span data-i18n="prompts.dictionary">辞書</span><small id="pmCntDict">0</small></button>
+      <button type="button" data-flt="wild" aria-pressed="false"><span>WC</span><small id="pmCntWild">0</small></button>
     </div>
-    <div class="sztree" id="szTree"></div>
+    <div class="pmtree" id="pmTree"></div>
   </div>
-  <div class="szm" id="szMain"></div>
-  <div class="szr" id="szRight"></div>
+  <div class="pmm" id="pmMain"></div>
+  <div class="pmr" id="pmRight"></div>
 </section>
 
 <!-- ギャラリー -->

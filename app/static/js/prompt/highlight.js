@@ -1,9 +1,9 @@
 import { t } from '../core/i18n.js';
 import { $ } from '../core/dom.js';
-import { dictChildren, dictNames, sheetByName, sheetLoraParts, sheetSyntaxOn, sheetTokenValid, sz, wildExists } from './sozai-core.js';
+import { dictChildren, dictNames, sheetByName, sheetLoraParts, sheetSyntaxOn, sheetTokenValid, pm, wildExists } from './prompts-core.js';
 import { LORA_RE, known, loras } from '../studio/models.js';
 
-// ---------- 構文ハイライト & Ctrl+↑↓ 重み調整 & Ctrl+/ コメント切替（生成画面 & 素材画面で共通利用） ----------
+// ---------- 構文ハイライト & Ctrl+↑↓ 重み調整 & Ctrl+/ コメント切替（生成画面 & プロンプト管理画面で共通利用） ----------
 export const DNAME = 'A-Za-z0-9_\\-\\u3040-\\u30ff\\u3400-\\u9fff\\uff00-\\uffef';
 // 辞書の名前。親子は段を / でつなぐ（$親/子/孫）。/ は DNAME に入れず段の間にだけ置く
 // （$ミク//メモ や $ミク/*メモ*/ のコメントを名前に取り込まないため。サーバーの promptexpand.py の DICT_NAME と揃える）
@@ -108,12 +108,12 @@ function isMissingToken(m){
     return !!(lm && loras.length && typeof known === 'function' && !known(lm[1]));
   }
   if(m[3]){
-    if(typeof sz === 'undefined' || !sz.loaded) return false;
+    if(typeof pm === 'undefined' || !pm.loaded) return false;
     // $親/* は子があるか、$名前 は辞書にあるか
     return m[3].endsWith('/*') ? !dictChildren(m[3].slice(1, -2)).length : !dictNames().has(m[3].slice(1));
   }
   if(m[4]){
-    if(typeof sz === 'undefined' || !sz.loaded) return false;
+    if(typeof pm === 'undefined' || !pm.loaded) return false;
     const raw = m[4];
     const stripW = p => p.replace(new RegExp(`^(${SHEET_SEG}):-?\\d+(?:\\.\\d+)?(?::-?\\d+(?:\\.\\d+)?)?`, 'u'), '$1');
     if(raw.endsWith('/*')) return !sheetTokenValid(stripW(raw.slice(1, -2)), null, true);
@@ -122,7 +122,7 @@ function isMissingToken(m){
     const opts = p >= 0 ? raw.slice(p + 1, -1) : null;
     return !sheetTokenValid(path, opts, false);
   }
-  if(m[5]) return !!(typeof sz !== 'undefined' && sz.loaded && !wildExists(m[5].slice(2, -2)));
+  if(m[5]) return !!(typeof pm !== 'undefined' && pm.loaded && !wildExists(m[5].slice(2, -2)));
   return false;
 }
 export function highlight(tx){

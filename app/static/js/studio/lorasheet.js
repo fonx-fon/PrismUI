@@ -5,7 +5,7 @@ import { $, askConfirm, el, store, toast } from '../core/dom.js';
 import { closePop } from '../core/menus.js';
 import { appState } from '../core/state.js';
 import { DICT_NAME, syncPromptHl } from '../prompt/highlight.js';
-import { loadSozai, sheetByName, sheetByStem, sheetCat, sheetCategories, sheetLlm, sheetLoraParts, sheetNames } from '../prompt/sozai-core.js';
+import { loadPrompts, sheetByName, sheetByStem, sheetCat, sheetCategories, sheetLlm, sheetLoraParts, sheetNames } from '../prompt/prompts-core.js';
 import { browsers, renderChips, stemOf, switchProfile } from './models.js';
 import { save } from './form.js';
 
@@ -15,7 +15,7 @@ const isAdult = n => typeof n === 'number' ? n >= 4 : /mature|x/i.test(String(n 
 const civThumb = u => (u || '').replace(/\/(width=\d+|original=true)\//, '/width=240/');
 
 // 下書きに使える問い合わせ先（2 つ以上あれば選ぶ欄を出す）。選んだものは詳細を閉じても覚えておく
-// 取得は sozai-core の 1 か所だけ（% の記法を扱うかの判定にも使う）。ないときは下書きまわりを出さず、手で書く
+// 取得は prompts-core の 1 か所だけ（% の記法を扱うかの判定にも使う）。ないときは下書きまわりを出さず、手で書く
 let picked = '';
 export const sheetOn = () => sheetLlm.choices.length > 0;
 
@@ -46,7 +46,7 @@ async function insertToPrompt(text, standalone, prof){
 function showSheetHelp(anchor, llmOn){
   if(appState.popEl?.dataset?.kind === 'sheet-help'){ closePop(); return; }
   closePop();
-  const box = el('div', 'sz-help-pop');
+  const box = el('div', 'pm-help-pop');
   box.append(el('b', null, t('studio.sheet.helpTitle')));
   const rows = [
     ['tk-s', '%name', t('prompt.syntax.row.sheetBase')],
@@ -56,7 +56,7 @@ function showSheetHelp(anchor, llmOn){
     ['tk-s', '%name/*', t('prompt.syntax.row.sheetPick')],
   ];
   for(const [cls, code, desc] of rows){
-    const r = el('div', 'sz-help-row');
+    const r = el('div', 'pm-help-row');
     r.append(el('code', cls, code), el('span', null, desc));
     box.append(r);
   }
@@ -853,7 +853,7 @@ export function createSheet(ctx, opts = {}){
       bRe.textContent = t('studio.sheet.remake'); bRe.title = t('studio.sheet.remakeTitle');
       setDirty(false);
       syncSavedBtns();
-      await loadSozai();
+      await loadPrompts();
       refreshCatList();
       opts.onSaved?.(top);
       const totalOuts = charsOut.reduce((a, c) => a + c.outfits.length, 0);
@@ -874,7 +874,7 @@ export function createSheet(ctx, opts = {}){
       const old = savedName; savedName = null;
       syncSavedBtns();
       setDirty(false);
-      await loadSozai();
+      await loadPrompts();
       opts.onDeleted?.(old);
       toast(t('studio.sheet.deleted', {name: old}), 2200);
     }catch(e){ toast(t('studio.sheet.canTDelete') + e.message, 5000); }

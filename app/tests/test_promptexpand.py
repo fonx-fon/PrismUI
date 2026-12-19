@@ -354,16 +354,16 @@ def test_pick_refs_of():
     assert pe.pick_refs_of("$a/*, $b/c/*, $d, $e/* メモ */ // $f/*") == ["a", "b/c"]
 
 
-def test_sozai_api_lists_pick_in_wildcards(tmp_path, monkeypatch):
+def test_prompts_api_lists_pick_in_wildcards(tmp_path, monkeypatch):
     import asyncio
-    from routes import sozai as rs
+    from routes import prompts as rs
     wc = tmp_path / "wildcards"
     wc.mkdir()
     (wc / "who.txt").write_text("$hoge/*, solo\n$q\n$x/* メモ */\n", encoding="utf-8")
     st = pe.Store(tmp_path / "dict.json", wc)
     monkeypatch.setattr(rs, "pstore", lambda: st)
     monkeypatch.setattr(rs, "wildcard_root", lambda: wc)
-    w = asyncio.run(rs.sozai())["wildcards"][0]
+    w = asyncio.run(rs.prompts())["wildcards"][0]
     assert w["uses_pick"] == ["hoge"] and w["uses_dict"] == ["hoge", "q", "x"]
 
 
@@ -428,7 +428,7 @@ def test_wildcard_preview_form_keeps_dict_pick(family):
 
 def test_get_wildcard_lines_drop_pick_sep(tmp_path, monkeypatch):
     import asyncio
-    from routes import sozai as rs
+    from routes import prompts as rs
     wc = tmp_path / "wildcards"
     wc.mkdir()
     (wc / "who.txt").write_text("$hoge/* /* メモ */ 1girl\n", encoding="utf-8")

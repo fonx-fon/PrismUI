@@ -29,8 +29,8 @@ export const appState = {
   inpView: 'edit',
   lastPromptTa: null,
   popEl: null,
-  szSel: null,
-  szDirty: false,
+  pmSel: null,
+  pmDirty: false,
   llmEnabled: true,      // LLM 機能（Ollama）を使うか。使わないなら .llm-only の入口を全部消す
   llmAdvanced: false,    // LLM の詳細設定（config.json の llm_advanced）。オフなら .llm-adv-only（LLM タブ）を消す
 };

@@ -2,7 +2,7 @@ import { $, UI_SCALES, applyUiScale, el, getUiScale, postJSON, store, toast } fr
 import { LANGS, lang, t } from '../core/i18n.js';
 import { attachPicker, openFolder } from '../core/folders.js';
 import { appState } from '../core/state.js';
-import { loadSozai } from '../prompt/sozai-core.js';
+import { loadPrompts } from '../prompt/prompts-core.js';
 import { addAlias, findTag, loadTagIndex, removeAlias, resetTagIndex, tagIndexOff, tagIndexReady, unhideAlias, userAliases } from '../prompt/tagindex.js';
 import { attachAutocomplete } from '../prompt/assist.js';
 import { loadAdModels } from '../studio/adetailer.js';
@@ -438,7 +438,7 @@ export function initSettings() {
       toast(warnMsg, (j.warnings?.length || engNeedsRestart) ? 5000 : 2400);
       resetTagIndex();
       await poll();
-      loadCheckpoints(); loadComponents(); loadLoras().then(loadSozai); loadOptions(); loadUpscalers(); loadAdModels();
+      loadCheckpoints(); loadComponents(); loadLoras().then(loadPrompts); loadOptions(); loadUpscalers(); loadAdModels();
       window.dispatchEvent(new CustomEvent('hub:models-changed', { detail: { sync: true } }));
       appState.history = []; loadHistory();
       checkUpdate();

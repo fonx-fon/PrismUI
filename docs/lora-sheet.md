@@ -2,7 +2,7 @@
 
 > いつ読むか: LoRA の説明文・トリガーワード（＋選択サンプル）から、パターン・差分パーツの専用シート（`%名前`）を作る機能を実装・レビューするとき。
 >
-> 状態: シートを手で書く・保存する・`%名前` で使うところは公開（`feature/lora-sheet-public`）。LLM で下書きを作るところは試作中で、画面には出していない。下書き作りは `modellib/lorasheet.py`（材料の文・LLM の答えの照らし合わせ・LLM なしの代わりの道）、問い合わせは `prompt/llm.py` の `sheet`、保存と展開は `prompt/promptexpand.py`（`userdata/lora_sheets.json`・プロファイル別 `(profile, name)` 管理・`%名前:重み/パターン(パーツ)`・`%名前/*`）、API は `routes/sozai.py`（`POST /api/lora-sheet/draft`・`GET/PUT/DELETE /api/lora-sheets`）と `routes/downloads.py`（`GET /api/civitai/description/{version_id}`）、画面は `static/js/studio/lorasheet.js`（モデル詳細の「LoRA シート」タブ）・`static/js/views/sheets.js`（独立した「LoRA シート」管理タブ）・`static/js/prompt/highlight.js`・`static/js/prompt/assist.js`。
+> 状態: シートを手で書く・保存する・`%名前` で使うところは公開（`feature/lora-sheet-public`）。LLM で下書きを作るところは試作中で、画面には出していない。下書き作りは `modellib/lorasheet.py`（材料の文・LLM の答えの照らし合わせ・LLM なしの代わりの道）、問い合わせは `prompt/llm.py` の `sheet`、保存と展開は `prompt/promptexpand.py`（`userdata/lora_sheets.json`・プロファイル別 `(profile, name)` 管理・`%名前:重み/パターン(パーツ)`・`%名前/*`）、API は `routes/prompts.py`（`POST /api/lora-sheet/draft`・`GET/PUT/DELETE /api/lora-sheets`）と `routes/downloads.py`（`GET /api/civitai/description/{version_id}`）、画面は `static/js/studio/lorasheet.js`（モデル詳細の「LoRA シート」タブ）・`static/js/views/sheets.js`（独立した「LoRA シート」管理タブ）・`static/js/prompt/highlight.js`・`static/js/prompt/assist.js`。
 
 ## 1. 何を解決するか
 

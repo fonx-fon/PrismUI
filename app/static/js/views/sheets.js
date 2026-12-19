@@ -3,10 +3,10 @@ import { t } from '../core/i18n.js';
 import { $, askConfirm, copyText, el, store, toast } from '../core/dom.js';
 import { openCtxMenu, pick } from '../core/menus.js';
 import { appState } from '../core/state.js';
-import { loadSozai, sheetByName, sheetByStem, sheetCat, sheetLoraParts, sheetsForProfile } from '../prompt/sozai-core.js';
+import { loadPrompts, sheetByName, sheetByStem, sheetCat, sheetLoraParts, sheetsForProfile } from '../prompt/prompts-core.js';
 import { createSheet, sheetDefaultName } from '../studio/lorasheet.js';
 import { browsers, stemOf } from '../studio/models.js';
-import { setMode } from './sozai.js';
+import { setMode } from './prompts.js';
 
 let curProf = null;
 let curName = null;
@@ -254,8 +254,8 @@ export function renderList(){
 function openSheetCtx(x, y, name, prof){
   const tok = '%' + name;
   openCtxMenu(x, y, [
-    {label: t('sozai.ctx.open'), action: () => openExisting(name, prof)},
-    {label: t('sozai.copyToken', {tok}), action: () => copyText(tok, tok)},
+    {label: t('prompts.ctx.open'), action: () => openExisting(name, prof)},
+    {label: t('prompts.copyToken', {tok}), action: () => copyText(tok, tok)},
     {sep: true},
     {label: t('common.delete'), cls: 'danger', action: () => deleteSheet(name, prof)},
   ]);
@@ -267,7 +267,7 @@ async function deleteSheet(name, prof){
     const r = await fetch('/api/lora-sheets/' + encodeURIComponent(name) + '?profile=' + encodeURIComponent(prof), {method: 'DELETE'});
     if(!r.ok) throw new Error((await r.json()).detail || r.statusText);
   }catch(e){ toast(t('studio.sheet.canTDelete') + e.message, 5000); return; }
-  await loadSozai();
+  await loadPrompts();
   if(curName === name && activeProf() === prof){
     // 開いていたシートを消したら、編集画面も閉じる（消えたシートを保存し直してしまわないように）
     curName = null;
@@ -328,7 +328,7 @@ export function initSheetsView(){
     else renderEmpty(true);
   });
   window.addEventListener('hub:open-sheets', e => openSheetsView(e.detail?.name || null, e.detail?.profile || null));
-  window.addEventListener('hub:sozai-loaded', () => {
+  window.addEventListener('hub:prompts-loaded', () => {
     if(!root.hidden){ renderProfBar(); renderList(); }
   });
 }

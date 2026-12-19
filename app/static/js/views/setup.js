@@ -4,7 +4,7 @@
 import { $, el, postJSON, store, toast } from '../core/dom.js';
 import { attachPicker } from '../core/folders.js';
 import { t } from '../core/i18n.js';
-import { loadSozai } from '../prompt/sozai-core.js';
+import { loadPrompts } from '../prompt/prompts-core.js';
 import { loadAdModels } from '../studio/adetailer.js';
 import { loadCheckpoints, loadComponents, loadLoras, loadOptions } from '../studio/models.js';
 import { poll } from '../studio/queue.js';
@@ -228,7 +228,7 @@ async function apply(){
 
 function reloadAll(){
   poll().catch(() => {});
-  loadCheckpoints(); loadComponents(); loadLoras().then(loadSozai); loadOptions(); loadAdModels();
+  loadCheckpoints(); loadComponents(); loadLoras().then(loadPrompts); loadOptions(); loadAdModels();
   window.dispatchEvent(new CustomEvent('hub:models-changed', { detail: { sync: true } }));
 }
 

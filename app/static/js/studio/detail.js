@@ -3,7 +3,7 @@ import { $, el, store, toast } from '../core/dom.js';
 import { renderRichHtml } from '../core/richhtml.js';
 import { A1111_SAMPLER, A1111_SAMPLER_REV, A1111_SCHED, A1111_SCHED_REV, appState } from '../core/state.js';
 import { syncPromptHl } from '../prompt/highlight.js';
-import { sheetByStem } from '../prompt/sozai-core.js';
+import { sheetByStem } from '../prompt/prompts-core.js';
 import { applyForm, save } from './form.js';
 import { restoreHiresParams } from './hires.js';
 import { restoreSpectrumParams } from './spectrum.js';

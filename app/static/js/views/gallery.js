@@ -5,7 +5,7 @@ import { applyPromotedToHistory, openGalleryCtx, removeFromStageHistory, removeS
 import { appState } from '../core/state.js';
 import { infoGroups, infoText, lbShow, openLb, renderHistory, useParamsOf } from '../studio/stage.js';
 import { CMP_MAX, initGalleryCompare, openCompare } from './gallery-compare.js';
-import { setMode } from './sozai.js';
+import { setMode } from './prompts.js';
 
 // ---------- 履歴 ----------
 export const HIST_MAX = 80;

@@ -684,7 +684,7 @@
       "useCurrentImageAsThumbnail": "いま表示している画像をサムネイルにする",
       "useStudio": "スタジオで使う"
     },
-    "sozai": {
+    "promptsCore": {
       "background": "背景",
       "canTLoadDictionaryWildcards": "辞書・ワイルドカードを読み込めません",
       "character": "キャラ",
@@ -1000,7 +1000,7 @@
       "generatingOutpaintStep": "{img_prefix}Outpaint 生成中（{i}/{n} 回目）…",
       "n12GeneratingOutpaintStep": "[1/2] {img_prefix}Outpaint 生成中（{i}/{n} 回目）…"
     },
-    "sozai": {
+    "prompts": {
       "alreadyExists": "「${name}」はもうあります",
       "alreadyExists2": "「__{name}__」はもうあります",
       "alreadyExists3": "「{name}」はもうあります",
@@ -1277,7 +1277,7 @@
     "cardAutostart": "エンジンの自動起動",
     "unsavedChanges": "未保存の変更があります"
   },
-  "sozai": {
+  "prompts": {
     "addDictionaryEntry": "辞書を追加",
     "addWildcard": "ワイルドカードを追加",
     "autocomplete": "補完",

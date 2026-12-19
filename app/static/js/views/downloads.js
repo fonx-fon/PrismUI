@@ -6,8 +6,8 @@ import { loadCheckpoints, loadComponents, loadLoras } from '../studio/models.js'
 import { loadParamPresets } from '../studio/param-presets.js';
 import { openLb } from '../studio/stage.js';
 import { loadPresets } from '../prompt/presets.js';
-import { loadSozai } from '../prompt/sozai-core.js';
-import { setMode } from './sozai.js';
+import { loadPrompts } from '../prompt/prompts-core.js';
+import { setMode } from './prompts.js';
 
 // ---------- ダウンロード（Civitai） ----------
 // 種別・ベースは複数選べる（配列で保存）。前は 1 つの文字列で、"lora" は LoCon・DoRA も含んでいた
@@ -583,7 +583,7 @@ async function dlFinished(tx){
         : t('modelUpdate.toastReplaced', { name: tx.name }));
     if(rr.warnings?.length) msg = t('modelUpdate.toastWithWarning', { msg, warn: rr.warnings[0] });
     toast(msg, rr.warnings?.length ? 7000 : 4000);
-    if(rr.refs_updated?.dict?.length) loadSozai();
+    if(rr.refs_updated?.dict?.length) loadPrompts();
     if(rr.refs_updated?.presets?.length) loadPresets();
     if(rr.refs_updated?.param_presets?.length) loadParamPresets();
   } else {

@@ -34,7 +34,7 @@ PrismUI/                    # リポジトリの直下 = 配布 zip の直下（
     │   ├── models_manage.py    # モデル管理タブ（台帳・同期・編集・削除・情報補完・Civitai 更新チェック＆置き換え）
     │   ├── inputs_ad.py        # 入力画像/マスクと After Detailer（検出モデル・マスク下書き・実行前の検出プレビュー）
     │   ├── generate.py         # 生成リクエスト・キュー操作
-    │   ├── sozai.py            # 辞書・ワイルドカード・プリセット・展開プレビュー
+    │   ├── prompts.py          # 辞書・ワイルドカード・プリセット・展開プレビュー
     │   ├── images.py           # ギャラリー（保存/一時/ボツ箱）と画像・サムネ配信
     │   ├── tags.py             # Danbooru タグ補完（語彙・更新・日本語別名）
     │   ├── llm.py              # LLM 機能（Ollama）の設定・履歴・実行の API。Ollama への依頼や設定の保存は prompt/llm.py
@@ -114,7 +114,7 @@ PrismUI/                    # リポジトリの直下 = 配布 zip の直下（
         │   ├── params-models.css   # 生成パラメータ・モデル/LoRA カード
         │   ├── i2i-ad.css          # I2I / Inpaint キャンバス・マスクツール・After Detailer UI
         │   ├── xyplot.css          # X/Y/Z Plot 設定パネル・ライブマトリクス表
-        │   ├── sozai.css           # プロンプト管理（辞書・ワイルドカード・プリセット）
+        │   ├── prompts.css         # プロンプト管理（辞書・ワイルドカード・プリセット）
         │   ├── gallery-dl.css      # ギャラリー・ダウンロードサブビュー
         │   ├── models-mgr.css      # モデル管理タブ（3ペイン一覧・詳細インスペクタ・一括補完・削除）
         │   ├── llm.css             # LLM（スタジオの ✦ LLM ボタン・メニュー・結果欄）
@@ -134,7 +134,7 @@ PrismUI/                    # リポジトリの直下 = 配布 zip の直下（
             │   ├── highlight.js    # プロンプト構文ハイライト・コメント切替・重み調整（Ctrl+↑↓）
             │   ├── assist.js       # 補完ポップアップ（$辞書 / __ワイルドカード__ / LoRA）・展開プレビュー
             │   ├── presets.js      # プロンプトプリセット管理（presets.json）
-            │   ├── sozai-core.js   # 素材データ読込・共通状態
+            │   ├── prompts-core.js # プロンプト管理のデータ（辞書・ワイルドカード・LoRA シート）の読込・共通状態
             │   ├── syntax-help.js  # プロンプト記法の早見表（ポジティブ見出しの「?」から開く小窓）
             │   ├── tagindex.js     # Danbooru タグ補完（一覧の読み込み・検索・確定時の書き方・日本語補完の設定）
             │   └── llm-assist.js   # LLM 補助（スタジオの ✦ LLM メニュー・右クリック・結果欄）
@@ -157,7 +157,7 @@ PrismUI/                    # リポジトリの直下 = 配布 zip の直下（
             │   ├── spectrum.js     # Spectrum 高速化の設定 UI（プロファイルごと。範囲は gen/spectrum.py と揃える）
             │   └── compare-zoom.js # 元画像と生成後の比較で同じ場所をズーム（img2img / ADetailer / Upscale）
             └── views/
-                ├── sozai.js        # プロンプト管理ビュー（辞書・ワイルドカード編集・参照ジャンプ・循環チェック）。画面の切り替え setMode と読み込み直し後の復元もここ
+                ├── prompts.js      # プロンプト管理ビュー（辞書・ワイルドカード編集・参照ジャンプ・循環チェック）。画面の切り替え setMode と読み込み直し後の復元もここ
                 ├── gallery.js      # ギャラリービュー（検索/絞り込み・キーボード操作・ボツ箱・一時画像昇格）
                 ├── models-mgr.js   # モデル管理ビュー（一覧・フィルタ・容量集計・削除・Civitai/CivArchive情報補完・DLサブビュー統合）
                 ├── model-update.js # Civitai モデル更新チェックボックス＆置き換え確認ダイアログ（モデル詳細・モデル管理共通）
