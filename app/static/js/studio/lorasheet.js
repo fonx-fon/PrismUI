@@ -307,6 +307,11 @@ export function createSheet(ctx, opts = {}){
     c._nm.value = loraName.value.trim();
     c.classList.remove('solo');
   };
+  // 親とグループを 1 段（solo）へ統合するとき、同名パーツは展開で優先される近い階層（グループ側）を残す
+  const mergeParts = (parentList, childList) => {
+    const childNames = new Set((childList || []).map(x => (x.name || '').trim()).filter(Boolean));
+    return [...(parentList || []).filter(x => !childNames.has((x.name || '').trim())), ...(childList || [])];
+  };
   // グループを削除して残り 1 件（または 0 件）になったら 2 段（solo）へ戻す
   const maybeReSolo = () => {
     let cs = charaEls();
@@ -321,7 +326,7 @@ export function createSheet(ctx, opts = {}){
       loraTa.value = [loraTa.value, c._ta.value].map(s => (s || '').trim()).filter(Boolean).join(', ');
       c._ta.value = '';
       const lp = loraParts._get(), cp = c._parts._get();
-      loraParts._set([...lp.choices, ...cp.choices], [...lp.toggles, ...cp.toggles]);
+      loraParts._set(mergeParts(lp.choices, cp.choices), mergeParts(lp.toggles, cp.toggles));
       c._parts._set([], []);
       c.classList.add('solo');
       requestAnimationFrame(() => fit(loraTa));
@@ -675,7 +680,7 @@ export function createSheet(ctx, opts = {}){
       if(charList?.length === 1){
         const ch = charList[0];
         loraTa.value = [loraTa.value, ch.content].map(s => (s || '').trim()).filter(Boolean).join(', ');
-        loraParts._set([...rCh, ...(ch.choices || [])], [...rTg, ...(ch.toggles || [])]);
+        loraParts._set(mergeParts(rCh, ch.choices), mergeParts(rTg, ch.toggles));
         charaEls()[0]._parts._set([], []);
         if(sheetName) loraName.value = sheetName;
         else if(ch.name && !savedName) loraName.value = ch.name;

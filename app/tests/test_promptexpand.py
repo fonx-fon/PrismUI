@@ -726,13 +726,13 @@ def test_sheet_parent_and_group_parts(tmp_path):
         "<lora:ema:0.8>, ema, yellow eyes, long hair, no hair ornament, EmaNinja",
         "<lora:ema:0.8>, ema, yellow eyes, long hair, hairpin, EmaNinja",
     }
-    # 親の切替ランダムは全パターン展開（expand_all）でも列挙される
-    pats, warns, over = pe.expand_all("%エマ(髪型:*)", st, 10, seed=0)
+    # 親の切替ランダムは全パターン展開（expand_all）でも列挙される（複数参照で重複 * 指定しても 1 回だけ選ぶ）
+    pats, warns, over = pe.expand_all("%エマ(髪型:*), %エマ/忍者(髪型:*)", st, 10, seed=0)
     assert warns == [] and over is False
-    assert {p["text"] for p in pats} == {
-        "<lora:ema:0.8>, ema, yellow eyes, long hair, hairpin",
-        "<lora:ema:0.8>, ema, yellow eyes, ponytail, hairpin",
-    }
+    assert [(p["text"], p["label"]) for p in pats] == [
+        ("<lora:ema:0.8>, ema, yellow eyes, long hair, hairpin, EmaNinja", "ロング"),
+        ("<lora:ema:0.8>, ema, yellow eyes, ponytail, hairpin, EmaNinja", "ポニテ"),
+    ]
 
 
 def test_sheet_parent_parts_empty_content_and_multi_group(tmp_path):

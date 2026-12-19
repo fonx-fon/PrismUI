@@ -548,23 +548,29 @@ def _render_sheet_parts(obj: dict | None, overrides: list[tuple] | None, rng: ra
     toggles = _sheet_toggles(obj)
     if not choices and not toggles:
         return []
+    # 同一パーツへの重複指定は最後の指定だけを有効にしてから適用する（* を複数回 _pick しないため）
+    last_choice: dict[int, int | str] = {}
+    last_toggle: dict[int, str] = {}
+    for kind, idx, val in overrides or []:
+        if kind == "choice" and 0 <= idx < len(choices):
+            last_choice[idx] = val
+        elif kind == "toggle" and 0 <= idx < len(toggles):
+            last_toggle[idx] = val
     chosen = {i: 0 for i in range(len(choices))}
+    for idx, val in last_choice.items():
+        opts = choices[idx]["options"]
+        if val == "*":
+            chosen[idx] = _pick(rng, list(range(len(opts))), [str(o.get("name") or "") for o in opts])
+        elif isinstance(val, int) and 0 <= val < len(opts):
+            chosen[idx] = val
     tog_on = {i: bool(t.get("default")) for i, t in enumerate(toggles)}
-    for action in overrides or []:
-        kind, idx, val = action
-        if kind == "choice" and idx in chosen:
-            opts = choices[idx]["options"]
-            if val == "*":
-                chosen[idx] = _pick(rng, list(range(len(opts))), [str(o.get("name") or "") for o in opts])
-            elif isinstance(val, int) and 0 <= val < len(opts):
-                chosen[idx] = val
-        elif kind == "toggle" and idx in tog_on:
-            if val == "+":
-                tog_on[idx] = True
-            elif val == "-":
-                tog_on[idx] = False
-            elif val == "?":
-                tog_on[idx] = rng.choice([True, False])
+    for idx, val in last_toggle.items():
+        if val == "+":
+            tog_on[idx] = True
+        elif val == "-":
+            tog_on[idx] = False
+        elif val == "?":
+            tog_on[idx] = rng.choice([True, False])
     pieces: list[str] = []
     for i, ch in enumerate(choices):
         c = strip_comments(legacy_sheet(ch["options"][chosen[i]].get("content") or "", names), names).strip()
