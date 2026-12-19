@@ -63,7 +63,8 @@ PrismUI/                    # リポジトリの直下 = 配布 zip の直下（
     │   └── gallery.py          # 出力画像（output_dir）・一時画像（temp_dir）・ボツ箱（_trash）の索引と PNG Info 読取
     │
     ├── prompt/                 # プロンプト
-    │   ├── promptexpand.py     # プロンプト展開（辞書 $name・親子 $親/子・ワイルドカード __name__・{a|b}・コメント除去）・総当たり（expand_all）
+    │   ├── promptexpand.py     # プロンプト展開（辞書 $name・親子 $親/子・LoRA シート %name・ワイルドカード __name__・{a|b}・コメント除去）・総当たり（expand_all）
+    │   ├── sheetmigrate.py     # LoRA シートの記号を @ から % に変えたときの保存済みデータの書き換え（起動時に 1 回だけ・userdata/migrations.json に印）
     │   ├── llm.py              # LLM 機能（Ollama：タグ→自然文・説明文から作る・プロンプト整理。設定と履歴の保存・Ollama への依頼。API は routes/llm.py）
     │   └── tagdb.py            # Danbooru タグ補完の語彙（同梱版 / Hugging Face から更新・日本語別名）
     │
@@ -149,7 +150,7 @@ PrismUI/                    # リポジトリの直下 = 配布 zip の直下（
             │   ├── ad-preview.js   # After Detailer の検出プレビュー（中央の画像に検出枠・マスク・描き直す範囲を重ねる）
             │   ├── xyplot.js       # X/Y/Z Plot 設定UI・枚数見積もり・中央ステージライブマトリクス表
             │   ├── detail.js       # モデル詳細モーダル（.cm-info.json / safetensors タグ / Civitai サンプル）
-            │   ├── lorasheet.js    # LoRA シートの編集画面（モデル詳細の「LoRA シート」タブと views/sheets.js が使う。パーツ編集・@名前シートの保存・LLM の下書きが使えるときはサンプル選択）
+            │   ├── lorasheet.js    # LoRA シートの編集画面（モデル詳細の「LoRA シート」タブと views/sheets.js が使う。パーツ編集・%名前シートの保存・LLM の下書きが使えるときはサンプル選択）
             │   ├── png-info.js     # D&D / 貼付による PNG Info 解析（A1111 / ComfyUI / NovelAI 対応）
             │   ├── param-presets.js # パラメータプリセット（プロファイルごと。保存した項目だけを適用時に切り替える）
             │   ├── spectrum.js     # Spectrum 高速化の設定 UI（プロファイルごと。範囲は gen/spectrum.py と揃える）
@@ -180,6 +181,7 @@ PrismUI/                    # リポジトリの直下 = 配布 zip の直下（
   - `models_registry.json`: モデル管理台帳（ベースモデル確定値・手動分類・メモ・計算済みSHA256・付随ファイル情報）
   - `presets.json`, `prompt_dict.json`, `lora_sheets.json`, `gallery_marks.json`: プロンプト資産・LoRA シート・ギャラリー個人データ
   - `ui_state.json`: 画面の状態（入力中のプロンプト・プロファイル別の生成設定/モデル・ADetailer・テーマ等。`static/js/core/dom.js` の `SYNC_KEYS`）
+  - `migrations.json`: 起動時に 1 回だけ行うデータの書き換えの印（`prompt/sheetmigrate.py`）。`backup/`: その書き換えの前のファイル（`backup/sheet-pct-<日時>/`）
 - `.cache/`: 再生成可能な一時キャッシュ（`thumbs/`, `thumbs_temp/`, `gallery.json`, `downloads.json`, `inputs/`, ultralytics / SAM キャッシュ, `engines/install.json`: エンジン導入の進み具合, `obsolete/<版>/`: 版から消えたファイルの退避。直近 3 回分）
 - `workflows/`: 利用者が足した ComfyUI のワークフロー雛形（同梱の `app/workflows/` と合わせて使う）
 - `logs/`: ログ（`prismui-*.log`・`comfy-*.log`・`forge-*.log`・`install-*.log`。起動ごとに新しいファイル、種類ごとに直近 5 回分）

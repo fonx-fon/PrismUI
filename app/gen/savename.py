@@ -41,9 +41,9 @@ def _prompt_words(text: str) -> str:
     s = re.sub(r"<[^>]*>", " ", s)          # <lora:…>
     s = promptexpand.WILD_RE.sub(" ", s)     # __ワイルドカード__ は名前なので除く
     s = promptexpand.DICT_PICK_RE.sub(" ", s)  # $親/* は /* まで除く
-    if promptexpand.sheets_on():   # キャラシートを使っていないときの @ はただの文字なので残す
-        s = promptexpand.SHEET_PICK_RE.sub(" ", s)  # @親/* は /* まで除く
-        s = promptexpand.SHEET_RE.sub(" ", s)  # @キャラシートを除く
+    if promptexpand.sheets_on():   # LoRA シートを使っていないときの % はただの文字なので残す
+        s = promptexpand.SHEET_PICK_RE.sub(" ", s)  # %親/* は /* まで除く
+        s = promptexpand.SHEET_RE.sub(" ", s)  # %シートを除く（前の書き方の @シート名 も strip_comments で % になっている）
     s = s.replace(promptexpand.PICK_SEP, " ")
     s = re.sub(r"\$[\w.\-/]+|__[^_\s][^\s]*?__", " ", s)  # $辞書と、残った __…__ も除く
     s = re.sub(r"[()\[\]{}|$_:\\]", " ", s)  # 重み・ワイルドカード・辞書の記号

@@ -169,10 +169,10 @@ export function renderList(){
     const tu = lo ? profThumbUrl(lo, prof) : null;
     const th = el('div', 'shv-th');
     if(tu){ const im = el('img'); im.loading = 'lazy'; im.src = tu; th.append(im); }
-    else th.textContent = '@';
+    else th.textContent = '%';
     const info = el('div', 'shv-info');
     const top = el('div', 'shv-top');
-    top.append(el('b', null, '@' + s.name));
+    top.append(el('b', null, '%' + s.name));
     if(lp.stem){
       const wText = lp.clip_weight != null && Math.abs(lp.clip_weight - lp.weight) > 1e-6 ? `${lp.weight}:${lp.clip_weight}` : String(lp.weight);
       top.append(el('span', 'shv-w', `:${wText}`));

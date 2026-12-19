@@ -8,15 +8,19 @@ import { browsers, findLoraName, renderChips } from '../studio/models.js';
 import { renderSzEmpty, renderSzTree } from '../views/sozai.js';
 
 // ======================================================================
-// 辞書（$名前）・ワイルドカード（__名前__）・キャラシート（@名前）
+// 辞書（$名前）・ワイルドカード（__名前__）・LoRA シート（%名前）
 // ======================================================================
 export const sz = {dict: [], sheets: [], wildcards: [], loaded: false};
 export const dictNames = () => new Set(sz.dict.map(e => e.name));
-// LoRA シートの @名前 は、LLM の下書きが使えるか、シートが 1 つでもあるときだけ記法として扱う。
-// どちらもないときは @ をただの文字にする（@_@ などのタグのため。色付け・補完・未定義の表示・カーソル位置のヒントを出さない）
+// LoRA シートの %名前 は、LLM の下書きが使えるか、シートが 1 つでもあるときだけ記法として扱う。
+// どちらもないときは % をただの文字にする（記法として扱う理由がないため。色付け・補完・未定義の表示・カーソル位置のヒントを出さない）
 // sheetLlm.choices は下書きに使える LLM（空なら下書きは出さず、シートは手で書く）
 export const sheetLlm = {choices: []};
-fetch('/api/lora-sheet/status').then(r => r.json()).then(j => { sheetLlm.choices = j.choices || []; if(sheetLlm.choices.length){ renderChips(); syncPromptHl(); } }).catch(() => {});
+fetch('/api/lora-sheet/status').then(r => r.json()).then(j => {
+  sheetLlm.choices = j.choices || []; if(sheetLlm.choices.length){ renderChips(); syncPromptHl(); }
+  // 保存済みの @シート名 を %シート名 に書き換えたとき（サーバーが最初の 1 回だけ返す）
+  if(j.migrated) toast(t('studio.sheet.migrated', {count: j.migrated.count, files: j.migrated.files}), 10000);
+}).catch(() => {});
 export const sheetSyntaxOn = () => sheetLlm.choices.length > 0 || (sz.sheets || []).length > 0;
 export const sheetProfile = s => (s?.profile || 'sdxl');
 export const sheetsForProfile = (profile = null) => {
@@ -29,7 +33,7 @@ export const sheetByStem = (stem, profile = null) => {
   const k = (stem || '').toLowerCase();
   return k ? sheetsForProfile(profile).find(s => (s.lora_stem || '').toLowerCase() === k) || null : null;
 };
-// キャラシートの LoRA 特別枠を返す（旧形式 lora 文字列のみでも自動解釈）
+// LoRA シートの LoRA 特別枠を返す（旧形式 lora 文字列のみでも自動解釈）
 export function sheetLoraParts(sheet){
   if(!sheet) return {stem: '', weight: 1, clip_weight: null, common: ''};
   let stem = String(sheet.lora_stem || '').trim();
@@ -55,7 +59,7 @@ export function sheetLoraParts(sheet){
   rest = rest.replace(/\s*,\s*(,\s*)+/g, ', ').replace(/^[\s,]+|[\s,]+$/g, '');
   return {stem, weight, clip_weight, common: String(sheet.common != null ? sheet.common : rest).trim()};
 }
-// @パスの解決（サーバーの promptexpand.resolve_sheet と同じ）
+// %パスの解決（サーバーの promptexpand.resolve_sheet と同じ）
 export function resolveSheet(path, profile = null){
   const parts = (path || '').split('/');
   const s = sheetByName(parts[0], profile);
@@ -77,7 +81,7 @@ export function resolveSheet(path, profile = null){
   }
   return {sheet: null, char: null, outfit: null};
 }
-// @親/* で選べるすぐ下の候補（サーバーの promptexpand.sheet_pick_targets と同じ）
+// %親/* で選べるすぐ下の候補（サーバーの promptexpand.sheet_pick_targets と同じ）
 export function sheetPickTargets(path, profile = null){
   const parts = (path || '').split('/');
   const s = sheetByName(parts[0], profile);
@@ -93,7 +97,7 @@ export function sheetPickTargets(path, profile = null){
   }
   return [];
 }
-// @名前/衣装(パーツ) の 1 オプションが有効か（ハイライトの未定義チェック用）
+// %名前/衣装(パーツ) の 1 オプションが有効か（ハイライトの未定義チェック用）
 export function sheetOptionValid(outfit, rawTok){
   const tok = (rawTok || '').trim();
   if(!tok) return true;

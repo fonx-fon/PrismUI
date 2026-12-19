@@ -7,7 +7,8 @@
   $親/子              辞書の親子（3 段まで）。祖先の中身も入り、祖先は 1 つのプロンプトに 1 回だけ（docs/dict-hierarchy.md）
   $親/*               すぐ下の子のどれか 1 つ（* のあとに空白だけを挟んで , | } : ) ] // /* か行末が来るときだけ。
                       それ以外は今までどおり /* … */ のコメント）
-  @name               キャラシート（@名前 / @名前:0.8/衣装 / @名前/衣装(ボブ, +マスク, -靴下) / @名前/*）
+  %name               LoRA シート（%名前 / %名前:0.8/衣装 / %名前/衣装(ボブ, +マスク, -靴下) / %名前/*）。
+                      前の書き方の @名前 は、シート名と一致するときだけ %名前 として読む（legacy_sheet）
   __name__            ワイルドカード（txt は1行1候補 / yaml は入れ子のキーを / でつなぐ）
   __chara/*__         フォルダ指定（* ? が使える）
   {a|b|c}             1つ選ぶ
@@ -41,14 +42,17 @@ DICT_PICK_RE = re.compile(rf"(?<![\$\w])\$({DICT_NAME})/\*{_PICK_END}")
 _PICK_END_AT = re.compile(_PICK_END_CH)
 # $親/* の形で、後ろに決まった記号などが来ていないもの（LLM の返事に戻したあとで区切りを足すのに使う）
 DICT_PICK_UNSEP_RE = re.compile(rf"((?<![\$\w])\$(?:{DICT_NAME})/\*)(?!{_PICK_END_CH})")
-# キャラシート（@名前[:重み[:TE重み]][/衣装][(ボブ, +マスク, -靴下)] / @名前[:重み]/*）
+# LoRA シート（%名前[:重み[:TE重み]][/衣装][(ボブ, +マスク, -靴下)] / %名前[:重み]/*）。
+# 前は @ だったが、Anima の絵師タグ（@絵師名）とぶつかるので % にした（前の @名前 は legacy_sheet で読み替える）
 _SHEET_SEG = rf"[{NAME_CH}]+"
 _SHEET_W = r"(?::(-?\d+(?:\.\d+)?)(?::(-?\d+(?:\.\d+)?))?)?"
-SHEET_RE = re.compile(rf"(?<![@\w])@({_SHEET_SEG}){_SHEET_W}((?:/{_SHEET_SEG})*)(?:\(([^()\r\n]*)\))?")
-SHEET_PICK_RE = re.compile(rf"(?<![@\w])@({_SHEET_SEG}){_SHEET_W}((?:/{_SHEET_SEG})*)/\*{_PICK_END}")
-SHEET_PICK_UNSEP_RE = re.compile(rf"((?<![@\w])@(?:{_SHEET_SEG}){_SHEET_W}(?:/{_SHEET_SEG})*/\*)(?!{_PICK_END_CH})")
-# コメントの直前が $親/* または @親/*（あいだは空白・タブだけ）か
-_PICK_TAIL_RE = re.compile(rf"(?:(?<![\$\w])\$(?:{DICT_NAME})|(?<![@\w])@(?:{_SHEET_SEG}){_SHEET_W}(?:/{_SHEET_SEG})*)/\*[ \t]*\Z")
+SHEET_RE = re.compile(rf"(?<![%\w])%({_SHEET_SEG}){_SHEET_W}((?:/{_SHEET_SEG})*)(?:\(([^()\r\n]*)\))?")
+SHEET_PICK_RE = re.compile(rf"(?<![%\w])%({_SHEET_SEG}){_SHEET_W}((?:/{_SHEET_SEG})*)/\*{_PICK_END}")
+SHEET_PICK_UNSEP_RE = re.compile(rf"((?<![%\w])%(?:{_SHEET_SEG}){_SHEET_W}(?:/{_SHEET_SEG})*/\*)(?!{_PICK_END_CH})")
+# 前の書き方（@名前）の頭。名前がどれかのシートと一致するときだけ % に読み替える
+_LEGACY_SHEET_HEAD = re.compile(rf"(?<![@\w])@({_SHEET_SEG})")
+# コメントの直前が $親/* または %親/*（あいだは空白・タブだけ）か
+_PICK_TAIL_RE = re.compile(rf"(?:(?<![\$\w])\$(?:{DICT_NAME})|(?<![%\w])%(?:{_SHEET_SEG}){_SHEET_W}(?:/{_SHEET_SEG})*)/\*[ \t]*\Z")
 _DICT_PICK_TAIL_RE = re.compile(rf"(?<![\$\w])\$(?:{DICT_NAME})/\*[ \t]*\Z")
 _SHEET_LORA_TAG_RE = re.compile(r"<lora:([^:<>]+)(?::\s*([-\d.]+))?(?::\s*([-\d.]+))?\s*>", re.I)
 # 親の中身を入れる場所の印（私用領域の文字で囲んだ番号）。展開が全部終わってから、左から 1 回だけ中身に置き換える
@@ -58,38 +62,54 @@ _MARK_RE = re.compile("\ue000(\\d+)\ue001")
 _WILD_CH = r"[\w\-/\*\?\.぀-ヿ㐀-鿿]"
 WILD_RE = re.compile(rf"__((?!/)(?:(?!//|/\*{_WILD_CH}*?\*/){_WILD_CH})+?)__")
 BRACE_RE = re.compile(r"\{([^{}]*)\}")
-# コメントを探す。__chara/*__・$親/*・@親/* の /* をコメントの始まりと取り違えないよう先に読んで飛ばす
+# コメントを探す。__chara/*__・$親/*・%親/* の /* をコメントの始まりと取り違えないよう先に読んで飛ばす
 _COMMENT_SCAN = re.compile(
     WILD_RE.pattern + "|" + DICT_PICK_RE.pattern + "|" + SHEET_PICK_RE.pattern + r"|/\*[\s\S]*?(?:\*/|$)|//[^\r\n]*"
 )
 _COMMENT_SCAN_NO_SHEET = re.compile(WILD_RE.pattern + "|" + DICT_PICK_RE.pattern + r"|/\*[\s\S]*?(?:\*/|$)|//[^\r\n]*")
 MAX_ROUNDS = 30
 
-# ---- キャラシートを使っているか ----
-# キャラシートは隠し機能。シートが 1 つもないときの @ はただの文字として扱い、@名前 も @親/* も記法として読まない
+# ---- LoRA シートを使っているか ----
+# シートが 1 つもないときの % はただの文字として扱い、%名前 も %親/* も記法として読まない
 # （コメントの判定・has_dynamic・保存名・LLM の記法の保護も今までどおりにする）。ファイルは core/settings.py が use_sheet_file で教える
 _sheet_file: Path | None = None
-_sheet_seen: tuple = (None, False)   # ((更新時刻, 大きさ), シートがあるか)
+_sheet_seen: tuple = (None, frozenset())   # ((更新時刻, 大きさ), 全プロファイルのシート名)
 
 
 def use_sheet_file(path: Path | None):
     global _sheet_file, _sheet_seen
-    _sheet_file, _sheet_seen = path, (None, False)
+    _sheet_file, _sheet_seen = path, (None, frozenset())
 
 
-def sheets_on() -> bool:
+def _sheet_names() -> frozenset:
     global _sheet_seen
     p = _sheet_file
     if not p:
-        return False
+        return frozenset()
     try:
         st = p.stat()
         mt = (st.st_mtime_ns, st.st_size)
     except OSError:
-        return False
+        return frozenset()
     if _sheet_seen[0] != mt:
-        _sheet_seen = (mt, bool(Store(Path(), None, p).load_sheets()))
+        _sheet_seen = (mt, frozenset(s["name"] for s in Store(Path(), None, p).load_sheets()))
     return _sheet_seen[1]
+
+
+def sheets_on() -> bool:
+    return bool(_sheet_names())
+
+
+def legacy_sheet(text: str) -> str:
+    """前の書き方の @名前 を %名前 に読み替える（前に作った画像の設定・保存したプロンプト・辞書の中身のため）。
+    名前がどれかのプロファイルのシートと一致するときだけ。それ以外の @（Anima の絵師タグなど）はそのまま。
+    1 文字を 1 文字に置き換えるので、文字の位置は変わらない"""
+    if not text or "@" not in text:
+        return text
+    names = _sheet_names()
+    if not names:
+        return text
+    return _LEGACY_SHEET_HEAD.sub(lambda m: "%" + m.group(1) if m.group(1) in names else m.group(0), text)
 
 
 def _pick_tail_re() -> re.Pattern:
@@ -97,9 +117,10 @@ def _pick_tail_re() -> re.Pattern:
 
 
 def _comments(text: str) -> list[re.Match]:
-    # ワイルドカード（__…__）と $親/*・@親/* は飛ばし、/ で始まるもの（コメント）だけを返す
+    # ワイルドカード（__…__）と $親/*・%親/* は飛ばし、/ で始まるもの（コメント）だけを返す
+    # （前の書き方の @親/* も読み替えてから探す。文字の位置は変わらない）
     scan = _COMMENT_SCAN if sheets_on() else _COMMENT_SCAN_NO_SHEET
-    return [m for m in scan.finditer(text or "") if m.group(0).startswith("/")]
+    return [m for m in scan.finditer(legacy_sheet(text or "")) if m.group(0).startswith("/")]
 
 
 def has_comments(text: str) -> bool:
@@ -107,9 +128,10 @@ def has_comments(text: str) -> bool:
 
 
 def strip_comments(text: str) -> str:
-    """// 行コメント と /* ... */ 範囲コメントを取り除く"""
+    """// 行コメント と /* ... */ 範囲コメントを取り除く（前の書き方の @名前 は %名前 にして返す）"""
     if not text:
         return ""
+    text = legacy_sheet(text)
     comments = _comments(text)
     if not comments:
         return text
@@ -170,7 +192,7 @@ class Store:
     def dict_map(self):
         return {e["name"]: e for e in self.load_dict()}
 
-    # ---- LoRA シート（@名前。プロファイルごとに管理。profile なしの旧データは sdxl 扱い） ----
+    # ---- LoRA シート（%名前。プロファイルごとに管理。profile なしの旧データは sdxl 扱い） ----
     def load_sheets(self, profile: str | None = None) -> list[dict]:
         if not self.sheet_path or not self.sheet_path.exists():
             return []
@@ -359,7 +381,7 @@ def format_sheet_lora(sheet: dict, w_override: float | None = None, wc_override:
 
 
 def sheet_pick_targets(smap: dict[str, dict], path: str) -> list[str]:
-    """@親/* で選べるすぐ下の候補（1人シートは衣装、複数キャラはキャラ→衣装）"""
+    """%親/* で選べるすぐ下の候補（1人シートは衣装、複数キャラはキャラ→衣装）"""
     parts = path.split("/")
     s = smap.get(parts[0])
     if not s:
@@ -377,7 +399,7 @@ def sheet_pick_targets(smap: dict[str, dict], path: str) -> list[str]:
 
 
 def resolve_sheet(smap: dict[str, dict], path: str) -> tuple[dict | None, dict | None, dict | None]:
-    """@パスの解決 → (sheet, char, outfit)。見つからなければ (None, None, None)"""
+    """%パスの解決 → (sheet, char, outfit)。見つからなければ (None, None, None)"""
     parts = path.split("/")
     s = smap.get(parts[0])
     if not s:
@@ -515,7 +537,7 @@ def _brace_spans(text: str) -> list[tuple[int, int]]:
 
 
 def _static_label(s: str) -> str:
-    """全パターンのラベル用: 選ぶ書き方（{…}・__名前__・$親/*・@…/*）を除いた、そのまま入る文字だけ
+    """全パターンのラベル用: 選ぶ書き方（{…}・__名前__・$親/*・%…/*）を除いた、そのまま入る文字だけ
     （中で選ぶものは、選んだところで別にラベルになる）"""
     s = strip_comments(s or "")
     for _ in range(MAX_ROUNDS):
@@ -583,6 +605,7 @@ def expand(text: str, store: Store, rng: random.Random | None = None):
     {a|b}・ワイルドカード・ほかの辞書の展開が全部終わってから、印を左から見て置き換える。
     """
     rng = rng or random.Random()
+    text = legacy_sheet(text)
     # 全パターン生成では {…} を外側から選び、{…} の中の「1 つ選ぶ」ものは、その {…} を選んだあとに展開する
     # （選ばれなかった側の中まで総当たりにしない・ラベルを選んだものだけにするため。ふだんは今までどおり内側から）
     enum = hasattr(rng, "pick")
@@ -609,7 +632,7 @@ def expand(text: str, store: Store, rng: random.Random | None = None):
         return f"\ue000{len(marks) - 1}\ue001"
 
     def seal(s):
-        # 入れるもの（辞書の中身・ワイルドカードの行・{a|b} で選んだもの）が $親/* や @親/* で終わるなら印を添える
+        # 入れるもの（辞書の中身・ワイルドカードの行・{a|b} で選んだもの）が $親/* や %親/* で終わるなら印を添える
         # （後ろにカンマのない語が続いても /* までと読めるように。印は展開の最後に消す）
         return s + PICK_SEP if _pick_tail_re().search(s) else s
 
@@ -689,9 +712,9 @@ def expand(text: str, store: Store, rng: random.Random | None = None):
                 return m.group(0)
             chosen = _pick(rng, kids)
             c_base, _, c_tail = chosen.partition("/")
-            return f"@{c_base}{w_part}" + (f"/{c_tail}" if c_tail else "")
+            return f"%{c_base}{w_part}" + (f"/{c_tail}" if c_tail else "")
 
-        if smap:   # シートがないときの @ はただの文字（下の rep_sheet と同じ）
+        if smap:   # シートがないときの % はただの文字（下の rep_sheet と同じ）
             spans = _brace_spans(text) if enum else []
             text = SHEET_PICK_RE.sub(rep_sheet_pick, text)
 
@@ -744,7 +767,7 @@ def expand(text: str, store: Store, rng: random.Random | None = None):
                         warn(tr("server.expand.unknownSheetOption", name=path, opt=tok))
             return ", ".join(pieces)
 
-        # シートが 1 つもないとき（キャラシートを使っていない）は @ をただの文字として残す（警告も出さない）
+        # シートが 1 つもないとき（LoRA シートを使っていない）は % をただの文字として残す（警告も出さない）
         if smap:
             spans = _brace_spans(text) if enum else []
             text = SHEET_RE.sub(rep_sheet, text)
@@ -818,7 +841,7 @@ class WildcardPins:
 
 class PatternPicker:
     """全パターン生成で expand() に渡す「選ぶ係」。1 つ選ぶところ（_pick）を前回の続きの順に選び、
-    選んだ位置と候補の数を trace に残す。それ以外（{2$$…} の複数選び・重み・@シートの ?トグル）は
+    選んだ位置と候補の数を trace に残す。それ以外（{2$$…} の複数選び・重み・%シートの ?トグル）は
     ふつうの乱数で選ぶ（同じ種なので、同じ選び方なら同じ結果になる）"""
 
     def __init__(self, prefix: list[int], seed: int):
@@ -872,6 +895,7 @@ def expand_all(text: str, store: Store, limit: int, seed: int | None = None):
 
 
 def has_dynamic(text: str) -> bool:
+    text = legacy_sheet(text or "")
     return bool(
         has_comments(text)
         or DICT_RE.search(text or "")

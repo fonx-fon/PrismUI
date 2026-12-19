@@ -9,7 +9,8 @@ from gen import xyplot as xy_mod
 from modellib import lorasheet
 from prompt import llm
 from prompt import promptexpand as pexp
-from core.settings import CFG, get_profile, load_presets, pstore, save_presets, wildcard_root
+from prompt import sheetmigrate
+from core.settings import CFG, USERDATA_DIR, get_profile, load_presets, pstore, save_presets, wildcard_root
 from core.util import atomic_write_text
 from core.i18n import tr
 
@@ -191,18 +192,18 @@ async def list_lora_sheets(profile: str | None = None):
 
 @router.put("/api/lora-sheets")
 async def put_lora_sheet(s: LoraSheetEntry):
-    """LoRA シート（@名前）をプロファイル単位で保存する（作成・上書き・改名）"""
-    name = s.name.strip().lstrip("@")
+    """LoRA シート（%名前）をプロファイル単位で保存する（作成・上書き・改名）"""
+    name = s.name.strip().lstrip("%@")
     prof, _ = get_profile((s.profile or "sdxl").strip() or "sdxl")
     _check_seg(name)
     st = pstore()
     sheets = st.load_sheets()
-    old = (s.old_name or "").strip().lstrip("@") or None
+    old = (s.old_name or "").strip().lstrip("%@") or None
     existing = {x["name"] for x in sheets if (x.get("profile") or "sdxl") == prof}
     if old not in existing:
         old = None
     if name != old and name in existing:
-        raise HTTPException(409, tr("server.sozai.alreadyExists3", name="@" + name))
+        raise HTTPException(409, tr("server.sozai.alreadyExists3", name="%" + name))
     clean_chars = []
     seen_c: set[str] = set()
     multi = len(s.chars) > 1
@@ -293,7 +294,9 @@ async def delete_lora_sheet(name: str, profile: str = "sdxl"):
 @router.get("/api/lora-sheet/status")
 async def lora_sheet_status():
     ch = llm.sheet_choices()
-    return {"enabled": bool(ch), "choices": ch}
+    # 保存済みの @シート名 を %シート名 に書き換えたことを、最初の 1 回だけ知らせる（prompt/sheetmigrate.py）
+    notice = await run_in_threadpool(sheetmigrate.take_notice, USERDATA_DIR)
+    return {"enabled": bool(ch), "choices": ch, "migrated": notice}
 
 
 @router.post("/api/lora-sheet/draft")

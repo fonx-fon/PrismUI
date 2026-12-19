@@ -16,10 +16,10 @@ const WILD_NAME = String.raw`(?!\/)(?:(?!\/\/|\/\*${WILD_CH}*?\*\/)${WILD_CH})+?
 // 辞書の名前の前に来てはいけない文字（Python の \w と同じく各国の文字と数字。u フラグで使う。
 // サーバーの DICT_RE・DICT_PICK_RE の (?<![\$\w]) と揃える）
 const NOT_AFTER = String.raw`(?<![$\p{L}\p{M}\p{N}_])`;
-const NOT_AFTER_AT = String.raw`(?<![@\p{L}\p{M}\p{N}_])`;
-// $親/*・@親/* （すぐ下の子のどれか 1 つ）。* のあとに空白・タブだけを挟んで、決まった記号・次のコメントの書き始め・
+const NOT_AFTER_PCT = String.raw`(?<![%\p{L}\p{M}\p{N}_])`;
+// $親/*・%親/* （すぐ下の子のどれか 1 つ）。* のあとに空白・タブだけを挟んで、決まった記号・次のコメントの書き始め・
 // 行末・終わりが来るときだけこう読む。それ以外の /* はコメントの始まり（サーバーの promptexpand.py と揃える）
-// PICK_SEP は、$親/*・@親/* のすぐ後ろのコメントを隠したあとにカンマのない語が続くときに置く印（サーバーの PICK_SEP と同じ。maskComments）
+// PICK_SEP は、$親/*・%親/* のすぐ後ろのコメントを隠したあとにカンマのない語が続くときに置く印（サーバーの PICK_SEP と同じ。maskComments）
 const PICK_SEP = '\ue002';
 const PICK_END_CH = String.raw`[ \t]*(?:[,|}:)\]]|\/\/|\/\*|\r|\n|$|\ue002)`;
 const PICK_END = `(?=${PICK_END_CH})`;
@@ -27,23 +27,23 @@ const PICK_SRC = String.raw`${NOT_AFTER}\$${DICT_NAME}\/\*${PICK_END}`;
 export const SHEET_SEG = `[${DNAME}]+`;
 export const SHEET_W = String.raw`(?::(-?\d+(?:\.\d+)?)(?::(-?\d+(?:\.\d+)?))?)?`;
 const SHEET_PATH_SRC = String.raw`${SHEET_SEG}${SHEET_W}(?:\/${SHEET_SEG})*`;
-const SHEET_PICK_SRC = String.raw`${NOT_AFTER_AT}@${SHEET_PATH_SRC}\/\*${PICK_END}`;
+const SHEET_PICK_SRC = String.raw`${NOT_AFTER_PCT}%${SHEET_PATH_SRC}\/\*${PICK_END}`;
 const PICK_END_AT = new RegExp(PICK_END_CH, 'uy');
-const PICK_TAIL = new RegExp(String.raw`(?:${NOT_AFTER}\$${DICT_NAME}|${NOT_AFTER_AT}@${SHEET_PATH_SRC})\/\*[ \t]*$`, 'u');
-// コメントを探す。__chara/*__・$親/*・@親/* の /* をコメントの始まりと取り違えないよう先に読んで飛ばす
+const PICK_TAIL = new RegExp(String.raw`(?:${NOT_AFTER}\$${DICT_NAME}|${NOT_AFTER_PCT}%${SHEET_PATH_SRC})\/\*[ \t]*$`, 'u');
+// コメントを探す。__chara/*__・$親/*・%親/* の /* をコメントの始まりと取り違えないよう先に読んで飛ばす
 const COMMENT_RE = new RegExp(String.raw`(__${WILD_NAME}__|${PICK_SRC}|${SHEET_PICK_SRC})|\/\*[\s\S]*?(?:\*\/|$)|\/\/[^\r\n]*`, 'gu');
 const COMMENT_RE_NO_SHEET = new RegExp(String.raw`(__${WILD_NAME}__|${PICK_SRC})|\/\*[\s\S]*?(?:\*\/|$)|\/\/[^\r\n]*`, 'gu');
 const DICT_PICK_TAIL = new RegExp(String.raw`${NOT_AFTER}\$${DICT_NAME}\/\*[ \t]*$`, 'u');
-// キャラシートを使っていないとき（sheetSyntaxOn）の @ はただの文字。@親/* の /* も今までどおりコメントの始まりにする
+// LoRA シートを使っていないとき（sheetSyntaxOn）の % はただの文字。%親/* の /* も今までどおりコメントの始まりにする
 const commentRe = () => sheetSyntaxOn() ? COMMENT_RE : COMMENT_RE_NO_SHEET;
 const pickTail = () => sheetSyntaxOn() ? PICK_TAIL : DICT_PICK_TAIL;
 export const DICT_TOKEN = new RegExp(String.raw`${NOT_AFTER}\$(${DICT_NAME})`, 'gu');
 // $親/* （1番目のグループが親の名前）。m.index は DICT_TOKEN と同じく $ の位置
 export const DICT_PICK = new RegExp(String.raw`${NOT_AFTER}\$(${DICT_NAME})\/\*${PICK_END}`, 'gu');
-// キャラシート（@名前[:重み[:TE重み]][/衣装][(パーツ)] / @名前[:重み]/*）
+// LoRA シート（%名前[:重み[:TE重み]][/衣装][(パーツ)] / %名前[:重み]/*）
 // キャプチャ: [1]=シート名, [2]=重み, [3]=TE重み, [4]=/以降のパス, [5]=括弧内オプション
-export const SHEET_TOKEN = new RegExp(String.raw`${NOT_AFTER_AT}@(${SHEET_SEG})${SHEET_W}((?:\/${SHEET_SEG})*)(?:\(([^()\r\n]*)\))?`, 'gu');
-export const SHEET_PICK = new RegExp(String.raw`${NOT_AFTER_AT}@(${SHEET_SEG})${SHEET_W}((?:\/${SHEET_SEG})*)\/\*${PICK_END}`, 'gu');
+export const SHEET_TOKEN = new RegExp(String.raw`${NOT_AFTER_PCT}%(${SHEET_SEG})${SHEET_W}((?:\/${SHEET_SEG})*)(?:\(([^()\r\n]*)\))?`, 'gu');
+export const SHEET_PICK = new RegExp(String.raw`${NOT_AFTER_PCT}%(${SHEET_SEG})${SHEET_W}((?:\/${SHEET_SEG})*)\/\*${PICK_END}`, 'gu');
 export const WILD_TOKEN = new RegExp(`__(${WILD_NAME})__`, 'gu');
 export const escHtml = tx => tx.replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const replaceComments = (tx, fn) => (tx || '').replace(commentRe(), (m, wild) => wild ? m : fn(m));
@@ -126,10 +126,10 @@ function isMissingToken(m){
   return false;
 }
 export function highlight(tx){
-  // キャラシートを使っていないときは @ の組を何にも当たらない形にする（@名前(…)・@名前/* を 1 つに読んで、
+  // LoRA シートを使っていないときは % の組を何にも当たらない形にする（%名前(…)・%名前/* を 1 つに読んで、
   // 中の記法や後ろのコメントの色を消さないため。組の番号はずらさない）
   const sheetW = String.raw`(?::-?\d+(?:\.\d+)?(?::-?\d+(?:\.\d+)?)?)?`;
-  const sheet = sheetSyntaxOn() ? `${NOT_AFTER_AT}@${SHEET_SEG}${sheetW}(?:\\/${SHEET_SEG})*(?:\\/\\*${PICK_END}|\\([^()\\r\\n]*\\))?` : '(?!)';
+  const sheet = sheetSyntaxOn() ? `${NOT_AFTER_PCT}%${SHEET_SEG}${sheetW}(?:\\/${SHEET_SEG})*(?:\\/\\*${PICK_END}|\\([^()\\r\\n]*\\))?` : '(?!)';
   const re = new RegExp(`(\\/\\*[\\s\\S]*?(?:\\*\\/|$)|\\/\\/[^\\r\\n]*)|(<lora:[^>]*>)|(${NOT_AFTER}\\$${DICT_NAME}(?:\\/\\*${PICK_END})?)|(${sheet})|(__${WILD_NAME}__)|([{}|])`, 'gu');
   let out = '', last = 0;
   for(const m of tx.matchAll(re)){
@@ -202,7 +202,7 @@ export function adjustWeight(ta, dir, shift){
       return true;
     }
   }
-  // 1.5) @キャラシート[:w[:wc]][/衣装] 内なら LoRA の重みを直接調整（<lora:...> と同じく ±0.05、Shift で ±0.1）
+  // 1.5) %LoRA シート[:w[:wc]][/衣装] 内なら LoRA の重みを直接調整（<lora:...> と同じく ±0.05、Shift で ±0.1）
   if(sheetSyntaxOn()){
     const spicks = new Map([...v.matchAll(SHEET_PICK)].map(m => [m.index, m]));
     for(const sm of v.matchAll(SHEET_TOKEN)){
@@ -223,14 +223,14 @@ export function adjustWeight(ta, dir, shift){
         if(wc !== null && secondColon >= 0 && s > secondColon){
           wc = Math.round((wc + dir * step) * 100) / 100;
           const wStr = fmtW(w), wcStr = fmtW(wc);
-          rep = `@${base}:${wStr}:${wcStr}${tail}`;
-          hiStart = ms + `@${base}:${wStr}:`.length;
+          rep = `%${base}:${wStr}:${wcStr}${tail}`;
+          hiStart = ms + `%${base}:${wStr}:`.length;
           hiEnd = hiStart + wcStr.length;
         } else {
           w = Math.round((w + dir * step) * 100) / 100;
           const wStr = fmtW(w);
-          rep = `@${base}:${wStr}${wc !== null ? ':' + fmtW(wc) : ''}${tail}`;
-          hiStart = ms + `@${base}:`.length;
+          rep = `%${base}:${wStr}${wc !== null ? ':' + fmtW(wc) : ''}${tail}`;
+          hiStart = ms + `%${base}:`.length;
           hiEnd = hiStart + wStr.length;
         }
         replaceRange(ta, ms, me, rep, hiStart, hiEnd);
