@@ -14,7 +14,7 @@ const isAdult = n => typeof n === 'number' ? n >= 4 : /mature|x/i.test(String(n 
 const civThumb = u => (u || '').replace(/\/(width=\d+|original=true)\//, '/width=240/');
 
 // 下書きに使える問い合わせ先（2 つ以上あれば選ぶ欄を出す）。選んだものは詳細を閉じても覚えておく
-// 取得は sozai-core の 1 か所だけ（@ の記法を扱うかの判定にも使う）。ないときは下書きまわりを出さず、手で書く
+// 取得は sozai-core の 1 か所だけ（% の記法を扱うかの判定にも使う）。ないときは下書きまわりを出さず、手で書く
 let picked = '';
 export const sheetOn = () => sheetLlm.choices.length > 0;
 
@@ -24,7 +24,7 @@ const fit = ta => { if(ta.tagName !== 'TEXTAREA') return; ta.style.height = 'aut
 // 貼り付け欄: 空行で区切って 1 つずつのプロンプトにする
 const splitPasted = v => v.split(/\n\s*\n/).map(s => s.trim()).filter(Boolean);
 
-// ポジティブ欄へ @名前 を入れる（別プロファイルのシートなら自動でプロファイルも切り替える）
+// ポジティブ欄へ %名前 を入れる（別プロファイルのシートなら自動でプロファイルも切り替える）
 async function insertToPrompt(text, standalone, prof){
   if(prof && prof !== appState.curProfile){
     await switchProfile(prof);
@@ -80,7 +80,7 @@ export function createSheet(ctx, opts = {}){
   };
 
   // 段の名前の欄: 親の部分（固定）＋ 自分の段
-  const nameRow = (prefix, input) => { const r = el('div', 'ls-name'); r.append(el('span', 'ls-pre', '@' + prefix), input); return r; };
+  const nameRow = (prefix, input) => { const r = el('div', 'ls-name'); r.append(el('span', 'ls-pre', '%' + prefix), input); return r; };
 
   // ---- パーツ編集 UI（択一 / ON-OFF） ----
   function optionRow(opt, isFirst){
@@ -171,9 +171,9 @@ export function createSheet(ctx, opts = {}){
     const outs = el('div', 'ls-outs');
     c.append(head, ta, outs);
     c.relabel = () => {
-      // 1 人だけの形では、衣装はシート名の直下（@名前/衣装）
+      // 1 人だけの形では、衣装はシート名の直下（%名前/衣装）
       const base = (loraName.value.trim() || '?') + '/' + (c.classList.contains('solo') ? '' : (nm.value.trim() || '?') + '/');
-      for(const o of outs.children) o._pre.textContent = '@' + base;
+      for(const o of outs.children) o._pre.textContent = '%' + base;
     };
     nm.addEventListener('input', c.relabel);
     add.onclick = () => { outs.append(outfitCard({name: '', content: '', choices: [], toggles: []}, c, outs.children.length)); c.relabel(); };
@@ -185,7 +185,7 @@ export function createSheet(ctx, opts = {}){
     return c;
   }
 
-  // キャラが 1 人のときは 2 段（@名前 = LoRA 特別枠＋共通特徴、@名前/衣装）にする
+  // キャラが 1 人のときは 2 段（%名前 = LoRA 特別枠＋共通特徴、%名前/衣装）にする
   const isSolo = () => charas.children.length === 1 && charas.firstElementChild.classList.contains('solo');
   const unSolo = () => {
     const c = charas.firstElementChild;
@@ -230,7 +230,7 @@ export function createSheet(ctx, opts = {}){
   const charas = el('div', 'ls-charas');
   const relabel = () => {
     const base = (loraName.value.trim() || '?') + '/';
-    for(const c of charas.children){ c._pre.textContent = '@' + base; c.relabel(); }
+    for(const c of charas.children){ c._pre.textContent = '%' + base; c.relabel(); }
   };
   loraName.addEventListener('input', relabel);
   const loraCard = el('div', 'ls-card ls-lora');
@@ -529,10 +529,10 @@ export function createSheet(ctx, opts = {}){
   bSave.onclick = async () => {
     for(const x of root.querySelectorAll('.ng')) x.classList.remove('ng');
     const ng = (input, msg) => { input.classList.add('ng'); input.focus(); toast(msg, 3500); return null; };
-    const top = loraName.value.trim().replace(/^@/, '');
+    const top = loraName.value.trim().replace(/^[%@]/, '');
     if(!top) return ng(loraName, t('studio.sheet.nameEmpty'));
     if(!segOk(top)) return ng(loraName, t('studio.sheet.nameBad', {name: top}));
-    if(top !== savedName && sheetNames(sheetProf).has(top)) return ng(loraName, t('studio.sheet.nameTaken', {name: '@' + top}));
+    if(top !== savedName && sheetNames(sheetProf).has(top)) return ng(loraName, t('studio.sheet.nameTaken', {name: '%' + top}));
 
     const checkOutfits = outfits => {
       const seenO = new Set(), out = [];
@@ -613,10 +613,10 @@ export function createSheet(ctx, opts = {}){
       const totalOuts = charsOut.reduce((a, c) => a + c.outfits.length, 0);
       stat.textContent = t('studio.sheet.statSaved', {name: top, bundles: totalOuts});
       const done = el('div', 'ls-done');
-      done.append(el('b', null, t('studio.sheet.saved', {name: '@' + top, n: totalOuts})));
+      done.append(el('b', null, t('studio.sheet.saved', {name: '%' + top, n: totalOuts})));
       const ins = el('button', null, t('studio.sheet.insertPrompt')); ins.type = 'button';
       const firstOut = charsOut.length === 1 && charsOut[0].outfits.length === 1 ? `/${charsOut[0].outfits[0].name}` : '';
-      ins.onclick = () => insertToPrompt('@' + top + firstOut, !!opts.standalone, sheetProf);
+      ins.onclick = () => insertToPrompt('%' + top + firstOut, !!opts.standalone, sheetProf);
       done.append(ins);
       root.querySelector('.ls-done')?.remove();
       bar.after(done);

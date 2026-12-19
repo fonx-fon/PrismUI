@@ -364,7 +364,7 @@ def pstore(profile: str | None = None):
     return pexp.Store(DICT_PATH, wildcard_root(), SHEET_PATH, profile=profile)
 
 
-pexp.use_sheet_file(SHEET_PATH)   # シートがないときの @ はただの文字（promptexpand.sheets_on）
+pexp.use_sheet_file(SHEET_PATH)   # シートがないときの % はただの文字（promptexpand.sheets_on）
 
 
 def _guess_model_subdirs(subs: tuple[str, ...]) -> list[Path]:

@@ -346,7 +346,7 @@ def _brace_spans(text: str) -> list[tuple[int, int]]:
 
 
 def mask(text: str) -> tuple[str, list[str]]:
-    """{..}・$辞書・__ワイルドカード__ を ⟦n⟧ に置き換える（LoRA とコメントは呼び出し側で先に外す）"""
+    """{..}・$辞書・__ワイルドカード__・%シート を ⟦n⟧ に置き換える（LoRA とコメントは呼び出し側で先に外す）"""
     toks: list[str] = []
     out, last = [], 0
     for s, e in _brace_spans(text):
@@ -361,12 +361,19 @@ def mask(text: str) -> tuple[str, list[str]]:
         toks.append(m.group(0))
         return f"⟦{len(toks) - 1}⟧"
     t = pexp.WILD_RE.sub(rep, t)
-    # $親/*・@親/* は /* まで、@名前/衣装(パーツ) は括弧まで 1 つにまとめる
+    # $親/*・%親/* は /* まで、%名前/衣装(パーツ) は括弧まで 1 つにまとめる
     t = pexp.DICT_PICK_RE.sub(rep, t)
     t = pexp.DICT_RE.sub(rep, t)
-    if pexp.sheets_on():   # キャラシートを使っていないときの @ はただの文字
+    if pexp.sheets_on():   # LoRA シートを使っていないときの % はただの文字
         t = pexp.SHEET_PICK_RE.sub(rep, t)
         t = pexp.SHEET_RE.sub(rep, t)
+        # 前の書き方の @シート名 も、名前がシートと一致するものだけ書いたまま守る（@絵師名 などはふつうの語）
+        names = pexp.sheet_names()
+
+        def rep_legacy(m):
+            return rep(m) if m.group(1) in names else m.group(0)
+        t = pexp.LEGACY_SHEET_PICK_RE.sub(rep_legacy, t)
+        t = pexp.LEGACY_SHEET_RE.sub(rep_legacy, t)
     return t, toks
 
 
@@ -383,10 +390,12 @@ def unmask(text: str, toks: list[str]) -> tuple[str, list[str]]:
             return toks[i]
         return ""
     t = PH_RE.sub(rep, text)
-    # $親/*・@親/* の後ろにカンマのない語が来ると /* がコメントの始まりになるので、区切りを足す
+    # $親/*・%親/* の後ろにカンマのない語が来ると /* がコメントの始まりになるので、区切りを足す
     t = pexp.DICT_PICK_UNSEP_RE.sub(r"\1, ", t)
     if pexp.sheets_on():
         t = pexp.SHEET_PICK_UNSEP_RE.sub(r"\1, ", t)
+        names = pexp.sheet_names()
+        t = pexp.LEGACY_SHEET_PICK_UNSEP_RE.sub(lambda m: m.group(1) + ", " if m.group(2) in names else m.group(0), t)
     missing = [toks[i] for i in range(len(toks)) if i not in used]
     return t, missing
 
@@ -413,7 +422,8 @@ def split_items(text: str) -> list[dict]:
     """トップレベルのカンマ・改行でタグに分ける。// 行コメントは独立項目、/* */ はタグの一部として扱う"""
     items: list[dict] = []
     buf, depth, i, n = [], 0, 0, len(text)
-    sheets = pexp.sheets_on()   # キャラシートを使っていないときの @ はただの文字
+    sheets = pexp.sheets_on()   # LoRA シートを使っていないときの % はただの文字
+    names = pexp.sheet_names() if sheets else frozenset()
 
     def flush():
         s = "".join(buf).strip()
@@ -424,9 +434,11 @@ def split_items(text: str) -> list[dict]:
         ch = text[i]
         if ch == "\\" and i + 1 < n:
             buf.append(text[i:i + 2]); i += 2; continue
-        if ch == "$" or (ch == "@" and sheets):
-            # $親/*・@親/* の /* をコメントの始まりと取り違えない
-            pm = (pexp.DICT_PICK_RE if ch == "$" else pexp.SHEET_PICK_RE).match(text, i)
+        if ch == "$" or (ch == "%" and sheets) or (ch == "@" and names):
+            # $親/*・%親/*（前の書き方の @シート名/* も）の /* をコメントの始まりと取り違えない
+            pm = {"$": pexp.DICT_PICK_RE, "%": pexp.SHEET_PICK_RE, "@": pexp.LEGACY_SHEET_PICK_RE}[ch].match(text, i)
+            if pm and ch == "@" and pm.group(1) not in names:
+                pm = None
             if pm:
                 buf.append(pm.group(0)); i = pm.end(); continue
         if text.startswith("/*", i):
