@@ -2147,6 +2147,8 @@
       "clipWeightPh": "same",
       "commonTagsPh": "Shared tags across all patterns (optional)",
       "openManager": "Open in Manager",
+      "openLoraDetail": "LoRA details",
+      "openLoraDetailTitle": "View this LoRA's description, samples, and training tags",
       "searchSheets": "Search LoRA sheets…",
       "newFromLora": "+ New from LoRA",
       "pickLoraTitle": "Choose a LoRA for the LoRA sheet",

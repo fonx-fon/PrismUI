@@ -355,6 +355,9 @@ export function createSheet(ctx, opts = {}){
   const bMgr = el('button', 'ghost', t('studio.sheet.openManager')); bMgr.type = 'button'; bMgr.hidden = true;
   bMgr.onclick = () => { $('det')?.close(); window.dispatchEvent(new CustomEvent('hub:open-sheets', {detail: {name: savedName, profile: sheetProf}})); };
 
+  const bDet = el('button', 'ghost', t('studio.sheet.openLoraDetail')); bDet.type = 'button'; bDet.hidden = true;
+  bDet.title = t('studio.sheet.openLoraDetailTitle');
+
   const bSave = el('button', 'go'); bSave.type = 'button'; bSave.disabled = true;
   bSave.append(t('common.save'), el('kbd', null, 'Ctrl+S'));
 
@@ -371,7 +374,7 @@ export function createSheet(ctx, opts = {}){
     bMgr.hidden = !has || !!opts.standalone;
   };
 
-  acts.append(pick, bRe, bIns, bMgr, bSave, bDel, bHelp);
+  acts.append(pick, bRe, bIns, bMgr, bDet, bSave, bDel, bHelp);
   headbar.append(nameWrap, catWrap, dirtyBadge, acts);
 
   // 警告・フォールバック専用バー（通常時は出さない。閉じる可能）
@@ -393,6 +396,10 @@ export function createSheet(ctx, opts = {}){
 
   // ---- 親カード（LoRA 特別枠 + 共通タグ） ----
   const loraStemIn = field('ls-stem', t('studio.sheet.loraStem'), ctx.stem || ''); loraStemIn.spellcheck = false;
+  const syncDetailBtn = () => { bDet.hidden = !(opts.onOpenDetail && opts.hasLora?.(loraStemIn.value.trim())); };
+  loraStemIn.addEventListener('input', syncDetailBtn);
+  bDet.onclick = () => opts.onOpenDetail?.(loraStemIn.value.trim());
+  root.syncDetailBtn = syncDetailBtn;
   const weightIn = field('ls-num', '1', '1'); weightIn.type = 'number'; weightIn.step = '0.05'; weightIn.min = '-2'; weightIn.max = '4';
   const clipWeightIn = field('ls-num', t('studio.sheet.clipWeightPh'), ''); clipWeightIn.type = 'number'; clipWeightIn.step = '0.05'; clipWeightIn.min = '-2'; clipWeightIn.max = '4';
   const loraTa = area('', t('studio.sheet.commonTagsPh'));
@@ -656,6 +663,7 @@ export function createSheet(ctx, opts = {}){
       requestAnimationFrame(() => fit(loraTa));
       relabel();
       syncTreeMeta();
+      syncDetailBtn();
     }finally{
       filling = false;
     }
