@@ -81,12 +81,115 @@ export function setQueuePop(open){
 }
 
 // ---------- WebSocket（進捗・プレビュー・キュー） ----------
-let ws;
+// localhost で開いているときは 127.0.0.1 へつなぐ。サーバーは既定で 127.0.0.1（IPv4）だけで待つので、localhost だと
+// Windows が先に ::1 を試して毎回 2 秒ほど遅れる。また Firefox は同じホストへの WebSocket を 1 本ずつしかつながず、
+// 1 本が「つなぎ中」で固まると読み込み直しても後が全部待たされる。127.0.0.1 でつながらなければ location.host に戻す
+const WS_OPEN_TIMEOUT = 5000;   // これだけ待ってもつながらなければ捨ててつなぎ直す
+let ws = null, wsHostIdx = 0, wsRetryTimer = null;
+// WebSocket がつながっていない（知らせが届かない）あいだは true。その間は /api/queue を問い合わせて表示を進める
+let wsBlind = true, reconcileOnSnapshot = false;
+const pendingIds = new Set();   // 知らせが届かないあいだに送ったジョブのうち、まだキューで姿を見ていないもの
+const doneIds = new Set();      // 完了の知らせ（hub_done）を受け取ったジョブ。送信の返事より先に終わった分を見分ける
+let blindSince = performance.timeOrigin;   // 知らせが届かなくなった時刻（取りこぼした画像を拾う範囲の起点）
+let wsEpoch = 0;                // WebSocket がつながるたびに増やす（問い合わせ中につながったら、古い返事を捨てる）
+function wsHosts(){
+  // https では証明書に 127.0.0.1 が入っていないことが多いので、http のときだけ
+  if(location.protocol !== 'http:' || location.hostname !== 'localhost') return [location.host];
+  return ['127.0.0.1' + (location.port ? ':' + location.port : ''), location.host];
+}
 export function connect(){
-  ws = new WebSocket(`${location.protocol==='https:'?'wss':'ws'}://${location.host}/ws`);
-  ws.binaryType = 'arraybuffer';
-  ws.onmessage = e => typeof e.data === 'string' ? onMsg(JSON.parse(e.data)) : onBinary(e.data);
-  ws.onclose = () => setTimeout(connect, 2000);
+  clearTimeout(wsRetryTimer); wsRetryTimer = null;
+  const hosts = wsHosts();
+  let sock;
+  try{
+    sock = new WebSocket(`${location.protocol==='https:'?'wss':'ws'}://${hosts[wsHostIdx % hosts.length]}/ws`);
+  }catch{
+    wsHostIdx++; ws = null; setBlind(true);
+    wsRetryTimer = setTimeout(connect, 2000);
+    return;
+  }
+  ws = sock;
+  sock.binaryType = 'arraybuffer';
+  let opened = false;
+  const retry = () => {
+    if(ws !== sock) return;   // もう別の接続に替わっている
+    clearTimeout(openTimer);
+    sock.onopen = sock.onclose = sock.onmessage = null;
+    try{ sock.close(); }catch{}
+    if(!opened) wsHostIdx++;   // つながらなかったら次の候補へ
+    ws = null;
+    setBlind(true);
+    wsRetryTimer = setTimeout(connect, 2000);
+  };
+  // つなぎ中のまま固まっても close の知らせが来ないことがあるので、自分で見切る
+  const openTimer = setTimeout(() => { if(!opened) retry(); }, WS_OPEN_TIMEOUT);
+  sock.onopen = () => {
+    opened = true; clearTimeout(openTimer);
+    wsEpoch++;
+    // つながっていない間に送った・動いていたジョブがあれば、最初に届くキューの知らせで取りこぼしを拾う
+    reconcileOnSnapshot = wsBlind && (jobs.length > 0 || pendingIds.size > 0);
+    setBlind(false);
+  };
+  sock.onmessage = e => typeof e.data === 'string' ? onMsg(JSON.parse(e.data)) : onBinary(e.data);
+  sock.onclose = retry;
+}
+// ---------- WebSocket がつながっていないあいだの代わり ----------
+let blindTimer = null, blindBusy = false;
+function setBlind(on){
+  if(on && !wsBlind) blindSince = Date.now();
+  wsBlind = on;
+  if(on && !blindTimer) blindTimer = setInterval(blindPoll, 2000);
+  else if(!on && blindTimer){ clearInterval(blindTimer); blindTimer = null; }
+}
+async function blindPoll(){
+  if(blindBusy || !wsBlind || document.hidden) return;
+  if(!jobs.length && !pendingIds.size) return;   // 見守るジョブがなければ問い合わせない
+  blindBusy = true;
+  // 問い合わせを始めた時点で知っていたジョブだけを、返事にないとき終わったとみなす（待つ間に送ったジョブは含めない）
+  const prev = knownIds(), epoch = wsEpoch;
+  try{
+    const r = await fetch('/api/queue');
+    if(!r.ok) return;
+    const list = (await r.json()).jobs || [];
+    if(!wsBlind || epoch !== wsEpoch) return;   // 待つ間につながった：知らせのほうが新しい
+    onQueue(list);
+    reconcileBlind(prev);
+  }catch{}
+  finally{ blindBusy = false; }
+}
+function knownIds(){ return new Set([...jobs.map(j => j.id), ...pendingIds]); }
+// 知らせが届かないあいだに終わったジョブがあれば、進み具合の表示を片付けて、保存された画像を履歴から拾う
+function reconcileBlind(prevIds){
+  const now = new Set(jobs.map(j => j.id));
+  for(const id of [...pendingIds]) if(now.has(id) || doneIds.has(id)) pendingIds.delete(id);   // キューに出た・完了を受け取った分は以後ふつうに追える
+  const finished = [...prevIds].filter(id => !now.has(id) && !doneIds.has(id));
+  if(!finished.length) return;
+  for(const id of finished) pendingIds.delete(id);
+  // エラーの表示は消さない（送信の失敗など、ほかの知らせを出している）
+  if(!jobs.length && !$('counter').classList.contains('err')){ runBase = null; setProgress(0, ''); }
+  catchUpHistory({show: !finished.some(id => isXyJob(id))});
+  pollSoon(500);
+}
+// 知らせが届かなくなってから保存された画像をサーバーから取って履歴に足す（保存の知らせを取りこぼした分）
+async function catchUpHistory({show = true} = {}){
+  const since = blindSince - 10000;   // 時計の小さなずれの分だけ前から見る
+  try{
+    const r = await (await fetch('/api/gallery?scope=all&limit=' + HIST_MAX)).json();
+    const seen = new Set(appState.history.map(h => h.url));
+    const fresh = (r.items || [])
+      .filter(x => x.t >= since && !seen.has(x.url))
+      .map(x => ({url:x.url, rel:x.rel, temp:!!x.temp, params:x.params, t:x.t}));
+    if(!fresh.length) return;
+    // 待つ間に知らせで届いた新しい画像があっても並びが崩れないよう、時刻で並べ直す
+    appState.history = [...fresh, ...appState.history].sort((a, b) => (b.t || 0) - (a.t || 0)).slice(0, HIST_MAX);
+    if(!$('gallery').hidden) glSoon();
+    // いちばん新しいのが拾った画像のときだけ表示する（XYZ の表を開いているとき・I2I 系・編集中は切り替えない）
+    const top = appState.history[0];
+    if(show && fresh.includes(top) && $('xyStage')?.hidden !== false && !isI2iFamilyMode() && !hasUnsentStageEdit()){
+      showImage(top.url, top.params, {fromGeneration: true, rel: top.rel, temp: top.temp});
+    }
+    renderHistory();
+  }catch{}
 }
 function onBinary(buf){
   if(!runningId) return;
@@ -106,7 +209,11 @@ function isCurrentInputJob(id){
 function restTag(){ const n = jobs.length - 1; return n > 0 ? t('studio.queue.more', {n}) : ''; }
 function onMsg(m){
   const d = m.data || {};
-  if(m.type==='hub_queue') onQueue(d.jobs || []);
+  if(m.type==='hub_queue'){
+    const prev = reconcileOnSnapshot ? knownIds() : null;
+    onQueue(d.jobs || []);
+    if(prev){ reconcileOnSnapshot = false; reconcileBlind(prev); }
+  }
   else if(m.type==='hub_saved') onSaved(d);
   else if(m.type==='hub_done') onDone(d);
   else if(m.type==='hub_notice' && d.message){ toast(d.message, 4500); pollSoon(700); }
@@ -191,6 +298,10 @@ function onSaved(d){
   renderHistory();
 }
 function onDone(d){
+  if(d.id){
+    doneIds.add(d.id);
+    if(doneIds.size > 200) doneIds.delete(doneIds.values().next().value);
+  }
   setSpectrumProgress(null);
   const msg = d.error || (d.status === 'interrupted' ? t('studio.queue.interrupted') : '');
   if(msg){ setProgress(0, msg, true); if(d.status !== 'interrupted') toast(msg, 6000); }
@@ -328,6 +439,7 @@ async function generateOnce(overridePayload){
     prePayload.all_patterns = true;
   }
   sending = true; $('gen').disabled = true;
+  const sentBlind = wsBlind;   // 送る時点で知らせが届かなかったか
   if(!jobs.length) setProgress(0.01, t('studio.queue.sending'));
   try{
     const payload = prePayload;
@@ -405,6 +517,25 @@ async function generateOnce(overridePayload){
     const r = await postGenerate(false);
     const j = await r.json().catch(()=>({}));
     if(!r.ok) throw new Error(j.detail || r.statusText);
+    // WebSocket がつながっていないと、キューの知らせが来ず「送信中…」のまま残る。待機中にして、キューを問い合わせて追う。
+    // 送る時点でつながっていなかったなら、返事を待つ間につながっても同じように確かめる（つながる前に終わった分は知らせが来ない）
+    if((wsBlind || sentBlind) && Array.isArray(j.jobs) && j.jobs.length){
+      const added = new Set();   // この送信で見守りに足したジョブ
+      for(const jb of j.jobs){
+        if(jb?.id && !jobs.some(x => x.id === jb.id) && !doneIds.has(jb.id)){ pendingIds.add(jb.id); added.add(jb.id); }
+      }
+      if(wsBlind){
+        if(!jobs.length) setProgress(0.01, t('studio.queue.waiting'));
+        setBlind(true);   // 開いた直後でまだ一度もつながっていないときは、問い合わせのタイマーが動いていない
+        setTimeout(blindPoll, 300);
+      } else if(added.size){
+        // もうつながっていて、今のキューは知らせで分かっている。キューにないジョブは、つながる前に終わっている。
+        // サーバーはキューの知らせを返事より先に送るが、届く順は前後しうるので少し待ってから確かめる。
+        // 待つ間にまた切れたら、問い合わせのほうで追うので何もしない
+        const epoch = wsEpoch;
+        setTimeout(() => { if(!wsBlind && epoch === wsEpoch) reconcileBlind(added); }, 500);
+      }
+    }
     // 送信が確定したので、この対象での未送信フラグを落とす（そのまま待っていれば結果表示へ切り替わる）
     if(targetSnap) markStageEditSent(targetSnap.key);
     if(isI2iReq && targetSnap && Array.isArray(j.jobs)){
