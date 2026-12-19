@@ -194,7 +194,8 @@ def analyze_versions(
     # ベースモデル系統は、手元の値（なければ Civitai 側の現在版の値）を正規化して使う
     cur_base_raw = (current_base_model or "").strip() or str((cur_raw or {}).get("baseModel") or "").strip()
     cur_base_norm = modelmgr.normalize_base_model(cur_base_raw)
-    cur_family = modelmgr.base_family(cur_base_raw)
+    # 系統は手元の値で決め、手元が Other などで不明なら Civitai 側の今の版の値で決める
+    cur_family = modelmgr.base_family(cur_base_raw) or modelmgr.base_family((cur_raw or {}).get("baseModel"))
     cur_ts = _parse_iso_ts((cur_raw or {}).get("publishedAt") or (cur_raw or {}).get("createdAt")) if cur_raw else None
 
     versions: list[dict[str, Any]] = []

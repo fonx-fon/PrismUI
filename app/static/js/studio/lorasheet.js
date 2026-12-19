@@ -5,7 +5,7 @@ import { $, askConfirm, el, store, toast } from '../core/dom.js';
 import { appState } from '../core/state.js';
 import { DICT_NAME, syncPromptHl } from '../prompt/highlight.js';
 import { loadSozai, sheetByStem, sheetLlm, sheetLoraParts, sheetNames } from '../prompt/sozai-core.js';
-import { browsers, renderChips, switchProfile } from './models.js';
+import { browsers, renderChips, stemOf, switchProfile } from './models.js';
 import { save } from './form.js';
 
 // 読み込みの順番（import の輪）で DICT_NAME がまだないことがあるので、使うときに作る
@@ -41,8 +41,15 @@ async function insertToPrompt(text, standalone, prof){
   toast(t('studio.detail.added') + text, 1500);
 }
 
+// シート名の初期値（Civitai のモデル名の頭、なければファイル名から）
+export function sheetDefaultName(it){
+  const mn = (it?.info?.model_name || '').split(/\s[(\-–|]|\(/)[0].trim().replace(/[^A-Za-z0-9_\-\u3040-\u30ff\u3400-\u9fff\uff00-\uffef]+/g, '_').replace(/^_|_$/g, '');
+  if(mn) return mn;
+  return stemOf(it?.name || '').replace(/[^A-Za-z0-9_\-\u3040-\u30ff\u3400-\u9fff\uff00-\uffef]+/g, '_').slice(0, 40);
+}
+
 export function createSheet(ctx, opts = {}){
-  // ctx: {stem, profile?, versionId, trainedWords, defaultName, category, existing?}
+  // ctx: {stem, profile?, versionId, trainedWords, defaultName, existing?}
   // opts: {standalone?, onSaved?, onDeleted?}
   const root = el('div', 'lsheet');
   const llmOn = sheetOn();

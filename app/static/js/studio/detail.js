@@ -9,7 +9,7 @@ import { openPpSave } from './param-presets.js';
 import { LORA_RE, browsers, clipSkipUsable, fixLoraNames, parseClipSkip, loraTags, markCkpt, renderChips, setSubPane, stemOf, toggleLora } from './models.js';
 import { cv, cvRender } from '../views/downloads.js';
 import { mountUpdateBox } from '../views/model-update.js';
-import { createSheet } from './lorasheet.js';
+import { createSheet, sheetDefaultName } from './lorasheet.js';
 
 // ---------- モデル詳細（Civitai・学習タグ） ----------
 const civHost = (host, nsfw) => host === 'civitai.red' ? 'civitai.red' : nsfw ? 'civitai.red' : (host === 'civitai.green' ? 'civitai.green' : 'civitai.com');
@@ -108,7 +108,7 @@ async function loadGallery(){
     // キャラシート: 一度作った下書きは、タブを切り替えても詳細を閉じるまで残す
     G.className = 'gal sheet';
     det.sheet ??= createSheet({stem: stemOf(det.it.name), profile: appState.curProfile || 'sdxl', versionId: vid || null, trainedWords: det.info?.trained_words || [],
-      defaultName: nameCandidates(det.it)[0] || '', category: guessCategory(det.it)});
+      defaultName: sheetDefaultName(det.it)});
     G.replaceChildren(det.sheet);
     return;
   }

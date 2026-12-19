@@ -4,7 +4,7 @@ import { $, askConfirm, copyText, el, toast } from '../core/dom.js';
 import { openCtxMenu, pick } from '../core/menus.js';
 import { appState } from '../core/state.js';
 import { loadSozai, sheetByName, sheetByStem, sheetLoraParts, sheetsForProfile } from '../prompt/sozai-core.js';
-import { createSheet } from '../studio/lorasheet.js';
+import { createSheet, sheetDefaultName } from '../studio/lorasheet.js';
 import { browsers, stemOf } from '../studio/models.js';
 import { setMode } from './sozai.js';
 
@@ -52,12 +52,6 @@ async function ensureLoras(prof){
   }catch{
     return [];
   }
-}
-
-function defaultNameOf(it){
-  const mn = (it?.info?.model_name || '').split(/\s[(\-–|]|\(/)[0].trim().replace(/[^A-Za-z0-9_\-\u3040-\u30ff\u3400-\u9fff\uff00-\uffef]+/g, '_').replace(/^_|_$/g, '');
-  if(mn) return mn;
-  return stemOf(it?.name || '').replace(/[^A-Za-z0-9_\-\u3040-\u30ff\u3400-\u9fff\uff00-\uffef]+/g, '_').slice(0, 40);
 }
 
 function sheetHaystack(s){
@@ -120,7 +114,7 @@ function openNewForLora(it, prof = activeProf()){
     profile: prof,
     versionId: it.info?.version_id || null,
     trainedWords: it.info?.trained_words || [],
-    defaultName: defaultNameOf(it),
+    defaultName: sheetDefaultName(it),
   });
 }
 

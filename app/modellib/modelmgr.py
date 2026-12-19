@@ -155,8 +155,10 @@ _BASE_FAMILY = {"Illustrious": "SDXL", "NoobAI": "SDXL", "Pony": "SDXL"}
 
 
 def base_family(raw: str | None) -> str:
-    """ベースモデルの系統（Illustrious・NoobAI・Pony → SDXL）。わからなければ空"""
+    """ベースモデルの系統（Illustrious・NoobAI・Pony → SDXL）。わからなければ空（Civitai の Other・Unknown も不明）"""
     norm = normalize_base_model(raw)
+    if norm.lower() in ("other", "unknown"):
+        return ""
     return _BASE_FAMILY.get(norm, norm)
 
 
