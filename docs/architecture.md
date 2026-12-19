@@ -127,6 +127,7 @@ PrismUI/                    # リポジトリの直下 = 配布 zip の直下（
             │   ├── dom.js          # DOM ヘルパー（$, el, store, toast, postJSON, confirm 等）
             │   ├── layout-ui.js    # テーマ・パネル開閉・タブ切替・レイアウト制御
             │   ├── mdlite.js       # 小さな Markdown の表示（リリースノート用。innerHTML を使わずに組み立てる）
+            │   ├── richhtml.js     # Civitai 説明文などの外部 HTML を安全に描画するホワイトリスト DOM レンダラ
             │   ├── menus.js        # コンテキストメニュー・ポップオーバー・共通ピッカー
             │   └── folders.js      # エクスプローラーでフォルダを開く（サーバーが決めたフォルダだけ）
             ├── prompt/
@@ -149,7 +150,7 @@ PrismUI/                    # リポジトリの直下 = 配布 zip の直下（
             │   ├── adetailer.js    # After Detailer ユニット設定
             │   ├── ad-preview.js   # After Detailer の検出プレビュー（中央の画像に検出枠・マスク・描き直す範囲を重ねる）
             │   ├── xyplot.js       # X/Y/Z Plot 設定UI・枚数見積もり・中央ステージライブマトリクス表
-            │   ├── detail.js       # モデル詳細モーダル（.cm-info.json / safetensors タグ / Civitai サンプル）
+            │   ├── detail.js       # モデル詳細モーダル（概要・リッチHTML説明文・トリガー帯・Civitaiサンプル・LoRAシート・学習情報）
             │   ├── lorasheet.js    # LoRA シートの編集画面（モデル詳細の「LoRA シート」タブと views/sheets.js が使う。パーツ編集・%名前シートの保存・LLM の下書きが使えるときはサンプル選択）
             │   ├── png-info.js     # D&D / 貼付による PNG Info 解析（A1111 / ComfyUI / NovelAI 対応）
             │   ├── param-presets.js # パラメータプリセット（プロファイルごと。保存した項目だけを適用時に切り替える）

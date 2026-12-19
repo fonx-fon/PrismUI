@@ -28,7 +28,7 @@
 - **構成**: ビルドツール・フレームワーク不使用の **Vanilla HTML + CSS + ネイティブ ES Modules**
 - **エントリポイント**: `static/index.html` → `<script type="module" src="/js/main.js">`
 - **通信**: `fetch` (`/api/*`) + WebSocket (`/ws`: キュー状態・ステップ進捗・バイナリプレビュー・保存/完了通知)
-- **フォント**: IBM Plex Sans JP / JetBrains Mono
+- **フォント**: システムフォント（`system-ui` / `ui-monospace`）
 
 ### 連携する外部サービス
 - **ComfyUI** (既定 `http://127.0.0.1:8188`): REST + WebSocket

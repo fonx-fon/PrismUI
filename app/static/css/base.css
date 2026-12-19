@@ -48,8 +48,8 @@ CONCEPT: 「作品が主役のクリエイティブ・スタジオ」
   --hud-mute: #9aa4b8;
   --shadow-lg: 0 20px 56px rgb(0 0 0 / .55);
   --shadow-md: 0 10px 30px rgb(0 0 0 / .36);
-  --sans: "IBM Plex Sans JP", system-ui, -apple-system, sans-serif;
-  --mono: "JetBrains Mono", "IBM Plex Sans JP", ui-monospace, monospace;
+  --sans: system-ui, -apple-system, sans-serif;
+  --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
   --ease: cubic-bezier(.2, .75, .2, 1);
 }
 

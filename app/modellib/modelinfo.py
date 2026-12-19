@@ -47,21 +47,26 @@ def sidecar_info(sidecars: dict[str, Path]) -> dict:
         info = {"model_id": d.get("ModelId"), "version_id": d.get("VersionId"), "model_name": d.get("ModelName"),
                 "version_name": d.get("VersionName"), "base_model": d.get("BaseModel"),
                 "trained_words": _words(d.get("TrainedWords")), "tags": d.get("Tags") or [],
-                "description": d.get("ModelDescription") or "", "nsfw": d.get("Nsfw"), "host": d.get("_host")}
+                "description": d.get("ModelDescription") or "",
+                "version_description": d.get("VersionDescription") or "",
+                "nsfw": d.get("Nsfw"), "host": d.get("_host")}
     elif p := sidecars.get(".civitai.info"):
         d = _load(p)
         m = d.get("model") or {}
         info = {"model_id": d.get("modelId"), "version_id": d.get("id"), "model_name": m.get("name"),
                 "version_name": d.get("name"), "base_model": d.get("baseModel"),
                 "trained_words": _words(d.get("trainedWords")), "tags": m.get("tags") or [],
-                "description": m.get("description") or d.get("description") or "", "nsfw": m.get("nsfw")}
+                "description": m.get("description") or "",
+                "version_description": d.get("description") or "",
+                "nsfw": m.get("nsfw")}
     if p := sidecars.get(".metadata.json"):        # LoRA Manager（civitai が空のことも多い）
         d = _load(p)
         c = d.get("civitai") or {}
         fill = {"model_id": c.get("modelId"), "version_id": c.get("id"), "model_name": (c.get("model") or {}).get("name"),
                 "version_name": c.get("name"), "base_model": d.get("base_model") if d.get("base_model") != "Unknown" else None,
                 "trained_words": _words(c.get("trainedWords") or d.get("trainedWords")),
-                "description": d.get("modelDescription") or ""}
+                "description": d.get("modelDescription") or (c.get("model") or {}).get("description") or "",
+                "version_description": c.get("description") or ""}
         for k, v in fill.items():
             if v and not info.get(k):
                 info[k] = v
