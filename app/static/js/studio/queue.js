@@ -89,14 +89,25 @@ let ws = null, wsHostIdx = 0, wsRetryTimer = null;
 // WebSocket がつながっていない（知らせが届かない）あいだは true。その間は /api/queue を問い合わせて表示を進める
 let wsBlind = true, reconcileOnSnapshot = false;
 const pendingIds = new Set();   // 知らせが届かないあいだに送ったジョブのうち、まだキューで姿を見ていないもの
+const doneIds = new Set();      // 完了の知らせ（hub_done）を受け取ったジョブ。送信の返事より先に終わった分を見分ける
+let blindSince = performance.timeOrigin;   // 知らせが届かなくなった時刻（取りこぼした画像を拾う範囲の起点）
+let wsEpoch = 0;                // WebSocket がつながるたびに増やす（問い合わせ中につながったら、古い返事を捨てる）
 function wsHosts(){
-  const port = location.port ? ':' + location.port : '';
-  return location.hostname === 'localhost' ? ['127.0.0.1' + port, location.host] : [location.host];
+  // https では証明書に 127.0.0.1 が入っていないことが多いので、http のときだけ
+  if(location.protocol !== 'http:' || location.hostname !== 'localhost') return [location.host];
+  return ['127.0.0.1' + (location.port ? ':' + location.port : ''), location.host];
 }
 export function connect(){
   clearTimeout(wsRetryTimer); wsRetryTimer = null;
   const hosts = wsHosts();
-  const sock = new WebSocket(`${location.protocol==='https:'?'wss':'ws'}://${hosts[wsHostIdx % hosts.length]}/ws`);
+  let sock;
+  try{
+    sock = new WebSocket(`${location.protocol==='https:'?'wss':'ws'}://${hosts[wsHostIdx % hosts.length]}/ws`);
+  }catch{
+    wsHostIdx++; ws = null; setBlind(true);
+    wsRetryTimer = setTimeout(connect, 2000);
+    return;
+  }
   ws = sock;
   sock.binaryType = 'arraybuffer';
   let opened = false;
@@ -114,6 +125,7 @@ export function connect(){
   const openTimer = setTimeout(() => { if(!opened) retry(); }, WS_OPEN_TIMEOUT);
   sock.onopen = () => {
     opened = true; clearTimeout(openTimer);
+    wsEpoch++;
     // つながっていない間に送った・動いていたジョブがあれば、最初に届くキューの知らせで取りこぼしを拾う
     reconcileOnSnapshot = wsBlind && (jobs.length > 0 || pendingIds.size > 0);
     setBlind(false);
@@ -122,49 +134,59 @@ export function connect(){
   sock.onclose = retry;
 }
 // ---------- WebSocket がつながっていないあいだの代わり ----------
-let blindTimer = null;
+let blindTimer = null, blindBusy = false;
 function setBlind(on){
+  if(on && !wsBlind) blindSince = Date.now();
   wsBlind = on;
   if(on && !blindTimer) blindTimer = setInterval(blindPoll, 2000);
   else if(!on && blindTimer){ clearInterval(blindTimer); blindTimer = null; }
 }
 async function blindPoll(){
-  if(!wsBlind || document.hidden) return;
+  if(blindBusy || !wsBlind || document.hidden) return;
   if(!jobs.length && !pendingIds.size) return;   // 見守るジョブがなければ問い合わせない
+  blindBusy = true;
+  // 問い合わせを始めた時点で知っていたジョブだけを、返事にないとき終わったとみなす（待つ間に送ったジョブは含めない）
+  const prev = knownIds(), epoch = wsEpoch;
   try{
     const r = await fetch('/api/queue');
-    if(!r.ok || !wsBlind) return;
-    const prev = knownIds();
-    onQueue((await r.json()).jobs || []);
+    if(!r.ok) return;
+    const list = (await r.json()).jobs || [];
+    if(!wsBlind || epoch !== wsEpoch) return;   // 待つ間につながった：知らせのほうが新しい
+    onQueue(list);
     reconcileBlind(prev);
   }catch{}
+  finally{ blindBusy = false; }
 }
 function knownIds(){ return new Set([...jobs.map(j => j.id), ...pendingIds]); }
 // 知らせが届かないあいだに終わったジョブがあれば、進み具合の表示を片付けて、保存された画像を履歴から拾う
 function reconcileBlind(prevIds){
   const now = new Set(jobs.map(j => j.id));
-  for(const id of [...pendingIds]) if(now.has(id)) pendingIds.delete(id);   // キューに出たので以後はふつうに追える
-  const finished = [...prevIds].filter(id => !now.has(id));
+  for(const id of [...pendingIds]) if(now.has(id) || doneIds.has(id)) pendingIds.delete(id);   // キューに出た・完了を受け取った分は以後ふつうに追える
+  const finished = [...prevIds].filter(id => !now.has(id) && !doneIds.has(id));
   if(!finished.length) return;
   for(const id of finished) pendingIds.delete(id);
-  if(!jobs.length){ runBase = null; setProgress(0, ''); }
-  catchUpHistory();
+  // エラーの表示は消さない（送信の失敗など、ほかの知らせを出している）
+  if(!jobs.length && !$('counter').classList.contains('err')){ runBase = null; setProgress(0, ''); }
+  catchUpHistory({show: !finished.some(id => isXyJob(id))});
+  pollSoon(500);
 }
-// 履歴の先頭より新しい画像をサーバーから取って前に足す（保存の知らせを取りこぼした分）
-async function catchUpHistory(){
+// 知らせが届かなくなってから保存された画像をサーバーから取って履歴に足す（保存の知らせを取りこぼした分）
+async function catchUpHistory({show = true} = {}){
+  const since = blindSince - 10000;   // 時計の小さなずれの分だけ前から見る
   try{
     const r = await (await fetch('/api/gallery?scope=all&limit=' + HIST_MAX)).json();
     const seen = new Set(appState.history.map(h => h.url));
-    const fresh = [];
-    for(const x of r.items || []){
-      if(seen.has(x.url)) break;
-      fresh.push({url:x.url, rel:x.rel, temp:!!x.temp, params:x.params, t:x.t});
-    }
+    const fresh = (r.items || [])
+      .filter(x => x.t >= since && !seen.has(x.url))
+      .map(x => ({url:x.url, rel:x.rel, temp:!!x.temp, params:x.params, t:x.t}));
     if(!fresh.length) return;
-    appState.history = [...fresh, ...appState.history].slice(0, HIST_MAX);
+    // 待つ間に知らせで届いた新しい画像があっても並びが崩れないよう、時刻で並べ直す
+    appState.history = [...fresh, ...appState.history].sort((a, b) => (b.t || 0) - (a.t || 0)).slice(0, HIST_MAX);
     if(!$('gallery').hidden) glSoon();
-    if(!isI2iFamilyMode() && !hasUnsentStageEdit()){
-      showImage(fresh[0].url, fresh[0].params, {fromGeneration: true, rel: fresh[0].rel, temp: fresh[0].temp});
+    // いちばん新しいのが拾った画像のときだけ表示する（XYZ の表を開いているとき・I2I 系・編集中は切り替えない）
+    const top = appState.history[0];
+    if(show && fresh.includes(top) && $('xyStage')?.hidden !== false && !isI2iFamilyMode() && !hasUnsentStageEdit()){
+      showImage(top.url, top.params, {fromGeneration: true, rel: top.rel, temp: top.temp});
     }
     renderHistory();
   }catch{}
@@ -276,6 +298,10 @@ function onSaved(d){
   renderHistory();
 }
 function onDone(d){
+  if(d.id){
+    doneIds.add(d.id);
+    if(doneIds.size > 200) doneIds.delete(doneIds.values().next().value);
+  }
   setSpectrumProgress(null);
   const msg = d.error || (d.status === 'interrupted' ? t('studio.queue.interrupted') : '');
   if(msg){ setProgress(0, msg, true); if(d.status !== 'interrupted') toast(msg, 6000); }
@@ -413,6 +439,7 @@ async function generateOnce(overridePayload){
     prePayload.all_patterns = true;
   }
   sending = true; $('gen').disabled = true;
+  const sentBlind = wsBlind;   // 送る時点で知らせが届かなかったか
   if(!jobs.length) setProgress(0.01, t('studio.queue.sending'));
   try{
     const payload = prePayload;
@@ -490,12 +517,19 @@ async function generateOnce(overridePayload){
     const r = await postGenerate(false);
     const j = await r.json().catch(()=>({}));
     if(!r.ok) throw new Error(j.detail || r.statusText);
-    // WebSocket がつながっていないと、キューの知らせが来ず「送信中…」のまま残る。待機中にして、キューを問い合わせて追う
-    if(wsBlind && Array.isArray(j.jobs) && j.jobs.length){
-      for(const jb of j.jobs) if(jb?.id && !jobs.some(x => x.id === jb.id)) pendingIds.add(jb.id);
-      if(!jobs.length) setProgress(0.01, t('studio.queue.waiting'));
-      setBlind(true);
-      setTimeout(blindPoll, 300);
+    // WebSocket がつながっていないと、キューの知らせが来ず「送信中…」のまま残る。待機中にして、キューを問い合わせて追う。
+    // 送る時点でつながっていなかったなら、返事を待つ間につながっても同じように確かめる（つながる前に終わった分は知らせが来ない）
+    if((wsBlind || sentBlind) && Array.isArray(j.jobs) && j.jobs.length){
+      for(const jb of j.jobs) if(jb?.id && !jobs.some(x => x.id === jb.id) && !doneIds.has(jb.id)) pendingIds.add(jb.id);
+      if(wsBlind){
+        if(!jobs.length) setProgress(0.01, t('studio.queue.waiting'));
+        setBlind(true);   // 開いた直後でまだ一度もつながっていないときは、問い合わせのタイマーが動いていない
+        setTimeout(blindPoll, 300);
+      } else {
+        // もうつながっていて、今のキューは知らせで分かっている。キューにないジョブは、つながる前に終わっている。
+        // サーバーはキューの知らせを返事より先に送るが、届く順は前後しうるので少し待ってから確かめる
+        setTimeout(() => reconcileBlind(knownIds()), 500);
+      }
     }
     // 送信が確定したので、この対象での未送信フラグを落とす（そのまま待っていれば結果表示へ切り替わる）
     if(targetSnap) markStageEditSent(targetSnap.key);
