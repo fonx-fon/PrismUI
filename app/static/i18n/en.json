@@ -1545,6 +1545,8 @@
       "viewAllSamplesCount": "View all {n} samples →",
       "localPreview": "Preview",
       "trainingTagsHint": "Click to add to prompt ({n} tags)",
+      "trainingTagsCopyHint": "Click to copy ({n} tags)",
+      "clickToCopy": "Click to copy",
       "filterTrainingTags": "Filter tags…",
       "noMatchingTags": "No matching tags",
       "updateSection": "Updates",

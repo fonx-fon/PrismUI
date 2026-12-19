@@ -29,13 +29,15 @@ export function addToPrompt(text){
   const ta = $('pos'), v = ta.value.replace(/\s+$/, '');
   ta.value = v + (v && !/,$/.test(v) ? ', ' : (v ? ' ' : '')) + text; renderChips(); syncPromptHl(); save(); browsers.lora.mark(); toast(t('studio.detail.added') + text, 1200);
 }
-const isSameProfile = cur => !cur?.profile || cur.profile === appState.curProfile;
+const canAddPrompt = cur => !cur?.refOnly && (!cur?.profile || cur.profile === appState.curProfile);
 const copyDetailText = text => navigator.clipboard.writeText(text).then(() => toast(t('studio.detail.copied'), 1200));
 function tagList(words, withCount){
   const box = el('div', 'tags');
+  const addOk = canAddPrompt(det);
   for(const w of words){ const [tx, n] = withCount ? w : [w];
     const b = el('span', 'tag', tx); if(n) b.append(el('small', null, String(n)));
-    b.onclick = () => isSameProfile(det) ? addToPrompt(tx) : copyDetailText(tx); box.append(b); }
+    if(!addOk) b.title = t('studio.detail.clickToCopy');
+    b.onclick = () => canAddPrompt(det) ? addToPrompt(tx) : copyDetailText(tx); box.append(b); }
   return box;
 }
 function thumbUrlOf(cur){
@@ -121,7 +123,7 @@ function buildDescriptionNodes(cur){
     modelHtml: inf.description_html || inf.description,
     versionName: inf.version_name,
     nsfw: !!inf.nsfw,
-    allowAddPrompt: isSameProfile(cur),
+    allowAddPrompt: canAddPrompt(cur),
   });
 }
 
@@ -169,7 +171,7 @@ function renderTriggers(cur){
   }
   bar.append(listWrap);
 
-  if(isSameProfile(cur)){
+  if(canAddPrompt(cur)){
     const all = el('button', 'ghost det-trig-all', t('studio.detail.addAll'));
     all.type = 'button';
     all.onclick = () => addToPrompt(tw.join(', '));
@@ -264,6 +266,7 @@ export async function openDetail(kind, it, opts = {}){
     it,
     profile: opts.profile || appState.curProfile,
     hideSheet: !!opts.hideSheet,
+    refOnly: !!opts.refOnly,
     gtab: opts.tab || 'overview',
     tabPicked: !!opts.tab,
     info: info0,
@@ -306,12 +309,12 @@ export async function openDetail(kind, it, opts = {}){
     if(inf?.model_id) $('dLink').href = civModelUrl(inf.model_id, inf.version_id, inf.host, inf.nsfw);
   };
   setDLink(info0);
-  const sameProf = isSameProfile(curDet);
+  const allowAdd = canAddPrompt(curDet);
   const updUse = () => { $('dUse').textContent = kind === 'lora' ? (loraTags()[stemOf(it.name).toLowerCase()] !== undefined ? t('studio.detail.removePrompt') : t('studio.detail.addPrompt')) : t('studio.detail.useModel'); };
-  $('dUse').hidden = !sameProf;
+  $('dUse').hidden = !allowAdd;
   $('dUse').onclick = () => { kind === 'lora' ? toggleLora(it.name) : browsers.ckpt.click(it); updUse(); };
-  if(sameProf) updUse();
-  $('dRec').hidden = kind !== 'ckpt' || !sameProf;
+  if(allowAdd) updUse();
+  $('dRec').hidden = kind !== 'ckpt' || !allowAdd;
   $('dRec').onclick = () => {
     const vid = (det.info || info0).version_id;
     $('det').close();
@@ -622,7 +625,7 @@ function renderTech(cur){
     const tagCard = el('section', 'det-card det-tech-tags');
     const head = el('div', 'det-tech-head');
     const titleBox = el('div');
-    titleBox.append(el('h3', null, t('studio.detail.trainingTags')), el('div', 'hint', t('studio.detail.trainingTagsHint', { n: tr.tags.length })));
+    titleBox.append(el('h3', null, t('studio.detail.trainingTags')), el('div', 'hint', t(canAddPrompt(cur) ? 'studio.detail.trainingTagsHint' : 'studio.detail.trainingTagsCopyHint', { n: tr.tags.length })));
     const search = el('input', 'det-tag-search');
     search.type = 'search';
     search.placeholder = t('studio.detail.filterTrainingTags');
@@ -738,7 +741,7 @@ function showOne(im, cur = det){
     return;
   }
   const btns = el('div', 'btns');
-  if(isSameProfile(cur)){
+  if(canAddPrompt(cur)){
     const pr = el('button', 'go', t('studio.detail.usePrompt')); pr.type = 'button'; pr.onclick = () => applyMeta(m, false, detCtx());
     const all = el('button', null, t('studio.detail.useAllSettings')); all.type = 'button'; all.title = t('studio.detail.alsoApplyStepsCFGSeed'); all.onclick = () => applyMeta(m, true, detCtx());
     btns.append(pr, all);
@@ -888,7 +891,7 @@ export function initDetail() {
     if(e.detail.kind !== det.kind || rr.old_rel !== det.it?.name) return;
     if(e.detail.profile && e.detail.profile !== det.profile) return;
     const targetKind = det.kind;
-    const optsKeep = { profile: det.profile, hideSheet: det.hideSheet };
+    const optsKeep = { profile: det.profile, hideSheet: det.hideSheet, refOnly: det.refOnly };
     const list = det.profile === appState.curProfile ? (browsers[targetKind]?.items?.() || []) : [];
     const hit = list.find(x => x.name === rr.new_rel);
     if(hit) openDetail(targetKind, hit, optsKeep);

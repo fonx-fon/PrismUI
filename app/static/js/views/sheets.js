@@ -100,7 +100,7 @@ function renderEmpty(noSheets){
 
 function openLoraDetail(stem, prof){
   const lo = loraByStemIn(stem, prof);
-  if(lo) openDetail('lora', lo, { profile: prof, hideSheet: true });
+  if(lo) openDetail('lora', lo, { profile: prof, hideSheet: true, refOnly: true });
 }
 
 function mountEditor(ctx){

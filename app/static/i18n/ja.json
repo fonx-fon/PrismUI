@@ -1545,6 +1545,8 @@
       "viewAllSamplesCount": "全 {n} 枚を見る →",
       "localPreview": "プレビュー",
       "trainingTagsHint": "クリックでプロンプトに追加（全 {n} 件）",
+      "trainingTagsCopyHint": "クリックでコピー（全 {n} 件）",
+      "clickToCopy": "クリックでコピー",
       "filterTrainingTags": "タグを絞り込み…",
       "noMatchingTags": "一致するタグがありません",
       "updateSection": "更新",
