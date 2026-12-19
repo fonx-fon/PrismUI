@@ -88,18 +88,19 @@ function markMissing(sel) {
   sel.title = miss ? t('studio.hires.upscalerMissingTitle') : '';
 }
 
+let upscalerSeq = 0;   // バックエンドを続けて切り替えたとき、前に出した問い合わせの遅い返事で上書きしない
 export async function loadUpscalers() {
+  const seq = ++upscalerSeq;
+  let list = ['Lanczos'], online = false;   // 取れなかったときは Lanczos のみで続行（前のバックエンドの一覧は残さない）
   try {
     const r = await fetch('/api/upscalers?backend=' + encodeURIComponent(appState.curBackend || ''));
     const j = await r.json();
-    if (r.ok && Array.isArray(j.upscalers) && j.upscalers.length) {
-      upscalerList = j.upscalers;
-    }
-    upscalerOnline = !!(r.ok && j.online);
-  } catch {
-    upscalerOnline = false;
-    // 接続不可時は Lanczos のみで続行
-  }
+    if (r.ok && Array.isArray(j.upscalers) && j.upscalers.length) list = j.upscalers;
+    online = !!(r.ok && j.online);
+  } catch { /* 接続不可 */ }
+  if (seq !== upscalerSeq) return;
+  upscalerList = list;
+  upscalerOnline = online;
   fillUpscalerSelect($('hrUpscaler'), hiresState.upscaler);
   fillUpscalerSelect($('upUpscaler'), hiresState.upUpscaler);
 }

@@ -27,6 +27,7 @@ const cvSearch = {
   nextPage: null,
   loading: false,
   loaded: false,
+  msDirty: false,   // 種別・ベースモデルのメニューで選び直して、まだ検索していない
   q: '',
   tag: '',
   username: '',
@@ -156,6 +157,7 @@ async function cvRunSearch(reset = true){
   const reqId = ++cvSearch.reqId;
   cvSearch.loading = true;
   if(reset){
+    cvSearch.msDirty = false;   // 絞り込みメニューで選び直した分も、この検索に入る
     cvSearch.items = [];
     cvSearch.nextCursor = null;
     cvSearch.nextPage = null;
@@ -608,15 +610,16 @@ function msInit(id, key){
     d.classList.toggle('on', on.length > 0);
   };
   sync();
-  let dirty = false;
   d.addEventListener('change', () => {
     cvSearch[key] = boxes.filter(b => b.checked).map(b => b.value);
     store.set('cv:' + key, cvSearch[key]);
     sync();
-    dirty = true;
+    cvSearch.msDirty = true;
   });
   d.addEventListener('toggle', () => {
-    if(!d.open && dirty){ dirty = false; cvRunSearch(true); }
+    if(d.open || !cvSearch.msDirty) return;   // 閉じる前にほかの操作で検索していれば、もう検索しない
+    if(cv.model || cv.busy){ cvSearch.msDirty = false; cvSearch.loaded = false; return; }   // モデルの詳細を開いた・開いている途中なら、一覧に戻ったときに検索する
+    cvRunSearch(true);
   });
 }
 
