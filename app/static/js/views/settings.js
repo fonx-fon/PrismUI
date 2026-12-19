@@ -362,7 +362,7 @@ export function initSettings() {
   // 閉じたらエンジン欄の見張り（状態の受け取り・ログの読み直し）と未保存状態を片付ける
   $('cfgDlg').addEventListener('close', () => {
     engMount?.stop(); engMount = null; otherDirty = false; setDirty(false);
-    applyUiScale(savedUiScale, false);
+    if(Number($('c_uiScale')?.value) !== savedUiScale) applyUiScale(savedUiScale, false);
   });
   $('cfgForm').addEventListener('submit', async e => {
     e.preventDefault();

@@ -2,13 +2,16 @@
 .topbar {
   background: var(--surface);
   border-bottom: 1px solid var(--line);
+  z-index: 40;
+  container-type: inline-size;
+  container-name: topbar;
+}
+.topbar-in {
+  height: 100%;
   padding: 0 0.875rem;
   display: flex;
   align-items: center;
   gap: 0.75rem;
-  z-index: 40;
-  container-type: inline-size;
-  container-name: topbar;
 }
 .brand {
   display: flex;
@@ -70,7 +73,7 @@
   gap: 0.375rem;
   flex: 1;
   max-width: 53.75rem;
-  min-width: 8.5rem;
+  min-width: 11.25rem;
   margin-left: 0.375rem;
   background: var(--bg);
   border: 1px solid var(--line);
@@ -98,7 +101,7 @@
 }
 .ckpt-bar select.bad { color: var(--err); }
 .ckpt-bar button { min-height: 1.75rem; width: 1.75rem; padding: 0; border-radius: 0.4375rem; }
-.ckpt-bar select { min-width: 5.5rem; }
+.ckpt-bar select { min-width: 7.5rem; }
 /* VAE / Text Encoder（モデルの横） */
 .ckpt-bar .cmp {
   width: auto; flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: 0.375rem;
@@ -115,7 +118,7 @@
 @container topbar (max-width: 93.75rem) { .ckpt-bar > label { display: none; } }
 @container topbar (max-width: 86.25rem) { .ckpt-bar .cmp b { max-width: 4.375rem; } }
 @container topbar (max-width: 82rem) {
-  .topbar { gap: 0.4375rem; padding: 0 0.5625rem; }
+  .topbar-in { gap: 0.4375rem; padding: 0 0.5625rem; }
   .tabs button { padding: 0 0.5rem; }
   .seg button { padding: 0 0.4375rem; }
   .ckpt-bar { margin-left: 0; }

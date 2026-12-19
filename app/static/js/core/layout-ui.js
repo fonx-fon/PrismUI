@@ -7,13 +7,13 @@ export function initLayoutUi() {
   // ---------- 右側ワークベンチのリサイズ（幅はブラウザに記憶） ----------
   {
     const app = $('app'), sp = $('split');
-    // 下限 540px（UIサイズ連動）: タブ（生成・編集）と「プリセット」が 1 行に収まる幅（中央ステージは最低 420px 残す）
-    const clamp = w => {
-      const maxW = Math.max(320, app.clientWidth - 420);
-      const minW = Math.min(Math.round(540 * (getUiScale() / 100)), maxW);
-      return Math.round(Math.max(minW, Math.min(w, maxW)));
+    // 下限 540px（UIサイズ連動）: タブ（生成・編集）と「プリセット」が 1 行に収まる幅
+    const clamp = w => Math.round(Math.max(Math.round(540 * (getUiScale() / 100)), Math.min(w, app.clientWidth - 420)));
+    const apply = w => {
+      if(!w){ app.style.removeProperty('--rw'); return; }
+      if(app.clientWidth <= 0) return;
+      app.style.setProperty('--rw', clamp(w) + 'px');
     };
-    const apply = w => { if(w) app.style.setProperty('--rw', clamp(w) + 'px'); else app.style.removeProperty('--rw'); };
     apply(store.get('rightW', 0));
     sp.addEventListener('pointerdown', e => {
       e.preventDefault(); sp.setPointerCapture(e.pointerId); sp.classList.add('drag'); document.body.classList.add('resizing');
@@ -24,9 +24,25 @@ export function initLayoutUi() {
       sp.addEventListener('pointermove', mv); sp.addEventListener('pointerup', up, {once:true}); sp.addEventListener('pointercancel', up, {once:true});
     });
     sp.addEventListener('dblclick', () => { apply(0); store.set('rightW', 0); });
-    const reClamp = () => { const w = store.get('rightW', 0); if(w) apply(w); };
+    let needsReClamp = false;
+    const reClamp = () => {
+      const w = store.get('rightW', 0);
+      if(!w) return;
+      if(app.clientWidth <= 0){ needsReClamp = true; return; }
+      needsReClamp = false;
+      apply(w);
+    };
     addEventListener('resize', reClamp);
     addEventListener('hub:ui-scale', reClamp);
+    // 非表示中に UI サイズ変更やリサイズが起きた場合、スタジオへ戻ったタイミングで再クランプする
+    if(typeof ResizeObserver === 'function'){
+      let prevW = app.clientWidth;
+      new ResizeObserver(() => {
+        const curW = app.clientWidth;
+        if(curW > 0 && (curW !== prevW || needsReClamp)) reClamp();
+        prevW = curW;
+      }).observe(app);
+    }
   }
 
   // field-sizing 非対応ブラウザ用：プロンプト欄を中身に合わせて伸ばす

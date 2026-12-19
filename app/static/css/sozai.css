@@ -1,11 +1,11 @@
 /* ---------- 素材ライブラリ（3ペイン / 未選択時は2ペイン・ダッシュボード） ---------- */
 .sz {
   display: grid;
-  grid-template-columns: min(18.75rem, 25vw) minmax(0, 1fr) min(22.5rem, 28vw);
+  grid-template-columns: 18.75rem minmax(0, 1fr) 22.5rem;
   min-height: 0;
   background: var(--surface);
 }
-.sz.is-empty { grid-template-columns: min(18.75rem, 25vw) minmax(0, 1fr); }
+.sz.is-empty { grid-template-columns: 18.75rem minmax(0, 1fr); }
 .sz.is-empty .szr { display: none; }
 .sz > div { min-height: 0; overflow-y: auto; }
 

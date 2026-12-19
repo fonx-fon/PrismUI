@@ -2,7 +2,7 @@
 body.mode-sozai .app, body.mode-gallery .app { display: none !important; }
 .app {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) 7px var(--rw, clamp(min(33.75rem, 48vw), 42%, 46.25rem));
+  grid-template-columns: auto minmax(0, 1fr) 7px var(--rw, clamp(33.75rem, 42%, 46.25rem));
   min-height: 0;
 }
 

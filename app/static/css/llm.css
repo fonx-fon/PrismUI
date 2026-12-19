@@ -80,7 +80,7 @@
 /* ---------- LLM タブ ---------- */
 body.mode-llm .app { display: none !important; }
 body.mode-llm .ckpt-bar { display: none; }
-.llmv { display: grid; grid-template-columns: min(15rem, 22vw) minmax(0, 1fr) minmax(min(22.5rem, 32vw), 27.5rem); min-height: 0; background: var(--bg); }
+.llmv { display: grid; grid-template-columns: 15rem minmax(0, 1fr) minmax(22.5rem, 27.5rem); min-height: 0; background: var(--bg); }
 .llmv[hidden] { display: none !important; }
 .lv-l, .lv-c, .lv-r { min-height: 0; overflow: auto; padding: 0.875rem 1rem; display: flex; flex-direction: column; gap: 0.625rem; }
 .lv-l { background: var(--surface); border-right: 1px solid var(--line); gap: 0.125rem; padding: 0.875rem 0.625rem; }
