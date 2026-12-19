@@ -77,8 +77,9 @@ def test_analyze_update_available_same_base_and_word_diff():
 
 
 def test_analyze_separates_other_base_versions():
+    # 同じ SDXL 系の別ベース（NoobAI）は「別ベース」として残す
     m = _make_model([
-        _make_ver(300, "Flux v1", base="Flux.1 D", pub="2026-11-01T00:00:00Z"),
+        _make_ver(300, "Noob v1", base="NoobAI", pub="2026-11-01T00:00:00Z"),
         _make_ver(100, "IL v1", base="Illustrious", pub="2026-05-01T00:00:00Z"),
     ])
     res = modelupdate.analyze_versions(
@@ -90,6 +91,61 @@ def test_analyze_separates_other_base_versions():
     assert res["status"] == "other_base_available"
     assert res["newer_same_base"] == []
     assert [v["id"] for v in res["newer_other_base"]] == [300]
+
+
+def test_analyze_hides_other_family_versions():
+    # 系統が違う版（Anima・Flux）は使えないので、版の一覧にも出さない
+    m = _make_model([
+        _make_ver(400, "Anima v1", base="Anima", pub="2026-12-01T00:00:00Z"),
+        _make_ver(300, "Flux v1", base="Flux.1 D", pub="2026-11-01T00:00:00Z"),
+        _make_ver(100, "IL v1", base="Illustrious", pub="2026-05-01T00:00:00Z"),
+    ])
+    res = modelupdate.analyze_versions(
+        m,
+        current_version_id=100,
+        current_base_model="Illustrious",
+        expected_kind="lora",
+    )
+    assert res["status"] == "up_to_date"
+    assert [v["id"] for v in res["versions"]] == [100]
+    assert res["newer_other_base"] == []
+
+
+def test_analyze_hides_other_family_using_civitai_base_when_local_blank():
+    # 手元のベースモデルが空でも、Civitai 側の今の版のベースで系統を決める
+    m = _make_model([
+        _make_ver(400, "Anima v1", base="Anima", pub="2026-12-01T00:00:00Z"),
+        _make_ver(100, "XL v1", base="SDXL 1.0", pub="2026-05-01T00:00:00Z"),
+    ])
+    res = modelupdate.analyze_versions(m, current_version_id=100, current_base_model="", expected_kind="lora")
+    assert res["status"] == "up_to_date"
+    assert [v["id"] for v in res["versions"]] == [100]
+
+
+def test_base_family_treats_other_and_unknown_as_unknown():
+    assert modelmgr.base_family("Illustrious") == "SDXL"
+    assert modelmgr.base_family("Pony") == "SDXL"
+    assert modelmgr.base_family("Anima") == "Anima"
+    assert modelmgr.base_family("Other") == ""
+    assert modelmgr.base_family("Unknown") == ""
+    assert modelmgr.base_family("") == ""
+
+
+def test_analyze_other_base_is_unknown_family():
+    # 手元も Civitai 側も Other（系統不明）なら、新しい Anima 版を外さない
+    m = _make_model([
+        _make_ver(400, "Anima v1", base="Anima", pub="2026-12-01T00:00:00Z"),
+        _make_ver(100, "v1", base="Other", pub="2026-05-01T00:00:00Z"),
+    ])
+    res = modelupdate.analyze_versions(m, current_version_id=100, current_base_model="Other", expected_kind="lora")
+    assert [v["id"] for v in res["versions"]] == [400, 100]
+    # 手元が Other でも Civitai 側の今の版が SDXL なら、その系統で Anima 版を外す
+    m2 = _make_model([
+        _make_ver(400, "Anima v1", base="Anima", pub="2026-12-01T00:00:00Z"),
+        _make_ver(100, "v1", base="SDXL 1.0", pub="2026-05-01T00:00:00Z"),
+    ])
+    res2 = modelupdate.analyze_versions(m2, current_version_id=100, current_base_model="Other", expected_kind="lora")
+    assert [v["id"] for v in res2["versions"]] == [100]
 
 
 def test_analyze_early_access_only():
@@ -527,6 +583,10 @@ def test_model_replace_route_validations_and_base_priority(tmp_path, monkeypatch
             return mock_ver
         if path == "model-versions/9999":
             return {**mock_ver, "id": 9999, "modelId": 999}
+        if path == "model-versions/3000":
+            return {**mock_ver, "id": 3000, "baseModel": "Anima"}
+        if path == "model-versions/1000":
+            return {**mock_ver, "id": 1000, "baseModel": "Anima"}
         if path == "models/100":
             return mock_model
         raise AssertionError(f"unexpected path: {path}")
@@ -566,4 +626,20 @@ def test_model_replace_route_validations_and_base_priority(tmp_path, monkeypatch
             entry_id=entry["id"], version_id=2000, file_id=1, delete_old=True, filename="alice_v3.safetensors",
         )))
     assert exc4.value.status_code == 409
+
+    # 5. 系統が違う版（Illustrious に対する Anima）→ 400（同じフォルダに入れない）
+    reg.entries[entry["id"]]["base_model"] = "Illustrious"
+    with pytest.raises(HTTPException) as exc5:
+        asyncio.run(models_manage.model_replace(models_manage.ModelReplaceReq(
+            entry_id=entry["id"], version_id=3000, file_id=1, delete_old=True,
+        )))
+    assert exc5.value.status_code == 400
+    assert "Anima" in str(exc5.value.detail)
+
+    # 6. 今の版そのもの（version_id が同じ）は、手元の系統と違っても系統では断らない
+    dl.tasks.clear()
+    res6 = asyncio.run(models_manage.model_replace(models_manage.ModelReplaceReq(
+        entry_id=entry["id"], version_id=1000, file_id=1, delete_old=True, overwrite=True,
+    )))
+    assert res6
 
