@@ -1,9 +1,9 @@
 // LoRA シート専用管理画面（独立タブ #sheetsView）
 import { t } from '../core/i18n.js';
-import { $, el } from '../core/dom.js';
-import { pick } from '../core/menus.js';
+import { $, askConfirm, copyText, el, toast } from '../core/dom.js';
+import { openCtxMenu, pick } from '../core/menus.js';
 import { appState } from '../core/state.js';
-import { sheetByName, sheetByStem, sheetLoraParts, sheetsForProfile } from '../prompt/sozai-core.js';
+import { loadSozai, sheetByName, sheetByStem, sheetLoraParts, sheetsForProfile } from '../prompt/sozai-core.js';
 import { createSheet } from '../studio/lorasheet.js';
 import { browsers, stemOf } from '../studio/models.js';
 import { setMode } from './sozai.js';
@@ -182,8 +182,36 @@ export function renderList(){
     info.append(top, el('div', 'shv-sub', cnt), el('div', 'shv-stem', lp.stem || ''));
     card.append(th, info);
     card.onclick = () => openExisting(s.name, prof);
+    card.oncontextmenu = e => { e.preventDefault(); openSheetCtx(e.clientX, e.clientY, s.name, prof); };
     listEl.append(card);
   }
+}
+
+// カードの右クリック（右上の削除ボタンまで行かなくても消せるように）
+function openSheetCtx(x, y, name, prof){
+  const tok = '%' + name;
+  openCtxMenu(x, y, [
+    {label: t('sozai.ctx.open'), action: () => openExisting(name, prof)},
+    {label: t('sozai.copyToken', {tok}), action: () => copyText(tok, tok)},
+    {sep: true},
+    {label: t('common.delete'), cls: 'danger', action: () => deleteSheet(name, prof)},
+  ]);
+}
+
+async function deleteSheet(name, prof){
+  if(!await askConfirm({title: t('studio.sheet.delete'), message: t('studio.sheet.deleteConfirm', {name}), okLabel: t('studio.sheet.delete'), danger: true})) return;
+  try{
+    const r = await fetch('/api/lora-sheets/' + encodeURIComponent(name) + '?profile=' + encodeURIComponent(prof), {method: 'DELETE'});
+    if(!r.ok) throw new Error((await r.json()).detail || r.statusText);
+  }catch(e){ toast(t('studio.sheet.canTDelete') + e.message, 5000); return; }
+  await loadSozai();
+  if(curName === name && activeProf() === prof){
+    // 開いていたシートを消したら、編集画面も閉じる（消えたシートを保存し直してしまわないように）
+    curName = null;
+    renderEmpty(!sheetsForProfile(prof).length);
+  }
+  renderProfBar(); renderList();
+  toast(t('studio.sheet.deleted', {name}), 2200);
 }
 
 export function openSheetsView(name = null, profile = null){

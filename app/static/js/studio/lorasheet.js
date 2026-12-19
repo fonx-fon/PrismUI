@@ -636,7 +636,7 @@ export function createSheet(ctx, opts = {}){
       await loadSozai();
       opts.onDeleted?.(old);
       toast(t('studio.sheet.deleted', {name: old}), 2200);
-    }catch(e){ toast(t('studio.sheet.canTSave') + e.message, 5000); }
+    }catch(e){ toast(t('studio.sheet.canTDelete') + e.message, 5000); }
   };
 
   return root;
