@@ -520,15 +520,20 @@ async function generateOnce(overridePayload){
     // WebSocket がつながっていないと、キューの知らせが来ず「送信中…」のまま残る。待機中にして、キューを問い合わせて追う。
     // 送る時点でつながっていなかったなら、返事を待つ間につながっても同じように確かめる（つながる前に終わった分は知らせが来ない）
     if((wsBlind || sentBlind) && Array.isArray(j.jobs) && j.jobs.length){
-      for(const jb of j.jobs) if(jb?.id && !jobs.some(x => x.id === jb.id) && !doneIds.has(jb.id)) pendingIds.add(jb.id);
+      const added = new Set();   // この送信で見守りに足したジョブ
+      for(const jb of j.jobs){
+        if(jb?.id && !jobs.some(x => x.id === jb.id) && !doneIds.has(jb.id)){ pendingIds.add(jb.id); added.add(jb.id); }
+      }
       if(wsBlind){
         if(!jobs.length) setProgress(0.01, t('studio.queue.waiting'));
         setBlind(true);   // 開いた直後でまだ一度もつながっていないときは、問い合わせのタイマーが動いていない
         setTimeout(blindPoll, 300);
-      } else {
+      } else if(added.size){
         // もうつながっていて、今のキューは知らせで分かっている。キューにないジョブは、つながる前に終わっている。
-        // サーバーはキューの知らせを返事より先に送るが、届く順は前後しうるので少し待ってから確かめる
-        setTimeout(() => reconcileBlind(knownIds()), 500);
+        // サーバーはキューの知らせを返事より先に送るが、届く順は前後しうるので少し待ってから確かめる。
+        // 待つ間にまた切れたら、問い合わせのほうで追うので何もしない
+        const epoch = wsEpoch;
+        setTimeout(() => { if(!wsBlind && epoch === wsEpoch) reconcileBlind(added); }, 500);
       }
     }
     // 送信が確定したので、この対象での未送信フラグを落とす（そのまま待っていれば結果表示へ切り替わる）
