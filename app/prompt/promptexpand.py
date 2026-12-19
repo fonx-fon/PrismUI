@@ -449,77 +449,148 @@ def _pick(rng, items: list, labels: list[str] | None = None):
     return rng.choice(items)
 
 
-def _expand_sheet_outfit(outfit: dict, raw_opts: str | None, path: str, rng: random.Random, warn, names=None) -> list[str]:
-    """衣装の基本タグと、括弧内の差分（択一・ON/OFF）を展開する"""
-    pieces: list[str] = []
-    base = strip_comments(outfit.get("content") or "", names).strip()
-    if base:
-        pieces.append(base)
-    choices = [c for c in (outfit.get("choices") or []) if isinstance(c, dict) and (c.get("options") or [])]
-    toggles = [t for t in (outfit.get("toggles") or []) if isinstance(t, dict) and t.get("name")]
-    chosen = {i: 0 for i in range(len(choices))}
-    tog_on = {i: bool(t.get("default")) for i, t in enumerate(toggles)}
-    for raw in (raw_opts or "").split(","):
+def _sheet_choices(obj: dict | None) -> list[dict]:
+    if not isinstance(obj, dict):
+        return []
+    return [c for c in (obj.get("choices") or []) if isinstance(c, dict) and (c.get("options") or [])]
+
+
+def _sheet_toggles(obj: dict | None) -> list[dict]:
+    if not isinstance(obj, dict):
+        return []
+    return [t for t in (obj.get("toggles") or []) if isinstance(t, dict) and t.get("name")]
+
+
+def _has_sheet_parts(obj: dict | None) -> bool:
+    return bool(_sheet_choices(obj) or _sheet_toggles(obj))
+
+
+def _parse_sheet_opts(layers: list[tuple[str, dict]], raw_opts: str | None, path: str, warn) -> dict[str, list[tuple]]:
+    """括弧内の差分指定（切替・ON/OFF）を近い階層（パターン → グループ → シート親）から順に割り振る"""
+    overrides: dict[str, list[tuple]] = {kind: [] for kind, _ in layers}
+    if not raw_opts or not raw_opts.strip():
+        return overrides
+    layer_parts = [(kind, _sheet_choices(obj), _sheet_toggles(obj)) for kind, obj in layers]
+    has_any_choice = any(chs for _, chs, _ in layer_parts)
+    has_outfit = any(kind == "outfit" for kind, _ in layers)
+    for raw in raw_opts.split(","):
         tok = raw.strip()
         if not tok:
             continue
         if tok == "*":
-            for i, ch in enumerate(choices):
-                chosen[i] = _pick(rng, list(range(len(ch["options"]))), [str(o.get("name") or "") for o in ch["options"]])
+            if has_any_choice or has_outfit:
+                for kind, chs, _ in layer_parts:
+                    for i in range(len(chs)):
+                        overrides[kind].append(("choice", i, "*"))
+            else:
+                warn(tr("server.expand.unknownSheetOption", name=path, opt=tok))
             continue
         if tok[0] in "+-?":
             op, nm = tok[0], tok[1:].strip()
-            ti = next((i for i, t in enumerate(toggles) if t.get("name") == nm), None)
-            if ti is None:
+            hit = False
+            for kind, _, tgs in layer_parts:
+                ti = next((i for i, t in enumerate(tgs) if t.get("name") == nm), None)
+                if ti is not None:
+                    overrides[kind].append(("toggle", ti, op))
+                    hit = True
+                    break
+            if not hit:
                 warn(tr("server.expand.unknownSheetOption", name=path, opt=tok))
-            elif op == "+":
-                tog_on[ti] = True
-            elif op == "-":
-                tog_on[ti] = False
-            else:
-                tog_on[ti] = rng.choice([True, False])
             continue
         if ":" in tok:
             gn, _, on = tok.partition(":")
             gn, on = gn.strip(), on.strip()
-            ci = next((i for i, ch in enumerate(choices) if ch.get("name") == gn), None)
-            if ci is None:
-                warn(tr("server.expand.unknownSheetOption", name=path, opt=tok))
-                continue
-            opts = choices[ci]["options"]
-            if on == "*":
-                chosen[ci] = _pick(rng, list(range(len(opts))), [str(o.get("name") or "") for o in opts])
-            else:
-                oi = next((j for j, o in enumerate(opts) if o.get("name") == on), None)
-                if oi is None:
-                    warn(tr("server.expand.unknownSheetOption", name=path, opt=tok))
+            hit = False
+            for kind, chs, _ in layer_parts:
+                ci = next((i for i, ch in enumerate(chs) if ch.get("name") == gn), None)
+                if ci is None:
+                    continue
+                opts = chs[ci]["options"]
+                if on == "*":
+                    overrides[kind].append(("choice", ci, "*"))
+                    hit = True
                 else:
-                    chosen[ci] = oi
+                    oi = next((j for j, o in enumerate(opts) if o.get("name") == on), None)
+                    if oi is not None:
+                        overrides[kind].append(("choice", ci, oi))
+                        hit = True
+                break
+            if not hit:
+                warn(tr("server.expand.unknownSheetOption", name=path, opt=tok))
             continue
-        # 記号なし: まず択一の選択肢名、次に ON/OFF トグル名（+ の省略）を探す
+        # 記号なし: まず択一の選択肢名、次に ON/OFF トグル名（+ の省略）を近い階層から探す
         hit = False
-        for i, ch in enumerate(choices):
-            oi = next((j for j, o in enumerate(ch["options"]) if o.get("name") == tok), None)
-            if oi is not None:
-                chosen[i] = oi
-                hit = True
+        for kind, chs, _ in layer_parts:
+            for i, ch in enumerate(chs):
+                oi = next((j for j, o in enumerate(ch["options"]) if o.get("name") == tok), None)
+                if oi is not None:
+                    overrides[kind].append(("choice", i, oi))
+                    hit = True
+                    break
+            if hit:
                 break
         if hit:
             continue
-        ti = next((i for i, t in enumerate(toggles) if t.get("name") == tok), None)
-        if ti is not None:
-            tog_on[ti] = True
-            continue
-        warn(tr("server.expand.unknownSheetOption", name=path, opt=tok))
+        for kind, _, tgs in layer_parts:
+            ti = next((i for i, t in enumerate(tgs) if t.get("name") == tok), None)
+            if ti is not None:
+                overrides[kind].append(("toggle", ti, "+"))
+                hit = True
+                break
+        if not hit:
+            warn(tr("server.expand.unknownSheetOption", name=path, opt=tok))
+    return overrides
+
+
+def _render_sheet_parts(obj: dict | None, overrides: list[tuple] | None, rng: random.Random, names=None) -> list[str]:
+    """1 階層分の差分パーツ（切替・ON/OFF）をオーバーライド込みで展開する"""
+    choices = _sheet_choices(obj)
+    toggles = _sheet_toggles(obj)
+    if not choices and not toggles:
+        return []
+    # 同一パーツへの重複指定は最後の指定だけを有効にしてから適用する（* を複数回 _pick しないため）
+    last_choice: dict[int, int | str] = {}
+    last_toggle: dict[int, str] = {}
+    for kind, idx, val in overrides or []:
+        if kind == "choice" and 0 <= idx < len(choices):
+            last_choice[idx] = val
+        elif kind == "toggle" and 0 <= idx < len(toggles):
+            last_toggle[idx] = val
+    chosen = {i: 0 for i in range(len(choices))}
+    for idx, val in last_choice.items():
+        opts = choices[idx]["options"]
+        if val == "*":
+            chosen[idx] = _pick(rng, list(range(len(opts))), [str(o.get("name") or "") for o in opts])
+        elif isinstance(val, int) and 0 <= val < len(opts):
+            chosen[idx] = val
+    tog_on = {i: bool(t.get("default")) for i, t in enumerate(toggles)}
+    for idx, val in last_toggle.items():
+        if val == "+":
+            tog_on[idx] = True
+        elif val == "-":
+            tog_on[idx] = False
+        elif val == "?":
+            tog_on[idx] = rng.choice([True, False])
+    pieces: list[str] = []
     for i, ch in enumerate(choices):
-        c = strip_comments((ch["options"][chosen[i]].get("content") or ""), names).strip()
+        c = strip_comments(legacy_sheet(ch["options"][chosen[i]].get("content") or "", names), names).strip()
         if c:
             pieces.append(c)
     for i, t in enumerate(toggles):
         raw_c = t.get("content") if tog_on[i] else t.get("off_content")
-        c = strip_comments(raw_c or "", names).strip()
+        c = strip_comments(legacy_sheet(raw_c or "", names), names).strip()
         if c:
             pieces.append(c)
+    return pieces
+
+
+def _expand_sheet_outfit(outfit: dict, overrides: list[tuple] | None, rng: random.Random, names=None) -> list[str]:
+    """衣装の基本タグと、括弧内の差分（択一・ON/OFF）を展開する"""
+    pieces: list[str] = []
+    base = strip_comments(legacy_sheet(outfit.get("content") or "", names), names).strip()
+    if base:
+        pieces.append(base)
+    pieces.extend(_render_sheet_parts(outfit, overrides, rng, names))
     return pieces
 
 
@@ -641,7 +712,7 @@ def expand(text: str, store: Store, rng: random.Random | None = None):
     def lg(s: str) -> str:
         return legacy_sheet(s, snames)
     parents = dict_parents(dmap)
-    marks: list[tuple[str, str]] = []   # 印の番号 → (種類, 名前)
+    marks: list[tuple[str, str, list | None]] = []   # 印の番号 → (種類, 名前, 差分指定)
     placed: set[tuple[str, str]] = set()  # もう中身を入れた親
     sheet_weights: dict[str, tuple[float | None, float | None]] = {}  # シート名 → 最初に指定された重み上書き
     wc = None
@@ -651,8 +722,8 @@ def expand(text: str, store: Store, rng: random.Random | None = None):
         if w not in warnings:
             warnings.append(w)
 
-    def mark(kind: str, name: str):
-        marks.append((kind, name))
+    def mark(kind: str, name: str, overrides: list | None = None):
+        marks.append((kind, name, overrides))
         return f"\ue000{len(marks) - 1}\ue001"
 
     def seal(s):
@@ -670,15 +741,22 @@ def expand(text: str, store: Store, rng: random.Random | None = None):
     def place_marks(text):
         """親の印を左から 1 つずつ中身に置き換える。中身にまだ展開が要る親を入れたら、そこで止める
         （その中身から出てくる親が、右にある印より先に入るように。残りの印は次の周で置き換える）"""
+        # 同じ親の印が複数残っている場合（例: %エマ/A, %エマ/B(-アクセ)）、残っている印の差分指定を左から順に合成する
+        # （{...} で選ばれなかった枝の印はテキストに残っていないため影響しない）
+        remaining_ov: dict[tuple[str, str], list] = {}
+        for m in _MARK_RE.finditer(text):
+            k_kind, k_name, ov = marks[int(m.group(1))]
+            if ov:
+                remaining_ov.setdefault((k_kind, k_name), []).extend(ov)
         out, pos = [], 0
         for m in _MARK_RE.finditer(text):
             out.append(text[pos:m.start()])
             pos = m.end()
-            key = marks[int(m.group(1))]
+            kind, name, _ = marks[int(m.group(1))]
+            key = (kind, name)
             if key in placed:
                 continue
             placed.add(key)
-            kind, name = key
             if kind == "dict":
                 e = dmap.get(name)
                 if e is None:
@@ -689,7 +767,9 @@ def expand(text: str, store: Store, rng: random.Random | None = None):
                 s = smap.get(name)
                 if s:
                     w_ov, wc_ov = sheet_weights.get(name, (None, None))
-                    content = body_text(format_sheet_lora(s, w_ov, wc_ov))
+                    base_s = format_sheet_lora(s, w_ov, wc_ov)
+                    parts = ([base_s] if base_s else []) + _render_sheet_parts(s, remaining_ov.get(key), rng, snames)
+                    content = ", ".join(x for x in (body_text(p) for p in parts) if x)
                 else:
                     content = ""
             else:
@@ -697,7 +777,12 @@ def expand(text: str, store: Store, rng: random.Random | None = None):
                 s = smap.get(sname)
                 chars = (s.get("chars") or []) if s else []
                 ch = chars[0] if len(chars) == 1 and not cname else next((c for c in chars if c.get("name") == cname), None)
-                content = body_text(ch.get("content", "")) if ch else ""
+                if ch:
+                    base_c = ch.get("content", "")
+                    parts = ([base_c] if base_c.strip() else []) + _render_sheet_parts(ch, remaining_ov.get(key), rng, snames)
+                    content = ", ".join(x for x in (body_text(p) for p in parts) if x)
+                else:
+                    content = ""
             out.append(content)
             if has_dynamic(content):
                 break
@@ -777,18 +862,21 @@ def expand(text: str, store: Store, rng: random.Random | None = None):
                     sheet_weights[s["name"]] = (float(w1), float(w2) if w2 is not None else None)
                 except ValueError:
                     pass
-            pieces = []
-            if format_sheet_lora(s):
-                pieces.append(mark("sheet", s["name"]))
-            if ch is not None and (ch.get("content") or "").strip():
-                ck = f"{s['name']}/" if len(s.get("chars") or []) == 1 else f"{s['name']}/{ch.get('name', '')}"
-                pieces.append(mark("sheet_char", ck))
+            layers: list[tuple[str, dict]] = []
             if out is not None:
-                pieces += [seal(lg(x)) for x in _expand_sheet_outfit(out, raw_opts, path, rng, warn, snames)]
-            elif raw_opts and raw_opts.strip():
-                for raw in raw_opts.split(","):
-                    if tok := raw.strip():
-                        warn(tr("server.expand.unknownSheetOption", name=path, opt=tok))
+                layers.append(("outfit", out))
+            if ch is not None:
+                layers.append(("sheet_char", ch))
+            layers.append(("sheet", s))
+            overrides = _parse_sheet_opts(layers, raw_opts, path, warn)
+            pieces = []
+            if format_sheet_lora(s) or _has_sheet_parts(s):
+                pieces.append(mark("sheet", s["name"], overrides.get("sheet") or None))
+            if ch is not None and ((ch.get("content") or "").strip() or _has_sheet_parts(ch)):
+                ck = f"{s['name']}/" if len(s.get("chars") or []) == 1 else f"{s['name']}/{ch.get('name', '')}"
+                pieces.append(mark("sheet_char", ck, overrides.get("sheet_char") or None))
+            if out is not None:
+                pieces += [seal(lg(x)) for x in _expand_sheet_outfit(out, overrides.get("outfit"), rng, snames)]
             return ", ".join(pieces)
 
         # シートが 1 つもないとき（LoRA シートを使っていない）は % をただの文字として残す（警告も出さない）

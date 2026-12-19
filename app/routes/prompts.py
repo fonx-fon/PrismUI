@@ -163,6 +163,8 @@ class SheetOutfitIn(BaseModel):
 class SheetCharIn(BaseModel):
     name: str = ""
     content: str = ""
+    choices: list[SheetChoiceIn] = []
+    toggles: list[SheetToggleIn] = []
     outfits: list[SheetOutfitIn] = []
 
 
@@ -176,6 +178,8 @@ class LoraSheetEntry(BaseModel):
     common: str = ""
     lora: str = ""
     memo: str = ""
+    choices: list[SheetChoiceIn] = []
+    toggles: list[SheetToggleIn] = []
     chars: list[SheetCharIn] = []
     old_name: str | None = None
 
@@ -183,6 +187,42 @@ class LoraSheetEntry(BaseModel):
 def _check_seg(name: str):
     if not name or not re.fullmatch(rf"[{pexp.NAME_CH}]+", name):
         raise HTTPException(400, tr("server.prompts.namesCanUseLettersDigits"))
+
+
+def _clean_sheet_parts(choices: list[SheetChoiceIn], toggles: list[SheetToggleIn]) -> tuple[list[dict], list[dict]]:
+    """切替（choices）・ON/OFF（toggles）の検証と整形（シート親・グループ・パターン共通）"""
+    clean_ch = []
+    seen_g: set[str] = set()
+    for ch in choices:
+        gname = ch.name.strip()
+        _check_seg(gname)
+        if gname in seen_g:
+            raise HTTPException(409, tr("server.prompts.alreadyExists3", name=gname))
+        seen_g.add(gname)
+        clean_opts = []
+        seen_op: set[str] = set()
+        for op in ch.options:
+            opn = op.name.strip()
+            _check_seg(opn)
+            if opn in seen_op:
+                raise HTTPException(409, tr("server.prompts.alreadyExists3", name=opn))
+            seen_op.add(opn)
+            clean_opts.append({"name": opn, "content": op.content.strip()})
+        if clean_opts:
+            clean_ch.append({"name": gname, "options": clean_opts})
+    clean_tg = []
+    seen_t: set[str] = set()
+    for tg in toggles:
+        tname = tg.name.strip()
+        _check_seg(tname)
+        if tname in seen_t:
+            raise HTTPException(409, tr("server.prompts.alreadyExists3", name=tname))
+        seen_t.add(tname)
+        tg_obj = {"name": tname, "content": tg.content.strip(), "default": bool(tg.default)}
+        if off_c := tg.off_content.strip():
+            tg_obj["off_content"] = off_c
+        clean_tg.append(tg_obj)
+    return clean_ch, clean_tg
 
 
 @router.get("/api/lora-sheets")
@@ -205,6 +245,7 @@ async def put_lora_sheet(s: LoraSheetEntry):
         old = None
     if name != old and name in existing:
         raise HTTPException(409, tr("server.prompts.alreadyExists3", name="%" + name))
+    root_ch, root_tg = _clean_sheet_parts(s.choices, s.toggles)
     clean_chars = []
     seen_c: set[str] = set()
     multi = len(s.chars) > 1
@@ -215,6 +256,7 @@ async def put_lora_sheet(s: LoraSheetEntry):
             if cname in seen_c:
                 raise HTTPException(409, tr("server.prompts.alreadyExists3", name=cname))
             seen_c.add(cname)
+        char_ch, char_tg = _clean_sheet_parts(c.choices, c.toggles)
         clean_outs = []
         seen_o: set[str] = set()
         for o in c.outfits:
@@ -223,39 +265,14 @@ async def put_lora_sheet(s: LoraSheetEntry):
             if oname in seen_o:
                 raise HTTPException(409, tr("server.prompts.alreadyExists3", name=oname))
             seen_o.add(oname)
-            clean_ch = []
-            seen_g: set[str] = set()
-            for ch in o.choices:
-                gname = ch.name.strip()
-                _check_seg(gname)
-                if gname in seen_g:
-                    raise HTTPException(409, tr("server.prompts.alreadyExists3", name=gname))
-                seen_g.add(gname)
-                clean_opts = []
-                seen_op: set[str] = set()
-                for op in ch.options:
-                    opn = op.name.strip()
-                    _check_seg(opn)
-                    if opn in seen_op:
-                        raise HTTPException(409, tr("server.prompts.alreadyExists3", name=opn))
-                    seen_op.add(opn)
-                    clean_opts.append({"name": opn, "content": op.content.strip()})
-                if clean_opts:
-                    clean_ch.append({"name": gname, "options": clean_opts})
-            clean_tg = []
-            seen_t: set[str] = set()
-            for tg in o.toggles:
-                tname = tg.name.strip()
-                _check_seg(tname)
-                if tname in seen_t:
-                    raise HTTPException(409, tr("server.prompts.alreadyExists3", name=tname))
-                seen_t.add(tname)
-                tg_obj = {"name": tname, "content": tg.content.strip(), "default": bool(tg.default)}
-                if off_c := tg.off_content.strip():
-                    tg_obj["off_content"] = off_c
-                clean_tg.append(tg_obj)
+            clean_ch, clean_tg = _clean_sheet_parts(o.choices, o.toggles)
             clean_outs.append({"name": oname, "content": o.content.strip(), "choices": clean_ch, "toggles": clean_tg})
-        clean_chars.append({"name": cname, "content": c.content.strip(), "outfits": clean_outs})
+        char_obj: dict = {"name": cname, "content": c.content.strip(), "outfits": clean_outs}
+        if char_ch:
+            char_obj["choices"] = char_ch
+        if char_tg:
+            char_obj["toggles"] = char_tg
+        clean_chars.append(char_obj)
     # LoRA 特別枠（weight / clip_weight / common）を正規化し、互換用の lora 文字列も組み立てる
     stem = s.lora_stem.strip()
     if s.weight is not None:
@@ -266,7 +283,7 @@ async def put_lora_sheet(s: LoraSheetEntry):
         stem, w, wc, common = pexp.sheet_lora_parts({
             "lora_stem": stem, "lora": s.lora, "common": s.common if s.common else None,
         })
-    saved = {
+    saved: dict = {
         "name": name,
         "profile": prof,
         "category": s.category.strip(),
@@ -278,6 +295,10 @@ async def put_lora_sheet(s: LoraSheetEntry):
         "memo": s.memo.strip(),
         "chars": clean_chars,
     }
+    if root_ch:
+        saved["choices"] = root_ch
+    if root_tg:
+        saved["toggles"] = root_tg
     saved["lora"] = pexp.format_sheet_lora(saved)
     out = [x for x in sheets if not ((x.get("profile") or "sdxl") == prof and x["name"] in (old, name))]
     out.append(saved)
