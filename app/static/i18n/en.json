@@ -2203,6 +2203,7 @@
       "insertPrompt": "Insert into prompt",
       "openInPrompts": "Open in Prompts",
       "canTSave": "Couldn't save: ",
+      "canTDelete": "Couldn't delete: ",
       "making": "Splitting with the LLM…",
       "llmPick": "LLM used to split",
       "byLlm": "Split with {model} ({s} s). Tags that aren't in the materials were left out.",

@@ -2203,6 +2203,7 @@
       "insertPrompt": "プロンプトに入れる",
       "openInPrompts": "プロンプト管理で開く",
       "canTSave": "保存できませんでした: ",
+      "canTDelete": "削除できませんでした: ",
       "making": "LLM で分けています…",
       "llmPick": "分けるのに使う LLM",
       "byLlm": "{model} で分けました（{s} 秒）。材料にないタグは入れていません。",
