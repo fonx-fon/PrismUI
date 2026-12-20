@@ -1378,6 +1378,23 @@
           </div>
 
           <div class="cfg-card">
+            <div class="cfg-card-h"><b data-i18n="settings.dlTpl.card">Civitai のダウンロード先</b></div>
+            <div class="cf">
+              <div class="cf-savename">
+                <label for="c_dlTplLora">LoRA</label><input id="c_dlTplLora" spellcheck="false" placeholder="空欄ならモデルフォルダの直下" data-i18n-placeholder="settings.dlTpl.empty">
+                <label for="c_dlTplCkpt" data-i18n="settings.checkpoints">チェックポイント</label><input id="c_dlTplCkpt" spellcheck="false" placeholder="空欄ならモデルフォルダの直下" data-i18n-placeholder="settings.dlTpl.empty">
+              </div>
+              <div class="cf-tokens" id="c_dlTplTokens"></div>
+              <div class="cf-dlex" id="c_dlTplPreview"></div>
+              <small data-i18n="settings.dlTpl.note">ダウンロードの画面で出すフォルダの案の並びです</small>
+            </div>
+            <div class="cf">
+              <div><button type="button" class="ghost" id="c_dlLayoutBtn" data-i18n="settings.dlTpl.layoutBtn">今のフォルダの並びを見る</button></div>
+              <div class="cf-dllayout" id="c_dlLayout" hidden></div>
+            </div>
+          </div>
+
+          <div class="cfg-card">
             <div class="cfg-card-h"><b data-i18n="settings.cardPromptAssets">プロンプト素材</b></div>
             <div class="cf">
               <label for="c_wc" data-i18n="settings.wildcardsFolder">ワイルドカードのフォルダ</label>

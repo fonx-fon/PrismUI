@@ -205,7 +205,9 @@
     "loadMore": "Load more",
     "loadingMore": "Loading…",
     "noResults": "No models matched your search",
-    "reload": "↻ Refresh"
+    "reload": "↻ Refresh",
+    "newFolder": "This folder doesn't exist yet. It will be created when you download",
+    "nearFolders": "Similar folders:"
   },
   "gallery": {
     "autoDeleteDays": "auto-delete in {days} days",
@@ -1276,7 +1278,28 @@
     "cardPromptAssets": "Prompt assets",
     "cardTagList": "Tag list & filters",
     "cardAutostart": "Engine auto-start",
-    "unsavedChanges": "You have unsaved changes"
+    "unsavedChanges": "You have unsaved changes",
+    "dlTpl": {
+      "card": "Civitai download folders",
+      "note": "The folder layout suggested on the download screen. Use / for nested folders. A level containing a word with no known value is left out. The {base_model} level is left out when the profile's folder (e.g. Lora\\SDXL) is for the same base model. Leave empty to save directly in the model folder",
+      "tok": {
+        "base_model": "Base model (SDXL, Anima, ...)",
+        "sub_type": "Variant (Illustrious, Pony, NoobAI, ...)",
+        "category": "Category (Character, Style, ... LoRA only)"
+      },
+      "example": "{base_model} → {profile}: {path}",
+      "exampleCat": "{base_model} · {category} → {profile}: {path}",
+      "top": "(directly in the folder)",
+      "unknown": "Unknown names: {names} (those levels are left out)",
+      "layoutBtn": "Show current folder layout",
+      "layoutNote": "Shows which models are in which folders, from the model manager's registry. For reference when deciding the layout; it is not used for suggestions",
+      "layoutHead": "{profile} / {kind}",
+      "layoutEmpty": "No models",
+      "layoutNoRegistry": "The model manager's registry doesn't exist yet. Open the Models tab to create it",
+      "count": "{count}",
+      "unknownVal": "Unknown",
+      "empty": "Empty = directly in the model folder"
+    }
   },
   "prompts": {
     "addDictionaryEntry": "Add dictionary entry",

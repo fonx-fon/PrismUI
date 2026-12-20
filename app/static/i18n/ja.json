@@ -205,7 +205,9 @@
     "loadMore": "もっと見る",
     "loadingMore": "読み込み中…",
     "noResults": "条件に合うモデルが見つかりませんでした",
-    "reload": "↻ 更新"
+    "reload": "↻ 更新",
+    "newFolder": "このフォルダはまだありません。ダウンロードすると新しく作ります",
+    "nearFolders": "近いフォルダ:"
   },
   "gallery": {
     "autoDeleteDays": "自動削除まで{days}日",
@@ -1276,7 +1278,28 @@
     "cardPromptAssets": "プロンプト素材",
     "cardTagList": "タグ一覧と絞り込み",
     "cardAutostart": "エンジンの自動起動",
-    "unsavedChanges": "未保存の変更があります"
+    "unsavedChanges": "未保存の変更があります",
+    "dlTpl": {
+      "card": "Civitai のダウンロード先",
+      "note": "ダウンロードの画面で出すフォルダの案の並びです。/ で区切ると階層になります。値がわからない語を含む階層は省きます。{base_model} の階層は、プロファイルのフォルダ（Lora\\SDXL など）と同じベースモデルなら省きます。空欄ならモデルフォルダの直下に入れます",
+      "tok": {
+        "base_model": "ベースモデル（SDXL・Anima など）",
+        "sub_type": "派生（Illustrious・Pony・NoobAI など）",
+        "category": "カテゴリ（Character・Style など。LoRA のみ）"
+      },
+      "example": "{base_model} → {profile}：{path}",
+      "exampleCat": "{base_model}・{category} → {profile}：{path}",
+      "top": "（フォルダの直下）",
+      "unknown": "使えない名前があります: {names}（その階層は省きます）",
+      "layoutBtn": "今のフォルダの並びを見る",
+      "layoutNote": "モデル管理の台帳から、今どのフォルダにどんなモデルが入っているかを出します。並びを決める参考で、案には使いません",
+      "layoutHead": "{profile} / {kind}",
+      "layoutEmpty": "モデルがありません",
+      "layoutNoRegistry": "モデル管理の台帳がまだありません。モデル管理のタブを開くと作られます",
+      "count": "{count} 件",
+      "unknownVal": "不明",
+      "empty": "空欄ならモデルフォルダの直下"
+    }
   },
   "prompts": {
     "addDictionaryEntry": "辞書を追加",

@@ -2,6 +2,7 @@
 import copy
 import json
 import os
+import re
 from pathlib import Path
 
 from fastapi import HTTPException
@@ -79,6 +80,17 @@ def clamp_int(v, default: int, lo: int, hi: int) -> int:
         return default
 
 
+# Civitai のダウンロード先の並びの初期値（lora / ckpt）
+DL_TEMPLATE_DEFAULT = {"lora": "{base_model}/{sub_type}/{category}", "ckpt": "{base_model}/{sub_type}"}
+
+
+def clean_dl_template(v) -> str:
+    """区切りを / にそろえ、前後の / と空の階層を除く"""
+    if not isinstance(v, str):
+        return ""
+    return "/".join(seg.strip() for seg in re.split(r"[\\/]+", v) if seg.strip())
+
+
 def tag_profile_cfg(src: dict) -> dict:
     """プロファイルごとのタグ補完の設定（確定時の書き方）。ON/OFF は画面側のボタン"""
     st = src.get("tag_style") if isinstance(src.get("tag_style"), dict) else {}
@@ -104,6 +116,9 @@ def _normalize_cfg(cfg: dict) -> dict:
         cfg["save_name_pattern"] = "[number]-[seed]"
     cfg.setdefault("adetailer_dir", "")
     cfg.setdefault("civitai_api_key", "")
+    # Civitai からダウンロードするときのフォルダの並び（modellib/organize.py）。空欄はモデルフォルダの直下
+    tpl = cfg.get("civitai_dl_template") if isinstance(cfg.get("civitai_dl_template"), dict) else {}
+    cfg["civitai_dl_template"] = {k: clean_dl_template(tpl.get(k, d)) for k, d in DL_TEMPLATE_DEFAULT.items()}
     if cfg.get("backend") not in ("comfy", "forge"):
         cfg["backend"] = "comfy"
     cfg["auto_vram"] = bool(cfg.get("auto_vram", False))
