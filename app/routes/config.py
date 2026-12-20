@@ -140,6 +140,8 @@ async def put_config(req: ConfigReq, request: Request):
             if not pc:
                 continue
             old = CFG["profiles"].get(pid, {})
+            old_dl = old.get("dl_template") if isinstance(old.get("dl_template"), dict) else {}
+            merged_dl = {**old_dl, **pc.dl_template} if pc.dl_template is not None else old.get("dl_template")
             CFG["profiles"][pid] = {
                 "label": meta["label"],
                 "checkpoint_dir": pc.checkpoint_dir.strip(),
@@ -153,7 +155,7 @@ async def put_config(req: ConfigReq, request: Request):
                 "forge_preset": meta["forge_preset"],
                 # 送られてこなかった項目（タグ補完・DL サブフォルダの設定など）は今の値を引き継ぐ
                 **tag_profile_cfg({"tag_style": pc.tag_style if pc.tag_style is not None else old.get("tag_style")}),
-                **dl_template_profile_cfg(pid, {"dl_template": pc.dl_template if pc.dl_template is not None else old.get("dl_template")}),
+                **dl_template_profile_cfg(pid, {"dl_template": merged_dl}),
             }
     else:
         # 旧形式のリクエスト互換
@@ -184,7 +186,8 @@ async def put_config(req: ConfigReq, request: Request):
         # 旧形式リクエスト互換（プロファイル個別指定がなかったときのフォールバック）
         for pid, prof in CFG["profiles"].items():
             if not (req.profiles and req.profiles.get(pid) and req.profiles[pid].dl_template is not None):
-                prof.update(dl_template_profile_cfg(pid, {"dl_template": req.civitai_dl_template}))
+                old_dl = prof.get("dl_template") if isinstance(prof.get("dl_template"), dict) else {}
+                prof.update(dl_template_profile_cfg(pid, {"dl_template": {**old_dl, **req.civitai_dl_template}}))
     if req.tag_min_count is not None:
         CFG["tag_min_count"] = clamp_int(req.tag_min_count, tagdb.DEFAULT_MIN_COUNT, 1, 100000)
     if req.tag_categories is not None:

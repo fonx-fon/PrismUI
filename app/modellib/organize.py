@@ -2,7 +2,7 @@ r"""ダウンロード先フォルダの推測
 
 - BaseModel: Civitai の表記 → {base, sub}（RULES の base_model_map）。未登録はその文字列をそのまま base に
 - Category（LoRAのみ）: タグを小文字の完全一致で RULES の category_map と照合。上から順、1つだけ一致したら確定（2つ以上は曖昧＝候補）
-- パターン: 設定の civitai_dl_template（初期値は LoRA `{base_model}/{sub_type}/{category}`、Checkpoint `{base_model}/{sub_type}`）。値が空の階層は省く
+- パターン: プロファイルごとの dl_template（初期値は SDXL が LoRA `{base_model}/{sub_type}/{category}`・Checkpoint `{base_model}/{sub_type}`、Anima が LoRA `{base_model}/{category}`・モデル本体 `{base_model}`）。値が空の階層は省く
 
 プロファイルのフォルダ（Lora\SDXL・Lora\Anima など）が {base_model} の階層にあたるので、
 base に合うプロファイルを選び、パターンの {base_model} の階層はその中では省く。
@@ -12,7 +12,7 @@ import re
 from itertools import permutations
 from core.i18n import tr
 
-from core.settings import DL_TEMPLATE_DEFAULT
+from core.settings import DL_TEMPLATE_DEFAULT, dl_placeholders
 
 PLACEHOLDERS = ("base_model", "sub_type", "category")
 
@@ -154,9 +154,9 @@ def suggest(kind: str, base_model: str | None, tags: list, profiles: dict, subdi
             "candidates": cand_dirs, "notes": notes, "matched": matched}
 
 
-def unknown_placeholders(template: str, kind: str) -> list[str]:
-    """並びに書かれた {…} のうち、使えない名前（{category} は LoRA だけ）"""
-    ok = PLACEHOLDERS if kind == "lora" else tuple(n for n in PLACEHOLDERS if n != "category")
+def unknown_placeholders(template: str, kind: str, pid: str | None = None) -> list[str]:
+    """並びに書かれた {…} のうち、そのプロファイル・種別で使えない名前"""
+    ok = dl_placeholders(pid, kind)
     return [n for n in dict.fromkeys(_PH.findall(template or "")) if n not in ok]
 
 
@@ -179,12 +179,13 @@ _PROFILE_EXAMPLES = {
 
 def preview(kind: str, template: str, profiles: dict, pid: str | None = None) -> dict:
     """並びの見本。今あるフォルダには寄せない（並びそのものを見せる）"""
-    cases = (_PROFILE_EXAMPLES.get(pid) or _EXAMPLES)[kind] if pid in profiles else _EXAMPLES[kind]
+    cur_pid = pid if pid in profiles else None
+    cases = (_PROFILE_EXAMPLES.get(cur_pid) or _EXAMPLES)[kind] if cur_pid else _EXAMPLES[kind]
     out = []
     for bm, tags in cases:
-        r = suggest(kind, bm, tags, profiles, {}, pid=pid if pid in profiles else None, template=template)
+        r = suggest(kind, bm, tags, profiles, {}, pid=cur_pid, template=template)
         out.append({"base_model": bm, "category": r["category"], "profile": profiles[r["profile"]], "subdir": r["subdir"]})
-    return {"examples": out, "unknown": unknown_placeholders(template, kind)}
+    return {"examples": out, "unknown": unknown_placeholders(template, kind, pid=cur_pid)}
 
 
 def _entry_meta(e: dict, kind: str) -> tuple[str | None, str | None, str | None]:
@@ -218,7 +219,7 @@ def infer(entries: list[dict], kind: str, profiles: dict, pid: str | None = None
     if not total:
         return {"template": None, "matched": 0, "partial": 0, "total": 0}
 
-    toks = PLACEHOLDERS if kind == "lora" else tuple(n for n in PLACEHOLDERS if n != "category")
+    toks = dl_placeholders(pid if pid in profiles else None, kind)
     cands: list[tuple[str, int]] = [("", 0)]
     for n in range(1, len(toks) + 1):
         for perm in permutations(toks, n):

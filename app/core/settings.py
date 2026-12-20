@@ -86,6 +86,18 @@ PROFILE_DL_TEMPLATE_DEFAULT = {
     "sdxl": {"lora": "{base_model}/{sub_type}/{category}", "ckpt": "{base_model}/{sub_type}"},
     "anima": {"lora": "{base_model}/{category}", "ckpt": "{base_model}"},
 }
+# プロファイル × 種別ごとに使えるプレースホルダ（警告・自動推測・旧設定引き継ぎで共通利用）
+PROFILE_DL_PLACEHOLDERS = {
+    "sdxl": {"lora": ("base_model", "sub_type", "category"), "ckpt": ("base_model", "sub_type")},
+    "anima": {"lora": ("base_model", "category"), "ckpt": ("base_model",)},
+}
+_DL_PH_RE = re.compile(r"\{([^{}\\/]+)\}")
+
+
+def dl_placeholders(pid: str | None, kind: str) -> tuple[str, ...]:
+    """そのプロファイル・種別で使える語（pid 未指定時は sdxl 相当）"""
+    base = PROFILE_DL_PLACEHOLDERS.get(pid or "sdxl", PROFILE_DL_PLACEHOLDERS["sdxl"])
+    return base.get(kind, ())
 
 
 def clean_dl_template(v) -> str:
@@ -95,14 +107,30 @@ def clean_dl_template(v) -> str:
     return "/".join(seg.strip() for seg in re.split(r"[\\/]+", v) if seg.strip())
 
 
+def _strip_disallowed_dl_segs(template: str, allowed: tuple[str, ...]) -> str:
+    """旧設定引き継ぎ用：そのプロファイル・種別で使えない語を含む階層を除く"""
+    ok = set(allowed)
+    return "/".join(s for s in re.split(r"[\\/]+", template) if s.strip() and all(n in ok for n in _DL_PH_RE.findall(s)))
+
+
 def dl_template_profile_cfg(pid: str, src: dict, legacy: dict | None = None) -> dict:
     """プロファイルごとの Civitai ダウンロード先サブフォルダの並び"""
     defaults = PROFILE_DL_TEMPLATE_DEFAULT.get(pid, DL_TEMPLATE_DEFAULT)
     raw = src.get("dl_template") if isinstance(src.get("dl_template"), dict) else None
-    base = raw if raw is not None else (legacy if isinstance(legacy, dict) else {})
-    return {
-        "dl_template": {k: clean_dl_template(base.get(k, d)) for k, d in defaults.items()},
-    }
+    if raw is not None:
+        out = {k: clean_dl_template(raw.get(k, d)) for k, d in defaults.items()}
+    elif isinstance(legacy, dict):
+        out = {}
+        for k, d in defaults.items():
+            if k not in legacy:
+                out[k] = d
+                continue
+            v = clean_dl_template(legacy.get(k))
+            # 旧初期値のままならプロファイル別の初期値を使う。独自設定は使えない語の階層だけ除く
+            out[k] = d if v == DL_TEMPLATE_DEFAULT.get(k) else _strip_disallowed_dl_segs(v, dl_placeholders(pid, k))
+    else:
+        out = dict(defaults)
+    return {"dl_template": out}
 
 
 def tag_profile_cfg(src: dict) -> dict:
