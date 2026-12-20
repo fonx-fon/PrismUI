@@ -13,12 +13,14 @@ from core.settings import (
     CFG,
     OLD_OUTPUT_DIR,
     DEFAULT_FORGE,
+    DL_TEMPLATE_DEFAULT,
     PROFILE_DEFS,
     active_profile_id,
     adetailer_dirs,
     backend_enabled,
     civitai_api_key,
     clamp_int,
+    clean_dl_template,
     output_root,
     save_cfg,
     tag_profile_cfg,
@@ -74,6 +76,7 @@ class ConfigReq(BaseModel):
     gen_time_in_png: bool | None = None
     adetailer_dir: str | None = None
     civitai_api_key: str | None = None  # None のときは変更しない
+    civitai_dl_template: dict[str, str] | None = None
     auto_vram: bool | None = None
     llm_enabled: bool | None = None
     update_check: bool | None = None
@@ -176,6 +179,9 @@ async def put_config(req: ConfigReq, request: Request):
         CFG["adetailer_dir"] = req.adetailer_dir.strip()
     if req.civitai_api_key is not None:
         CFG["civitai_api_key"] = req.civitai_api_key.strip()
+    if req.civitai_dl_template is not None:
+        CFG["civitai_dl_template"] = {k: clean_dl_template(req.civitai_dl_template.get(k, CFG["civitai_dl_template"].get(k, "")))
+                                      for k in DL_TEMPLATE_DEFAULT}
     if req.tag_min_count is not None:
         CFG["tag_min_count"] = clamp_int(req.tag_min_count, tagdb.DEFAULT_MIN_COUNT, 1, 100000)
     if req.tag_categories is not None:

@@ -45,6 +45,10 @@
     }
   },
   "civitai_api_key": "",
+  "civitai_dl_template": {
+    "lora": "{base_model}/{sub_type}/{category}",
+    "ckpt": "{base_model}/{sub_type}"
+  },
   "auto_vram": false,
   "auto_vram_ollama": true,
   "llm_advanced": false,

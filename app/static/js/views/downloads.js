@@ -484,11 +484,31 @@ export function cvRender(){
     const nf = el('div', 'f'); nf.append(el('label', null, t('downloads.fileName')));
     const ni = el('input'); ni.value = cv.name; ni.spellcheck = false; nf.append(ni); dc.append(nf);
     const dest = el('div', 'cvdest');
+    // まだないフォルダなら、新しく作ることと近い既存のフォルダを出す（フォルダの一覧は 3 階層まで）
+    const newBox = el('div', 'cvnew');
+    const segNorm = x => x.toLowerCase().replace(/s$/, '');
+    const updNew = sub => {
+      newBox.replaceChildren();
+      const segs = sub ? sub.split('\\') : [];
+      if(!segs.length || segs.length > 3 || !d.ok || !['ckpt', 'lora'].includes(fk)) return;
+      const have = d.subdirs || [];
+      if(have.some(x => x.toLowerCase() === segs.join('/').toLowerCase())) return;
+      newBox.append(el('div', 'cvwarn', '⚠ ' + t('downloads.newFolder')));
+      const want = segs.map(segNorm);
+      const near = have.map(x => { const ps = x.split('/').map(segNorm); return [x, want.filter(w => ps.includes(w)).length, Math.abs(ps.length - want.length)]; })
+        .filter(x => x[1] > 0).sort((a, b) => b[1] - a[1] || a[2] - b[2]).slice(0, 4);
+      if(!near.length) return;
+      const cb = el('div', 'cvcands'); cb.append(el('span', null, t('downloads.nearFolders')));
+      for(const [x] of near){ const b = el('button', '', x.replace(/\//g, '\\')); b.type = 'button';
+        b.onclick = () => { cv.sub = x; cv.armed = false; cvRender(); }; cb.append(b); }
+      newBox.append(cb);
+    };
     const updDest = () => { const sub = si.value.trim().replace(/[\\/]+/g, '\\').replace(/^\\|\\$/g, ''); dest.innerHTML = '';
-      dest.append((d.root || t('downloads.folderNotSet')).replace(/[\\/]+/g, '\\').replace(/\\$/, '') + '\\' + (sub ? sub + '\\' : ''), el('b', null, ni.value.trim() || '?')); };
+      dest.append((d.root || t('downloads.folderNotSet')).replace(/[\\/]+/g, '\\').replace(/\\$/, '') + '\\' + (sub ? sub + '\\' : ''), el('b', null, ni.value.trim() || '?'));
+      updNew(sub); };
     si.oninput = () => { cv.sub = si.value; cv.armed = false; btn.classList.remove('armed'); btn.textContent = btnText(); updDest(); };
     ni.oninput = () => { cv.name = ni.value; cv.armed = false; btn.classList.remove('armed'); btn.textContent = btnText(); updDest(); };
-    dc.append(dest);
+    dc.append(dest, newBox);
     if(!d.root || !d.ok) dc.append(el('div', 'cvwarn', d.root ? t('downloads.folderNotFound', {root: d.root}) : t('downloads.setFolderSettingsModelsFolders')));
     if(!m.key_set) dc.append(el('div', 'hint', t('downloads.modelsRequireLoginNeedCivitai')));
     const btnText = () => cv.armed ? t('downloads.overwriteDownload') : inst ? t('downloads.downloadAgain') : t('downloads.downloads');

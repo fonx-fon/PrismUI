@@ -226,6 +226,86 @@ function initSaveName(){
   }
 }
 
+// ---------- Civitai のダウンロード先の並び（{base_model} などの語で書く） ----------
+const DL_TOKENS = ['base_model', 'sub_type', 'category'];
+const DL_FIELDS = [['lora', 'c_dlTplLora'], ['ckpt', 'c_dlTplCkpt']];
+let dlField = 'c_dlTplLora';
+let dlPrevTimer = 0;
+const dlKindLabel = kind => kind === 'lora' ? 'LoRA' : t('settings.checkpoints');
+const dlPath = sub => sub ? '\\' + sub.replace(/\//g, '\\') : t('settings.dlTpl.top');
+
+function updateDlPreview(){
+  clearTimeout(dlPrevTimer);
+  dlPrevTimer = setTimeout(async () => {
+    try{
+      const parts = [];
+      for(const [kind, id] of DL_FIELDS){
+        const j = await postJSON('/api/civitai/dest-preview', {kind, template: $(id).value}).then(r => r.json());
+        const box = el('div', 'cf-dlex-k');
+        box.append(el('b', null, dlKindLabel(kind)));
+        for(const x of j.examples || []){
+          const p = {base_model: x.base_model, category: x.category, profile: x.profile, path: dlPath(x.subdir)};
+          box.append(el('code', null, x.category ? t('settings.dlTpl.exampleCat', p) : t('settings.dlTpl.example', p)));
+        }
+        if(j.unknown?.length) box.append(el('div', 'cvwarn', '⚠ ' + t('settings.dlTpl.unknown', {names: j.unknown.map(n => `{${n}}`).join(' ')})));
+        parts.push(box);
+      }
+      $('c_dlTplPreview').replaceChildren(...parts);
+    }catch{ /* 見本が出せないだけ */ }
+  }, 200);
+}
+
+// 今のフォルダの並び（モデル管理の台帳から。見るだけ）
+async function toggleDlLayout(){
+  const box = $('c_dlLayout');
+  if(!box.hidden){ box.hidden = true; return; }
+  box.hidden = false;
+  box.replaceChildren(el('small', null, t('common.loading')));
+  try{
+    const res = await Promise.all(DL_FIELDS.map(([kind]) => fetch(`/api/civitai/dest-layout?kind=${kind}`).then(r => r.json())));
+    const parts = [el('small', null, t('settings.dlTpl.layoutNote'))];
+    if(!res[0].synced_at){ parts.push(el('div', 'cvwarn', t('settings.dlTpl.layoutNoRegistry'))); box.replaceChildren(...parts); return; }
+    DL_FIELDS.forEach(([kind], i) => {
+      const {profiles, layout} = res[i];
+      for(const [pid, label] of Object.entries(profiles)){
+        const sec = el('div', 'cf-dllayout-sec');
+        sec.append(el('b', null, t('settings.dlTpl.layoutHead', {profile: label, kind: dlKindLabel(kind)})));
+        const rows = layout[pid] || [];
+        if(!rows.length) sec.append(el('small', null, t('settings.dlTpl.layoutEmpty')));
+        for(const r of rows){
+          const row = el('div', 'cf-dlrow');
+          const groups = r.groups.map(g => ([g.sub || g.base, g.category].filter(Boolean).join(' · ') || t('settings.dlTpl.unknownVal')) + ' ×' + g.count).join(', ');
+          row.append(el('code', null, dlPath(r.folder)), el('span', 'cf-dlrow-n', t('settings.dlTpl.count', {count: r.count})), el('span', 'cf-dlrow-g', groups));
+          sec.append(row);
+        }
+        parts.push(sec);
+      }
+    });
+    box.replaceChildren(...parts);
+  }catch(e){ box.replaceChildren(el('div', 'cvwarn', String(e.message || e))); }
+}
+
+function initDlTemplate(){
+  const box = $('c_dlTplTokens');
+  for(const k of DL_TOKENS){
+    const b = el('button', 'ghost', `{${k}}`); b.type = 'button'; b.title = t('settings.dlTpl.tok.' + k);
+    b.onmousedown = e => e.preventDefault();   // 欄のカーソル位置を保つ
+    b.onclick = () => {
+      const inp = $(dlField);
+      const s = inp.selectionStart ?? inp.value.length, e2 = inp.selectionEnd ?? s;
+      // 語の直後に入れるときは / で区切る（階層を分ける）
+      inp.setRangeText((inp.value[s - 1] === '}' ? '/' : '') + `{${k}}`, s, e2, 'end');
+      inp.focus(); updateDlPreview(); otherDirty = true; refreshDirty();
+    };
+    box.append(b);
+  }
+  for(const [, id] of DL_FIELDS){
+    $(id).addEventListener('focus', () => { dlField = id; });
+    $(id).addEventListener('input', updateDlPreview);
+  }
+  $('c_dlLayoutBtn').onclick = toggleDlLayout;
+}
+
 export function initSettings() {
   $('c_tagUpd').onclick = startTagUpdate;
   $('c_aliasAdd').onclick = submitAlias;
@@ -244,6 +324,7 @@ export function initSettings() {
   });
   $('c_outOpen').onclick = () => openFolder('outputs');
   initSaveName();
+  initDlTemplate();
   for(const id of ['c_out', 'c_temp', 'c_wc', 'c_adDir', 'p_sdxl_ckpt', 'p_sdxl_lora', 'p_sdxl_vae', 'p_anima_ckpt', 'p_anima_lora', 'p_anima_vae', 'p_anima_te']) attachPicker($(id));
   $('c_wcOpen').onclick = () => openFolder('wildcards');
   for(const b of $('cfgNav').querySelectorAll('button[data-ctab]')) b.onclick = () => setCfgTab(b.dataset.ctab);
@@ -289,6 +370,10 @@ export function initSettings() {
       $('c_temp').value = c.temp_dir || '';
       $('c_saveDir').value = c.save_dir_pattern ?? '[date]'; $('c_saveName').value = c.save_name_pattern || '[number]-[seed]';
       updateSavePreview();
+      const dlTpl = c.civitai_dl_template || {};
+      $('c_dlTplLora').value = dlTpl.lora ?? ''; $('c_dlTplCkpt').value = dlTpl.ckpt ?? '';
+      $('c_dlLayout').hidden = true;
+      updateDlPreview();
       $('c_genTimePng').checked = !!c.gen_time_in_png;
       $('c_temp').placeholder = c.temp_dir_default ? t('settings.ifEmptyUses', {temp_dir_default: c.temp_dir_default}) : t('settings.ifEmptyUsesTempInside');
       $('c_nsfw').checked = nsfwOk();
@@ -402,6 +487,7 @@ export function initSettings() {
         comfy:$('c_comfy').value, forge:$('c_forge').value, ollama:$('c_ollama').value,
         profiles, output_dir:$('c_out').value, temp_dir:$('c_temp').value, wildcards_dir:$('c_wc').value,
         save_dir_pattern: $('c_saveDir').value, save_name_pattern: $('c_saveName').value,
+        civitai_dl_template: {lora: $('c_dlTplLora').value, ckpt: $('c_dlTplCkpt').value},
         gen_time_in_png: $('c_genTimePng').checked,
         adetailer_dir: $('c_adDir').value.trim(),
         auto_vram: $('c_autoVram').checked,

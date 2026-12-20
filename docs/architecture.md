@@ -76,7 +76,7 @@ PrismUI/                    # リポジトリの直下 = 配布 zip の直下（
     │   ├── modelupdate.py      # Civitai 更新チェック（model_id 単位キャッシュ・ベースモデル別バージョン比較）と置き換え後処理（メモ引き継ぎ・参照書き換え・旧版削除）
     │   ├── civdl.py            # Civitai ダウンロードキュー（Range 4分割並列・SHA256検証・.cm-info.json/preview 保存）
     │   ├── civitai.py          # Civitai API 呼び出し共通（APIキー付与・エラーの日本語化。CivitaiError）
-    │   └── organize.py         # Civitai ベースモデル・タグからの保存先フォルダ推測ルール（RULES）
+    │   └── organize.py         # Civitai ベースモデル・タグからの保存先フォルダ推測（RULES・並びは設定の civitai_dl_template）と、設定画面の見本・今のフォルダの並び（台帳から。参考表示のみ）
     │
     ├── system/                 # PC とアプリの管理
     │   ├── vram.py             # ローカル GPU の物理 VRAM ＆ プロセス別専用 VRAM 計測（NVML / DXGI+PDH）・GPU 名と compute capability・ドライバの版
