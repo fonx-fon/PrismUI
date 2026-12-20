@@ -267,11 +267,18 @@ def detect(
 
         out.append(Detection(box=(x1, y1, x2, y2), mask=mask_img, score=score, label=label, area=area, from_seg=is_seg))
 
+    # 最大検出数で切る前の並べ方。_asc / right_to_left は逆向き（信頼度の低い箇所だけ直したいときなど）
     sb = (sort_by or "area").lower()
     if sb == "confidence":
         out.sort(key=lambda d: d.score, reverse=True)
+    elif sb == "confidence_asc":
+        out.sort(key=lambda d: d.score)
     elif sb == "left_to_right":
         out.sort(key=lambda d: d.box[0])
+    elif sb == "right_to_left":
+        out.sort(key=lambda d: d.box[0], reverse=True)
+    elif sb == "area_asc":
+        out.sort(key=lambda d: d.area)
     else:
         out.sort(key=lambda d: d.area, reverse=True)
 
