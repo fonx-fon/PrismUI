@@ -80,8 +80,24 @@ def clamp_int(v, default: int, lo: int, hi: int) -> int:
         return default
 
 
-# Civitai のダウンロード先の並びの初期値（lora / ckpt）
+# Civitai のダウンロード先の並びの初期値（lora / ckpt・プロファイル別）
 DL_TEMPLATE_DEFAULT = {"lora": "{base_model}/{sub_type}/{category}", "ckpt": "{base_model}/{sub_type}"}
+PROFILE_DL_TEMPLATE_DEFAULT = {
+    "sdxl": {"lora": "{base_model}/{sub_type}/{category}", "ckpt": "{base_model}/{sub_type}"},
+    "anima": {"lora": "{base_model}/{category}", "ckpt": "{base_model}"},
+}
+# プロファイル × 種別ごとに使えるプレースホルダ（警告・自動推測・旧設定引き継ぎで共通利用）
+PROFILE_DL_PLACEHOLDERS = {
+    "sdxl": {"lora": ("base_model", "sub_type", "category"), "ckpt": ("base_model", "sub_type")},
+    "anima": {"lora": ("base_model", "category"), "ckpt": ("base_model",)},
+}
+_DL_PH_RE = re.compile(r"\{([^{}\\/]+)\}")
+
+
+def dl_placeholders(pid: str | None, kind: str) -> tuple[str, ...]:
+    """そのプロファイル・種別で使える語（pid 未指定時は sdxl 相当）"""
+    base = PROFILE_DL_PLACEHOLDERS.get(pid or "sdxl", PROFILE_DL_PLACEHOLDERS["sdxl"])
+    return base.get(kind, ())
 
 
 def clean_dl_template(v) -> str:
@@ -89,6 +105,32 @@ def clean_dl_template(v) -> str:
     if not isinstance(v, str):
         return ""
     return "/".join(seg.strip() for seg in re.split(r"[\\/]+", v) if seg.strip())
+
+
+def _strip_disallowed_dl_segs(template: str, allowed: tuple[str, ...]) -> str:
+    """旧設定引き継ぎ用：そのプロファイル・種別で使えない語を含む階層を除く"""
+    ok = set(allowed)
+    return "/".join(s for s in re.split(r"[\\/]+", template) if s.strip() and all(n in ok for n in _DL_PH_RE.findall(s)))
+
+
+def dl_template_profile_cfg(pid: str, src: dict, legacy: dict | None = None) -> dict:
+    """プロファイルごとの Civitai ダウンロード先サブフォルダの並び"""
+    defaults = PROFILE_DL_TEMPLATE_DEFAULT.get(pid, DL_TEMPLATE_DEFAULT)
+    raw = src.get("dl_template") if isinstance(src.get("dl_template"), dict) else None
+    if raw is not None:
+        out = {k: clean_dl_template(raw.get(k, d)) for k, d in defaults.items()}
+    elif isinstance(legacy, dict):
+        out = {}
+        for k, d in defaults.items():
+            if k not in legacy:
+                out[k] = d
+                continue
+            v = clean_dl_template(legacy.get(k))
+            # 旧初期値のままならプロファイル別の初期値を使う。独自設定は使えない語の階層だけ除く
+            out[k] = d if v == DL_TEMPLATE_DEFAULT.get(k) else _strip_disallowed_dl_segs(v, dl_placeholders(pid, k))
+    else:
+        out = dict(defaults)
+    return {"dl_template": out}
 
 
 def tag_profile_cfg(src: dict) -> dict:
@@ -116,9 +158,10 @@ def _normalize_cfg(cfg: dict) -> dict:
         cfg["save_name_pattern"] = "[number]-[seed]"
     cfg.setdefault("adetailer_dir", "")
     cfg.setdefault("civitai_api_key", "")
-    # Civitai からダウンロードするときのフォルダの並び（modellib/organize.py）。空欄はモデルフォルダの直下
-    tpl = cfg.get("civitai_dl_template") if isinstance(cfg.get("civitai_dl_template"), dict) else {}
-    cfg["civitai_dl_template"] = {k: clean_dl_template(tpl.get(k, d)) for k, d in DL_TEMPLATE_DEFAULT.items()}
+    # 旧形式の共通 civitai_dl_template があれば、未設定のプロファイルへ引き継ぐ
+    legacy_dl_tpl = cfg.pop("civitai_dl_template", None)
+    if not isinstance(legacy_dl_tpl, dict):
+        legacy_dl_tpl = None
     if cfg.get("backend") not in ("comfy", "forge"):
         cfg["backend"] = "comfy"
     cfg["auto_vram"] = bool(cfg.get("auto_vram", False))
@@ -171,6 +214,7 @@ def _normalize_cfg(cfg: dict) -> dict:
             "comfy_workflow": str(src.get("comfy_workflow") or meta["comfy_workflow"]).strip(),
             "forge_preset": meta["forge_preset"],
             **tag_profile_cfg(src),
+            **dl_template_profile_cfg(pid, src, legacy_dl_tpl),
         }
     cfg["profiles"] = profiles
 

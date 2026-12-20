@@ -13,14 +13,13 @@ from core.settings import (
     CFG,
     OLD_OUTPUT_DIR,
     DEFAULT_FORGE,
-    DL_TEMPLATE_DEFAULT,
     PROFILE_DEFS,
     active_profile_id,
     adetailer_dirs,
     backend_enabled,
     civitai_api_key,
     clamp_int,
-    clean_dl_template,
+    dl_template_profile_cfg,
     output_root,
     save_cfg,
     tag_profile_cfg,
@@ -57,6 +56,7 @@ class ProfileCfg(BaseModel):
     text_encoder: str | None = None
     comfy_workflow: str = "txt2img"
     tag_style: dict | None = None     # None のときは今の設定のまま
+    dl_template: dict[str, str] | None = None  # None のときは今の設定のまま
 
 
 class ConfigReq(BaseModel):
@@ -140,6 +140,8 @@ async def put_config(req: ConfigReq, request: Request):
             if not pc:
                 continue
             old = CFG["profiles"].get(pid, {})
+            old_dl = old.get("dl_template") if isinstance(old.get("dl_template"), dict) else {}
+            merged_dl = {**old_dl, **pc.dl_template} if pc.dl_template is not None else old.get("dl_template")
             CFG["profiles"][pid] = {
                 "label": meta["label"],
                 "checkpoint_dir": pc.checkpoint_dir.strip(),
@@ -151,8 +153,9 @@ async def put_config(req: ConfigReq, request: Request):
                 if meta["needs_components"] else "",
                 "comfy_workflow": pc.comfy_workflow.strip() or meta["comfy_workflow"],
                 "forge_preset": meta["forge_preset"],
-                # 送られてこなかった項目（タグ補完の設定など）は今の値を引き継ぐ
+                # 送られてこなかった項目（タグ補完・DL サブフォルダの設定など）は今の値を引き継ぐ
                 **tag_profile_cfg({"tag_style": pc.tag_style if pc.tag_style is not None else old.get("tag_style")}),
+                **dl_template_profile_cfg(pid, {"dl_template": merged_dl}),
             }
     else:
         # 旧形式のリクエスト互換
@@ -180,8 +183,11 @@ async def put_config(req: ConfigReq, request: Request):
     if req.civitai_api_key is not None:
         CFG["civitai_api_key"] = req.civitai_api_key.strip()
     if req.civitai_dl_template is not None:
-        CFG["civitai_dl_template"] = {k: clean_dl_template(req.civitai_dl_template.get(k, CFG["civitai_dl_template"].get(k, "")))
-                                      for k in DL_TEMPLATE_DEFAULT}
+        # 旧形式リクエスト互換（プロファイル個別指定がなかったときのフォールバック）
+        for pid, prof in CFG["profiles"].items():
+            if not (req.profiles and req.profiles.get(pid) and req.profiles[pid].dl_template is not None):
+                old_dl = prof.get("dl_template") if isinstance(prof.get("dl_template"), dict) else {}
+                prof.update(dl_template_profile_cfg(pid, {"dl_template": {**old_dl, **req.civitai_dl_template}}))
     if req.tag_min_count is not None:
         CFG["tag_min_count"] = clamp_int(req.tag_min_count, tagdb.DEFAULT_MIN_COUNT, 1, 100000)
     if req.tag_categories is not None:

@@ -30,7 +30,11 @@
       "vae": "",
       "text_encoder": "",
       "comfy_workflow": "txt2img",
-      "forge_preset": "xl"
+      "forge_preset": "xl",
+      "dl_template": {
+        "lora": "{base_model}/{sub_type}/{category}",
+        "ckpt": "{base_model}/{sub_type}"
+      }
     },
     "anima": {
       "label": "Anima",
@@ -41,14 +45,14 @@
       "vae": "qwen_image_vae.safetensors",
       "text_encoder": "qwen_3_06b_base.safetensors",
       "comfy_workflow": "anima",
-      "forge_preset": "anima"
+      "forge_preset": "anima",
+      "dl_template": {
+        "lora": "{base_model}/{category}",
+        "ckpt": "{base_model}"
+      }
     }
   },
   "civitai_api_key": "",
-  "civitai_dl_template": {
-    "lora": "{base_model}/{sub_type}/{category}",
-    "ckpt": "{base_model}/{sub_type}"
-  },
   "auto_vram": false,
   "auto_vram_ollama": true,
   "llm_advanced": false,
