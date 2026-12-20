@@ -205,7 +205,9 @@
     "loadMore": "もっと見る",
     "loadingMore": "読み込み中…",
     "noResults": "条件に合うモデルが見つかりませんでした",
-    "reload": "↻ 更新"
+    "reload": "↻ 更新",
+    "newFolder": "このフォルダはまだありません。ダウンロードすると新しく作ります",
+    "nearFolders": "近いフォルダ:"
   },
   "gallery": {
     "autoDeleteDays": "自動削除まで{days}日",
@@ -573,6 +575,7 @@
       "sheetPartsChoice": "切替 {c}",
       "sheetPartsToggle": "ON/OFF {t}",
       "sheetDefault": "既定",
+      "sheetCommon": "共通",
       "sheetAdd": "追加",
       "sheetRemove": "外す",
       "sheetRandToggle": "ランダム ON/OFF",
@@ -715,7 +718,7 @@
         "sheetBase": "LoRA シートの親（LoRA と共通タグ）を展開",
         "sheetOutfit": "パターンの既定フル構成を展開",
         "sheetWeight": "LoRA の重みを上書き（:0.8:0.6 で TE 重みも指定。Ctrl+↑↓ で増減）",
-        "sheetOpt": "パターンの差分を指定（切替・+追加・-除外・?ランダム・グループ:*）",
+        "sheetOpt": "差分パーツを指定（親・パターン共通。%名前(-除外) や %名前/パターン(切替, +追加, -除外, ?ランダム, グループ:*)）",
         "sheetPick": "パターン（またはグループ）のどれか 1 つを 1 枚ごとに選ぶ",
         "wildName": "ワイルドカードのファイルから1つ選ぶ",
         "wildFolder": "フォルダの中から選ぶ（* と ? が使える）",
@@ -1275,7 +1278,37 @@
     "cardPromptAssets": "プロンプト素材",
     "cardTagList": "タグ一覧と絞り込み",
     "cardAutostart": "エンジンの自動起動",
-    "unsavedChanges": "未保存の変更があります"
+    "unsavedChanges": "未保存の変更があります",
+    "dlTpl": {
+      "subLabel": "Civitai 保存先サブフォルダ",
+      "note": "Civitai からダウンロードするときに上のフォルダの下へ作る階層です。/ で区切り、該当しない階層は自動で省きます",
+      "tok": {
+        "base_model": "ベースモデル",
+        "sub_type": "派生",
+        "category": "カテゴリ"
+      },
+      "tokTip": {
+        "base_model": "SDXL・Anima など（プロファイルと同じ場合は自動で省きます）",
+        "sub_type": "Illustrious・Pony・NoobAI など",
+        "category": "Character・Style など（LoRA のみ）"
+      },
+      "example": "{base_model} → {path}",
+      "exampleCat": "{base_model}・{category} → {path}",
+      "top": "（このフォルダの直下）",
+      "unknown": "使えない名前があります: {names}（その階層は省きます）",
+      "inferBtn": "今のフォルダから推測",
+      "inferring": "推測中…",
+      "inferNeedRestart": "サーバー側が未反映のため推測できません。PrismUI を再起動してください",
+      "inferApplied": "{kind}：{tpl}（{hit} / {total} 件に一致）",
+      "inferNoModels": "{kind}：モデルがありません",
+      "inferFailed": "{kind}：今のフォルダ構成からは推測できませんでした",
+      "inferDetails": "今のフォルダの内訳を見る",
+      "layoutEmpty": "モデルがありません",
+      "layoutNoRegistry": "モデル管理の台帳がまだありません。モデル管理のタブを開くと作られます",
+      "count": "{count} 件",
+      "unknownVal": "不明",
+      "empty": "空欄ならこのフォルダの直下"
+    }
   },
   "prompts": {
     "addDictionaryEntry": "辞書を追加",

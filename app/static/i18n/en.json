@@ -205,7 +205,9 @@
     "loadMore": "Load more",
     "loadingMore": "Loading…",
     "noResults": "No models matched your search",
-    "reload": "↻ Refresh"
+    "reload": "↻ Refresh",
+    "newFolder": "This folder doesn't exist yet. It will be created when you download",
+    "nearFolders": "Similar folders:"
   },
   "gallery": {
     "autoDeleteDays": "auto-delete in {days} days",
@@ -573,6 +575,7 @@
       "sheetPartsChoice": "{c} choices",
       "sheetPartsToggle": "{t} toggles",
       "sheetDefault": "default",
+      "sheetCommon": "Common",
       "sheetAdd": "add",
       "sheetRemove": "remove",
       "sheetRandToggle": "random on/off",
@@ -715,7 +718,7 @@
         "sheetBase": "Expand the LoRA sheet base (LoRA + shared tags)",
         "sheetOutfit": "Expand a pattern with its default parts",
         "sheetWeight": "Override LoRA weight (:0.8:0.6 for TE weight; Ctrl+↑↓ adjusts)",
-        "sheetOpt": "Override pattern parts (choice, +add, -remove, ?random, group:*)",
+        "sheetOpt": "Override parts (parent or pattern: %name(-off) or %name/pattern(choice, +add, -off, ?random, group:*))",
         "sheetPick": "Pick one pattern (or group) per image",
         "wildName": "Pick one line from a wildcard file",
         "wildFolder": "Pick from a folder (* and ? allowed)",
@@ -1275,7 +1278,37 @@
     "cardPromptAssets": "Prompt assets",
     "cardTagList": "Tag list & filters",
     "cardAutostart": "Engine auto-start",
-    "unsavedChanges": "You have unsaved changes"
+    "unsavedChanges": "You have unsaved changes",
+    "dlTpl": {
+      "subLabel": "Civitai download subfolder",
+      "note": "Subfolders created under the folders above when downloading from Civitai. Use / to nest; levels with no matching value are omitted",
+      "tok": {
+        "base_model": "Base model",
+        "sub_type": "Variant",
+        "category": "Category"
+      },
+      "tokTip": {
+        "base_model": "SDXL, Anima, etc. (omitted when it matches the profile folder)",
+        "sub_type": "Illustrious, Pony, NoobAI, etc.",
+        "category": "Character, Style, etc. (LoRA only)"
+      },
+      "example": "{base_model} → {path}",
+      "exampleCat": "{base_model} · {category} → {path}",
+      "top": "(directly in this folder)",
+      "unknown": "Unknown names: {names} (those levels are left out)",
+      "inferBtn": "Detect from current folders",
+      "inferring": "Detecting…",
+      "inferNeedRestart": "Restart PrismUI to enable folder detection",
+      "inferApplied": "{kind}: {tpl} ({hit} / {total} matched)",
+      "inferNoModels": "{kind}: no models",
+      "inferFailed": "{kind}: couldn't detect a matching pattern",
+      "inferDetails": "Show current folder breakdown",
+      "layoutEmpty": "No models",
+      "layoutNoRegistry": "The model manager's registry doesn't exist yet. Open the Models tab to create it",
+      "count": "{count}",
+      "unknownVal": "Unknown",
+      "empty": "Empty = directly in this folder"
+    }
   },
   "prompts": {
     "addDictionaryEntry": "Add dictionary entry",

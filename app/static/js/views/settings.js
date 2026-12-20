@@ -226,6 +226,160 @@ function initSaveName(){
   }
 }
 
+// ---------- Civitai のダウンロード先サブフォルダ（プロファイルごとに設定） ----------
+const DL_PROFILES = [
+  {
+    pid: 'sdxl', inferBtn: 'p_sdxl_dlInfer', inferBox: 'p_sdxl_dlInferBox',
+    fields: [
+      {kind: 'ckpt', input: 'p_sdxl_dlCkpt', tokens: 'p_sdxl_tokCkpt', preview: 'p_sdxl_prevCkpt', keys: ['base_model', 'sub_type']},
+      {kind: 'lora', input: 'p_sdxl_dlLora', tokens: 'p_sdxl_tokLora', preview: 'p_sdxl_prevLora', keys: ['base_model', 'sub_type', 'category']},
+    ],
+  },
+  {
+    pid: 'anima', inferBtn: 'p_anima_dlInfer', inferBox: 'p_anima_dlInferBox',
+    fields: [
+      {kind: 'ckpt', input: 'p_anima_dlCkpt', tokens: 'p_anima_tokCkpt', preview: 'p_anima_prevCkpt', keys: ['base_model']},
+      {kind: 'lora', input: 'p_anima_dlLora', tokens: 'p_anima_tokLora', preview: 'p_anima_prevLora', keys: ['base_model', 'category']},
+    ],
+  },
+];
+const dlPrevTimers = {};
+const dlPrevSeqs = {};
+const dlKindLabel = (pid, kind) => kind === 'lora' ? 'LoRA' : t(pid === 'anima' ? 'settings.diffusionModels' : 'settings.checkpoints');
+const dlPath = sub => sub ? '\\' + sub.replace(/\//g, '\\') : t('settings.dlTpl.top');
+
+// 入力欄にすでに入っている {…} を拾い、該当チップを無効化する（重複挿入防止）
+function syncDlTokens(f){
+  const used = new Set([...($(f.input).value || '').matchAll(/\{([^{}\\/]+)\}/g)].map(m => m[1]));
+  for(const b of $(f.tokens).querySelectorAll('button[data-tok]')) b.disabled = used.has(b.dataset.tok);
+}
+function syncAllDlTokens(){
+  for(const p of DL_PROFILES) for(const f of p.fields) syncDlTokens(f);
+}
+
+function updateDlPreview(prof){
+  clearTimeout(dlPrevTimers[prof.pid]);
+  dlPrevTimers[prof.pid] = setTimeout(async () => {
+    const seq = (dlPrevSeqs[prof.pid] = (dlPrevSeqs[prof.pid] || 0) + 1);
+    try{
+      const res = await Promise.all(prof.fields.map(async f => {
+        const r = await postJSON('/api/civitai/dest-preview', {kind: f.kind, template: $(f.input).value, profile: prof.pid});
+        const j = await r.json().catch(() => ({}));
+        if(!r.ok) throw new Error(j.detail || r.statusText);
+        return [f, j];
+      }));
+      if(seq !== dlPrevSeqs[prof.pid]) return;
+      for(const [f, j] of res){
+        const nodes = [];
+        for(const x of j.examples || []){
+          const p = {base_model: x.base_model, category: x.category, path: dlPath(x.subdir)};
+          nodes.push(el('code', null, x.category ? t('settings.dlTpl.exampleCat', p) : t('settings.dlTpl.example', p)));
+        }
+        if(j.unknown?.length) nodes.push(el('div', 'cvwarn', '⚠ ' + t('settings.dlTpl.unknown', {names: j.unknown.map(n => `{${n}}`).join(' ')})));
+        $(f.preview).replaceChildren(...nodes);
+      }
+    }catch{ /* 見本が出せないだけ */ }
+  }, 200);
+}
+function updateAllDlPreview(){ for(const p of DL_PROFILES) updateDlPreview(p); }
+
+// プロファイルごとに今のフォルダ構成から並びを自動推測して入力欄に反映する
+async function inferDlProfile(prof){
+  const btn = $(prof.inferBtn), box = $(prof.inferBox);
+  btn.disabled = true;
+  box.hidden = false;
+  box.replaceChildren(el('small', null, t('settings.dlTpl.inferring')));
+  try{
+    const res = await Promise.all(prof.fields.map(async f => {
+      const r = await fetch(`/api/civitai/dest-layout?kind=${f.kind}&profile=${encodeURIComponent(prof.pid)}`);
+      const j = await r.json().catch(() => ({}));
+      if(!r.ok) throw new Error(j.detail || r.statusText);
+      return [f, j];
+    }));
+    if(!('inferred' in res[0][1])){
+      box.replaceChildren(el('div', 'cvwarn', t('settings.dlTpl.inferNeedRestart')));
+      return;
+    }
+    if(!res[0][1].synced_at){
+      box.replaceChildren(el('div', 'cvwarn', t('settings.dlTpl.layoutNoRegistry')));
+      return;
+    }
+    const parts = [];
+    let changed = false;
+    for(const [f, j] of res){
+      const inf = j.inferred || {};
+      const kind = dlKindLabel(prof.pid, f.kind);
+      if(!inf.total){
+        parts.push(el('div', 'cf-dlinfer-row mute', t('settings.dlTpl.inferNoModels', {kind})));
+      }else if(inf.template === null || inf.template === undefined){
+        parts.push(el('div', 'cf-dlinfer-row mute', t('settings.dlTpl.inferFailed', {kind})));
+      }else{
+        const inp = $(f.input);
+        if(inp.value !== inf.template){ inp.value = inf.template; changed = true; }
+        syncDlTokens(f);
+        const tplDisp = inf.template || t('settings.dlTpl.top');
+        const hit = (inf.matched || 0) + (inf.partial || 0);
+        parts.push(el('div', 'cf-dlinfer-row', t('settings.dlTpl.inferApplied', {kind, tpl: tplDisp, hit, total: inf.total})));
+      }
+    }
+    if(changed){ updateDlPreview(prof); otherDirty = true; refreshDirty(); }
+
+    // 確認したい人向けに、このプロファイルの既存フォルダ内訳を折りたたみで添える
+    const det = el('details');
+    det.append(el('summary', null, t('settings.dlTpl.inferDetails')));
+    const list = el('div', 'cf-dllayout');
+    for(const [f, j] of res){
+      const sec = el('div', 'cf-dllayout-sec');
+      sec.append(el('b', null, dlKindLabel(prof.pid, f.kind)));
+      const rows = (j.layout || {})[prof.pid] || [];
+      if(!rows.length) sec.append(el('small', null, t('settings.dlTpl.layoutEmpty')));
+      for(const r of rows){
+        const row = el('div', 'cf-dlrow');
+        const groups = r.groups.map(g => ([g.sub || g.base, g.category].filter(Boolean).join(' · ') || t('settings.dlTpl.unknownVal')) + ' ×' + g.count).join(', ');
+        row.append(el('code', null, dlPath(r.folder)), el('span', 'cf-dlrow-n', t('settings.dlTpl.count', {count: r.count})), el('span', 'cf-dlrow-g', groups));
+        sec.append(row);
+      }
+      list.append(sec);
+    }
+    det.append(list);
+    parts.push(det);
+    box.replaceChildren(...parts);
+  }catch(e){
+    box.replaceChildren(el('div', 'cvwarn', String(e.message || e)));
+  }finally{
+    btn.disabled = false;
+  }
+}
+
+function initDlTemplate(){
+  for(const prof of DL_PROFILES){
+    for(const f of prof.fields){
+      const box = $(f.tokens), inp = $(f.input);
+      for(const k of f.keys){
+        const b = el('button', 'ghost');
+        b.type = 'button'; b.dataset.tok = k;
+        b.title = t('settings.dlTpl.tokTip.' + k);
+        b.append(el('span', null, t('settings.dlTpl.tok.' + k)), el('code', null, `{${k}}`));
+        b.onmousedown = e => e.preventDefault();   // 欄のカーソル位置を保つ
+        b.onclick = () => {
+          if(b.disabled) return;
+          const active = document.activeElement === inp;
+          const s = active ? (inp.selectionStart ?? inp.value.length) : inp.value.length;
+          const e2 = active ? (inp.selectionEnd ?? s) : s;
+          const before = inp.value.slice(0, s), after = inp.value.slice(e2);
+          const pre = before && !/[\\/]$/.test(before) ? '/' : '';
+          const suf = after && !/^[\\/]/.test(after) ? '/' : '';
+          inp.setRangeText(`${pre}{${k}}${suf}`, s, e2, 'end');
+          inp.focus(); syncDlTokens(f); updateDlPreview(prof); otherDirty = true; refreshDirty();
+        };
+        box.append(b);
+      }
+      inp.addEventListener('input', () => { syncDlTokens(f); updateDlPreview(prof); });
+    }
+    $(prof.inferBtn).onclick = () => inferDlProfile(prof);
+  }
+}
+
 export function initSettings() {
   $('c_tagUpd').onclick = startTagUpdate;
   $('c_aliasAdd').onclick = submitAlias;
@@ -244,6 +398,7 @@ export function initSettings() {
   });
   $('c_outOpen').onclick = () => openFolder('outputs');
   initSaveName();
+  initDlTemplate();
   for(const id of ['c_out', 'c_temp', 'c_wc', 'c_adDir', 'p_sdxl_ckpt', 'p_sdxl_lora', 'p_sdxl_vae', 'p_anima_ckpt', 'p_anima_lora', 'p_anima_vae', 'p_anima_te']) attachPicker($(id));
   $('c_wcOpen').onclick = () => openFolder('wildcards');
   for(const b of $('cfgNav').querySelectorAll('button[data-ctab]')) b.onclick = () => setCfgTab(b.dataset.ctab);
@@ -319,6 +474,13 @@ export function initSettings() {
       $('p_sdxl_vae').value = sdxl.vae_dir || '';
       $('p_anima_vae').value = anima.vae_dir || '';
       $('p_anima_te').value = anima.text_encoder_dir || '';
+      for(const prof of DL_PROFILES){
+        const tpl = (ps[prof.pid] || {}).dl_template || {};
+        for(const f of prof.fields) $(f.input).value = tpl[f.kind] ?? '';
+        $(prof.inferBox).hidden = true;
+      }
+      syncAllDlTokens();
+      updateAllDlPreview();
       $('c_tagMin').value = c.tag_min_count ?? 50;
       const cats = c.tag_categories || [0, 3, 4, 5];
       for(const cb of document.querySelectorAll('.c_tagCat')) cb.checked = cats.includes(+cb.value);
@@ -380,6 +542,7 @@ export function initSettings() {
         lora_dir: $('p_sdxl_lora').value.trim(),
         vae_dir: $('p_sdxl_vae').value.trim(),
         comfy_workflow: $('p_sdxl_wf').value || 'txt2img',
+        dl_template: {ckpt: $('p_sdxl_dlCkpt').value, lora: $('p_sdxl_dlLora').value},
         ...tagCfg('sdxl'),
       },
       anima: {
@@ -388,6 +551,7 @@ export function initSettings() {
         vae_dir: $('p_anima_vae').value.trim(),
         text_encoder_dir: $('p_anima_te').value.trim(),
         comfy_workflow: $('p_anima_wf').value || 'anima',
+        dl_template: {ckpt: $('p_anima_dlCkpt').value, lora: $('p_anima_dlLora').value},
         ...tagCfg('anima'),
       },
     };

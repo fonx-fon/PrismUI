@@ -370,6 +370,36 @@ def test_lora_sheet_api_crud(tmp_path, monkeypatch):
     with pytest.raises(HTTPException) as exc2:
         asyncio.run(rs.delete_lora_sheet("エマ", profile="no_such_profile"))
     assert exc2.value.status_code == 400
+    # 親・グループに ON/OFF・切替を付けて保存・展開できる（重複名は 409）
+    parent_parts_entry = rs.LoraSheetEntry(
+        name="共通テスト",
+        profile="sdxl",
+        lora_stem="test_lora",
+        weight=0.8,
+        toggles=[rs.SheetToggleIn(name="共通アクセ", content="necklace", off_content="no necklace", default=True)],
+        chars=[
+            rs.SheetCharIn(
+                name="A", content="char_a",
+                toggles=[rs.SheetToggleIn(name="髪飾り", content="hairpin", default=True)],
+                outfits=[rs.SheetOutfitIn(name="制服", content="blazer")],
+            ),
+            rs.SheetCharIn(name="B", content="char_b", outfits=[]),
+        ],
+    )
+    assert asyncio.run(rs.put_lora_sheet(parent_parts_entry)) == {"ok": True, "name": "共通テスト", "profile": "sdxl"}
+    assert pe.expand("%共通テスト/A/制服", st_sdxl) == ("<lora:test_lora:0.8>, necklace, char_a, hairpin, blazer", [])
+    assert pe.expand("%共通テスト/A/制服(-髪飾り, -共通アクセ)", st_sdxl) == (
+        "<lora:test_lora:0.8>, no necklace, char_a, blazer",
+        [],
+    )
+    dup_parent = rs.LoraSheetEntry(
+        name="重複テスト", profile="sdxl", lora_stem="x", weight=1.0,
+        toggles=[rs.SheetToggleIn(name="眼鏡", content="glasses"), rs.SheetToggleIn(name="眼鏡", content="sunglasses")],
+        chars=[],
+    )
+    with pytest.raises(HTTPException) as exc3:
+        asyncio.run(rs.put_lora_sheet(dup_parent))
+    assert exc3.value.status_code == 409
 
 
 def test_extract_civitai_links_supports_red_and_excludes_self():

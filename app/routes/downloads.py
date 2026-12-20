@@ -16,8 +16,8 @@ from modellib import modelinfo
 from modellib import organize
 from system import selfupdate
 from modellib.modelscan import scan_items
-from services import downloader, http
-from core.settings import CFG, KIND_DIR, KIND_LABEL, civitai_api_key, get_profile
+from services import downloader, http, model_registry
+from core.settings import CFG, KIND_DIR, KIND_LABEL, civitai_api_key, clean_dl_template, get_profile
 from core.util import reveal_in_explorer, safe_join
 from core.i18n import tr
 
@@ -364,14 +364,15 @@ async def civitai_model(ref: str):
     for v in versions:
         for f in v["files"]:
             f["kind"] = file_kind(f, kind)
-    # 保存先の推測（organize.py）。プロファイルを切り替えたとき用に全プロファイル分
+    # 保存先の推測（organize.py）。プロファイルごとの dl_template で全プロファイル分を作る
     if kind in ("lora", "ckpt"):
         labels = {k: v.get("label") or k for k, v in CFG["profiles"].items()}
         subs = {pid: dirs[pid][kind]["subdirs"] for pid in dirs}
+        tpls = {pid: (CFG["profiles"][pid].get("dl_template") or {}).get(kind) for pid in labels}
         for v in versions:
-            first = organize.suggest(kind, v["base_model"], m.get("tags") or [], labels, subs)
+            first = organize.suggest(kind, v["base_model"], m.get("tags") or [], labels, subs, template="")
             v["dest"] = {"default": first["profile"],
-                         "by_profile": {pid: organize.suggest(kind, v["base_model"], m.get("tags") or [], labels, subs, pid=pid)
+                         "by_profile": {pid: organize.suggest(kind, v["base_model"], m.get("tags") or [], labels, subs, pid=pid, template=tpls[pid])
                                         for pid in labels}}
     nsfw = bool(m.get("nsfw"))
     raw_desc = m.get("description") or ""
@@ -394,6 +395,39 @@ async def civitai_model(ref: str):
         "dirs": dirs,
         "profiles": [{"id": k, "label": v.get("label") or k} for k, v in CFG["profiles"].items()],
         "key_set": bool(civitai_api_key()),
+    }
+
+
+class DestPreviewReq(BaseModel):
+    kind: str
+    template: str = ""
+    profile: str | None = None
+
+
+@router.post("/api/civitai/dest-preview")
+async def civitai_dest_preview(req: DestPreviewReq):
+    """設定画面：ダウンロード先の並びの見本"""
+    if req.kind not in ("lora", "ckpt"):
+        raise HTTPException(400, tr("server.downloads.thereNoSaveLocationKind"))
+    labels = {k: v.get("label") or k for k, v in CFG["profiles"].items()}
+    pid = req.profile if req.profile in labels else None
+    return organize.preview(req.kind, clean_dl_template(req.template), labels, pid=pid)
+
+
+@router.get("/api/civitai/dest-layout")
+async def civitai_dest_layout(kind: str, profile: str | None = None):
+    """設定画面：今のモデルフォルダの並びと推測結果（モデル管理の台帳から）"""
+    if kind not in ("lora", "ckpt"):
+        raise HTTPException(400, tr("server.downloads.thereNoSaveLocationKind"))
+    labels = {k: v.get("label") or k for k, v in CFG["profiles"].items()}
+    pid = profile if profile in labels else None
+    target_labels = {pid: labels[pid]} if pid else labels
+    entries = await run_in_threadpool(model_registry.list_entries)
+    return {
+        "profiles": target_labels,
+        "layout": organize.layout(entries, kind, labels, pid=pid),
+        "inferred": organize.infer(entries, kind, labels, pid=pid),
+        "synced_at": model_registry.synced_at,
     }
 
 

@@ -142,12 +142,26 @@ function dictAcItems(ta, tok){
   // すでに書いてあるものは下に回す
   return [...pick, ...items.filter(i => !i.used), ...items.filter(i => i.used)].slice(0, 12);
 }
+// LoRA シートのパーツ件数サマリ（切替・ON/OFF）
+function sheetPartSummary(...objs){
+  let c = 0, tg = 0;
+  for(const o of objs){
+    if(!o) continue;
+    c += (o.choices || []).filter(x => x.options?.length).length;
+    tg += (o.toggles || []).filter(x => x.name).length;
+  }
+  if(c && tg) return t('prompt.assist.sheetParts', {c, t: tg});
+  if(c) return t('prompt.assist.sheetPartsChoice', {c});
+  if(tg) return t('prompt.assist.sheetPartsToggle', {t: tg});
+  return '';
+}
 // LoRA シートの 1 候補データを作る（一覧・2 列フォルダ補完共通）
 function sheetItemObj(s){
   const chars = s.chars || [], outs = chars.reduce((a, c) => a + (c.outfits?.length || 0), 0);
   const cnt = chars.length > 1 ? t('prompt.assist.sheetChars', {c: chars.length, n: outs}) : t('prompt.assist.sheetOutfits', {n: outs});
+  const parentParts = sheetPartSummary(s, chars.length === 1 ? chars[0] : null);
   const cat = sheetCat(s);
-  return {kind: 'sheet', label: '%' + s.name, value: '%' + s.name, cat, sub: [cnt, s.lora_stem].filter(Boolean).join('　')};
+  return {kind: 'sheet', label: '%' + s.name, value: '%' + s.name, cat, sub: [cnt, parentParts, s.lora_stem].filter(Boolean).join('　')};
 }
 // 分類が 1 つ以上使われているとき、% 直後の 2 列フォルダ補完用の分類バケットを返す
 function sheetCatBuckets(){
@@ -172,14 +186,6 @@ function sheetCatBuckets(){
 }
 // LoRA シートのパス補完（% → シート一覧、%名前/ → 衣装またはキャラ一覧）
 function sheetAcItems(ta, tok){
-  const partSummary = o => {
-    const c = (o.choices || []).filter(x => x.options?.length).length;
-    const tg = (o.toggles || []).length;
-    if(c && tg) return t('prompt.assist.sheetParts', {c, t: tg});
-    if(c) return t('prompt.assist.sheetPartsChoice', {c});
-    if(tg) return t('prompt.assist.sheetPartsToggle', {t: tg});
-    return '';
-  };
   if(!tok.parent){
     const q = tok.q;
     return sheetsForProfile().filter(s => {
@@ -198,7 +204,7 @@ function sheetAcItems(ta, tok){
     const pick = !tok.q && outs.length ? [{kind: 'sheet', label: `%${base}/*`, value: `%${base}/*`, sub: t('prompt.assist.sheetPickOutfit', {n: outs.length})}] : [];
     const list = outs.filter(o => o.name && (o.name.toLowerCase().includes(tok.q) || (o.content || '').toLowerCase().includes(tok.q))).map(o => ({
       kind: 'sheet', label: `%${base}/${o.name}`, value: `%${base}/${o.name}`,
-      sub: [partSummary(o), o.content || ''].filter(Boolean).join('　'),
+      sub: [sheetPartSummary(o), o.content || ''].filter(Boolean).join('　'),
     }));
     return [...pick, ...list].slice(0, 24);
   };
@@ -207,7 +213,7 @@ function sheetAcItems(ta, tok){
     const pick = !tok.q ? [{kind: 'sheet', label: `%${prefix}/*`, value: `%${prefix}/*`, sub: t('prompt.assist.sheetPickChara', {n: chars.length})}] : [];
     const list = chars.filter(c => c.name && c.name.toLowerCase().includes(tok.q)).map(c => ({
       kind: 'sheet', label: `%${prefix}/${c.name}`, value: `%${prefix}/${c.name}`,
-      sub: [t('prompt.assist.sheetOutfits', {n: (c.outfits || []).length}), c.content || ''].filter(Boolean).join('　'),
+      sub: [t('prompt.assist.sheetOutfits', {n: (c.outfits || []).length}), sheetPartSummary(c), c.content || ''].filter(Boolean).join('　'),
     }));
     return [...pick, ...list].slice(0, 24);
   }
@@ -217,47 +223,65 @@ function sheetAcItems(ta, tok){
   }
   return [];
 }
-// LoRA シートの衣装オプション補完（%エマ/忍者( で択一・ON/OFF 候補を出す）
+// LoRA シートのオプション補完（%エマ( や %エマ/忍者( で対象階層と親の切替・ON/OFF 候補を出す）
 function sheetOptAcItems(ta, tok){
-  const {outfit} = resolveSheet(tok.path);
-  if(!outfit) return [];
-  const choices = (outfit.choices || []).filter(c => c.options?.length);
-  const toggles = (outfit.toggles || []).filter(tg => tg.name);
+  const {sheet, char, outfit} = resolveSheet(tok.path);
+  if(!sheet) return [];
+  const multi = (sheet.chars?.length || 0) > 1;
+  const layers = [];
+  if(outfit) layers.push({obj: outfit, scope: ''});
+  if(char) layers.push({obj: char, scope: outfit ? (multi ? char.name : t('prompt.assist.sheetCommon')) : ''});
+  layers.push({obj: sheet, scope: (outfit || (char && multi)) ? t('prompt.assist.sheetCommon') : ''});
+
+  const choices = [], toggles = [];
+  const seenCh = new Set(), seenTg = new Set();
+  for(const {obj, scope} of layers){
+    for(const ch of (obj.choices || [])){
+      if(!ch?.options?.length || seenCh.has(ch.name)) continue;
+      seenCh.add(ch.name);
+      choices.push({ch, scope});
+    }
+    for(const tg of (obj.toggles || [])){
+      if(!tg?.name || seenTg.has(tg.name)) continue;
+      seenTg.add(tg.name);
+      toggles.push({tg, scope});
+    }
+  }
   if(!choices.length && !toggles.length) return [];
   const usedChoice = new Set(), usedToggle = new Set();
   for(const raw of (tok.usedRaw || '').split(',')){
     const u = raw.trim(); if(!u) continue;
     if(/^[+\-?]/.test(u)){ usedToggle.add(u.slice(1).trim()); continue; }
     const ci = u.indexOf(':');
-    if(ci >= 0){ const idx = choices.findIndex(c => c.name === u.slice(0, ci).trim()); if(idx >= 0) usedChoice.add(idx); continue; }
-    const idx = choices.findIndex(c => c.options.some(o => o.name === u));
+    if(ci >= 0){ const idx = choices.findIndex(x => x.ch.name === u.slice(0, ci).trim()); if(idx >= 0) usedChoice.add(idx); continue; }
+    const idx = choices.findIndex(x => x.ch.options.some(o => o.name === u));
     if(idx >= 0) usedChoice.add(idx); else usedToggle.add(u);
   }
   const optCount = new Map();
-  for(const ch of choices) for(const op of ch.options) optCount.set(op.name, (optCount.get(op.name) || 0) + 1);
+  for(const {ch} of choices) for(const op of ch.options) optCount.set(op.name, (optCount.get(op.name) || 0) + 1);
   const all = [];
-  choices.forEach((ch, ci) => {
+  choices.forEach(({ch, scope}, ci) => {
     const used = usedChoice.has(ci);
     ch.options.forEach((op, oi) => {
       const val = (optCount.get(op.name) || 0) > 1 ? `${ch.name}:${op.name}` : op.name;
       const grp = oi === 0 ? `${ch.name} (${t('prompt.assist.sheetDefault')})` : ch.name;
-      all.push({kind: 'sheetOpt', label: val, value: val, sub: [grp, op.content || ''].filter(Boolean).join(' · '), used,
-        hay: `${val} ${ch.name} ${op.name} ${op.content || ''}`.toLowerCase()});
+      all.push({kind: 'sheetOpt', label: val, value: val, sub: [scope, grp, op.content || ''].filter(Boolean).join(' · '), used,
+        hay: `${val} ${ch.name} ${op.name} ${op.content || ''} ${scope}`.toLowerCase()});
     });
     const rv = `${ch.name}:*`;
-    all.push({kind: 'sheetOpt', label: rv, value: rv, sub: t('prompt.assist.sheetRandChoice', {name: ch.name}), used,
-      hay: `${rv} ${ch.name} *`.toLowerCase()});
+    all.push({kind: 'sheetOpt', label: rv, value: rv, sub: [scope, t('prompt.assist.sheetRandChoice', {name: ch.name})].filter(Boolean).join(' · '), used,
+      hay: `${rv} ${ch.name} * ${scope}`.toLowerCase()});
   });
   const q = tok.q;
   const forceSign = /^[+\-?]/.test(q) ? q[0] : '';
-  toggles.forEach(tg => {
+  toggles.forEach(({tg, scope}) => {
     const used = usedToggle.has(tg.name);
     const sign = forceSign || (tg.default ? '-' : '+');
     const val = sign + tg.name;
     const act = sign === '?' ? t('prompt.assist.sheetRandToggle') : sign === '-' ? t('prompt.assist.sheetRemove') : t('prompt.assist.sheetAdd');
     const desc = sign === '-' && tg.off_content ? `→ ${tg.off_content}` : (tg.content || '');
-    all.push({kind: 'sheetOpt', label: val, value: val, sub: [act, desc].filter(Boolean).join(' · '), used,
-      hay: `${val} ${tg.name} ${tg.content || ''} ${tg.off_content || ''}`.toLowerCase()});
+    all.push({kind: 'sheetOpt', label: val, value: val, sub: [scope, act, desc].filter(Boolean).join(' · '), used,
+      hay: `${val} ${tg.name} ${tg.content || ''} ${tg.off_content || ''} ${scope}`.toLowerCase()});
   });
   const hit = q ? all.filter(i => i.hay.includes(q)) : all;
   return [...hit.filter(i => !i.used), ...hit.filter(i => i.used)].slice(0, 24);

@@ -194,6 +194,32 @@ export function createSheet(ctx, opts = {}){
     return r;
   }
 
+  function createPartsArea(choices = [], toggles = [], {defaultToggleOn = false} = {}){
+    const parts = el('div', 'ls-parts');
+    const chBox = el('div', 'ls-choices');
+    const tgBox = el('div', 'ls-toggles');
+    const set = (chs, tgs) => {
+      chBox.innerHTML = '';
+      tgBox.innerHTML = '';
+      (chs || []).forEach(ch => chBox.append(choiceBlock(ch)));
+      (tgs || []).forEach(tg => tgBox.append(toggleRow(tg)));
+    };
+    set(choices, toggles);
+    const pBtns = el('div', 'ls-pbtns');
+    const bCh = el('button', 'ghost ls-mini', t('studio.sheet.addChoice')); bCh.type = 'button';
+    bCh.onclick = () => { chBox.append(choiceBlock({name: '', options: [{name: '', content: ''}, {name: '', content: ''}]})); markDirty(); };
+    const bTg = el('button', 'ghost ls-mini', t('studio.sheet.addToggle')); bTg.type = 'button';
+    bTg.onclick = () => { tgBox.append(toggleRow({name: '', content: '', default: defaultToggleOn})); markDirty(); };
+    pBtns.append(bCh, bTg);
+    parts.append(chBox, tgBox, pBtns);
+    parts._get = () => ({
+      choices: [...chBox.children].map(x => x._get()),
+      toggles: [...tgBox.children].map(x => x._get()),
+    });
+    parts._set = set;
+    return parts;
+  }
+
   function outfitCard(o, chara, idx){
     const c = el('div', 'ls-card ls-outfit');
     const nm = field('nmin', t('studio.sheet.outfitName'), o.name || t('studio.sheet.outfitN', {n: idx + 1}));
@@ -205,28 +231,14 @@ export function createSheet(ctx, opts = {}){
     if(o.samples > 0) head.append(el('span', 'ls-pill', t('studio.sheet.samplesN', {n: o.samples})));
     head.append(x);
     const ta = area(o.content, t('studio.sheet.tagsPh'));
-
-    // パーツ領域（択一・ON/OFF）
-    const parts = el('div', 'ls-parts');
-    const chBox = el('div', 'ls-choices');
-    const tgBox = el('div', 'ls-toggles');
-    (o.choices || []).forEach(ch => chBox.append(choiceBlock(ch)));
-    (o.toggles || []).forEach(tg => tgBox.append(toggleRow(tg)));
-    const pBtns = el('div', 'ls-pbtns');
-    const bCh = el('button', 'ghost ls-mini', t('studio.sheet.addChoice')); bCh.type = 'button';
-    bCh.onclick = () => { chBox.append(choiceBlock({name: '', options: [{name: '', content: ''}, {name: '', content: ''}]})); markDirty(); };
-    const bTg = el('button', 'ghost ls-mini', t('studio.sheet.addToggle')); bTg.type = 'button';
-    bTg.onclick = () => { tgBox.append(toggleRow({name: '', content: '', default: false})); markDirty(); };
-    pBtns.append(bCh, bTg);
-    parts.append(chBox, tgBox, pBtns);
+    const parts = createPartsArea(o.choices || [], o.toggles || []);
 
     c.append(head, ta, parts);
     c._get = () => ({
       name: nm.value.trim(),
       content: ta.value,
       input: nm,
-      choices: [...chBox.children].map(x => x._get()),
-      toggles: [...tgBox.children].map(x => x._get()),
+      ...parts._get(),
     });
     c._pre = pre;
     c._nm = nm;
@@ -244,6 +256,7 @@ export function createSheet(ctx, opts = {}){
     const x = el('button', 'ghost ls-x', '×'); x.type = 'button'; x.title = t('studio.sheet.removeChara');
     head.append(el('span', 'ls-badge ls-badge-grp', t('studio.sheet.groupBadge')), segWrap(nm, pre), x);
     const ta = area(ch.content, t('studio.sheet.tagsPh'));
+    const parts = createPartsArea(ch.choices || [], ch.toggles || [], {defaultToggleOn: true});
     const outs = el('div', 'ls-outs ls-branch');
     const footRow = el('div', 'ls-foot-row');
     const footAdd = el('button', 'ls-add-foot', t('studio.sheet.addOutfit')); footAdd.type = 'button';
@@ -251,7 +264,7 @@ export function createSheet(ctx, opts = {}){
     footSplit.title = t('studio.sheet.splitGroupsTitle');
     footRow.append(footAdd, footSplit);
     outs.append(footRow);
-    c.append(head, ta, outs);
+    c.append(head, ta, parts, outs);
     c.relabel = () => {
       // 1 人だけの形では、衣装はシート名の直下（%名前/衣装）
       const base = (loraName.value.trim() || '?') + '/' + (c.classList.contains('solo') ? '' : (nm.value.trim() || '?') + '/');
@@ -275,9 +288,9 @@ export function createSheet(ctx, opts = {}){
     footSplit.onclick = () => addGroup();
     x.onclick = () => { c.remove(); maybeReSolo(); relabel(); syncTreeMeta(); markDirty(); };
     (ch.outfits || []).forEach((o, i) => outs.insertBefore(outfitCard(o, c, i), footRow));
-    c._get = () => ({name: nm.value.trim(), content: ta.value, input: nm, outfits: outfitEls(outs).map(o => o._get())});
+    c._get = () => ({name: nm.value.trim(), content: ta.value, input: nm, ...parts._get(), outfits: outfitEls(outs).map(o => o._get())});
     c._pre = pre;
-    c._nm = nm; c._ta = ta; c._outs = outs; c._footSplit = footSplit;
+    c._nm = nm; c._ta = ta; c._parts = parts; c._outs = outs; c._footSplit = footSplit;
     return c;
   }
 
@@ -288,8 +301,16 @@ export function createSheet(ctx, opts = {}){
     if(!c?.classList.contains('solo')) return;
     c._ta.value = loraTa.value.trim(); requestAnimationFrame(() => fit(c._ta));
     loraTa.value = ''; fit(loraTa);
+    const lp = loraParts._get();
+    c._parts._set(lp.choices, lp.toggles);
+    loraParts._set([], []);
     c._nm.value = loraName.value.trim();
     c.classList.remove('solo');
+  };
+  // 親とグループを 1 段（solo）へ統合するとき、同名パーツは展開で優先される近い階層（グループ側）を残す
+  const mergeParts = (parentList, childList) => {
+    const childNames = new Set((childList || []).map(x => (x.name || '').trim()).filter(Boolean));
+    return [...(parentList || []).filter(x => !childNames.has((x.name || '').trim())), ...(childList || [])];
   };
   // グループを削除して残り 1 件（または 0 件）になったら 2 段（solo）へ戻す
   const maybeReSolo = () => {
@@ -304,6 +325,9 @@ export function createSheet(ctx, opts = {}){
       const c = cs[0];
       loraTa.value = [loraTa.value, c._ta.value].map(s => (s || '').trim()).filter(Boolean).join(', ');
       c._ta.value = '';
+      const lp = loraParts._get(), cp = c._parts._get();
+      loraParts._set(mergeParts(lp.choices, cp.choices), mergeParts(lp.toggles, cp.toggles));
+      c._parts._set([], []);
       c.classList.add('solo');
       requestAnimationFrame(() => fit(loraTa));
     }
@@ -405,6 +429,7 @@ export function createSheet(ctx, opts = {}){
   const loraTa = area('', t('studio.sheet.commonTagsPh'));
 
   const loraCard = el('div', 'ls-card ls-root');
+  const loraParts = createPartsArea([], [], {defaultToggleOn: true});
   const specRow = el('div', 'ls-loraspec');
   const wGroup = el('div', 'ls-wgrp');
   wGroup.append(
@@ -412,7 +437,7 @@ export function createSheet(ctx, opts = {}){
     el('label', 'ls-wlbl', t('studio.sheet.clipWeight')), clipWeightIn,
   );
   specRow.append(el('span', 'ls-dot'), el('span', 'ls-lbadge', 'LoRA'), loraStemIn, wGroup);
-  loraCard.append(specRow, loraTa);
+  loraCard.append(specRow, loraTa, loraParts);
 
   // ---- ツリー領域（親カードから直接グループ / パターンへ接続） ----
   const treeSec = el('div', 'ls-tree');
@@ -641,7 +666,7 @@ export function createSheet(ctx, opts = {}){
   }
 
   // ---- フォームへ流し込む（下書き / 保存済みシート共通） ----
-  const fillForm = (spec, charList, sheetName, category = undefined) => {
+  const fillForm = (spec, charList, sheetName, category = undefined, rootParts = null) => {
     filling = true;
     try{
       loraStemIn.value = spec.stem || '';
@@ -649,16 +674,20 @@ export function createSheet(ctx, opts = {}){
       weightIn.value = spec.weight != null ? String(spec.weight) : '1';
       clipWeightIn.value = spec.clip_weight != null ? String(spec.clip_weight) : '';
       loraTa.value = spec.common || '';
+      const rCh = rootParts?.choices || [], rTg = rootParts?.toggles || [];
       charas.replaceChildren(addCharaRow);
       (charList || []).forEach((ch, i) => charas.insertBefore(charaCard(ch, i), addCharaRow));
       if(charList?.length === 1){
         const ch = charList[0];
         loraTa.value = [loraTa.value, ch.content].map(s => (s || '').trim()).filter(Boolean).join(', ');
+        loraParts._set(mergeParts(rCh, ch.choices), mergeParts(rTg, ch.toggles));
+        charaEls()[0]._parts._set([], []);
         if(sheetName) loraName.value = sheetName;
         else if(ch.name && !savedName) loraName.value = ch.name;
         charaEls()[0].classList.add('solo');
-      }else if(sheetName){
-        loraName.value = sheetName;
+      }else{
+        loraParts._set(rCh, rTg);
+        if(sheetName) loraName.value = sheetName;
       }
       requestAnimationFrame(() => fit(loraTa));
       relabel();
@@ -673,7 +702,7 @@ export function createSheet(ctx, opts = {}){
     const lp = d.lora?.weight != null
       ? {stem: d.lora.stem || ctx.stem || '', weight: d.lora.weight, clip_weight: null, common: d.lora.common || ''}
       : sheetLoraParts({lora_stem: ctx.stem || '', lora: d.lora?.content || ''});
-    fillForm(lp, d.chars || [], savedName || '');
+    fillForm(lp, d.chars || [], savedName || '', undefined, {choices: d.lora?.choices || [], toggles: d.lora?.toggles || []});
     setDirty(true);
     pend.fill(d.pending || []); drop.fill(d.dropped || []);
     if((d.pending || []).length) pend.open = true;
@@ -701,7 +730,9 @@ export function createSheet(ctx, opts = {}){
   if(existing){
     savedName = existing.name;
     made = true;
-    fillForm(sheetLoraParts(existing), existing.chars, existing.name, sheetCat(existing));
+    fillForm(sheetLoraParts(existing), existing.chars, existing.name, sheetCat(existing), {
+      choices: existing.choices || [], toggles: existing.toggles || [],
+    });
     setDirty(false);
     bRe.textContent = t('studio.sheet.remake'); bRe.title = t('studio.sheet.remakeTitle');
     bSave.disabled = false;
@@ -783,6 +814,34 @@ export function createSheet(ctx, opts = {}){
     if(!segOk(top)) return ng(loraName, t('studio.sheet.nameBad', {name: top}));
     if(top !== savedName && sheetNames(sheetProf).has(top)) return ng(loraName, t('studio.sheet.nameTaken', {name: '%' + top}));
 
+    const checkParts = obj => {
+      const seenG = new Set(), cleanCh = [];
+      for(const ch of obj.choices || []){
+        if(!ch.name) return ng(ch.input, t('studio.sheet.nameEmpty'));
+        if(!segOk(ch.name)) return ng(ch.input, t('studio.sheet.nameBad', {name: ch.name}));
+        if(seenG.has(ch.name)) return ng(ch.input, t('studio.sheet.nameDup', {name: ch.name}));
+        seenG.add(ch.name);
+        const seenOp = new Set(), cleanOp = [];
+        for(const op of ch.options || []){
+          if(!op.name) return ng(op.input, t('studio.sheet.nameEmpty'));
+          if(!segOk(op.name)) return ng(op.input, t('studio.sheet.nameBad', {name: op.name}));
+          if(seenOp.has(op.name)) return ng(op.input, t('studio.sheet.nameDup', {name: op.name}));
+          seenOp.add(op.name);
+          cleanOp.push({name: op.name, content: op.content});
+        }
+        if(cleanOp.length) cleanCh.push({name: ch.name, options: cleanOp});
+      }
+      const seenT = new Set(), cleanTg = [];
+      for(const tg of obj.toggles || []){
+        if(!tg.name) return ng(tg.input, t('studio.sheet.nameEmpty'));
+        if(!segOk(tg.name)) return ng(tg.input, t('studio.sheet.nameBad', {name: tg.name}));
+        if(seenT.has(tg.name)) return ng(tg.input, t('studio.sheet.nameDup', {name: tg.name}));
+        seenT.add(tg.name);
+        cleanTg.push({name: tg.name, content: tg.content, off_content: tg.off_content || '', default: !!tg.default});
+      }
+      return {choices: cleanCh, toggles: cleanTg};
+    };
+
     const checkOutfits = outfits => {
       const seenO = new Set(), out = [];
       for(const o of outfits){
@@ -790,31 +849,9 @@ export function createSheet(ctx, opts = {}){
         if(!segOk(o.name)) return ng(o.input, t('studio.sheet.nameBad', {name: o.name}));
         if(seenO.has(o.name)) return ng(o.input, t('studio.sheet.nameDup', {name: o.name}));
         seenO.add(o.name);
-        const seenG = new Set(), cleanCh = [];
-        for(const ch of o.choices || []){
-          if(!ch.name) return ng(ch.input, t('studio.sheet.nameEmpty'));
-          if(!segOk(ch.name)) return ng(ch.input, t('studio.sheet.nameBad', {name: ch.name}));
-          if(seenG.has(ch.name)) return ng(ch.input, t('studio.sheet.nameDup', {name: ch.name}));
-          seenG.add(ch.name);
-          const seenOp = new Set(), cleanOp = [];
-          for(const op of ch.options || []){
-            if(!op.name) return ng(op.input, t('studio.sheet.nameEmpty'));
-            if(!segOk(op.name)) return ng(op.input, t('studio.sheet.nameBad', {name: op.name}));
-            if(seenOp.has(op.name)) return ng(op.input, t('studio.sheet.nameDup', {name: op.name}));
-            seenOp.add(op.name);
-            cleanOp.push({name: op.name, content: op.content});
-          }
-          if(cleanOp.length) cleanCh.push({name: ch.name, options: cleanOp});
-        }
-        const seenT = new Set(), cleanTg = [];
-        for(const tg of o.toggles || []){
-          if(!tg.name) return ng(tg.input, t('studio.sheet.nameEmpty'));
-          if(!segOk(tg.name)) return ng(tg.input, t('studio.sheet.nameBad', {name: tg.name}));
-          if(seenT.has(tg.name)) return ng(tg.input, t('studio.sheet.nameDup', {name: tg.name}));
-          seenT.add(tg.name);
-          cleanTg.push({name: tg.name, content: tg.content, off_content: tg.off_content || '', default: !!tg.default});
-        }
-        out.push({name: o.name, content: o.content.trim(), choices: cleanCh, toggles: cleanTg});
+        const pts = checkParts(o);
+        if(!pts) return null;
+        out.push({name: o.name, content: o.content.trim(), choices: pts.choices, toggles: pts.toggles});
       }
       return out;
     };
@@ -826,14 +863,18 @@ export function createSheet(ctx, opts = {}){
     const wcParsed = wcRaw !== '' ? parseFloat(wcRaw) : null;
     const clipWeightVal = (wcParsed !== null && Number.isFinite(wcParsed)) ? wcParsed : null;
 
-    let commonVal = '';
+    let commonVal = '', rootChoices = [], rootToggles = [];
     const charsOut = [];
+    const rp = checkParts(loraParts._get());
+    if(!rp) return;
     if(isSolo()){
       const outs = checkOutfits(charaEls()[0]._get().outfits);
       if(!outs) return;
-      charsOut.push({name: top, content: loraTa.value.trim(), outfits: outs});
+      charsOut.push({name: top, content: loraTa.value.trim(), choices: rp.choices, toggles: rp.toggles, outfits: outs});
     }else{
       commonVal = loraTa.value.trim();
+      rootChoices = rp.choices;
+      rootToggles = rp.toggles;
       const seenC = new Set();
       for(const c of charaEls()){
         const ch = c._get();
@@ -841,9 +882,11 @@ export function createSheet(ctx, opts = {}){
         if(!segOk(ch.name)) return ng(ch.input, t('studio.sheet.nameBad', {name: ch.name}));
         if(seenC.has(ch.name)) return ng(ch.input, t('studio.sheet.nameDup', {name: ch.name}));
         seenC.add(ch.name);
+        const cp = checkParts(ch);
+        if(!cp) return;
         const outs = checkOutfits(ch.outfits);
         if(!outs) return;
-        charsOut.push({name: ch.name, content: ch.content.trim(), outfits: outs});
+        charsOut.push({name: ch.name, content: ch.content.trim(), choices: cp.choices, toggles: cp.toggles, outfits: outs});
       }
     }
 
@@ -852,7 +895,7 @@ export function createSheet(ctx, opts = {}){
         method: 'PUT', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({
           name: top, profile: sheetProf, category: catIn.value.trim(), lora_stem: stemVal, weight: weightVal, clip_weight: clipWeightVal,
-          common: commonVal, memo: '', chars: charsOut, old_name: savedName,
+          common: commonVal, memo: '', choices: rootChoices, toggles: rootToggles, chars: charsOut, old_name: savedName,
         }),
       });
       const j = await r.json(); if(!r.ok) throw new Error(j.detail || r.statusText);
