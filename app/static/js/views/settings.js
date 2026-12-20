@@ -240,7 +240,9 @@ function updateDlPreview(){
     try{
       const parts = [];
       for(const [kind, id] of DL_FIELDS){
-        const j = await postJSON('/api/civitai/dest-preview', {kind, template: $(id).value}).then(r => r.json());
+        const r = await postJSON('/api/civitai/dest-preview', {kind, template: $(id).value});
+        const j = await r.json().catch(() => ({}));
+        if(!r.ok) throw new Error(j.detail || r.statusText);
         const box = el('div', 'cf-dlex-k');
         box.append(el('b', null, dlKindLabel(kind)));
         for(const x of j.examples || []){
@@ -262,7 +264,12 @@ async function toggleDlLayout(){
   box.hidden = false;
   box.replaceChildren(el('small', null, t('common.loading')));
   try{
-    const res = await Promise.all(DL_FIELDS.map(([kind]) => fetch(`/api/civitai/dest-layout?kind=${kind}`).then(r => r.json())));
+    const res = await Promise.all(DL_FIELDS.map(async ([kind]) => {
+      const r = await fetch(`/api/civitai/dest-layout?kind=${kind}`);
+      const j = await r.json().catch(() => ({}));
+      if(!r.ok) throw new Error(j.detail || r.statusText);
+      return j;
+    }));
     const parts = [el('small', null, t('settings.dlTpl.layoutNote'))];
     if(!res[0].synced_at){ parts.push(el('div', 'cvwarn', t('settings.dlTpl.layoutNoRegistry'))); box.replaceChildren(...parts); return; }
     DL_FIELDS.forEach(([kind], i) => {

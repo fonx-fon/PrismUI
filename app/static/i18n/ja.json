@@ -1297,7 +1297,8 @@
       "layoutEmpty": "モデルがありません",
       "layoutNoRegistry": "モデル管理の台帳がまだありません。モデル管理のタブを開くと作られます",
       "count": "{count} 件",
-      "unknownVal": "不明"
+      "unknownVal": "不明",
+      "empty": "空欄ならモデルフォルダの直下"
     }
   },
   "prompts": {

@@ -485,14 +485,15 @@ export function cvRender(){
     const ni = el('input'); ni.value = cv.name; ni.spellcheck = false; nf.append(ni); dc.append(nf);
     const dest = el('div', 'cvdest');
     // まだないフォルダなら、新しく作ることと近い既存のフォルダを出す（フォルダの一覧は 3 階層まで）
-    const newBox = el('div', 'cvnew');
+    const newBox = el('div', 'cvnew'); newBox.hidden = true;
     const segNorm = x => x.toLowerCase().replace(/s$/, '');
     const updNew = sub => {
-      newBox.replaceChildren();
+      newBox.replaceChildren(); newBox.hidden = true;
       const segs = sub ? sub.split('\\') : [];
       if(!segs.length || segs.length > 3 || !d.ok || !['ckpt', 'lora'].includes(fk)) return;
       const have = d.subdirs || [];
       if(have.some(x => x.toLowerCase() === segs.join('/').toLowerCase())) return;
+      newBox.hidden = false;
       newBox.append(el('div', 'cvwarn', '⚠ ' + t('downloads.newFolder')));
       const want = segs.map(segNorm);
       const near = have.map(x => { const ps = x.split('/').map(segNorm); return [x, want.filter(w => ps.includes(w)).length, Math.abs(ps.length - want.length)]; })

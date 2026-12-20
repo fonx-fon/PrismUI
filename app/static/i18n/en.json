@@ -1297,7 +1297,8 @@
       "layoutEmpty": "No models",
       "layoutNoRegistry": "The model manager's registry doesn't exist yet. Open the Models tab to create it",
       "count": "{count}",
-      "unknownVal": "Unknown"
+      "unknownVal": "Unknown",
+      "empty": "Empty = directly in the model folder"
     }
   },
   "prompts": {

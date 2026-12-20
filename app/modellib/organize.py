@@ -44,7 +44,8 @@ RULES = {
 
 _INVALID = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
 _RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}
-_PH = re.compile(r"\{([a-z_]+)\}")
+# {…} はすべて語として拾う（{BaseModel} のような書き間違いも、使えない名前として注意し、その階層を省く）
+_PH = re.compile(r"\{([^{}\\/]+)\}")
 
 
 def sanitize(name: str) -> str:
@@ -110,38 +111,41 @@ def suggest(kind: str, base_model: str | None, tags: list, profiles: dict, subdi
     r = RULES
     tpl = DL_TEMPLATE_DEFAULT[kind] if template is None else template
     base, sub, registered = resolve_base(base_model, r["base_model_map"])
-    # 並びにカテゴリを使わないなら、カテゴリは判定しない（候補のボタン・注意も出さない）
-    uses_cat = "category" in _PH.findall(tpl)
-    cands = resolve_category(tags, r["category_map"]) if kind == "lora" and uses_cat else []
-    category = cands[0] if len(cands) == 1 else None
     notes = []
     if not base:
         notes.append(tr("server.organize.unknownBaseModel"))
     elif not registered:
         notes.append(tr("server.organize.unlistedBaseModel", base_model=base_model))
-    if kind == "lora" and uses_cat and len(cands) > 1:
-        notes.append(tr("server.organize.categoryAmbiguousPickCandidates"))
-    elif kind == "lora" and uses_cat and not cands:
-        notes.append(tr("server.organize.couldNotDetermineCategory"))
 
     # base に合うプロファイル（SDXL → sdxl、Anima → anima）。合えばその中では {base_model} の階層を省く
     is_base = lambda k: bool(base) and base.lower() in (k.lower(), str(profiles[k]).lower())
     matched = next((k for k in profiles if is_base(k)), None)
     pid = pid if pid in profiles else (matched or next(iter(profiles)))
-    if base and not is_base(pid):
-        notes.append(tr("server.organize.baseModelNotProfile", base=base, profile=profiles[pid]))
     skip = {"base_model"} if is_base(pid) else set()
     have = subdirs.get(pid) or []
-    values = {"base_model": base, "sub_type": sub, "category": category}
+    values = {"base_model": base, "sub_type": sub, "category": None}
+
+    # カテゴリが保存先に効くとき（{category} の階層が省かれずに残るとき）だけ判定する。効かないなら候補のボタン・注意も出さない
+    uses_cat = kind == "lora" and expand(tpl, {**values, "category": "x"}, skip) != expand(tpl, values, skip)
+    cands = resolve_category(tags, r["category_map"]) if uses_cat else []
+    category = cands[0] if len(cands) == 1 else None
+    values["category"] = category
+    if uses_cat and len(cands) > 1:
+        notes.append(tr("server.organize.categoryAmbiguousPickCandidates"))
+    elif uses_cat and not cands:
+        notes.append(tr("server.organize.couldNotDetermineCategory"))
+    if base and not is_base(pid):
+        notes.append(tr("server.organize.baseModelNotProfile", base=base, profile=profiles[pid]))
     subdir = "/".join(_existing(expand(tpl, values, skip), have))
     cand_dirs = {c: "/".join(_existing(expand(tpl, {**values, "category": c}, skip), have)) for c in cands}
     return {"profile": pid, "subdir": subdir, "base": base, "sub": sub, "category": category,
             "candidates": cand_dirs, "notes": notes, "matched": matched}
 
 
-def unknown_placeholders(template: str) -> list[str]:
-    """並びに書かれた {…} のうち、使えない名前"""
-    return [n for n in dict.fromkeys(_PH.findall(template or "")) if n not in PLACEHOLDERS]
+def unknown_placeholders(template: str, kind: str) -> list[str]:
+    """並びに書かれた {…} のうち、使えない名前（{category} は LoRA だけ）"""
+    ok = PLACEHOLDERS if kind == "lora" else tuple(n for n in PLACEHOLDERS if n != "category")
+    return [n for n in dict.fromkeys(_PH.findall(template or "")) if n not in ok]
 
 
 # 設定画面の見本に使う例（Civitai の表記・タグ）
@@ -157,7 +161,7 @@ def preview(kind: str, template: str, profiles: dict) -> dict:
     for bm, tags in _EXAMPLES[kind]:
         r = suggest(kind, bm, tags, profiles, {}, template=template)
         out.append({"base_model": bm, "category": r["category"], "profile": profiles[r["profile"]], "subdir": r["subdir"]})
-    return {"examples": out, "unknown": unknown_placeholders(template)}
+    return {"examples": out, "unknown": unknown_placeholders(template, kind)}
 
 
 def layout(entries: list[dict], kind: str, profiles: dict, limit: int = 30) -> dict:
@@ -171,7 +175,9 @@ def layout(entries: list[dict], kind: str, profiles: dict, limit: int = 30) -> d
             if e.get("kind") != kind or pid not in (e.get("profiles") or []):
                 continue
             info = e.get("info") or {}
-            base, sub, _ = resolve_base(info.get("base_model") or e.get("base_model"), r["base_model_map"])
+            # モデル管理で手で直したベースモデルは、サイドカーより優先する
+            manual = e.get("base_source") == "manual" and e.get("base_model")
+            base, sub, _ = resolve_base(e["base_model"] if manual else (info.get("base_model") or e.get("base_model")), r["base_model_map"])
             cands = resolve_category(info.get("tags"), r["category_map"]) if kind == "lora" else []
             key = (base or "", sub or "", cands[0] if len(cands) == 1 else "")
             f = folders.setdefault(e.get("folder") or "", {"count": 0, "groups": {}})
