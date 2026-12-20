@@ -80,8 +80,12 @@ def clamp_int(v, default: int, lo: int, hi: int) -> int:
         return default
 
 
-# Civitai のダウンロード先の並びの初期値（lora / ckpt）
+# Civitai のダウンロード先の並びの初期値（lora / ckpt・プロファイル別）
 DL_TEMPLATE_DEFAULT = {"lora": "{base_model}/{sub_type}/{category}", "ckpt": "{base_model}/{sub_type}"}
+PROFILE_DL_TEMPLATE_DEFAULT = {
+    "sdxl": {"lora": "{base_model}/{sub_type}/{category}", "ckpt": "{base_model}/{sub_type}"},
+    "anima": {"lora": "{base_model}/{category}", "ckpt": "{base_model}"},
+}
 
 
 def clean_dl_template(v) -> str:
@@ -89,6 +93,16 @@ def clean_dl_template(v) -> str:
     if not isinstance(v, str):
         return ""
     return "/".join(seg.strip() for seg in re.split(r"[\\/]+", v) if seg.strip())
+
+
+def dl_template_profile_cfg(pid: str, src: dict, legacy: dict | None = None) -> dict:
+    """プロファイルごとの Civitai ダウンロード先サブフォルダの並び"""
+    defaults = PROFILE_DL_TEMPLATE_DEFAULT.get(pid, DL_TEMPLATE_DEFAULT)
+    raw = src.get("dl_template") if isinstance(src.get("dl_template"), dict) else None
+    base = raw if raw is not None else (legacy if isinstance(legacy, dict) else {})
+    return {
+        "dl_template": {k: clean_dl_template(base.get(k, d)) for k, d in defaults.items()},
+    }
 
 
 def tag_profile_cfg(src: dict) -> dict:
@@ -116,9 +130,10 @@ def _normalize_cfg(cfg: dict) -> dict:
         cfg["save_name_pattern"] = "[number]-[seed]"
     cfg.setdefault("adetailer_dir", "")
     cfg.setdefault("civitai_api_key", "")
-    # Civitai からダウンロードするときのフォルダの並び（modellib/organize.py）。空欄はモデルフォルダの直下
-    tpl = cfg.get("civitai_dl_template") if isinstance(cfg.get("civitai_dl_template"), dict) else {}
-    cfg["civitai_dl_template"] = {k: clean_dl_template(tpl.get(k, d)) for k, d in DL_TEMPLATE_DEFAULT.items()}
+    # 旧形式の共通 civitai_dl_template があれば、未設定のプロファイルへ引き継ぐ
+    legacy_dl_tpl = cfg.pop("civitai_dl_template", None)
+    if not isinstance(legacy_dl_tpl, dict):
+        legacy_dl_tpl = None
     if cfg.get("backend") not in ("comfy", "forge"):
         cfg["backend"] = "comfy"
     cfg["auto_vram"] = bool(cfg.get("auto_vram", False))
@@ -171,6 +186,7 @@ def _normalize_cfg(cfg: dict) -> dict:
             "comfy_workflow": str(src.get("comfy_workflow") or meta["comfy_workflow"]).strip(),
             "forge_preset": meta["forge_preset"],
             **tag_profile_cfg(src),
+            **dl_template_profile_cfg(pid, src, legacy_dl_tpl),
         }
     cfg["profiles"] = profiles
 

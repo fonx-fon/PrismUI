@@ -1280,25 +1280,34 @@
     "cardAutostart": "Engine auto-start",
     "unsavedChanges": "You have unsaved changes",
     "dlTpl": {
-      "card": "Civitai download folders",
-      "note": "The folder layout suggested on the download screen. Use / for nested folders. A level containing a word with no known value is left out. The {base_model} level is left out when the profile's folder (e.g. Lora\\SDXL) is for the same base model. Leave empty to save directly in the model folder",
+      "subLabel": "Civitai download subfolder",
+      "note": "Subfolders created under the folders above when downloading from Civitai. Use / to nest; levels with no matching value are omitted",
       "tok": {
-        "base_model": "Base model (SDXL, Anima, ...)",
-        "sub_type": "Variant (Illustrious, Pony, NoobAI, ...)",
-        "category": "Category (Character, Style, ... LoRA only)"
+        "base_model": "Base model",
+        "sub_type": "Variant",
+        "category": "Category"
       },
-      "example": "{base_model} → {profile}: {path}",
-      "exampleCat": "{base_model} · {category} → {profile}: {path}",
-      "top": "(directly in the folder)",
+      "tokTip": {
+        "base_model": "SDXL, Anima, etc. (omitted when it matches the profile folder)",
+        "sub_type": "Illustrious, Pony, NoobAI, etc.",
+        "category": "Character, Style, etc. (LoRA only)"
+      },
+      "example": "{base_model} → {path}",
+      "exampleCat": "{base_model} · {category} → {path}",
+      "top": "(directly in this folder)",
       "unknown": "Unknown names: {names} (those levels are left out)",
-      "layoutBtn": "Show current folder layout",
-      "layoutNote": "Shows which models are in which folders, from the model manager's registry. For reference when deciding the layout; it is not used for suggestions",
-      "layoutHead": "{profile} / {kind}",
+      "inferBtn": "Detect from current folders",
+      "inferring": "Detecting…",
+      "inferNeedRestart": "Restart PrismUI to enable folder detection",
+      "inferApplied": "{kind}: {tpl} ({hit} / {total} matched)",
+      "inferNoModels": "{kind}: no models",
+      "inferFailed": "{kind}: couldn't detect a matching pattern",
+      "inferDetails": "Show current folder breakdown",
       "layoutEmpty": "No models",
       "layoutNoRegistry": "The model manager's registry doesn't exist yet. Open the Models tab to create it",
       "count": "{count}",
       "unknownVal": "Unknown",
-      "empty": "Empty = directly in the model folder"
+      "empty": "Empty = directly in this folder"
     }
   },
   "prompts": {

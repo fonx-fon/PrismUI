@@ -1332,30 +1332,77 @@
           </div>
 
           <div class="cfg-card">
-            <div class="cfg-card-h"><b>SDXL</b></div>
+            <div class="cfg-card-h">
+              <b>SDXL</b>
+              <div class="right">
+                <button type="button" class="ghost" id="p_sdxl_dlInfer" data-i18n="settings.dlTpl.inferBtn">今のフォルダから推測</button>
+              </div>
+            </div>
+            <div class="cf-dlinfer" id="p_sdxl_dlInferBox" hidden></div>
             <div class="cf">
               <label for="p_sdxl_ckpt" data-i18n="settings.checkpoints">チェックポイント</label>
               <input id="p_sdxl_ckpt" spellcheck="false" placeholder="例: Z:\StabilityMatrix\Data\Models\StableDiffusion\SDXL" data-i18n-placeholder="settings.eGZStabilityMatrixData">
+              <div class="cf-dlsub">
+                <div class="cf-dlsub-row">
+                  <label for="p_sdxl_dlCkpt" data-i18n="settings.dlTpl.subLabel">Civitai 保存先サブフォルダ</label>
+                  <input id="p_sdxl_dlCkpt" spellcheck="false" placeholder="空欄ならこのフォルダの直下" data-i18n-placeholder="settings.dlTpl.empty">
+                </div>
+                <div class="cf-tokens cf-dltoks" id="p_sdxl_tokCkpt"></div>
+                <div class="cf-dlex-list" id="p_sdxl_prevCkpt"></div>
+              </div>
             </div>
             <div class="cf">
               <label for="p_sdxl_lora">LoRA</label>
               <input id="p_sdxl_lora" spellcheck="false" placeholder="例: Z:\StabilityMatrix\Data\Models\Lora\SDXL" data-i18n-placeholder="settings.eGZStabilityMatrixDataModelsLoraSdxl">
+              <div class="cf-dlsub">
+                <div class="cf-dlsub-row">
+                  <label for="p_sdxl_dlLora" data-i18n="settings.dlTpl.subLabel">Civitai 保存先サブフォルダ</label>
+                  <input id="p_sdxl_dlLora" spellcheck="false" placeholder="空欄ならこのフォルダの直下" data-i18n-placeholder="settings.dlTpl.empty">
+                </div>
+                <div class="cf-tokens cf-dltoks" id="p_sdxl_tokLora"></div>
+                <div class="cf-dlex-list" id="p_sdxl_prevLora"></div>
+              </div>
             </div>
             <div class="cf">
               <label for="p_sdxl_vae">VAE</label>
               <input id="p_sdxl_vae" spellcheck="false" placeholder="例: Z:\StabilityMatrix\Data\Models\VAE" data-i18n-placeholder="settings.eGZStabilityMatrixDataModelsVAE">
             </div>
+            <div class="cf">
+              <small data-i18n="settings.dlTpl.note">Civitai からダウンロードするときに上のフォルダの下へ作る階層です。/ で区切り、該当しない階層は自動で省きます</small>
+            </div>
           </div>
 
           <div class="cfg-card">
-            <div class="cfg-card-h"><b>Anima</b></div>
+            <div class="cfg-card-h">
+              <b>Anima</b>
+              <div class="right">
+                <button type="button" class="ghost" id="p_anima_dlInfer" data-i18n="settings.dlTpl.inferBtn">今のフォルダから推測</button>
+              </div>
+            </div>
+            <div class="cf-dlinfer" id="p_anima_dlInferBox" hidden></div>
             <div class="cf">
               <label for="p_anima_ckpt" data-i18n="settings.diffusionModels">モデル本体</label>
               <input id="p_anima_ckpt" spellcheck="false" placeholder="例: Z:\StabilityMatrix\Data\Models\StableDiffusion\Anima" data-i18n-placeholder="settings.eGZStabilityMatrixDataModelsStableDiffusionAnima">
+              <div class="cf-dlsub">
+                <div class="cf-dlsub-row">
+                  <label for="p_anima_dlCkpt" data-i18n="settings.dlTpl.subLabel">Civitai 保存先サブフォルダ</label>
+                  <input id="p_anima_dlCkpt" spellcheck="false" placeholder="空欄ならこのフォルダの直下" data-i18n-placeholder="settings.dlTpl.empty">
+                </div>
+                <div class="cf-tokens cf-dltoks" id="p_anima_tokCkpt"></div>
+                <div class="cf-dlex-list" id="p_anima_prevCkpt"></div>
+              </div>
             </div>
             <div class="cf">
               <label for="p_anima_lora">LoRA</label>
               <input id="p_anima_lora" spellcheck="false" placeholder="例: Z:\StabilityMatrix\Data\Models\Lora\Anima" data-i18n-placeholder="settings.eGZStabilityMatrixDataModelsLoraAnima">
+              <div class="cf-dlsub">
+                <div class="cf-dlsub-row">
+                  <label for="p_anima_dlLora" data-i18n="settings.dlTpl.subLabel">Civitai 保存先サブフォルダ</label>
+                  <input id="p_anima_dlLora" spellcheck="false" placeholder="空欄ならこのフォルダの直下" data-i18n-placeholder="settings.dlTpl.empty">
+                </div>
+                <div class="cf-tokens cf-dltoks" id="p_anima_tokLora"></div>
+                <div class="cf-dlex-list" id="p_anima_prevLora"></div>
+              </div>
             </div>
             <div class="cfg-grid2">
               <div class="cf">
@@ -1367,6 +1414,9 @@
                 <input id="p_anima_te" spellcheck="false" placeholder="例: Z:\StabilityMatrix\Data\Models\TextEncoders" data-i18n-placeholder="settings.eGZStabilityMatrixDataModelsTextEncoders">
               </div>
             </div>
+            <div class="cf">
+              <small data-i18n="settings.dlTpl.note">Civitai からダウンロードするときに上のフォルダの下へ作る階層です。/ で区切り、該当しない階層は自動で省きます</small>
+            </div>
           </div>
 
           <div class="cfg-card">
@@ -1374,23 +1424,6 @@
             <div class="cf">
               <label for="c_adDir" data-i18n="settings.detectionModel">検出モデル</label>
               <input id="c_adDir" spellcheck="false" placeholder="空欄なら Models\AfterDetailer / Ultralytics を自動検出" data-i18n-placeholder="settings.ifEmptyModelsAfterDetailerUltralytics">
-            </div>
-          </div>
-
-          <div class="cfg-card">
-            <div class="cfg-card-h"><b data-i18n="settings.dlTpl.card">Civitai のダウンロード先</b></div>
-            <div class="cf">
-              <div class="cf-savename">
-                <label for="c_dlTplLora">LoRA</label><input id="c_dlTplLora" spellcheck="false" placeholder="空欄ならモデルフォルダの直下" data-i18n-placeholder="settings.dlTpl.empty">
-                <label for="c_dlTplCkpt" data-i18n="settings.checkpoints">チェックポイント</label><input id="c_dlTplCkpt" spellcheck="false" placeholder="空欄ならモデルフォルダの直下" data-i18n-placeholder="settings.dlTpl.empty">
-              </div>
-              <div class="cf-tokens" id="c_dlTplTokens"></div>
-              <div class="cf-dlex" id="c_dlTplPreview"></div>
-              <small data-i18n="settings.dlTpl.note">ダウンロードの画面で出すフォルダの案の並びです</small>
-            </div>
-            <div class="cf">
-              <div><button type="button" class="ghost" id="c_dlLayoutBtn" data-i18n="settings.dlTpl.layoutBtn">今のフォルダの並びを見る</button></div>
-              <div class="cf-dllayout" id="c_dlLayout" hidden></div>
             </div>
           </div>
 

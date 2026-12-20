@@ -151,12 +151,25 @@ dialog#cfgDlg::backdrop, dialog#det::backdrop { background: rgb(6 8 12 / .64); b
 .cf-savename input { font-family: var(--mono); }
 .cf-tokens { display: flex; flex-wrap: wrap; gap: 0.25rem; margin-top: 0.375rem; }
 .cf-tokens button { min-height: 1.5rem; padding: 0 0.4375rem; font: 0.71875rem var(--mono); }
-/* Civitai のダウンロード先の並び：見本と今のフォルダの並び */
-.cf-dlex { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; margin-top: 0.375rem; }
-.cf-dlex-k { display: flex; flex-direction: column; gap: 0.125rem; min-width: 0; }
-.cf-dlex-k b { font-size: 0.75rem; color: var(--ink-2); font-weight: 600; }
-.cf-dlex-k code { font: 0.71875rem var(--mono); color: var(--ink-2); overflow-wrap: anywhere; }
-.cf-dllayout { display: flex; flex-direction: column; gap: 0.5rem; margin-top: 0.375rem; max-height: 20rem; overflow: auto; }
+/* Civitai のダウンロード先サブフォルダ：各プロファイルのフォルダ直下に紐づく階層 */
+.cf-dlsub { margin: 0.4375rem 0 0 0.375rem; padding-left: 0.6875rem; border-left: 2px solid var(--line); }
+.cf-dlsub-row { display: grid; grid-template-columns: auto 1fr; gap: 0.5rem; align-items: center; }
+#cfgDlg .cf .cf-dlsub-row label { margin: 0; font-size: 0.71875rem; font-weight: 500; color: var(--mute); white-space: nowrap; }
+#cfgDlg .cf .cf-dlsub-row input { min-height: 1.75rem; padding: 0.25rem 0.5rem; font-size: 0.75rem; }
+.cf-dltoks { margin-top: 0.3125rem; }
+.cf-dltoks button { display: inline-flex; align-items: center; gap: 0.3125rem; min-height: 1.375rem; font-family: var(--sans); }
+.cf-dltoks button code { font: 0.6875rem var(--mono); color: var(--mute); }
+.cf-dltoks button:disabled { opacity: .42; cursor: default; }
+.cf-dlex-list { display: flex; flex-wrap: wrap; gap: 0.1875rem 1rem; margin-top: 0.25rem; }
+.cf-dlex-list code { font: 0.71875rem var(--mono); color: var(--ink-2); overflow-wrap: anywhere; }
+.cf-dlex-list .cvwarn { flex-basis: 100%; margin-top: 0.125rem; }
+.cf-dlinfer { display: flex; flex-direction: column; gap: 0.3125rem; margin-bottom: 0.75rem; padding: 0.5625rem 0.6875rem; background: var(--surface); border: 1px solid var(--line); border-radius: 0.5rem; font-size: 0.75rem; }
+.cf-dlinfer[hidden] { display: none; }
+.cf-dlinfer-row { color: var(--ink); line-height: 1.45; }
+.cf-dlinfer-row.mute { color: var(--ink-2); }
+.cf-dlinfer details { margin-top: 0.1875rem; }
+.cf-dlinfer summary { cursor: pointer; font-size: 0.71875rem; color: var(--ink-2); user-select: none; }
+.cf-dllayout { display: flex; flex-direction: column; gap: 0.5rem; margin-top: 0.375rem; max-height: 16rem; overflow: auto; }
 .cf-dllayout-sec { display: flex; flex-direction: column; gap: 0.125rem; }
 .cf-dllayout-sec b { font-size: 0.75rem; font-weight: 600; }
 .cf-dlrow { display: grid; grid-template-columns: minmax(8rem, auto) auto 1fr; gap: 0.625rem; font-size: 0.71875rem; align-items: baseline; }

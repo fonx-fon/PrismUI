@@ -9,6 +9,7 @@ base に合うプロファイルを選び、パターンの {base_model} の階�
 フォルダ名は今あるものの綴りに寄せる（Character → Characters など）。
 """
 import re
+from itertools import permutations
 from core.i18n import tr
 
 from core.settings import DL_TEMPLATE_DEFAULT
@@ -103,6 +104,17 @@ def _existing(parts: list[str], subdirs: list[str]) -> list[str]:
     return out
 
 
+def _is_profile_base(base: str | None, pid: str, label: str) -> bool:
+    """プロファイル自身がそのベースモデル専用か（例: SDXL プロファイルと SDXL）"""
+    return bool(base) and base.lower() in (pid.lower(), str(label).lower())
+
+
+def _seg_match(a: str, b: str) -> bool:
+    """フォルダ名1段の一致（大文字小文字と単数/複数: Character ↔ Characters）"""
+    al, bl = a.lower(), b.lower()
+    return al == bl or al + "s" == bl or bl + "s" == al
+
+
 def suggest(kind: str, base_model: str | None, tags: list, profiles: dict, subdirs: dict, pid: str | None = None,
             template: str | None = None) -> dict:
     """kind: "lora" / "ckpt"。profiles: {pid: label}。subdirs: {pid: [相対フォルダ…]}。pid を渡すとそのプロファイルに入れる前提で。
@@ -118,7 +130,7 @@ def suggest(kind: str, base_model: str | None, tags: list, profiles: dict, subdi
         notes.append(tr("server.organize.unlistedBaseModel", base_model=base_model))
 
     # base に合うプロファイル（SDXL → sdxl、Anima → anima）。合えばその中では {base_model} の階層を省く
-    is_base = lambda k: bool(base) and base.lower() in (k.lower(), str(profiles[k]).lower())
+    is_base = lambda k: _is_profile_base(base, k, profiles[k])
     matched = next((k for k in profiles if is_base(k)), None)
     pid = pid if pid in profiles else (matched or next(iter(profiles)))
     skip = {"base_model"} if is_base(pid) else set()
@@ -148,38 +160,108 @@ def unknown_placeholders(template: str, kind: str) -> list[str]:
     return [n for n in dict.fromkeys(_PH.findall(template or "")) if n not in ok]
 
 
-# 設定画面の見本に使う例（Civitai の表記・タグ）
+# 設定画面の見本に使う代表例（プロファイル別・未指定時は共通例）
 _EXAMPLES = {
-    "lora": [("Illustrious", ["character"]), ("Pony", ["style"]), ("SDXL 1.0", ["concept"]), ("Anima", ["clothing"])],
-    "ckpt": [("Illustrious", []), ("Pony", []), ("SDXL 1.0", []), ("Anima", [])],
+    "lora": [("Illustrious", ["character"]), ("Anima", ["clothing"])],
+    "ckpt": [("Illustrious", []), ("SDXL 1.0", [])],
+}
+_PROFILE_EXAMPLES = {
+    "sdxl": {
+        "lora": [("Illustrious", ["character"]), ("SDXL 1.0", ["concept"])],
+        "ckpt": [("Illustrious", []), ("SDXL 1.0", [])],
+    },
+    "anima": {
+        "lora": [("Anima", ["character"])],
+        "ckpt": [("Anima", [])],
+    },
 }
 
 
-def preview(kind: str, template: str, profiles: dict) -> dict:
+def preview(kind: str, template: str, profiles: dict, pid: str | None = None) -> dict:
     """並びの見本。今あるフォルダには寄せない（並びそのものを見せる）"""
+    cases = (_PROFILE_EXAMPLES.get(pid) or _EXAMPLES)[kind] if pid in profiles else _EXAMPLES[kind]
     out = []
-    for bm, tags in _EXAMPLES[kind]:
-        r = suggest(kind, bm, tags, profiles, {}, template=template)
+    for bm, tags in cases:
+        r = suggest(kind, bm, tags, profiles, {}, pid=pid if pid in profiles else None, template=template)
         out.append({"base_model": bm, "category": r["category"], "profile": profiles[r["profile"]], "subdir": r["subdir"]})
     return {"examples": out, "unknown": unknown_placeholders(template, kind)}
 
 
-def layout(entries: list[dict], kind: str, profiles: dict, limit: int = 30) -> dict:
-    """台帳から、今どのフォルダに何が入っているか（参考に見せるだけ。案には使わない）
-    → {pid: [{folder, count, groups: [{base, sub, category, count}]}]}"""
+def _entry_meta(e: dict, kind: str) -> tuple[str | None, str | None, str | None]:
+    """台帳エントリから (base, sub, category) を解決する"""
     r = RULES
+    info = e.get("info") or {}
+    # モデル管理で手で直したベースモデルは、サイドカーより優先する
+    manual = e.get("base_source") == "manual" and e.get("base_model")
+    base, sub, _ = resolve_base(e["base_model"] if manual else (info.get("base_model") or e.get("base_model")), r["base_model_map"])
+    cands = resolve_category(info.get("tags"), r["category_map"]) if kind == "lora" else []
+    category = cands[0] if len(cands) == 1 else None
+    return base, sub, category
+
+
+def infer(entries: list[dict], kind: str, profiles: dict, pid: str | None = None) -> dict:
+    """台帳の既存フォルダ構成から、最も一致する並びを推測する（pid 指定時はそのプロファイルのみ）。
+    → {template: str | None, matched: int, partial: int, total: int}"""
+    target = {pid: profiles[pid]} if pid in profiles else profiles
+    samples = []
+    for cur_pid, label in target.items():
+        for e in entries:
+            if e.get("kind") != kind or cur_pid not in (e.get("profiles") or []):
+                continue
+            base, sub, category = _entry_meta(e, kind)
+            folder = e.get("folder") or ""
+            actual = [s for s in re.split(r"[\\/]+", folder) if s.strip()]
+            skip = frozenset({"base_model"}) if _is_profile_base(base, cur_pid, label) else frozenset()
+            samples.append(({"base_model": base, "sub_type": sub, "category": category}, skip, actual))
+
+    total = len(samples)
+    if not total:
+        return {"template": None, "matched": 0, "partial": 0, "total": 0}
+
+    toks = PLACEHOLDERS if kind == "lora" else tuple(n for n in PLACEHOLDERS if n != "category")
+    cands: list[tuple[str, int]] = [("", 0)]
+    for n in range(1, len(toks) + 1):
+        for perm in permutations(toks, n):
+            cands.append(("/".join(f"{{{k}}}" for k in perm), n))
+
+    best = None
+    best_key = None
+    for idx, (tpl, tok_n) in enumerate(cands):
+        exact = 0
+        partial = 0
+        score = 0.0
+        for values, skip, actual in samples:
+            pred = expand(tpl, values, skip)
+            if len(pred) == len(actual) and all(_seg_match(a, b) for a, b in zip(pred, actual)):
+                exact += 1
+                # 値が欠けて直下になっただけの消極的一致は、具体的なフォルダ一致より重みを下げる
+                score += 0.5 if (not actual and tpl) else 1.0
+            elif pred and len(actual) > len(pred) and all(_seg_match(a, b) for a, b in zip(pred, actual)):
+                partial += 1
+                score += len(pred) / len(actual)
+        # 一致スコア最優先 → 完全一致数 → 実際にフォルダに現れた要素だけの短い並び → 候補順
+        key = (round(score, 6), exact, -tok_n, -idx)
+        if best_key is None or key > best_key:
+            best_key = key
+            best = (tpl, exact, partial, score)
+
+    if not best or best[3] <= 0:
+        return {"template": None, "matched": 0, "partial": 0, "total": total}
+    return {"template": best[0], "matched": best[1], "partial": best[2], "total": total}
+
+
+def layout(entries: list[dict], kind: str, profiles: dict, limit: int = 30, pid: str | None = None) -> dict:
+    """台帳から、今どのフォルダに何が入っているか（pid 指定時はそのプロファイルのみ）
+    → {pid: [{folder, count, groups: [{base, sub, category, count}]}]}"""
+    target = {pid: profiles[pid]} if pid in profiles else profiles
     out = {}
-    for pid in profiles:
+    for cur_pid in target:
         folders: dict[str, dict] = {}
         for e in entries:
-            if e.get("kind") != kind or pid not in (e.get("profiles") or []):
+            if e.get("kind") != kind or cur_pid not in (e.get("profiles") or []):
                 continue
-            info = e.get("info") or {}
-            # モデル管理で手で直したベースモデルは、サイドカーより優先する
-            manual = e.get("base_source") == "manual" and e.get("base_model")
-            base, sub, _ = resolve_base(e["base_model"] if manual else (info.get("base_model") or e.get("base_model")), r["base_model_map"])
-            cands = resolve_category(info.get("tags"), r["category_map"]) if kind == "lora" else []
-            key = (base or "", sub or "", cands[0] if len(cands) == 1 else "")
+            base, sub, category = _entry_meta(e, kind)
+            key = (base or "", sub or "", category or "")
             f = folders.setdefault(e.get("folder") or "", {"count": 0, "groups": {}})
             f["count"] += 1
             f["groups"][key] = f["groups"].get(key, 0) + 1
@@ -188,5 +270,5 @@ def layout(entries: list[dict], kind: str, profiles: dict, limit: int = 30) -> d
                             for (b, s, c), n in sorted(v["groups"].items(), key=lambda x: -x[1])]}
                 for k, v in folders.items()]
         rows.sort(key=lambda x: (-x["count"], x["folder"].lower()))
-        out[pid] = rows[:limit]
+        out[cur_pid] = rows[:limit]
     return out
