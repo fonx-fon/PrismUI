@@ -141,3 +141,12 @@ def test_ja_sentence_only_profile(monkeypatch):
     r = asyncio.run(llm.run(func="ja", text="海辺の女の子", profile="krea2", preset={"model": "m"}))
     assert (r["output"], r["style"]) == ("A girl stands by the sea, smiling. The sky is orange.", "nat")
     assert llm.FORMAT_RULE["nat"] in seen["system"]
+    assert "Danbooru" not in seen["system"] and "1girl" not in seen["system"]
+
+
+def test_ja_tag_rules_stay_for_tag_profiles():
+    """タグの書き方を {{format}} に移しても、タグを使う形式の指示は前と同じ文になる"""
+    old = llm._OLD_SYSTEM["ja"][0]
+    first = "Output only comma-separated Danbooru tags."
+    assert "Start with the subject count tag" in old and old != llm.DEFAULT_SYSTEM["ja"]
+    assert llm.DEFAULT_SYSTEM["ja"].replace("{{format}}", llm.FORMAT_RULE["tags"]) == old.replace("{{format}}", first)

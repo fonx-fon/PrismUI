@@ -417,8 +417,8 @@ class ForgeBackend(Backend):
             await self.refresh_loras()
         return pick(await self.list_loras())
 
-    async def list_modules(self) -> list[dict]:
-        """Forge Neo の /sdapi/v1/sd-modules（VAE / TextEncoder 等）一覧"""
+    async def list_modules(self) -> list[dict] | None:
+        """Forge Neo の /sdapi/v1/sd-modules（VAE / TextEncoder 等）一覧。取れなかったときは None（0 件の [] と区別する）"""
         for ep in ("/sdapi/v1/sd-modules", "/sdapi/v1/sd-vae"):
             try:
                 r = await self.http.get(f"{self.url()}{ep}", timeout=10)
@@ -435,10 +435,10 @@ class ForgeBackend(Backend):
                     return out
             except Exception:
                 continue
-        return []
+        return None
 
     async def list_components(self) -> dict:
-        mods = await self.list_modules()
+        mods = await self.list_modules() or []
         names = [m["name"] for m in mods if m.get("name")]
         return {"vaes": names, "text_encoders": names}
 
@@ -602,13 +602,14 @@ class ForgeBackend(Backend):
         )
         # Forge は知らない名前を黙って捨て、Text Encoder なしで読み込もうとして失敗する。VAE / Text Encoder の一覧を
         # 読み直させる API はないので（Forge の画面を開くか、更新ボタンを押したときだけ読み直す）、見えていなければ送る前に伝える
-        if preset in DEFAULT_MODULES and mods_catalog:
+        # 一覧が取れなかったとき（None）は確かめられないので止めない
+        if preset in DEFAULT_MODULES and raw_mods:
             def unseen():
-                known = {x.get("filename") or x.get("name") for x in mods_catalog}
+                known = {x.get("filename") or x.get("name") for x in mods_catalog or []}
                 return [m for m in raw_mods if match_forge_module(m, mods_catalog) not in known]
             if unseen() and available_modules is not None:
-                mods_catalog = await self.list_modules() or mods_catalog  # 前もって取った一覧が古いかもしれない
-            if miss := unseen():
+                mods_catalog = await self.list_modules()  # 前もって取った一覧が古いかもしれない
+            if mods_catalog is not None and (miss := unseen()):
                 raise BackendError(tr("server.forge.forgeNeoCannotSeeModule", module=", ".join(miss)), 400)
         override["forge_additional_modules"] = [
             match_forge_module(m, mods_catalog) for m in raw_mods

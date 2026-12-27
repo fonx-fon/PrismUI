@@ -84,8 +84,6 @@ Rules:
 
 Rules:
 - {{format}}
-- Use common Danbooru tags in English, lowercase, separated by ", ".
-- Start with the subject count tag (1girl, 1boy, 2girls, no humans ...).
 - Do not add quality tags (masterpiece etc.). Do not add anything the description does not imply.
 - Output only the prompt. No explanations, no quotes.""",
     "organize": """You classify image prompt tags into categories and name each group by its SPECIFIC content.
@@ -143,10 +141,14 @@ Other rules:
 - strength: the recommended LoRA weight only if the DESCRIPTION states a number for it; otherwise null.
 - When the materials don't tell, leave it out rather than guess.""",
 }
+# {{format}} に入る。タグの書き方はタグを使う形式だけに付ける（文だけの形式に残すと、タグで返してくる）
+_TAG_RULES = """
+- Use common Danbooru tags in English, lowercase, separated by ", ".
+- Start with the subject count tag (1girl, 1boy, 2girls, no humans ...)."""
 FORMAT_RULE = {
-    "tags": "Output only comma-separated Danbooru tags.",
-    "tags_nat": "Output comma-separated Danbooru tags first, then one blank line, then 1-3 natural English sentences describing the scene.",
-    "nat": "Output only 1-4 natural English sentences describing the scene. Do not output tags or lists, and ignore the rules below about Danbooru tags.",
+    "tags": "Output only comma-separated Danbooru tags." + _TAG_RULES,
+    "tags_nat": "Output comma-separated Danbooru tags first, then one blank line, then 1-3 natural English sentences describing the scene." + _TAG_RULES,
+    "nat": "Output only 1-4 natural English sentences describing the scene. Do not output tags or lists.",
 }
 # 過去の既定の文面。保存済みプリセットがこれらのままなら、今の既定に置き換える
 _OLD_ORGANIZE_V2 = """You classify image prompt tags into categories.
@@ -205,8 +207,10 @@ _OLD_SHEET_V2 = DEFAULT_SYSTEM["sheet"].replace(
     "- LINKED MODELS (optional, only present when the user selected linked pages): descriptions and trigger words of linked individual character LoRAs referenced by a pack/multi-character LoRA. Use them for the characters included in this LoRA.\n",
     "",
 )
+# タグの書き方を {{format}} に移す前の既定
+_OLD_JA_V2 = DEFAULT_SYSTEM["ja"].replace("- {{format}}", "- {{format}}" + _TAG_RULES)
 _OLD_SYSTEM = {
-    "ja": [DEFAULT_SYSTEM["ja"].replace("a scene description (in any language)", "a Japanese scene description")],
+    "ja": [_OLD_JA_V2, _OLD_JA_V2.replace("a scene description (in any language)", "a Japanese scene description")],
     "organize": [
         # 「その他」を日本語で決め打ちしていた頃（英語の画面では分類名も英語になる）
         _OLD_ORGANIZE_V2.replace(

@@ -50,6 +50,21 @@
         "lora": "{base_model}/{category}",
         "ckpt": "{base_model}"
       }
+    },
+    "krea2": {
+      "label": "Krea 2",
+      "checkpoint_dir": "",
+      "lora_dir": "",
+      "vae_dir": "",
+      "text_encoder_dir": "",
+      "vae": "qwen_image_vae.safetensors",
+      "text_encoder": "qwen3vl_4b_fp8_scaled.safetensors",
+      "comfy_workflow": "krea2",
+      "forge_preset": "krea",
+      "dl_template": {
+        "lora": "{base_model}/{category}",
+        "ckpt": "{base_model}"
+      }
     }
   },
   "civitai_api_key": "",

@@ -25,6 +25,10 @@ class _Http:
         return _Resp(self.options)
 
 
+# Forge に見えている VAE / Text Encoder（Anima の既定と、選んだもの）
+MODULES = [{"name": n, "filename": "M:\\x\\" + n} for n in ("qwen_image_vae.safetensors", "qwen_3_06b_base.safetensors", "v.safetensors", "t.safetensors")]
+
+
 def _backend(options):
     b = ForgeBackend(_Http(options), lambda: "http://forge", hub=None)
     b._raw_samplers = ["Euler"]
@@ -34,7 +38,7 @@ def _backend(options):
 def _override(b, profile, **params):
     _ep, payload, _seed, _missing = asyncio.run(b._build_payload(
         {"positive": "x", "negative": "", **params}, profile,
-        input_image_bytes=b"png", available_loras=[], available_modules=[],
+        input_image_bytes=b"png", available_loras=[], available_modules=MODULES,
     ))
     return payload["override_settings"]
 
@@ -64,10 +68,10 @@ def test_default_modules_fill_empty_vae_and_text_encoder():
     b = _backend({})
     # 「標準」（空）のままでも Text Encoder を送る（送らないと Forge は TE なしで読み込み、真っ黒になる）
     mods = _override(b, {"forge_preset": "anima", "vae": "", "text_encoder": ""})["forge_additional_modules"]
-    assert mods == ["qwen_image_vae.safetensors", "qwen_3_06b_base.safetensors"]
+    assert mods == ["M:\\x\\qwen_image_vae.safetensors", "M:\\x\\qwen_3_06b_base.safetensors"]
     # 選んだものがあればそちらを使う
     mods = _override(b, {"forge_preset": "anima", "vae": "a/v.safetensors", "text_encoder": "t.safetensors"})["forge_additional_modules"]
-    assert mods == ["a/v.safetensors", "t.safetensors"]
+    assert mods == ["M:\\x\\v.safetensors", "M:\\x\\t.safetensors"]
     # SDXL などは何も足さない（空で送って前の分を外す）
     assert _override(b, {"forge_preset": "xl"})["forge_additional_modules"] == []
 
