@@ -39,7 +39,7 @@ META_SUFFIXES = (".cm-info.json", ".civitai.info", ".metadata.json", ".json")
 PREVIEW_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".gif")
 
 # UI の候補表示や並び順用の代表ベースモデル一覧（自由入力も可）
-KNOWN_BASE_MODELS: tuple[str, ...] = (
+KNOWN_BASE_MODELS: tuple[str, ...] = tuple(dict.fromkeys((
     "Illustrious",
     "NoobAI",
     "Pony",
@@ -55,7 +55,7 @@ KNOWN_BASE_MODELS: tuple[str, ...] = (
     "HiDream",
     "AuraFlow",
     "ZImage",
-)
+)))   # 定義の系統が下の固定の名前と重なっても 1 つにする
 
 _NEXT_DATA_RE = re.compile(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', re.S)
 _LORA_TAG_RE = re.compile(r"<lora:([^:>]+)(?::\s*[-\d.]+)?(?::\s*[-\d.]+)?\s*>", re.I)

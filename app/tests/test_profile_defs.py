@@ -66,6 +66,26 @@ def test_base_model_and_destination(newmodel):
     assert (r["profile"], r["subdir"]) == ("newmodel", "Style")
     ex = organize.preview("lora", "{base_model}/{category}", labels, pid="newmodel")["examples"]
     assert [x["base_model"] for x in ex] == ["New Model"]
+    assert (r["matched"], r["notes"]) == ("newmodel", [])
+
+
+def test_civitai_name_different_from_label(newmodel):
+    """Civitai の表記・台帳の名前・画面の名前が違い、固定の表とも重なる系統でも、そのプロファイルに入る"""
+    newmodel["label"] = "NM"
+    newmodel["base_model"].update(civitai=("Other Name", "Flux.1 D"))
+    labels = {pid: d["label"] for pid, d in s.PROFILE_DEFS.items()}
+    for name in ("Other Name", "Flux.1 D"):
+        r = organize.suggest("lora", name, ["style"], labels, {}, template="{base_model}/{category}")
+        assert (r["matched"], r["base"], r["subdir"], r["notes"]) == ("newmodel", "New Model", "Style", [])
+
+
+def test_definitions_do_not_collide():
+    """書き間違い・重なりがあると黙って効かなくなる項目"""
+    for b in s.base_model_hints():
+        assert all(h == h.lower() for h in b["hints"])   # 小文字にした表記と比べる
+    presets = [d["forge_preset"] for d in s.PROFILE_DEFS.values() if d["needs_components"] and d["forge_preset"]]
+    assert len(presets) == len(set(presets))   # forge.DEFAULT_MODULES はプリセットごとに 1 組
+    assert len(modelmgr.KNOWN_BASE_MODELS) == len(set(modelmgr.KNOWN_BASE_MODELS))
 
 
 def test_unknown_profile_falls_back_to_default():

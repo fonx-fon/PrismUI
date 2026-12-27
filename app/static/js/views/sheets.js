@@ -162,8 +162,11 @@ function openNewForLora(it, prof = activeProf()){
   });
 }
 
+const profSig = () => (appState.profList || []).map(p => `${p.id}:${p.label}`).join('|');
+let profBarSig = '';   // 並べたときのプロファイルの一覧
 function renderProfBar(){
   if(!profBar) return;
+  profBarSig = profSig();
   const profs = (appState.profList || []).length ? appState.profList : [{id: activeProf()}];   // 一覧が届く前は今のものだけ
   const cur = activeProf();
   profBar.innerHTML = '';
@@ -344,7 +347,7 @@ export function initSheetsView(){
   window.addEventListener('hub:open-sheets', e => openSheetsView(e.detail?.name || null, e.detail?.profile || null));
   // プロファイルの一覧は状態の問い合わせで届く。届く前に開いていたら並べ直す
   window.addEventListener('hub:status-updated', () => {
-    if(!root.hidden && profBar.childElementCount !== (appState.profList || []).length) renderProfBar();
+    if(!root.hidden && profBarSig !== profSig()) renderProfBar();
   });
   window.addEventListener('hub:prompts-loaded', () => {
     if(!root.hidden){ renderProfBar(); renderList(); }

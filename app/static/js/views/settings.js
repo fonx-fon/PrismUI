@@ -231,6 +231,11 @@ function initSaveName(){
 let dlProfs = [];   // 設定を開いたときに、サーバーの定義（profile_defs）から作る
 const dlPrevTimers = {};
 const dlPrevSeqs = {};
+let dlGen = 0;   // 欄を作り直す・閉じるたびに進める。進む前に始めた問い合わせの結果は捨てる
+function dropDlRequests(){
+  dlGen++;
+  for(const {pid} of dlProfs){ clearTimeout(dlPrevTimers[pid]); dlPrevSeqs[pid] = (dlPrevSeqs[pid] || 0) + 1; }
+}
 const dlKindLabel = (prof, kind) => dirLabel(prof.def, kind === 'lora' ? 'lora_dir' : 'checkpoint_dir');
 const dlPath = sub => sub ? '\\' + sub.replace(/\//g, '\\') : t('settings.dlTpl.top');
 
@@ -245,8 +250,8 @@ function syncAllDlTokens(){
 
 function updateDlPreview(prof){
   clearTimeout(dlPrevTimers[prof.pid]);
+  const seq = (dlPrevSeqs[prof.pid] = (dlPrevSeqs[prof.pid] || 0) + 1);
   dlPrevTimers[prof.pid] = setTimeout(async () => {
-    const seq = (dlPrevSeqs[prof.pid] = (dlPrevSeqs[prof.pid] || 0) + 1);
     try{
       const res = await Promise.all(prof.fields.map(async f => {
         const r = await postJSON('/api/civitai/dest-preview', {kind: f.kind, template: $(f.input).value, profile: prof.pid});
@@ -271,7 +276,7 @@ function updateAllDlPreview(){ for(const p of dlProfs) updateDlPreview(p); }
 
 // プロファイルごとに今のフォルダ構成から並びを自動推測して入力欄に反映する
 async function inferDlProfile(prof){
-  const btn = $(prof.inferBtn), box = $(prof.inferBox);
+  const btn = $(prof.inferBtn), box = $(prof.inferBox), gen = dlGen;
   btn.disabled = true;
   box.hidden = false;
   box.replaceChildren(el('small', null, t('settings.dlTpl.inferring')));
@@ -282,6 +287,7 @@ async function inferDlProfile(prof){
       if(!r.ok) throw new Error(j.detail || r.statusText);
       return [f, j];
     }));
+    if(gen !== dlGen) return;   // 待っている間に閉じた・開き直した
     if(!('inferred' in res[0][1])){
       box.replaceChildren(el('div', 'cvwarn', t('settings.dlTpl.inferNeedRestart')));
       return;
@@ -339,6 +345,7 @@ async function inferDlProfile(prof){
 
 // プロファイルごとの欄を作り直し、保存先サブフォルダの語のボタンなどをつなぐ
 function buildProfileFields(defs){
+  dropDlRequests();
   dlProfs = dlProfiles(defs);
   renderProfileFields(dlProfs);
   for(const prof of dlProfs){
@@ -507,6 +514,7 @@ export function initSettings() {
   $('cfgCancel').onclick = $('cfgCloseTop').onclick = () => $('cfgDlg').close();
   // 閉じたらエンジン欄の見張り（状態の受け取り・ログの読み直し）と未保存状態を片付ける
   $('cfgDlg').addEventListener('close', () => {
+    dropDlRequests();
     engMount?.stop(); engMount = null; otherDirty = false; setDirty(false);
     if(Number($('c_uiScale')?.value) !== savedUiScale) applyUiScale(savedUiScale, false);
   });

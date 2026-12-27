@@ -18,6 +18,8 @@ export function dirLabel(def, key){
   return {lora_dir: 'LoRA', vae_dir: 'VAE', text_encoder_dir: 'Text Encoder'}[key];
 }
 
+// 入力例のパス。モデル本体は、種類によらず StableDiffusion の下に系統のフォルダを作る並びで示す
+// （前からの Anima の例と同じ。DiffusionModels に置いた場合も、かんたん設定の推測では見つかる）
 function egPath(def, key){
   const sub = {checkpoint_dir: 'StableDiffusion\\' + def.folder, lora_dir: 'Lora\\' + def.folder, vae_dir: 'VAE', text_encoder_dir: 'TextEncoders'}[key];
   return t('settings.egPath', {path: EG_ROOT + sub});

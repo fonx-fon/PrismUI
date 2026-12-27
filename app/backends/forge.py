@@ -38,7 +38,8 @@ COND_CACHE_OPTION = "persistent_cond_cache"
 # ComfyUI ならワークフロー側の指定が使われるが、Forge は送った追加モジュールだけで読み込み直すため、
 # 空のまま送ると Text Encoder なしで読み込まれ、出力が NaN（真っ黒）になる
 DEFAULT_MODULES = {
-    d["forge_preset"]: (d["default_vae"], d["default_text_encoder"]) for d in PROFILE_DEFS.values() if d["needs_components"]
+    d["forge_preset"]: (d["default_vae"], d["default_text_encoder"]) for d in PROFILE_DEFS.values()
+    if d["needs_components"] and d["forge_preset"]
 }
 
 
