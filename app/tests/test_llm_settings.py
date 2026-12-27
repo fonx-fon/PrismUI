@@ -124,3 +124,20 @@ def test_update_config_keeps_common(setup):
     assert (c["model"], c["think"]) == ("qwen3:14b", True)
     # プリセットは消えていない
     assert c["funcs"]["organize"]["presets"][0]["model"] == "qwen3:8b"
+
+
+def test_ja_sentence_only_profile(monkeypatch):
+    """文だけで書くプロファイル（Krea 2）では、段落に分かれた返事もタグとして整えない"""
+    import asyncio
+
+    seen = {}
+
+    async def fake(model, system, text, **kw):
+        seen["system"] = system
+        return {"text": "A girl stands by the sea, smiling.\n\nThe sky is\norange.", "ms": 1, "tokens": 1}
+
+    monkeypatch.setattr(llm, "chat", fake)
+    monkeypatch.setitem(llm._ctx, "profile_def", lambda p: PROFILE_DEFS["krea2"])
+    r = asyncio.run(llm.run(func="ja", text="海辺の女の子", profile="krea2", preset={"model": "m"}))
+    assert (r["output"], r["style"]) == ("A girl stands by the sea, smiling. The sky is orange.", "nat")
+    assert llm.FORMAT_RULE["nat"] in seen["system"]

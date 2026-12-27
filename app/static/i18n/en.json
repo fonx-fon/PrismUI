@@ -1241,7 +1241,7 @@
       "sampler": "Sampler",
       "steps": "Steps",
       "cfg": "CFG",
-      "profile": "Profile (SDXL / Anima)",
+      "profile": "Profile (SDXL / Anima / Krea 2)",
       "backend": "Backend (ComfyUI / Forge Neo)"
     },
     "navBasic": "Basic",

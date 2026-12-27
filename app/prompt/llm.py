@@ -146,6 +146,7 @@ Other rules:
 FORMAT_RULE = {
     "tags": "Output only comma-separated Danbooru tags.",
     "tags_nat": "Output comma-separated Danbooru tags first, then one blank line, then 1-3 natural English sentences describing the scene.",
+    "nat": "Output only 1-4 natural English sentences describing the scene. Do not output tags or lists, and ignore the rules below about Danbooru tags.",
 }
 # 過去の既定の文面。保存済みプリセットがこれらのままなら、今の既定に置き換える
 _OLD_ORGANIZE_V2 = """You classify image prompt tags into categories.
@@ -923,9 +924,10 @@ async def run(*, func: str, text: str, profile: str | None = None, preset_id: st
         system = _render(preset["system"], profile=prof_name, format=FORMAT_RULE[style])
         r = await chat(model, system, text, **common)
         out = _clean_reply(r["text"])
-        tags, _, nat = out.partition("\n\n")
+        # 文だけのときは、段落に分かれていてもタグとして扱わない
+        tags, nat = ("", out) if style == "nat" else out.partition("\n\n")[::2]
         tags = _tidy(tags.replace("\n", ", "))
-        out = tags + ("\n\n" + re.sub(r"\s+", " ", nat).strip() if nat.strip() else "")
+        out = "\n\n".join(x for x in (tags, re.sub(r"\s+", " ", nat).strip()) if x)
         res.update(output=out, style=style, ms=r["ms"], tokens=r["tokens"])
         out_preview = out
     else:

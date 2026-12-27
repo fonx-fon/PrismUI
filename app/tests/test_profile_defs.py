@@ -1,5 +1,8 @@
 """プロファイルを PROFILE_DEFS に 1 件足すだけで、設定・フォルダの推測と割り当て・系統判定・保存先に反映されるか"""
+import asyncio
 import copy
+import json
+import struct
 
 import pytest
 
@@ -94,9 +97,52 @@ def test_dit_does_not_depend_on_workflow(monkeypatch):
 
     cfg = s._normalize_cfg({"profiles": {"sdxl": {"comfy_workflow": "my_sdxl"}, "anima": {"comfy_workflow": "txt2img"}}})
     monkeypatch.setitem(s.CFG, "profiles", cfg["profiles"])
-    assert {p["id"]: p["dit"] for p in system._meta_payload()["profiles"]} == {"sdxl": False, "anima": True}
+    assert {p["id"]: p["dit"] for p in system._meta_payload()["profiles"]} == {"sdxl": False, "anima": True, "krea2": True}
 
 
 def test_unknown_profile_falls_back_to_default():
     assert s.profile_def(None) is s.PROFILE_DEFS["sdxl"]
     assert s.profile_def("nope") is s.PROFILE_DEFS["sdxl"]
+
+
+KREA_KEYS = (
+    "txtfusion.projector.weight",                                      # 本体
+    "diffusion_model.blocks.0.attn.wk.lora_A.weight",                  # LoRA（ComfyUI 形式）
+    "lora_unet_blocks_0_attn_wk.lora_down.weight",                     # LoRA（kohya 形式）
+    "transformer.transformer_blocks.0.attn.to_gate.lora_A.weight",     # LoRA（diffusers 形式）
+)
+
+
+@pytest.mark.parametrize("key", KREA_KEYS)
+@pytest.mark.parametrize("kind", ["ckpt", "lora"])
+def test_krea2_from_header(tmp_path, key, kind):
+    head = json.dumps({key: {}}).encode()
+    f = tmp_path / "m.safetensors"
+    f.write_bytes(struct.pack("<Q", len(head)) + head)
+    assert modelmgr.infer_base_from_safetensors(f, kind) == "Krea 2"
+
+
+def test_krea2_names():
+    for n in ("Krea 2", "Krea 2 Turbo", "krea2"):
+        assert modelmgr.normalize_base_model(n) == "Krea 2"
+    assert modelmgr.normalize_base_model("Flux.1 Krea") == "Flux"   # 名前は似ているが Flux の派生
+    labels = {pid: d["label"] for pid, d in s.PROFILE_DEFS.items()}
+    r = organize.suggest("lora", "Krea 2 Turbo", ["style"], labels, {}, template="{base_model}/{category}")
+    assert (r["matched"], r["subdir"], r["notes"]) == ("krea2", "Style", [])
+
+
+@pytest.mark.parametrize("pid,shift", [("krea2", 1.15), ("anima", None), ("sdxl", None)])
+def test_forge_shift(pid, shift):
+    """Krea 2 だけ shift を送る。参考画像の設定はオフで送り、描き足しの参考画像方式には使わない"""
+    from backends import forge
+
+    b = forge.ForgeBackend(None, lambda: "http://x", hub=None)
+    b._raw_samplers = ["Euler"]
+    b._ref_keys = {"http://x": set(forge.REFERENCE_OPTION.values())}
+    prof = s._normalize_cfg({})["profiles"][pid]
+    _ep, payload, _seed, _missing = asyncio.run(b._build_payload(
+        {"positive": "a", "checkpoint": ""}, prof, available_models=[], available_loras=[], available_modules=[]))
+    assert payload.get("distilled_cfg_scale") == shift
+    ov = payload["override_settings"]
+    assert ov.get("krea2_do_reference") is (False if pid == "krea2" else None)
+    assert asyncio.run(b.supports_reference(prof)) is (pid == "anima")

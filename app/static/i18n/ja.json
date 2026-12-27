@@ -1241,7 +1241,7 @@
       "sampler": "サンプラー",
       "steps": "ステップ数",
       "cfg": "CFG",
-      "profile": "プロファイル（SDXL / Anima）",
+      "profile": "プロファイル（SDXL / Anima / Krea 2）",
       "backend": "バックエンド（ComfyUI / Forge Neo）"
     },
     "navBasic": "基本",

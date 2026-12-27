@@ -31,7 +31,10 @@ from core.settings import PROFILE_DEFS
 
 PROGRESS_POLL_SEC = 0.5
 # 入力画像を「参考」としてモデルに見せる設定（Forge Neo の Settings → Stable Diffusion）。プリセットごと
-REFERENCE_OPTION = {"anima": "anima_do_reference"}
+REFERENCE_OPTION = {"anima": "anima_do_reference", "krea": "krea2_do_reference"}
+# そのうち、参考画像方式の描き足し（Outpaint）に使うプリセット。ほかは、ふつうの img2img が
+# 参考画像として扱われないように、毎回オフを送るだけ
+REFERENCE_PRESETS = {"anima"}
 # 同じプロンプトなら変換結果を使い回す設定（Forge の初期値はオン）
 COND_CACHE_OPTION = "persistent_cond_cache"
 # VAE / Text Encoder が「標準」（空）のときに補うもの。プリセットごと（PROFILE_DEFS の既定）
@@ -40,6 +43,10 @@ COND_CACHE_OPTION = "persistent_cond_cache"
 DEFAULT_MODULES = {
     d["forge_preset"]: (d["default_vae"], d["default_text_encoder"]) for d in PROFILE_DEFS.values()
     if d["needs_components"] and d["forge_preset"]
+}
+# プリセットごとの shift。プリセットを切り替えても API の値は変わらないので、要るものは毎回送る
+PRESET_SHIFT = {
+    d["forge_preset"]: d["forge_shift"] for d in PROFILE_DEFS.values() if d["forge_preset"] and d["forge_shift"]
 }
 
 
@@ -311,6 +318,8 @@ class ForgeBackend(Backend):
             return True
 
     async def supports_reference(self, profile: dict) -> bool:
+        if ((profile or {}).get("forge_preset") or "").strip().lower() not in REFERENCE_PRESETS:
+            return False
         return await self._reference_key(profile) is not None
 
     async def spectrum_available(self) -> bool | None:
@@ -625,6 +634,8 @@ class ForgeBackend(Backend):
             "override_settings": override,
             "override_settings_restore_afterwards": False,
         }
+        if preset in PRESET_SHIFT:
+            payload["distilled_cfg_scale"] = PRESET_SHIFT[preset]
         if sampler:
             payload["sampler_name"] = sampler
         if scheduler:
