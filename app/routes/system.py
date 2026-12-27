@@ -88,6 +88,7 @@ def _meta_payload():
                 "comfy_workflow": v.get("comfy_workflow") or "txt2img",
                 "gen_defaults": PROFILE_DEFS.get(k, {}).get("gen_defaults", {}),
                 "clip_skip": bool(PROFILE_DEFS.get(k, {}).get("clip_skip")),
+                "dit": bool(PROFILE_DEFS.get(k, {}).get("dit")),
                 "tag_style": v.get("tag_style") or {"underscore": False, "escape": True},
             }
             for k, v in CFG["profiles"].items()

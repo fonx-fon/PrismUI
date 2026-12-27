@@ -88,6 +88,15 @@ def test_definitions_do_not_collide():
     assert len(modelmgr.KNOWN_BASE_MODELS) == len(set(modelmgr.KNOWN_BASE_MODELS))
 
 
+def test_dit_does_not_depend_on_workflow(monkeypatch):
+    """Spectrum の初期値に使う DiT かどうかは、選んだワークフローの名前で変わらない"""
+    from routes import system
+
+    cfg = s._normalize_cfg({"profiles": {"sdxl": {"comfy_workflow": "my_sdxl"}, "anima": {"comfy_workflow": "txt2img"}}})
+    monkeypatch.setitem(s.CFG, "profiles", cfg["profiles"])
+    assert {p["id"]: p["dit"] for p in system._meta_payload()["profiles"]} == {"sdxl": False, "anima": True}
+
+
 def test_unknown_profile_falls_back_to_default():
     assert s.profile_def(None) is s.PROFILE_DEFS["sdxl"]
     assert s.profile_def("nope") is s.PROFILE_DEFS["sdxl"]

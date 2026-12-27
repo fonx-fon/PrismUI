@@ -55,6 +55,8 @@ PROFILE_DEFS = {
         "default_text_encoder": "",
         # ClipSkip を使えるか（CLIP の Text Encoder を使うモデルだけ。Anima は Qwen なので意味がない）
         "clip_skip": True,
+        # 本体が DiT か（UNet でない）。Spectrum 高速化は、DiT では最初に本計算するステップを多めにする
+        "dit": False,
         # プロファイルを初めて使うときの生成設定（以後は最後に使った値を画面側で覚える）
         "gen_defaults": {"sampler": "euler_ancestral", "scheduler": "normal", "cfg": 6, "steps": 25, "clipSkip": 1},
         # モデル置き場の中で、この系統をまとめるフォルダの名前（Lora\SDXL など。推測と入力例に使う）
@@ -82,6 +84,7 @@ PROFILE_DEFS = {
         "default_vae": "qwen_image_vae.safetensors",
         "default_text_encoder": "qwen_3_06b_base.safetensors",
         "clip_skip": False,
+        "dit": True,
         "gen_defaults": {"sampler": "er_sde", "scheduler": "simple", "cfg": 4, "steps": 28},
         "folder": "Anima",
         "dl_placeholders": {"lora": ("base_model", "category"), "ckpt": ("base_model",)},
