@@ -603,8 +603,9 @@ function setGenMode(mode){
     appState.inpView = 'edit';
   }
   if(isOp) resetOutpaintView();
-  // モード固有カード（#i2iCard）がパラメータタブ先頭にあるため、他タブへ移ったときはパラメータ表示へ戻す
-  if(genMode !== prevMode && !isAd && $('deck').classList.contains('browse')){
+  // モード固有カード（#i2iCard）を持つタブへ移るとき、または ADetailer タブから離れるときにパラメータ表示へ戻す
+  const needGenPane = (isI2I || isUp || isOp) || (prevMode === 'adetailer' && $('pane-ad').classList.contains('on'));
+  if(genMode !== prevMode && !isAd && needGenPane && $('deck').classList.contains('browse')){
     setSubPane('gen');
   }
   if(isAd) setSubPane('ad');
@@ -2063,7 +2064,7 @@ export function initI2iCanvas() {
   for(const b of $('i2iModeSeg').querySelectorAll('button[data-mask]')){
     b.onclick = () => {
       const next = b.dataset.mask === '1';
-      if(!next && !i2iState.maskEnabled) return;
+      if(next === i2iState.maskEnabled) return;
       setMaskEnabled(next);
     };
   }
