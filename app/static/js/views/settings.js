@@ -13,6 +13,7 @@ import { loadUpscalers } from '../studio/hires.js';
 import { poll, setSysPop } from '../studio/queue.js';
 import { engineSnap, mountEngineSettings } from './engines.js';
 import { glLoad, loadHistory } from './gallery.js';
+import { dirInputId, dirLabel, dlProfiles, renderProfileFields } from './profile-cards.js';
 import { applyUpdate, checkUpdate, describeUpdate, showNotes } from './update.js';
 
 // ---------- 設定 ----------
@@ -227,25 +228,10 @@ function initSaveName(){
 }
 
 // ---------- Civitai のダウンロード先サブフォルダ（プロファイルごとに設定） ----------
-const DL_PROFILES = [
-  {
-    pid: 'sdxl', inferBtn: 'p_sdxl_dlInfer', inferBox: 'p_sdxl_dlInferBox',
-    fields: [
-      {kind: 'ckpt', input: 'p_sdxl_dlCkpt', tokens: 'p_sdxl_tokCkpt', preview: 'p_sdxl_prevCkpt', keys: ['base_model', 'sub_type']},
-      {kind: 'lora', input: 'p_sdxl_dlLora', tokens: 'p_sdxl_tokLora', preview: 'p_sdxl_prevLora', keys: ['base_model', 'sub_type', 'category']},
-    ],
-  },
-  {
-    pid: 'anima', inferBtn: 'p_anima_dlInfer', inferBox: 'p_anima_dlInferBox',
-    fields: [
-      {kind: 'ckpt', input: 'p_anima_dlCkpt', tokens: 'p_anima_tokCkpt', preview: 'p_anima_prevCkpt', keys: ['base_model']},
-      {kind: 'lora', input: 'p_anima_dlLora', tokens: 'p_anima_tokLora', preview: 'p_anima_prevLora', keys: ['base_model', 'category']},
-    ],
-  },
-];
+let dlProfs = [];   // 設定を開いたときに、サーバーの定義（profile_defs）から作る
 const dlPrevTimers = {};
 const dlPrevSeqs = {};
-const dlKindLabel = (pid, kind) => kind === 'lora' ? 'LoRA' : t(pid === 'anima' ? 'settings.diffusionModels' : 'settings.checkpoints');
+const dlKindLabel = (prof, kind) => dirLabel(prof.def, kind === 'lora' ? 'lora_dir' : 'checkpoint_dir');
 const dlPath = sub => sub ? '\\' + sub.replace(/\//g, '\\') : t('settings.dlTpl.top');
 
 // 入力欄にすでに入っている {…} を拾い、該当チップを無効化する（重複挿入防止）
@@ -254,7 +240,7 @@ function syncDlTokens(f){
   for(const b of $(f.tokens).querySelectorAll('button[data-tok]')) b.disabled = used.has(b.dataset.tok);
 }
 function syncAllDlTokens(){
-  for(const p of DL_PROFILES) for(const f of p.fields) syncDlTokens(f);
+  for(const p of dlProfs) for(const f of p.fields) syncDlTokens(f);
 }
 
 function updateDlPreview(prof){
@@ -281,7 +267,7 @@ function updateDlPreview(prof){
     }catch{ /* 見本が出せないだけ */ }
   }, 200);
 }
-function updateAllDlPreview(){ for(const p of DL_PROFILES) updateDlPreview(p); }
+function updateAllDlPreview(){ for(const p of dlProfs) updateDlPreview(p); }
 
 // プロファイルごとに今のフォルダ構成から並びを自動推測して入力欄に反映する
 async function inferDlProfile(prof){
@@ -308,7 +294,7 @@ async function inferDlProfile(prof){
     let changed = false;
     for(const [f, j] of res){
       const inf = j.inferred || {};
-      const kind = dlKindLabel(prof.pid, f.kind);
+      const kind = dlKindLabel(prof, f.kind);
       if(!inf.total){
         parts.push(el('div', 'cf-dlinfer-row mute', t('settings.dlTpl.inferNoModels', {kind})));
       }else if(inf.template === null || inf.template === undefined){
@@ -330,7 +316,7 @@ async function inferDlProfile(prof){
     const list = el('div', 'cf-dllayout');
     for(const [f, j] of res){
       const sec = el('div', 'cf-dllayout-sec');
-      sec.append(el('b', null, dlKindLabel(prof.pid, f.kind)));
+      sec.append(el('b', null, dlKindLabel(prof, f.kind)));
       const rows = (j.layout || {})[prof.pid] || [];
       if(!rows.length) sec.append(el('small', null, t('settings.dlTpl.layoutEmpty')));
       for(const r of rows){
@@ -351,8 +337,11 @@ async function inferDlProfile(prof){
   }
 }
 
-function initDlTemplate(){
-  for(const prof of DL_PROFILES){
+// プロファイルごとの欄を作り直し、保存先サブフォルダの語のボタンなどをつなぐ
+function buildProfileFields(defs){
+  dlProfs = dlProfiles(defs);
+  renderProfileFields(dlProfs);
+  for(const prof of dlProfs){
     for(const f of prof.fields){
       const box = $(f.tokens), inp = $(f.input);
       for(const k of f.keys){
@@ -398,8 +387,7 @@ export function initSettings() {
   });
   $('c_outOpen').onclick = () => openFolder('outputs');
   initSaveName();
-  initDlTemplate();
-  for(const id of ['c_out', 'c_temp', 'c_wc', 'c_adDir', 'p_sdxl_ckpt', 'p_sdxl_lora', 'p_sdxl_vae', 'p_anima_ckpt', 'p_anima_lora', 'p_anima_vae', 'p_anima_te']) attachPicker($(id));
+  for(const id of ['c_out', 'c_temp', 'c_wc', 'c_adDir']) attachPicker($(id));
   $('c_wcOpen').onclick = () => openFolder('wildcards');
   for(const b of $('cfgNav').querySelectorAll('button[data-ctab]')) b.onclick = () => setCfgTab(b.dataset.ctab);
   $('c_autoVram')?.addEventListener('change', syncAutoVramUI);
@@ -437,7 +425,7 @@ export function initSettings() {
     try{
       const [c, wfs] = await Promise.all([
         fetch('/api/config').then(r => r.json()),
-        fetch('/api/workflows').then(r => r.json()).catch(() => ({workflows: ['txt2img', 'anima']})),
+        fetch('/api/workflows').then(r => r.json()).catch(() => ({})),
       ]);
       $('c_comfy').value = c.comfy || ''; $('c_forge').value = c.forge || ''; $('c_ollama').value = c.ollama || '';
       $('c_out').value = c.output_dir || ''; $('c_wc').value = c.wildcards_dir || '';
@@ -466,34 +454,30 @@ export function initSettings() {
       $('c_civ').value = ''; $('c_civ').placeholder = c.civitai_key_set ? t('settings.setTypeOnlyChangeRemove') : '';
 
       const ps = c.profiles || {};
-      const sdxl = ps.sdxl || {}, anima = ps.anima || {};
-      $('p_sdxl_ckpt').value = sdxl.checkpoint_dir || '';
-      $('p_sdxl_lora').value = sdxl.lora_dir || '';
-      $('p_anima_ckpt').value = anima.checkpoint_dir || '';
-      $('p_anima_lora').value = anima.lora_dir || '';
-      $('p_sdxl_vae').value = sdxl.vae_dir || '';
-      $('p_anima_vae').value = anima.vae_dir || '';
-      $('p_anima_te').value = anima.text_encoder_dir || '';
-      for(const prof of DL_PROFILES){
+      buildProfileFields(c.profile_defs || []);
+      for(const {pid, def} of dlProfs){
+        for(const k of def.dir_keys) $(dirInputId(pid, k)).value = ps[pid]?.[k] || '';
+      }
+      for(const prof of dlProfs){
         const tpl = (ps[prof.pid] || {}).dl_template || {};
         for(const f of prof.fields) $(f.input).value = tpl[f.kind] ?? '';
-        $(prof.inferBox).hidden = true;
       }
       syncAllDlTokens();
       updateAllDlPreview();
       $('c_tagMin').value = c.tag_min_count ?? 50;
       const cats = c.tag_categories || [0, 3, 4, 5];
       for(const cb of document.querySelectorAll('.c_tagCat')) cb.checked = cats.includes(+cb.value);
-      for(const [pid, p] of [['sdxl', sdxl], ['anima', anima]]){
-        const st = p.tag_style || {};
+      for(const {pid} of dlProfs){
+        const st = ps[pid]?.tag_style || {};
         $(`t_${pid}_sp`).checked = !st.underscore;
         $(`t_${pid}_esc`).checked = st.escape !== false;
       }
       $('c_adDir').value = c.adetailer_dir || '';
 
-      const wfList = wfs.workflows?.length ? wfs.workflows : ['txt2img', 'anima'];
-      for(const [selId, val] of [['p_sdxl_wf', sdxl.comfy_workflow || 'txt2img'], ['p_anima_wf', anima.comfy_workflow || 'anima']]){
-        const sel = $(selId); sel.innerHTML = '';
+      const wfOf = pid => ps[pid]?.comfy_workflow || 'txt2img';   // サーバーが定義の既定を入れて返す
+      const wfList = wfs.workflows?.length ? wfs.workflows : [...new Set(dlProfs.map(p => wfOf(p.pid)))];
+      for(const {pid} of dlProfs){
+        const sel = $(`p_${pid}_wf`), val = wfOf(pid);
         for(const w of wfList) sel.add(new Option(`workflows/${w}.json`, w));
         ensureOpt(sel, val); sel.value = val;
       }
@@ -536,25 +520,12 @@ export function initSettings() {
     const tagCfg = pid => ({
       tag_style: {underscore: !$(`t_${pid}_sp`).checked, escape: $(`t_${pid}_esc`).checked},
     });
-    const profiles = {
-      sdxl: {
-        checkpoint_dir: $('p_sdxl_ckpt').value.trim(),
-        lora_dir: $('p_sdxl_lora').value.trim(),
-        vae_dir: $('p_sdxl_vae').value.trim(),
-        comfy_workflow: $('p_sdxl_wf').value || 'txt2img',
-        dl_template: {ckpt: $('p_sdxl_dlCkpt').value, lora: $('p_sdxl_dlLora').value},
-        ...tagCfg('sdxl'),
-      },
-      anima: {
-        checkpoint_dir: $('p_anima_ckpt').value.trim(),
-        lora_dir: $('p_anima_lora').value.trim(),
-        vae_dir: $('p_anima_vae').value.trim(),
-        text_encoder_dir: $('p_anima_te').value.trim(),
-        comfy_workflow: $('p_anima_wf').value || 'anima',
-        dl_template: {ckpt: $('p_anima_dlCkpt').value, lora: $('p_anima_dlLora').value},
-        ...tagCfg('anima'),
-      },
-    };
+    const profiles = Object.fromEntries(dlProfs.map(({pid, def, fields}) => [pid, {
+      ...Object.fromEntries(def.dir_keys.map(k => [k, $(dirInputId(pid, k)).value.trim()])),
+      comfy_workflow: $(`p_${pid}_wf`).value,
+      dl_template: Object.fromEntries(fields.map(f => [f.kind, $(f.input).value])),
+      ...tagCfg(pid),
+    }]));
     try{
       // 管理エンジンの起動引数に変更があれば先に保存する
       let engNeedsRestart = false;

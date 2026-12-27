@@ -163,6 +163,7 @@ PrismUI/                    # リポジトリの直下 = 配布 zip の直下（
                 ├── model-update.js # Civitai モデル更新チェックボックス＆置き換え確認ダイアログ（モデル詳細・モデル管理共通）
                 ├── downloads.js    # Civitai ダウンロードサブビュー（URL解析・保存先推測・進捗管理）
                 ├── settings.js     # 設定モーダル（基本・画像の保存・モデル/フォルダ・タグ補完・各バックエンド・VRAM/自動起動）
+                ├── profile-cards.js # 設定のプロファイルごとの欄（フォルダ・タグの書き方・ワークフロー）をサーバーの定義 profile_defs から組み立てる。フォルダの項目名は setup.js も使う
                 ├── gallery-compare.js # ギャラリーで選んだ画像を並べて比較（同期ズーム・設定やタグの違いを表示）
                 ├── llm.js          # LLM タブ（機能ごとのプリセット編集・試し実行・履歴。config.json の llm_advanced がオンのときだけ出す）
                 ├── sheets.js       # LoRA シート管理タブ（保存済み一覧・検索・プロファイル切替・LoRA から新規作成）
@@ -171,6 +172,24 @@ PrismUI/                    # リポジトリの直下 = 配布 zip の直下（
                 ├── keys.js         # ショートカット一覧（? キー）とマスク編集画面の操作ヒント
                 └── update.js       # 新しい版・更新したことの知らせ（ステータスバー）・アプリ内アップデート・リリースノートの表示
 ```
+
+### プロファイル（モデルの系統）を足すとき
+
+画面・フォルダ・保存先・系統の判定は `core/settings.py` の `PROFILE_DEFS` から組み立てる。`pid == "anima"` のようにモデル名で分岐せず、性質の項目（`model_kind`・`needs_components`・`prompt_style` など）を足して見る。
+
+必ず要るもの:
+
+1. `PROFILE_DEFS` に 1 件足す（項目の意味は定義のコメント。すべてのプロファイルが同じ項目を持つ）
+2. `workflows/<comfy_workflow>.json` を足す（ノードは `_meta.title` で探す。`AGENTS.md` 4 章）
+
+系統によって要るもの:
+
+- Forge Neo に参考画像の切り替えがある系統: `backends/forge.py` の `REFERENCE_OPTION`（バックエンド固有なので定義には入れない）
+- 新しいプロンプトの書き方: `prompt/llm.py` の `FORMAT_RULE`
+- Civitai の追加画面のベースモデルの絞り込み: `static/index.html` の `cvBase`（プロファイルにない系統も並ぶ、選んだ一覧なので手で足す）
+- safetensors のヘッダの判定（`modellib/modelmgr.py` の `infer_base_from_safetensors`）は、Flux・QwenImage などの構造を先に見る。似た構造の系統なら順番も確かめる
+
+系統を書いていない古いデータ（シートなど）は `DEFAULT_PROFILE`（`sdxl`）として扱う。`tests/test_profile_defs.py` が、架空の系統を足して各所に反映されるかを確かめる。
 
 ### Git 管理外のローカルファイル（`.gitignore` 対象）
 

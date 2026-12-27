@@ -9,13 +9,9 @@ import { loadAdModels } from '../studio/adetailer.js';
 import { loadCheckpoints, loadComponents, loadLoras, loadOptions } from '../studio/models.js';
 import { poll } from '../studio/queue.js';
 import { engineSnap, loadEngines, onEngines, renderInstall } from './engines.js';
+import { dirLabel } from './profile-cards.js';
 
-const PROFILES = [
-  ['sdxl', 'SDXL', [['checkpoint_dir', 'settings.checkpoints'], ['lora_dir', 'LoRA'], ['vae_dir', 'VAE']]],
-  ['anima', 'Anima', [['checkpoint_dir', 'settings.diffusionModels'], ['lora_dir', 'LoRA'], ['vae_dir', 'VAE'], ['text_encoder_dir', 'Text Encoder']]],
-];
 const BACKENDS = [['comfy', 'ComfyUI'], ['forge', 'Forge Neo']];
-const tl = k => (k.includes('.') ? t(k) : k);
 
 let found = null;   // /api/setup/detect の結果
 
@@ -120,13 +116,13 @@ function renderFound(){
     box.append(c);
   }
 
-  for(const [pid, label, keys] of PROFILES){
-    const c = card(label);
-    for(const [k, lk] of keys){
+  for(const def of found.profile_defs || []){
+    const pid = def.id, c = card(def.label);
+    for(const k of def.dir_keys){
       const f = el('div', 'su-f');
       const inp = el('input'); inp.id = `suDir_${pid}_${k}`; inp.spellcheck = false;
       inp.value = found.profiles?.[pid]?.[k] || '';
-      f.append(el('label', '', tl(lk)), inp);
+      f.append(el('label', '', dirLabel(def, k)), inp);
       attachPicker(inp);
       c.append(f);
     }
@@ -197,9 +193,9 @@ function folderCard(){
 
 async function apply(){
   const profiles = {};
-  for(const [pid, , keys] of PROFILES){
-    profiles[pid] = {};
-    for(const [k] of keys) profiles[pid][k] = $(`suDir_${pid}_${k}`).value.trim();
+  for(const {id, dir_keys} of found.profile_defs || []){
+    profiles[id] = {};
+    for(const k of dir_keys) profiles[id][k] = $(`suDir_${id}_${k}`).value.trim();
   }
   const body = {profiles};
   const kinds = [];
@@ -281,7 +277,7 @@ async function runCheck(){
   catch{ box.replaceChildren(el('p', 'su-msg err', t('setup.cantCheck'))); $('suRecheck').disabled = false; return; }
   $('suRecheck').disabled = false;
   box.replaceChildren();
-  const labelOf = pid => PROFILES.find(p => p[0] === pid)?.[1] || pid;
+  const labelOf = pid => j.folders?.[pid]?.label || pid;
 
   // モデルのフォルダ
   const fc = card(t('setup.foldersTitle'));

@@ -3,6 +3,7 @@ import json
 
 import pytest
 
+from core.settings import PROFILE_DEFS
 from prompt import llm
 
 
@@ -10,7 +11,7 @@ from prompt import llm
 def setup(tmp_path):
     """llm.json を一時フォルダに置いて llm を準備する。返す関数で詳細設定を切り替える"""
     adv = {"on": False}
-    llm.setup(http=None, ollama_url=lambda: "", userdata=tmp_path, profile_kind=lambda p: "sdxl",
+    llm.setup(http=None, ollama_url=lambda: "", userdata=tmp_path, profile_def=lambda p: PROFILE_DEFS["sdxl"],
               advanced=lambda: adv["on"])
 
     def write(d: dict):

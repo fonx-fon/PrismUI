@@ -1341,7 +1341,7 @@
           </div>
         </section>
 
-        <!-- 素材・モデル：モデル・フォルダ（SDXL / Anima / After Detailer / ワイルドカード） -->
+        <!-- 素材・モデル：モデル・フォルダ（プロファイルごと / After Detailer / ワイルドカード） -->
         <section class="cfg-pane" id="cpane-profiles">
           <div class="cfg-pane-h">
             <div>
@@ -1350,93 +1350,8 @@
             </div>
           </div>
 
-          <div class="cfg-card">
-            <div class="cfg-card-h">
-              <b>SDXL</b>
-              <div class="right">
-                <button type="button" class="ghost" id="p_sdxl_dlInfer" data-i18n="settings.dlTpl.inferBtn">今のフォルダから推測</button>
-              </div>
-            </div>
-            <div class="cf-dlinfer" id="p_sdxl_dlInferBox" hidden></div>
-            <div class="cf">
-              <label for="p_sdxl_ckpt" data-i18n="settings.checkpoints">チェックポイント</label>
-              <input id="p_sdxl_ckpt" spellcheck="false" placeholder="例: Z:\StabilityMatrix\Data\Models\StableDiffusion\SDXL" data-i18n-placeholder="settings.eGZStabilityMatrixData">
-              <div class="cf-dlsub">
-                <div class="cf-dlsub-row">
-                  <label for="p_sdxl_dlCkpt" data-i18n="settings.dlTpl.subLabel">Civitai 保存先サブフォルダ</label>
-                  <input id="p_sdxl_dlCkpt" spellcheck="false" placeholder="空欄ならこのフォルダの直下" data-i18n-placeholder="settings.dlTpl.empty">
-                </div>
-                <div class="cf-tokens cf-dltoks" id="p_sdxl_tokCkpt"></div>
-                <div class="cf-dlex-list" id="p_sdxl_prevCkpt"></div>
-              </div>
-            </div>
-            <div class="cf">
-              <label for="p_sdxl_lora">LoRA</label>
-              <input id="p_sdxl_lora" spellcheck="false" placeholder="例: Z:\StabilityMatrix\Data\Models\Lora\SDXL" data-i18n-placeholder="settings.eGZStabilityMatrixDataModelsLoraSdxl">
-              <div class="cf-dlsub">
-                <div class="cf-dlsub-row">
-                  <label for="p_sdxl_dlLora" data-i18n="settings.dlTpl.subLabel">Civitai 保存先サブフォルダ</label>
-                  <input id="p_sdxl_dlLora" spellcheck="false" placeholder="空欄ならこのフォルダの直下" data-i18n-placeholder="settings.dlTpl.empty">
-                </div>
-                <div class="cf-tokens cf-dltoks" id="p_sdxl_tokLora"></div>
-                <div class="cf-dlex-list" id="p_sdxl_prevLora"></div>
-              </div>
-            </div>
-            <div class="cf">
-              <label for="p_sdxl_vae">VAE</label>
-              <input id="p_sdxl_vae" spellcheck="false" placeholder="例: Z:\StabilityMatrix\Data\Models\VAE" data-i18n-placeholder="settings.eGZStabilityMatrixDataModelsVAE">
-            </div>
-            <div class="cf">
-              <small data-i18n="settings.dlTpl.note">Civitai からダウンロードするときに上のフォルダの下へ作る階層です。/ で区切り、該当しない階層は自動で省きます</small>
-            </div>
-          </div>
-
-          <div class="cfg-card">
-            <div class="cfg-card-h">
-              <b>Anima</b>
-              <div class="right">
-                <button type="button" class="ghost" id="p_anima_dlInfer" data-i18n="settings.dlTpl.inferBtn">今のフォルダから推測</button>
-              </div>
-            </div>
-            <div class="cf-dlinfer" id="p_anima_dlInferBox" hidden></div>
-            <div class="cf">
-              <label for="p_anima_ckpt" data-i18n="settings.diffusionModels">モデル本体</label>
-              <input id="p_anima_ckpt" spellcheck="false" placeholder="例: Z:\StabilityMatrix\Data\Models\StableDiffusion\Anima" data-i18n-placeholder="settings.eGZStabilityMatrixDataModelsStableDiffusionAnima">
-              <div class="cf-dlsub">
-                <div class="cf-dlsub-row">
-                  <label for="p_anima_dlCkpt" data-i18n="settings.dlTpl.subLabel">Civitai 保存先サブフォルダ</label>
-                  <input id="p_anima_dlCkpt" spellcheck="false" placeholder="空欄ならこのフォルダの直下" data-i18n-placeholder="settings.dlTpl.empty">
-                </div>
-                <div class="cf-tokens cf-dltoks" id="p_anima_tokCkpt"></div>
-                <div class="cf-dlex-list" id="p_anima_prevCkpt"></div>
-              </div>
-            </div>
-            <div class="cf">
-              <label for="p_anima_lora">LoRA</label>
-              <input id="p_anima_lora" spellcheck="false" placeholder="例: Z:\StabilityMatrix\Data\Models\Lora\Anima" data-i18n-placeholder="settings.eGZStabilityMatrixDataModelsLoraAnima">
-              <div class="cf-dlsub">
-                <div class="cf-dlsub-row">
-                  <label for="p_anima_dlLora" data-i18n="settings.dlTpl.subLabel">Civitai 保存先サブフォルダ</label>
-                  <input id="p_anima_dlLora" spellcheck="false" placeholder="空欄ならこのフォルダの直下" data-i18n-placeholder="settings.dlTpl.empty">
-                </div>
-                <div class="cf-tokens cf-dltoks" id="p_anima_tokLora"></div>
-                <div class="cf-dlex-list" id="p_anima_prevLora"></div>
-              </div>
-            </div>
-            <div class="cfg-grid2">
-              <div class="cf">
-                <label for="p_anima_vae">VAE</label>
-                <input id="p_anima_vae" spellcheck="false" placeholder="例: Z:\StabilityMatrix\Data\Models\VAE" data-i18n-placeholder="settings.eGZStabilityMatrixDataModelsVAE">
-              </div>
-              <div class="cf">
-                <label for="p_anima_te">Text Encoder</label>
-                <input id="p_anima_te" spellcheck="false" placeholder="例: Z:\StabilityMatrix\Data\Models\TextEncoders" data-i18n-placeholder="settings.eGZStabilityMatrixDataModelsTextEncoders">
-              </div>
-            </div>
-            <div class="cf">
-              <small data-i18n="settings.dlTpl.note">Civitai からダウンロードするときに上のフォルダの下へ作る階層です。/ で区切り、該当しない階層は自動で省きます</small>
-            </div>
-          </div>
+          <!-- プロファイル（SDXL / Anima など）ごとのカード。views/profile-cards.js が定義から組み立てる -->
+          <div id="c_profCards"></div>
 
           <div class="cfg-card">
             <div class="cfg-card-h"><b>After Detailer</b></div>
@@ -1493,10 +1408,11 @@
           <div class="cfg-card">
             <div class="cfg-card-h"><b data-i18n="settings.insertFormat">確定時の書き方</b></div>
             <table class="cfg-tagtbl">
-              <thead><tr><th></th><th>SDXL</th><th>Anima</th></tr></thead>
+              <!-- 列はプロファイルの数だけ views/profile-cards.js が足す -->
+              <thead><tr id="c_tagStyleHead"><th></th></tr></thead>
               <tbody>
-                <tr><td><code>_</code> <span data-i18n="settings.space">→ 空白</span></td><td><input type="checkbox" id="t_sdxl_sp"></td><td><input type="checkbox" id="t_anima_sp"></td></tr>
-                <tr><td data-i18n="settings.escapeParentheses">括弧をエスケープ</td><td><input type="checkbox" id="t_sdxl_esc"></td><td><input type="checkbox" id="t_anima_esc"></td></tr>
+                <tr id="c_tagStyleSp"><td><code>_</code> <span data-i18n="settings.space">→ 空白</span></td></tr>
+                <tr id="c_tagStyleEsc"><td data-i18n="settings.escapeParentheses">括弧をエスケープ</td></tr>
               </tbody>
             </table>
           </div>
@@ -1539,14 +1455,7 @@
             <div class="cfg-card-h">
               <b data-i18n="settings.workflow">使うワークフロー</b>
             </div>
-            <div class="wf-row">
-              <div class="wfn">SDXL</div>
-              <select id="p_sdxl_wf"></select>
-            </div>
-            <div class="wf-row">
-              <div class="wfn">Anima</div>
-              <select id="p_anima_wf"></select>
-            </div>
+            <div id="c_wfRows"></div>
           </div>
         </section>
 

@@ -21,6 +21,7 @@ from core.settings import (
     clamp_int,
     dl_template_profile_cfg,
     output_root,
+    profile_defs_ui,
     save_cfg,
     tag_profile_cfg,
     wildcard_root,
@@ -44,6 +45,7 @@ async def get_config():
         "adetailer_dir": CFG.get("adetailer_dir") or "",
         "adetailer_dirs_auto": [str(d) for d in adetailer_dirs()],
         "civitai_key_set": bool(civitai_api_key()),
+        "profile_defs": profile_defs_ui(),
     }
 
 

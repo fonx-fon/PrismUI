@@ -27,7 +27,17 @@ import applog
 from system import vram
 from core.i18n import tr
 from paths import APP_DIR, ROOT
-from core.settings import CFG, DEFAULT_ENGINE_PORT, DIR_KEYS, ENGINE_IDS, MODELS_DIR, PROFILE_DEFS, backend_enabled, save_cfg
+from core.settings import (
+    CFG,
+    DEFAULT_ENGINE_PORT,
+    ENGINE_IDS,
+    MODEL_KINDS,
+    MODELS_DIR,
+    PROFILE_DEFS,
+    backend_enabled,
+    profile_dir_keys,
+    save_cfg,
+)
 from core.util import atomic_write_json
 
 SUPPORTED = sys.platform == "win32"
@@ -372,15 +382,17 @@ def _existing(paths) -> list[str]:
 def model_dirs() -> dict[str, list[str]]:
     """エンジンに見せるフォルダ。プロファイルに設定したフォルダと models/ の下の両方"""
     profs = CFG.get("profiles") or {}
-    sd, an = profs.get("sdxl") or {}, profs.get("anima") or {}
     M = MODELS_DIR
 
     def every(key):
         return [p.get(key) for p in profs.values()]
 
+    def models_of(kind):   # その種類のモデル本体を置くフォルダ
+        own = [(profs.get(pid) or {}).get("checkpoint_dir") for pid, d in PROFILE_DEFS.items() if d["model_kind"] == kind]
+        return _existing(own + [M / MODEL_KINDS[kind]["dir"]])
+
     return {
-        "checkpoints": _existing([sd.get("checkpoint_dir"), M / "StableDiffusion"]),
-        "diffusion_models": _existing([an.get("checkpoint_dir"), M / "DiffusionModels"]),
+        **{kind: models_of(kind) for kind in MODEL_KINDS},
         "loras": _existing(every("lora_dir") + [M / "Lora"]),
         "vae": _existing(every("vae_dir") + [M / "VAE"]),
         "text_encoders": _existing(every("text_encoder_dir") + [M / "TextEncoders"]),
@@ -820,17 +832,14 @@ class EngineManager:
                 CFG["backends_enabled"][eid] = False
         if not CFG["backends_enabled"].get(CFG.get("backend")):
             CFG["backend"] = selected[0]
-        defaults = {
-            "sdxl": {"checkpoint_dir": "StableDiffusion", "lora_dir": "Lora", "vae_dir": "VAE"},
-            "anima": {"checkpoint_dir": "DiffusionModels", "lora_dir": "Lora", "vae_dir": "VAE", "text_encoder_dir": "TextEncoders"},
-        }
-        for pid, dirs in defaults.items():
+        for pid, d in PROFILE_DEFS.items():
             prof = (CFG.get("profiles") or {}).get(pid)
             if not prof or (prof.get("checkpoint_dir") or "").strip():
                 continue
-            for k, sub in dirs.items():
-                if k in DIR_KEYS and (k != "text_encoder_dir" or PROFILE_DEFS[pid]["needs_components"]):
-                    prof[k] = str(MODELS_DIR / sub)
+            dirs = {"checkpoint_dir": MODEL_KINDS[d["model_kind"]]["dir"], "lora_dir": "Lora", "vae_dir": "VAE",
+                    "text_encoder_dir": "TextEncoders"}
+            for k in profile_dir_keys(pid):
+                prof[k] = str(MODELS_DIR / dirs[k])
         save_cfg()
 
     @staticmethod

@@ -164,7 +164,7 @@ function openNewForLora(it, prof = activeProf()){
 
 function renderProfBar(){
   if(!profBar) return;
-  const profs = (appState.profList || []).length ? appState.profList : [{id: 'sdxl', label: 'SDXL'}, {id: 'anima', label: 'Anima'}];
+  const profs = (appState.profList || []).length ? appState.profList : [{id: activeProf()}];   // 一覧が届く前は今のものだけ
   const cur = activeProf();
   profBar.innerHTML = '';
   for(const p of profs){
@@ -342,6 +342,10 @@ export function initSheetsView(){
     else renderEmpty(true);
   });
   window.addEventListener('hub:open-sheets', e => openSheetsView(e.detail?.name || null, e.detail?.profile || null));
+  // プロファイルの一覧は状態の問い合わせで届く。届く前に開いていたら並べ直す
+  window.addEventListener('hub:status-updated', () => {
+    if(!root.hidden && profBar.childElementCount !== (appState.profList || []).length) renderProfBar();
+  });
   window.addEventListener('hub:prompts-loaded', () => {
     if(!root.hidden){ renderProfBar(); renderList(); }
   });

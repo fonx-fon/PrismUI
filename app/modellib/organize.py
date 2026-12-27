@@ -12,7 +12,7 @@ import re
 from itertools import permutations
 from core.i18n import tr
 
-from core.settings import DL_TEMPLATE_DEFAULT, dl_placeholders
+from core.settings import DL_TEMPLATE_DEFAULT, PROFILE_DEFS, base_model_hints, dl_placeholders
 
 PLACEHOLDERS = ("base_model", "sub_type", "category")
 
@@ -32,7 +32,8 @@ RULES = {
         {"name": "Flux.1 S", "base": "Flux.1", "sub": ""},
         {"name": "SD 3", "base": "SD3", "sub": ""},
         {"name": "SD 3.5", "base": "SD3", "sub": ""},
-        {"name": "Anima", "base": "Anima", "sub": ""},
+        # Anima など、プロファイルの定義に書いてある系統
+        *({"name": n, "base": b["name"], "sub": ""} for b in base_model_hints() for n in b["civitai"]),
     ],
     "category_map": [
         {"category": "Character", "tags": ["character", "oc"]},
@@ -160,27 +161,17 @@ def unknown_placeholders(template: str, kind: str, pid: str | None = None) -> li
     return [n for n in dict.fromkeys(_PH.findall(template or "")) if n not in ok]
 
 
-# 設定画面の見本に使う代表例（プロファイル別・未指定時は共通例）
+# 設定画面の見本に使う共通の代表例（プロファイル別は PROFILE_DEFS の dl_examples）
 _EXAMPLES = {
     "lora": [("Illustrious", ["character"]), ("Anima", ["clothing"])],
     "ckpt": [("Illustrious", []), ("SDXL 1.0", [])],
-}
-_PROFILE_EXAMPLES = {
-    "sdxl": {
-        "lora": [("Illustrious", ["character"]), ("SDXL 1.0", ["concept"])],
-        "ckpt": [("Illustrious", []), ("SDXL 1.0", [])],
-    },
-    "anima": {
-        "lora": [("Anima", ["character"])],
-        "ckpt": [("Anima", [])],
-    },
 }
 
 
 def preview(kind: str, template: str, profiles: dict, pid: str | None = None) -> dict:
     """並びの見本。今あるフォルダには寄せない（並びそのものを見せる）"""
     cur_pid = pid if pid in profiles else None
-    cases = (_PROFILE_EXAMPLES.get(cur_pid) or _EXAMPLES)[kind] if cur_pid else _EXAMPLES[kind]
+    cases = (PROFILE_DEFS[cur_pid]["dl_examples"] if cur_pid in PROFILE_DEFS else _EXAMPLES)[kind]
     out = []
     for bm, tags in cases:
         r = suggest(kind, bm, tags, profiles, {}, pid=cur_pid, template=template)

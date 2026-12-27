@@ -30,13 +30,14 @@ from core.i18n import tr
 _ctx: dict = {}
 
 
-def setup(*, http: httpx.AsyncClient, ollama_url: Callable[[], str], userdata: Path, profile_kind: Callable[[str | None], str],
+def setup(*, http: httpx.AsyncClient, ollama_url: Callable[[], str], userdata: Path, profile_def: Callable[[str | None], dict],
           keep_alive: Callable[[], str] = lambda: "", before_run=None, advanced: Callable[[], bool] = lambda: False):
-    """keep_alive: Ollama にモデルを置いておく時間（"" は Ollama の既定）。
+    """profile_def: プロファイルの定義（PROFILE_DEFS の 1 件。llm_name と prompt_style を使う）を返す。
+    keep_alive: Ollama にモデルを置いておく時間（"" は Ollama の既定）。
     before_run: 実行の前に呼ぶ async (model) -> None（自動 VRAM で画像側のメモリを空けるのに使う）。
     advanced: 詳細設定（機能ごとのプリセット）を使うか。オフなら既定のプリセットに共通のモデル・考える設定を載せて使う"""
     _ctx.update(http=http, url=ollama_url, cfg_path=userdata / "llm.json",
-                hist_path=userdata / "llm_history.json", sheet_path=userdata / "sheet_llm.txt", profile_kind=profile_kind,
+                hist_path=userdata / "llm_history.json", sheet_path=userdata / "sheet_llm.txt", profile_def=profile_def,
                 keep_alive=keep_alive, before_run=before_run, advanced=advanced)
 
 
@@ -895,8 +896,8 @@ async def run(*, func: str, text: str, profile: str | None = None, preset_id: st
         if not ms:
             raise HTTPException(400, tr("server.llm.ollamaHasNoModelsInstalled"))
         model = ms[0]["name"]
-    kind = _ctx["profile_kind"](profile)
-    prof_name = "Anima" if kind == "anima" else "SDXL / Illustrious"
+    pdef = _ctx["profile_def"](profile)
+    prof_name = pdef["llm_name"]
     text = text or ""
     if not text.strip():
         raise HTTPException(400, tr("server.llm.inputEmpty"))
@@ -918,7 +919,7 @@ async def run(*, func: str, text: str, profile: str | None = None, preset_id: st
         res.update(sentence=sentence, keep=loras + missing, ms=r["ms"], tokens=r["tokens"])
         out_preview = sentence
     elif func == "ja":
-        style = "tags_nat" if kind == "anima" else "tags"
+        style = pdef["prompt_style"]
         system = _render(preset["system"], profile=prof_name, format=FORMAT_RULE[style])
         r = await chat(model, system, text, **common)
         out = _clean_reply(r["text"])
