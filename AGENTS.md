@@ -64,7 +64,7 @@
    - ComfyUI ワークフローはノード ID ではなく `_meta.title`（`POSITIVE`, `NEGATIVE`, `SAMPLER`, `LATENT`, `CHECKPOINT`, `VAE`, `CLIP`）でノードを探索する。SaveImage は PreviewImage に置換し、**保存は必ずハブ側で行う**（二重保存防止・A1111 `parameters` 埋め込み統一）。
 
 2. **プロファイル設計 (`sdxl` / `anima`)**
-   - `core/settings.py` の `PROFILE_DEFS` で管理。フォルダ構成は StabilityMatrix の `Models/` 階層を想定し、VAE / TextEncoders / ADetailer パスが空欄の場合はチェックポイントフォルダから兄弟ディレクトリを自動推測する。
+   - `core/settings.py` の `PROFILE_DEFS` で管理し、設定画面・フォルダの割り当て・系統の判定などはすべてここから組み立てる（モデル名で分岐を書かない。足し方は `docs/architecture.md`「プロファイル（モデルの系統）を足すとき」）。フォルダ構成は StabilityMatrix の `Models/` 階層を想定し、VAE / TextEncoders / ADetailer パスが空欄の場合はチェックポイントフォルダから兄弟ディレクトリを自動推測する。
 
 3. **拡張不要の Inpaint / After Detailer パイプライン (`gen/pipeline.py`, `gen/detector.py`, `gen/cropstitch.py`, `gen/inputs.py`)**
    - ComfyUI / Forge Neo どちらのバックエンドでも拡張ノードに依存せず同一品質を出すため、検出（CPU YOLO / SAM 2.1）→ マスク整形・クロップ＆リサイズ → バックエンドの標準 `run_step` → 境界フェザリング合成をハブ側で完結させている。

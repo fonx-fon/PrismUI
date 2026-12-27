@@ -53,8 +53,7 @@ let liveProg = null; // 生成中の 1 段目進捗 {value, max}（未実行時�
 function save(){ store.set('spectrum', spState); }
 
 function isDitProfile(pid){
-  const prof = (appState.profList || []).find(x => x.id === pid);
-  return !!(prof && prof.comfy_workflow && prof.comfy_workflow !== 'txt2img');
+  return !!(appState.profList || []).find(x => x.id === pid)?.dit;
 }
 function presetValues(id, pid){
   const dit = isDitProfile(pid);

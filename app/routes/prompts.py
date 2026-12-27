@@ -10,7 +10,7 @@ from modellib import lorasheet
 from prompt import llm
 from prompt import promptexpand as pexp
 from prompt import sheetmigrate
-from core.settings import CFG, USERDATA_DIR, get_profile, load_presets, pstore, save_presets, wildcard_root
+from core.settings import USERDATA_DIR, active_profile_id, get_profile, load_presets, pstore, save_presets, wildcard_root
 from core.util import atomic_write_text
 from core.i18n import tr
 
@@ -454,7 +454,7 @@ class PatternsReq(BaseModel):
 @router.post("/api/expand/patterns")
 async def expand_patterns(req: PatternsReq):
     """全パターン生成で何通りになるか（生成ボタンを押したときの確認用）。over なら上限を超えている"""
-    prof = (req.profile or CFG.get("profile") or "sdxl").strip()
+    prof = (req.profile or active_profile_id()).strip()
     pats, warns, over = await run_in_threadpool(
         xy_mod.expand_patterns, req.positive, req.negative, max(1, min(req.count, 100)), pstore(prof)
     )
@@ -469,7 +469,7 @@ class ExpandReq(BaseModel):
 
 @router.post("/api/expand")
 async def expand_preview(req: ExpandReq):
-    prof = (req.profile or CFG.get("profile") or "sdxl").strip()
+    prof = (req.profile or active_profile_id()).strip()
     st, out, warns = pstore(prof), [], []
     for _ in range(max(1, min(req.n, 10))):
         t, w = pexp.expand(req.text, st)

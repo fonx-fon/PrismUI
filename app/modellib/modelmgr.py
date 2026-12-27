@@ -24,6 +24,7 @@ import httpx
 from modellib import civdl
 from modellib import civitai
 from modellib import modelinfo
+from core.settings import base_model_hints
 from core.util import atomic_write_json
 from core.i18n import tr
 
@@ -38,13 +39,13 @@ META_SUFFIXES = (".cm-info.json", ".civitai.info", ".metadata.json", ".json")
 PREVIEW_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".gif")
 
 # UI の候補表示や並び順用の代表ベースモデル一覧（自由入力も可）
-KNOWN_BASE_MODELS: tuple[str, ...] = (
+KNOWN_BASE_MODELS: tuple[str, ...] = tuple(dict.fromkeys((
     "Illustrious",
     "NoobAI",
     "Pony",
     "SDXL",
     "SD 1.5",
-    "Anima",
+    *(b["name"] for b in base_model_hints()),   # プロファイルの定義に書いてある系統（Anima など）
     "QwenImage",
     "Flux",
     "SD 3",
@@ -54,7 +55,7 @@ KNOWN_BASE_MODELS: tuple[str, ...] = (
     "HiDream",
     "AuraFlow",
     "ZImage",
-)
+)))   # 定義の系統が下の固定の名前と重なっても 1 つにする
 
 _NEXT_DATA_RE = re.compile(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', re.S)
 _LORA_TAG_RE = re.compile(r"<lora:([^:>]+)(?::\s*[-\d.]+)?(?::\s*[-\d.]+)?\s*>", re.I)
@@ -174,8 +175,10 @@ def normalize_base_model(raw: str | None) -> str:
         return "NoobAI"
     if "pony" in low:
         return "Pony"
-    if "anima" in low:
-        return "Anima"
+    # プロファイルの定義に書いてある系統（Anima など）。広い言葉で見る下の判定より先に見る
+    for b in base_model_hints():
+        if any(h in low for h in b["hints"]):
+            return b["name"]
     if "qwen" in low:
         return "QwenImage"
     if "flux" in low:
@@ -201,6 +204,11 @@ def normalize_base_model(raw: str | None) -> str:
     if "z-image" in low or "zimage" in low:
         return "ZImage"
     return s
+
+
+def _base_from_tensors(keys: list[str]) -> str:
+    """プロファイルの定義に書いたテンソル名の手がかりから、ベースモデル名を探す（なければ空）"""
+    return next((b["name"] for b in base_model_hints() if any(h in k for k in keys for h in b["tensors"])), "")
 
 
 def infer_base_from_safetensors(path: Path, kind: str) -> str:
@@ -245,8 +253,8 @@ def infer_base_from_safetensors(path: Path, kind: str) -> str:
             return "Flux"
         if any("transformer_blocks" in k and ("img_mod" in k or "txt_mod" in k) for k in keys):
             return "QwenImage"
-        if any("llm_adapter" in k or "adaln_modulation_self_attn" in k for k in keys):
-            return "Anima"
+        if own := _base_from_tensors(keys):
+            return own
         if any("joint_blocks" in k for k in keys):
             return "SD 3"
         if any("lora_te_" in k or "lora_unet_" in k for k in keys):
@@ -268,8 +276,8 @@ def infer_base_from_safetensors(path: Path, kind: str) -> str:
             any("img_in." in k for k in keys) and any("txt_in." in k for k in keys) and any("transformer_blocks.0." in k for k in keys)
         ):
             return "QwenImage"
-        if any("llm_adapter" in k or "adaln_modulation_self_attn" in k for k in keys):
-            return "Anima"
+        if own := _base_from_tensors(keys):
+            return own
         if any("joint_blocks.0." in k for k in keys):
             return "SD 3"
         if any("blocks.0.self_attn.q" in k for k in keys) and any("text_embedding" in k or "patch_embedding" in k for k in keys):

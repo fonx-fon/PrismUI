@@ -112,6 +112,7 @@ dialog#cfgDlg::backdrop, dialog#det::backdrop { background: rgb(6 8 12 / .64); b
 }
 #cfgDlg .cfg-card.off { opacity: .55; }
 #cfgDlg .cfg-card:last-child { margin-bottom: 0; }
+#cfgDlg #c_profCards .cfg-card { margin-bottom: 0.875rem; }   /* 後ろに別のカードが続く */
 #cfgDlg .cfg-card-h {
   display: flex;
   align-items: center;
@@ -192,7 +193,6 @@ dialog#cfgDlg::backdrop, dialog#det::backdrop { background: rgb(6 8 12 / .64); b
   border-bottom: 1px solid var(--line);
 }
 #cfgDlg .wf-row:last-child { border-bottom: 0; padding-bottom: 0; }
-#cfgDlg .wf-row:first-child { padding-top: 0; }
 #cfgDlg .wf-row .wfn { font-size: 0.84375rem; font-weight: 600; display: flex; align-items: center; gap: 0.375rem; }
 #cfgDlg .mod-picks { display: flex; flex-wrap: wrap; gap: 0.3125rem; margin-top: 0.5rem; max-height: 7.5rem; overflow-y: auto; }
 #cfgDlg .mod-picks button { min-height: 1.5625rem; padding: 0 0.5625rem; font: 0.71875rem var(--mono); border-radius: 0.375rem; background: var(--surface); }

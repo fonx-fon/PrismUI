@@ -27,16 +27,20 @@ from backends.mapping import (
     to_canonical_scheduler,
 )
 from core.i18n import tr
+from core.settings import PROFILE_DEFS
 
 PROGRESS_POLL_SEC = 0.5
 # 入力画像を「参考」としてモデルに見せる設定（Forge Neo の Settings → Stable Diffusion）。プリセットごと
 REFERENCE_OPTION = {"anima": "anima_do_reference"}
 # 同じプロンプトなら変換結果を使い回す設定（Forge の初期値はオン）
 COND_CACHE_OPTION = "persistent_cond_cache"
-# VAE / Text Encoder が「標準」（空）のときに補うもの。プリセットごと（settings.PROFILE_DEFS の既定と同じ名前）
+# VAE / Text Encoder が「標準」（空）のときに補うもの。プリセットごと（PROFILE_DEFS の既定）
 # ComfyUI ならワークフロー側の指定が使われるが、Forge は送った追加モジュールだけで読み込み直すため、
 # 空のまま送ると Text Encoder なしで読み込まれ、出力が NaN（真っ黒）になる
-DEFAULT_MODULES = {"anima": ("qwen_image_vae.safetensors", "qwen_3_06b_base.safetensors")}
+DEFAULT_MODULES = {
+    d["forge_preset"]: (d["default_vae"], d["default_text_encoder"]) for d in PROFILE_DEFS.values()
+    if d["needs_components"] and d["forge_preset"]
+}
 
 
 def _decode_b64_image(s: str) -> bytes | None:
