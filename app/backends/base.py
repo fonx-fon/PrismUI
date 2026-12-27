@@ -85,7 +85,7 @@ class Backend(ABC):
     async def list_loras(self):
         """バックエンド側で見えている LoRA 一覧"""
 
-    async def list_modules(self) -> list[dict]:
+    async def list_modules(self) -> list[dict] | None:
         """追加モジュール（VAE / TextEncoder 等）一覧。未対応バックエンドは空"""
         return []
 

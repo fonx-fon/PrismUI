@@ -123,6 +123,16 @@
   .seg button { padding: 0 0.4375rem; }
   .ckpt-bar { margin-left: 0; }
 }
+/* プロファイルが 3 つ並ぶと入りきらない幅。モデル名の欄を優先し、VAE / TE は見出しだけにする（名前は title と一覧で分かる） */
+@container topbar (max-width: 72rem) {
+  .brand h1 { display: none; }
+  .ckpt-bar { gap: 0.25rem; padding-left: 0.25rem; }
+  .ckpt-bar select { min-width: 5.5rem; }
+  .ckpt-bar #rescan { flex: none; }
+  .ckpt-bar .cmp { flex: none; padding: 0 0.3125rem; }
+  .ckpt-bar .cmp b, .ckpt-bar .cmp .car { display: none; }
+  .ckpt-bar .cmp.bad .k { color: var(--err); }
+}
 .cmp-pop { width: min(23.75rem, calc(100vw - 1rem)) !important; }
 .cmp-pop .cmp-src { display: flex; gap: 0.5rem; align-items: center; justify-content: space-between; color: var(--mute); font-size: 0.71875rem; padding: 0.5rem 0.5rem 0.125rem; border-top: 1px solid var(--line); margin-top: 0.25rem; }
 .cmp-pop .cmp-src code { font: 0.6875rem "JetBrains Mono", monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

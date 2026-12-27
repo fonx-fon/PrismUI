@@ -9,6 +9,8 @@ import os
 import string
 from pathlib import Path
 
+from core.settings import MODEL_KINDS, PROFILE_DEFS, profile_dir_keys
+
 DEFAULT_PORT = {"comfy": 8188, "forge": 7860}
 
 
@@ -97,21 +99,19 @@ def _first_dir(models: Path, *paths: tuple[str, ...]) -> str:
 def suggest_folders(data: Path) -> tuple[dict, list[str]]:
     """プロファイルごとのフォルダを推測する。見つからなかった項目は code で返す"""
     m = data / "Models"
-    sdxl = {
-        "checkpoint_dir": _first_dir(m, ("StableDiffusion", "SDXL"), ("StableDiffusion",)),
-        "lora_dir": _first_dir(m, ("Lora", "SDXL"), ("Lora",)),
-        "vae_dir": _first_dir(m, ("VAE",)),
-    }
-    anima = {
-        "checkpoint_dir": _first_dir(
-            m, ("DiffusionModels", "Anima"), ("StableDiffusion", "Anima"), ("DiffusionModels",), ("diffusion_models",)
-        ),
-        "lora_dir": _first_dir(m, ("Lora", "Anima"), ("Lora",)),
-        "vae_dir": _first_dir(m, ("VAE",)),
-        "text_encoder_dir": _first_dir(m, ("TextEncoders",), ("text_encoders",)),
-    }
-    missing = [f"{pid}.{k}" for pid, d in (("sdxl", sdxl), ("anima", anima)) for k, v in d.items() if not v]
-    return {"sdxl": sdxl, "anima": anima}, missing
+    out, missing = {}, []
+    for pid, d in PROFILE_DEFS.items():
+        kind, own = MODEL_KINDS[d["model_kind"]], d["folder"]
+        found = {
+            # その系統だけのフォルダがあればそれ、なければ種類ごとの置き場所
+            "checkpoint_dir": _first_dir(m, *((top, own) for top in kind["search_sub"]), *((top,) for top in kind["search"])),
+            "lora_dir": _first_dir(m, ("Lora", own), ("Lora",)),
+            "vae_dir": _first_dir(m, ("VAE",)),
+            "text_encoder_dir": _first_dir(m, ("TextEncoders",), ("text_encoders",)),
+        }
+        out[pid] = {k: found[k] for k in profile_dir_keys(pid)}
+        missing += [f"{pid}.{k}" for k, v in out[pid].items() if not v]
+    return out, missing
 
 
 def _arg_tokens(launch_args: list) -> list[str]:

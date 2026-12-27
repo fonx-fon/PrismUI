@@ -252,7 +252,7 @@ export function initPngInfo() {
   document.addEventListener('dragleave', e => { if(!e.relatedTarget) setDragOver(false); });
   document.addEventListener('drop', e => { if(!isFileDrag(e)) return; e.preventDefault(); setDragOver(false);
     const f = [...e.dataTransfer.files].find(f => f.type.startsWith('image/')); if(!f) return;
-    const onI2iTarget = e.target?.closest?.('#i2iCard, #inpStage, #opStage, #i2iStageBar, #i2iTargetChip') || (genMode !== 'txt2img' && !$('pane-info').classList.contains('on') && isStudioVisible());
+    const onI2iTarget = e.target?.closest?.('#i2iCard, #inpStage, #opStage, #i2iStageBar') || (genMode !== 'txt2img' && !$('pane-info').classList.contains('on') && isStudioVisible());
     if(onI2iTarget && typeof uploadInputFile === 'function'){ uploadInputFile(f); return; }
     readInfo(f); });
   document.addEventListener('paste', e => {

@@ -39,30 +39,141 @@ KIND_LABEL = {
     "vae": "server.models.kindVae",
     "te": "server.models.kindTe",
 }
+# プロファイル（モデルの系統）の定義。新しい系統を足すときは、ここに 1 件と ComfyUI のワークフロー（workflows/*.json）を足す。
+# 画面（設定・初回セットアップ）・フォルダの割り当て・Civitai の保存先・LLM への頼み方は、すべてここから組み立てる。
+# モデル名で分岐を書かず、性質の項目を足して見ること（手順は docs/architecture.md「プロファイル（モデルの系統）を足すとき」）
 PROFILE_DEFS = {
     "sdxl": {
         "label": "SDXL",
         "comfy_workflow": "txt2img",
         "forge_preset": "xl",
+        # Forge Neo に送る shift（API の distilled_cfg_scale）。None なら送らない（Forge の API の初期値になる）
+        "forge_shift": None,
+        # モデル本体の種類。checkpoints = 全部入り / diffusion_models = 本体だけ（MODEL_KINDS）
+        "model_kind": "checkpoints",
+        # Text Encoder を別に選ぶか
         "needs_components": False,
         "default_vae": "",
         "default_text_encoder": "",
         # ClipSkip を使えるか（CLIP の Text Encoder を使うモデルだけ。Anima は Qwen なので意味がない）
         "clip_skip": True,
+        # 本体が DiT か（UNet でない）。Spectrum 高速化は、DiT では最初に本計算するステップを多めにする
+        "dit": False,
         # プロファイルを初めて使うときの生成設定（以後は最後に使った値を画面側で覚える）
         "gen_defaults": {"sampler": "euler_ancestral", "scheduler": "normal", "cfg": 6, "steps": 25, "clipSkip": 1},
+        # モデル置き場の中で、この系統をまとめるフォルダの名前（Lora\SDXL など。推測と入力例に使う）
+        "folder": "SDXL",
+        # Civitai から入れるときのサブフォルダ：使える語（この順に試す）と初期値
+        "dl_placeholders": {"lora": ("base_model", "sub_type", "category"), "ckpt": ("base_model", "sub_type")},
+        "dl_template": {"lora": "{base_model}/{sub_type}/{category}", "ckpt": "{base_model}/{sub_type}"},
+        # 設定画面の保存先の見本（Civitai のベースモデル名, タグ）
+        "dl_examples": {
+            "lora": (("Illustrious", ("character",)), ("SDXL 1.0", ("concept",))),
+            "ckpt": (("Illustrious", ()), ("SDXL 1.0", ())),
+        },
+        # LLM に伝えるモデル名と、プロンプトの書き方（prompt/llm.py の FORMAT_RULE の名前）
+        "llm_name": "SDXL / Illustrious",
+        "prompt_style": "tags",
+        # この系統を見分ける手がかり（下の "anima" を参照）。SDXL は派生が多いので modellib 側の表で見る
+        "base_model": None,
     },
     "anima": {
         "label": "Anima",
         "comfy_workflow": "anima",
         "forge_preset": "anima",
+        "forge_shift": None,
+        "model_kind": "diffusion_models",
         "needs_components": True,
         "default_vae": "qwen_image_vae.safetensors",
         "default_text_encoder": "qwen_3_06b_base.safetensors",
         "clip_skip": False,
+        "dit": True,
         "gen_defaults": {"sampler": "er_sde", "scheduler": "simple", "cfg": 4, "steps": 28},
+        "folder": "Anima",
+        "dl_placeholders": {"lora": ("base_model", "category"), "ckpt": ("base_model",)},
+        "dl_template": {"lora": "{base_model}/{category}", "ckpt": "{base_model}"},
+        "dl_examples": {"lora": (("Anima", ("character",)),), "ckpt": (("Anima", ()),)},
+        "llm_name": "Anima",
+        "prompt_style": "tags_nat",
+        # name: 台帳に書くベースモデル名 / civitai: Civitai での表記 / hints: 表記にこれを含めばこの系統（小文字）
+        # tensors: safetensors のヘッダにこれを含むキーがあればこの系統
+        "base_model": {
+            "name": "Anima",
+            "civitai": ("Anima",),
+            "hints": ("anima",),
+            "tensors": ("llm_adapter", "adaln_modulation_self_attn"),
+        },
+    },
+    # 初期値は蒸留版（Turbo）に合わせている。CFG 1 ではネガティブは効かない
+    "krea2": {
+        "label": "Krea 2",
+        "comfy_workflow": "krea2",
+        "forge_preset": "krea",
+        # 送らないと API の初期値 3.5 が使われ、ノイズの配分がモデルに合わない（ComfyUI はモデル側の 1.15 を使う）
+        "forge_shift": 1.15,
+        "model_kind": "diffusion_models",
+        "needs_components": True,
+        "default_vae": "qwen_image_vae.safetensors",
+        "default_text_encoder": "qwen3vl_4b_fp8_scaled.safetensors",
+        "clip_skip": False,
+        "dit": True,
+        "gen_defaults": {"sampler": "euler", "scheduler": "simple", "cfg": 1, "steps": 8},
+        "folder": "Krea2",
+        "dl_placeholders": {"lora": ("base_model", "category"), "ckpt": ("base_model",)},
+        "dl_template": {"lora": "{base_model}/{category}", "ckpt": "{base_model}"},
+        "dl_examples": {"lora": (("Krea 2", ("style",)),), "ckpt": (("Krea 2 Turbo", ()),)},
+        "llm_name": "Krea 2",
+        "prompt_style": "nat",
+        "base_model": {
+            "name": "Krea 2",
+            "civitai": ("Krea 2", "Krea 2 Turbo"),
+            "hints": ("krea 2", "krea2", "krea-2", "krea_2"),
+            # 本体と LoRA で書き方が違う（ComfyUI 形式・kohya 形式・diffusers 形式）
+            "tensors": ("txtfusion.", "text_fusion.", ".attn.wk.", "_attn_wk.", ".attn.to_gate."),
+        },
     },
 }
+# 系統を書いていない古いデータ（シートなど）と、設定がないときに使うプロファイル
+DEFAULT_PROFILE = "sdxl"
+# モデル本体の種類 → models/ の下のフォルダと、StabilityMatrix などでの置き場所の候補（先にあるものを使う）
+MODEL_KINDS = {
+    "checkpoints": {"dir": "StableDiffusion", "search": ("StableDiffusion",), "search_sub": ("StableDiffusion",)},
+    "diffusion_models": {
+        "dir": "DiffusionModels",
+        "search": ("DiffusionModels", "diffusion_models"),
+        "search_sub": ("DiffusionModels", "StableDiffusion"),
+    },
+}
+
+
+def profile_def(pid: str | None) -> dict:
+    """プロファイルの定義（知らない名前なら既定のもの）"""
+    return PROFILE_DEFS.get(pid or DEFAULT_PROFILE) or PROFILE_DEFS[DEFAULT_PROFILE]
+
+
+def profile_dir_keys(pid: str) -> tuple[str, ...]:
+    """そのプロファイルで設定するフォルダの項目（Text Encoder は別に選ぶ系統だけ）"""
+    return tuple(k for k in DIR_KEYS if k != "text_encoder_dir" or PROFILE_DEFS[pid]["needs_components"])
+
+
+def profile_defs_ui() -> list[dict]:
+    """画面（設定・初回セットアップ）がプロファイルごとの欄を組み立てるための情報"""
+    return [
+        {
+            "id": pid,
+            "label": d["label"],
+            "model_kind": d["model_kind"],
+            "folder": d["folder"],
+            "dir_keys": list(profile_dir_keys(pid)),
+            "dl_placeholders": {k: list(v) for k, v in d["dl_placeholders"].items()},
+        }
+        for pid, d in PROFILE_DEFS.items()
+    ]
+
+
+def base_model_hints() -> list[dict]:
+    """プロファイルの定義に書いたベースモデルの手がかり（modellib の判定で使う）"""
+    return [d["base_model"] for d in PROFILE_DEFS.values() if d["base_model"]]
 
 
 def _models_sibling(path: str, name: str) -> str:
@@ -80,24 +191,14 @@ def clamp_int(v, default: int, lo: int, hi: int) -> int:
         return default
 
 
-# Civitai のダウンロード先の並びの初期値（lora / ckpt・プロファイル別）
+# Civitai のダウンロード先の並びの共通の初期値（プロファイル別は PROFILE_DEFS の dl_template）
 DL_TEMPLATE_DEFAULT = {"lora": "{base_model}/{sub_type}/{category}", "ckpt": "{base_model}/{sub_type}"}
-PROFILE_DL_TEMPLATE_DEFAULT = {
-    "sdxl": {"lora": "{base_model}/{sub_type}/{category}", "ckpt": "{base_model}/{sub_type}"},
-    "anima": {"lora": "{base_model}/{category}", "ckpt": "{base_model}"},
-}
-# プロファイル × 種別ごとに使えるプレースホルダ（警告・自動推測・旧設定引き継ぎで共通利用）
-PROFILE_DL_PLACEHOLDERS = {
-    "sdxl": {"lora": ("base_model", "sub_type", "category"), "ckpt": ("base_model", "sub_type")},
-    "anima": {"lora": ("base_model", "category"), "ckpt": ("base_model",)},
-}
 _DL_PH_RE = re.compile(r"\{([^{}\\/]+)\}")
 
 
 def dl_placeholders(pid: str | None, kind: str) -> tuple[str, ...]:
-    """そのプロファイル・種別で使える語（pid 未指定時は sdxl 相当）"""
-    base = PROFILE_DL_PLACEHOLDERS.get(pid or "sdxl", PROFILE_DL_PLACEHOLDERS["sdxl"])
-    return base.get(kind, ())
+    """そのプロファイル・種別で使える語（pid 未指定時は既定のプロファイル相当。警告・自動推測・旧設定引き継ぎで共通利用）"""
+    return profile_def(pid)["dl_placeholders"].get(kind, ())
 
 
 def clean_dl_template(v) -> str:
@@ -115,7 +216,7 @@ def _strip_disallowed_dl_segs(template: str, allowed: tuple[str, ...]) -> str:
 
 def dl_template_profile_cfg(pid: str, src: dict, legacy: dict | None = None) -> dict:
     """プロファイルごとの Civitai ダウンロード先サブフォルダの並び"""
-    defaults = PROFILE_DL_TEMPLATE_DEFAULT.get(pid, DL_TEMPLATE_DEFAULT)
+    defaults = PROFILE_DEFS[pid]["dl_template"] if pid in PROFILE_DEFS else DL_TEMPLATE_DEFAULT
     raw = src.get("dl_template") if isinstance(src.get("dl_template"), dict) else None
     if raw is not None:
         out = {k: clean_dl_template(raw.get(k, d)) for k, d in defaults.items()}
@@ -142,7 +243,7 @@ def tag_profile_cfg(src: dict) -> dict:
 
 
 def _normalize_cfg(cfg: dict) -> dict:
-    """旧形式 config.json との後方互換を保ちつつ、バックエンド・固定プロファイル（SDXL / Anima）を整える"""
+    """旧形式 config.json との後方互換を保ちつつ、バックエンド・固定プロファイル（PROFILE_DEFS）を整える"""
     cfg.setdefault("comfy", "http://127.0.0.1:8188")
     cfg.setdefault("forge", DEFAULT_FORGE)
     cfg.setdefault("ollama", "http://127.0.0.1:11434")
@@ -195,8 +296,8 @@ def _normalize_cfg(cfg: dict) -> dict:
     profiles = {}
     for pid, meta in PROFILE_DEFS.items():
         src = raw_profiles.get(pid) if isinstance(raw_profiles.get(pid), dict) else {}
-        ck_default = legacy.get("checkpoint_dir", "") if pid == "sdxl" else ""
-        lo_default = legacy.get("lora_dir", "") if pid == "sdxl" else ""
+        ck_default = legacy.get("checkpoint_dir", "") if pid == DEFAULT_PROFILE else ""
+        lo_default = legacy.get("lora_dir", "") if pid == DEFAULT_PROFILE else ""
         ck_dir = str(src.get("checkpoint_dir", ck_default) or "").strip()
         profiles[pid] = {
             "label": meta["label"],
@@ -206,7 +307,7 @@ def _normalize_cfg(cfg: dict) -> dict:
             "vae_dir": str(src.get("vae_dir") or _models_sibling(ck_dir, "VAE")).strip(),
             "text_encoder_dir": str(src.get("text_encoder_dir") or _models_sibling(ck_dir, "TextEncoders")).strip()
             if meta["needs_components"] else "",
-            # VAE はどのプロファイルでも選べる（空 = 自動・雛形の標準）。Text Encoder は Anima などだけ
+            # VAE はどのプロファイルでも選べる（空 = 自動・雛形の標準）。Text Encoder は needs_components の系統だけ
             "vae": str(src.get("vae", meta["default_vae"]) or "").strip(),
             "text_encoder": str(src.get("text_encoder", meta["default_text_encoder"]) or "").strip()
             if meta["needs_components"]
@@ -219,7 +320,7 @@ def _normalize_cfg(cfg: dict) -> dict:
     cfg["profiles"] = profiles
 
     if cfg.get("profile") not in cfg["profiles"]:
-        cfg["profile"] = "sdxl"
+        cfg["profile"] = DEFAULT_PROFILE
     cur = cfg["profiles"][cfg["profile"]]
     cfg["models"] = {"checkpoint_dir": cur.get("checkpoint_dir", ""), "lora_dir": cur.get("lora_dir", "")}
     return cfg

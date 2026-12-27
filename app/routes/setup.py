@@ -18,6 +18,8 @@ from core.settings import (
     llm_enabled,
     ollama,
     output_root,
+    profile_defs_ui,
+    profile_dir_keys,
     save_cfg,
     wildcard_root,
     ensure_wildcard_root,
@@ -25,8 +27,6 @@ from core.settings import (
 )
 
 router = APIRouter()
-
-DIR_KEYS = ("checkpoint_dir", "lora_dir", "vae_dir", "text_encoder_dir")
 
 
 def setup_needed() -> bool:
@@ -65,6 +65,7 @@ async def setup_detect(req: DetectReq):
     res["update_check"] = bool(CFG.get("update_check", True))
     res["llm"] = {"enabled": llm_enabled() and (reachable or not setup_needed()), "reachable": reachable, "url": CFG.get("ollama", "")}
     if res.get("ok"):
+        res["profile_defs"] = profile_defs_ui()
         # 保存先とワイルドカード：今の場所と既定の場所も候補に入れる（見つかったものの前に）
         res["output_dir"] = str(output_root())
         res["output_default"] = str(OLD_OUTPUT_DIR)
@@ -94,9 +95,7 @@ async def setup_apply(req: ApplyReq, request: Request):
         if pid not in PROFILE_DEFS or pid not in CFG["profiles"]:
             continue
         prof = CFG["profiles"][pid]
-        for k in DIR_KEYS:
-            if k == "text_encoder_dir" and not PROFILE_DEFS[pid]["needs_components"]:
-                continue
+        for k in profile_dir_keys(pid):
             if k in dirs:
                 prof[k] = str(dirs[k] or "").strip()
     # PrismUI が起動を管理しているエンジンの URL はポートから決まるので変えない
@@ -186,11 +185,11 @@ async def setup_check():
     folders = {}
     for pid, prof in CFG.get("profiles", {}).items():
         if not (prof.get("checkpoint_dir") or "").strip():
-            folders[pid] = {"set": False, "error": None, "count": 0}
+            folders[pid] = {"set": False, "error": None, "count": 0, "label": prof["label"]}
             continue
         items, err = await run_in_threadpool(scan_items, "checkpoint_dir", pid)
         local[pid] = (items, err)
-        folders[pid] = {"set": True, "error": err, "count": len(items)}
+        folders[pid] = {"set": True, "error": err, "count": len(items), "label": prof["label"]}
     backends, ost = await asyncio.gather(
         asyncio.gather(*(_check_backend(b, local) for b in hub.backends.values() if backend_enabled(b.id))),
         _ollama_status(),

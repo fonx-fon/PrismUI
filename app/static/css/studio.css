@@ -512,11 +512,12 @@ body.resizing .stage img { pointer-events: none; }
   gap: 0.625rem;
   scrollbar-gutter: stable;
 }
-/* モデル/LoRA などのタブは一覧を残りの高さに収めて中でスクロールさせる。
+/* モデル/LoRA/PNG Info は一覧や本文を残りの高さに収めて中でスクロールさせる。
    上（プロンプト・LLM の結果など）が長くて残りが足りないときは、一覧に最低限の高さを確保し、
    右パネル全体のスクロールで一覧までたどり着けるようにする（全体を止めると一覧が潰れて操作できなくなる）。
-   上限は画面ではなく右パネルの表示高さ（100%）にして、低い画面でもタブ全体がパネルに収まるようにする */
-.left.browse .pane.on { min-height: min(27.5rem, 100%); }
+   上限は画面ではなく右パネルの表示高さ（100%）にして、低い画面でもタブ全体がパネルに収まるようにする。
+   ADetailer / XYZ Plot は設定フォームなので内側にスクロールを持たず .deck-scroll の 1 重スクロールで動かす */
+.left.browse :is(#pane-ckpt, #pane-lora, #pane-info).on { min-height: min(27.5rem, 100%); }
 /* PNG Info は画像を読むまで中身が 1 行だけなので、高さを確保すると下が空白になる */
 .left.browse #pane-info:has(#piOut[hidden]) { flex: none; min-height: 0; }
 

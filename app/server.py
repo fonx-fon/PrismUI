@@ -57,7 +57,7 @@ from services import (
     trash_purge_loop,
 )
 from paths import APP_DIR
-from core.settings import CFG, USERDATA_DIR, active_profile_id, llm_advanced, ollama
+from core.settings import CFG, USERDATA_DIR, active_profile_id, llm_advanced, ollama, profile_def
 
 
 def quiet_connection_reset(loop, context):
@@ -167,7 +167,7 @@ for r in (system, models, downloads, models_manage, inputs_ad, generate, prompts
 
 # ---------- LLM（Ollama）機能 ----------
 llm.setup(http=http, ollama_url=ollama, userdata=USERDATA_DIR,
-          profile_kind=lambda pid: "anima" if (pid or active_profile_id()) == "anima" else "sdxl",
+          profile_def=lambda pid: profile_def(pid or active_profile_id()),
           keep_alive=lambda: str(CFG.get("llm_keep_alive", "") or ""), before_run=prepare_vram_for_llm,
           advanced=llm_advanced)
 

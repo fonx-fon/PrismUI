@@ -209,9 +209,9 @@ def match_forge_module(spec: str, sd_modules: list[dict] | None) -> str:
             fn, mn = m, m
         else:
             fn = str(m.get("filename") or "")
-            mn = str(m.get("model_name") or "")
+            mn = str(m.get("model_name") or m.get("name") or "")
         nfn, nmn = norm_rel(fn), _norm(mn)
-        if nfn == r or nfn.endswith("/" + r) or nmn == r_stem or nfn.split("/")[-1] == r_base:
+        if nfn == r or nfn.endswith("/" + r) or nmn == r_stem or _norm(fn).endswith("/" + r_stem) or nfn.split("/")[-1] == r_base:
             return fn or mn
     return spec
 

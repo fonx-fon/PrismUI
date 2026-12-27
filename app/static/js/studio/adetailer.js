@@ -111,6 +111,32 @@ function syncAdSamThresholdUI(val, fromNum){
   return v;
 }
 
+let lastPromptFoldUnit = -1;
+
+function setAdPromptOpen(open){
+  const body = $('adPromptBody');
+  const tog = $('adPromptTog');
+  if(body) body.hidden = !open;
+  if(tog) tog.setAttribute('aria-expanded', String(!!open));
+}
+
+function syncAdPromptFold(autoToggle){
+  const u = adState.units[adState.activeUnit];
+  const hasCustom = !!((u.prompt || '').trim() || (u.negative_prompt || '').trim());
+  const st = $('adPromptState');
+  if(st){
+    if(!hasCustom){
+      st.textContent = t('studio.ad.unitPromptUsingMain');
+    } else if((u.prompt_mode || 'override') === 'append'){
+      st.textContent = t('studio.ad.unitPromptAppend');
+    } else {
+      st.textContent = t('studio.ad.unitPromptOverride');
+    }
+    st.classList.toggle('has-custom', hasCustom);
+  }
+  if(autoToggle) setAdPromptOpen(hasCustom);
+}
+
 export function renderAdUnit(){
   $('adEnabled').checked = adState.enabled;
   $('adKeepBefore').value = adState.keep_before;
@@ -136,6 +162,10 @@ export function renderAdUnit(){
   $('adUPromptMode').value = u.prompt_mode || 'override';
   $('adUPos').value = u.prompt || '';
   $('adUNeg').value = u.negative_prompt || '';
+  // ユニット切替・初回描画時は入力のあるユニットだけ自動で開く（同ユニット内の他操作では開閉状態を保つ）
+  const unitChanged = lastPromptFoldUnit !== idx;
+  lastPromptFoldUnit = idx;
+  syncAdPromptFold(unitChanged);
   $('adUDenoise').value = u.denoise ?? 0.4;
   $('adUDenoiseNum').value = Number(u.denoise ?? 0.4).toFixed(2);
   $('adUConf').value = u.confidence ?? 0.3;
@@ -217,6 +247,7 @@ export function restoreAdParams(list){
     }
   });
   saveAdState();
+  lastPromptFoldUnit = -1;
   renderAdUnit();
 }
 
@@ -231,6 +262,7 @@ function bindAdUnitField(id, key, parseFn, eventName = 'input'){
     if(id === 'adUDenoiseNum') $('adUDenoise').value = u[key];
     if(id === 'adUConf') $('adUConfNum').value = Number(u[key]).toFixed(2);
     if(id === 'adUConfNum') $('adUConf').value = u[key];
+    if(id === 'adUPromptMode' || id === 'adUPos' || id === 'adUNeg') syncAdPromptFold(false);
     if(id === 'adUEn' || id === 'adUModel') renderAdUnit();
     else updatePipelineUI();
   });
@@ -276,6 +308,7 @@ export function initAdetailer() {
     u.sam_mask_threshold = syncAdSamThresholdUI(0, false);
     saveAdState();
   });
+  $('adPromptTog').onclick = () => setAdPromptOpen($('adPromptBody').hidden);
   bindAdUnitField('adUPromptMode', 'prompt_mode', el => el.value, 'change');
   bindAdUnitField('adUPos', 'prompt');
   bindAdUnitField('adUNeg', 'negative_prompt');

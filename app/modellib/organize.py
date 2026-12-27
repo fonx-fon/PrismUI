@@ -1,6 +1,6 @@
 r"""ダウンロード先フォルダの推測
 
-- BaseModel: Civitai の表記 → {base, sub}（RULES の base_model_map）。未登録はその文字列をそのまま base に
+- BaseModel: Civitai の表記 → {base, sub}（base_model_map()）。未登録はその文字列をそのまま base に
 - Category（LoRAのみ）: タグを小文字の完全一致で RULES の category_map と照合。上から順、1つだけ一致したら確定（2つ以上は曖昧＝候補）
 - パターン: プロファイルごとの dl_template（初期値は SDXL が LoRA `{base_model}/{sub_type}/{category}`・Checkpoint `{base_model}/{sub_type}`、Anima が LoRA `{base_model}/{category}`・モデル本体 `{base_model}`）。値が空の階層は省く
 
@@ -12,7 +12,7 @@ import re
 from itertools import permutations
 from core.i18n import tr
 
-from core.settings import DL_TEMPLATE_DEFAULT, dl_placeholders
+from core.settings import DL_TEMPLATE_DEFAULT, PROFILE_DEFS, base_model_hints, dl_placeholders
 
 PLACEHOLDERS = ("base_model", "sub_type", "category")
 
@@ -32,7 +32,6 @@ RULES = {
         {"name": "Flux.1 S", "base": "Flux.1", "sub": ""},
         {"name": "SD 3", "base": "SD3", "sub": ""},
         {"name": "SD 3.5", "base": "SD3", "sub": ""},
-        {"name": "Anima", "base": "Anima", "sub": ""},
     ],
     "category_map": [
         {"category": "Character", "tags": ["character", "oc"]},
@@ -54,6 +53,12 @@ def sanitize(name: str) -> str:
     if not s:
         return "Unknown"
     return s + "_" if s.upper() in _RESERVED else s
+
+
+def base_model_map() -> list[dict]:
+    """Civitai の表記 → {base, sub} の表。プロファイルの定義に書いてある系統（Anima など）を、固定の表より先に見る"""
+    own = [{"name": n, "base": b["name"], "sub": ""} for b in base_model_hints() for n in b["civitai"]]
+    return own + RULES["base_model_map"]
 
 
 def resolve_base(base_model, base_model_map):
@@ -106,7 +111,8 @@ def _existing(parts: list[str], subdirs: list[str]) -> list[str]:
 
 def _is_profile_base(base: str | None, pid: str, label: str) -> bool:
     """プロファイル自身がそのベースモデル専用か（例: SDXL プロファイルと SDXL）"""
-    return bool(base) and base.lower() in (pid.lower(), str(label).lower())
+    own = (PROFILE_DEFS.get(pid) or {}).get("base_model") or {}
+    return bool(base) and base.lower() in (pid.lower(), str(label).lower(), str(own.get("name") or "").lower())
 
 
 def _seg_match(a: str, b: str) -> bool:
@@ -122,7 +128,7 @@ def suggest(kind: str, base_model: str | None, tags: list, profiles: dict, subdi
     → {profile, subdir, base, sub, category, candidates{カテゴリ: subdir}, notes, matched}"""
     r = RULES
     tpl = DL_TEMPLATE_DEFAULT[kind] if template is None else template
-    base, sub, registered = resolve_base(base_model, r["base_model_map"])
+    base, sub, registered = resolve_base(base_model, base_model_map())
     notes = []
     if not base:
         notes.append(tr("server.organize.unknownBaseModel"))
@@ -160,27 +166,17 @@ def unknown_placeholders(template: str, kind: str, pid: str | None = None) -> li
     return [n for n in dict.fromkeys(_PH.findall(template or "")) if n not in ok]
 
 
-# 設定画面の見本に使う代表例（プロファイル別・未指定時は共通例）
+# 設定画面の見本に使う共通の代表例（プロファイル別は PROFILE_DEFS の dl_examples）
 _EXAMPLES = {
     "lora": [("Illustrious", ["character"]), ("Anima", ["clothing"])],
     "ckpt": [("Illustrious", []), ("SDXL 1.0", [])],
-}
-_PROFILE_EXAMPLES = {
-    "sdxl": {
-        "lora": [("Illustrious", ["character"]), ("SDXL 1.0", ["concept"])],
-        "ckpt": [("Illustrious", []), ("SDXL 1.0", [])],
-    },
-    "anima": {
-        "lora": [("Anima", ["character"])],
-        "ckpt": [("Anima", [])],
-    },
 }
 
 
 def preview(kind: str, template: str, profiles: dict, pid: str | None = None) -> dict:
     """並びの見本。今あるフォルダには寄せない（並びそのものを見せる）"""
     cur_pid = pid if pid in profiles else None
-    cases = (_PROFILE_EXAMPLES.get(cur_pid) or _EXAMPLES)[kind] if cur_pid else _EXAMPLES[kind]
+    cases = (PROFILE_DEFS[cur_pid]["dl_examples"] if cur_pid in PROFILE_DEFS else _EXAMPLES)[kind]
     out = []
     for bm, tags in cases:
         r = suggest(kind, bm, tags, profiles, {}, pid=cur_pid, template=template)
@@ -194,7 +190,7 @@ def _entry_meta(e: dict, kind: str) -> tuple[str | None, str | None, str | None]
     info = e.get("info") or {}
     # モデル管理で手で直したベースモデルは、サイドカーより優先する
     manual = e.get("base_source") == "manual" and e.get("base_model")
-    base, sub, _ = resolve_base(e["base_model"] if manual else (info.get("base_model") or e.get("base_model")), r["base_model_map"])
+    base, sub, _ = resolve_base(e["base_model"] if manual else (info.get("base_model") or e.get("base_model")), base_model_map())
     cands = resolve_category(info.get("tags"), r["category_map"]) if kind == "lora" else []
     category = cands[0] if len(cands) == 1 else None
     return base, sub, category
