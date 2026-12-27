@@ -841,6 +841,7 @@
       "apiRequired": "--api required",
       "cannotConnectForgeNeoCheck": "Cannot connect to Forge Neo (check that it was started with --api)",
       "cannotGetSamplerListForge": "Cannot get the sampler list from Forge Neo: {e}",
+      "forgeNeoCannotSeeModule": "Forge Neo cannot see \"{module}\". If you just added a VAE / Text Encoder, reload the Forge Neo page in your browser, then generate again",
       "forgeNeoCannotSeeCheck": "Forge Neo cannot see \"{checkpoint}\". Check Forge Neo's model folder settings",
       "forgeNeoConnectionError": "Forge Neo connection error: {e}",
       "forgeNeoError": "Forge Neo error ({status_code}): {detail}",
@@ -1241,7 +1242,7 @@
       "sampler": "Sampler",
       "steps": "Steps",
       "cfg": "CFG",
-      "profile": "Profile (SDXL / Anima)",
+      "profile": "Profile (SDXL / Anima / Krea 2)",
       "backend": "Backend (ComfyUI / Forge Neo)"
     },
     "navBasic": "Basic",

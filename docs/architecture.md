@@ -95,7 +95,8 @@ PrismUI/                    # リポジトリの直下 = 配布 zip の直下（
     │
     ├── workflows/              # ComfyUI 用 API 形式ワークフロー雛形（ノードタイトル駆動）。利用者の分は直下の workflows/ に置き、同じ名前なら利用者の方を使う（core/settings.py の WORKFLOW_DIRS）
     │   ├── txt2img.json        # SDXL 用
-    │   └── anima.json          # Anima 用
+    │   ├── anima.json          # Anima 用
+    │   └── krea2.json          # Krea 2 用
     │
     ├── data/                   # 同梱データ（tags_ac.json.gz: タグ補完の同梱版。出典は NOTICE.md）
     ├── scripts/
@@ -184,12 +185,13 @@ PrismUI/                    # リポジトリの直下 = 配布 zip の直下（
 
 系統によって要るもの:
 
-- Forge Neo に参考画像の切り替えがある系統: `backends/forge.py` の `REFERENCE_OPTION`（バックエンド固有なので定義には入れない）
+- Forge Neo に参考画像の切り替えがある系統: `backends/forge.py` の `REFERENCE_OPTION`（バックエンド固有なので定義には入れない）。ここに書くと、ふつうの img2img では毎回オフを送る。描き足しの参考画像方式に使えるものだけ `REFERENCE_PRESETS` にも書く
+- Forge Neo で shift が要る系統: 定義の `forge_shift`（送らないと API の初期値 3.5 になる）
 - 新しいプロンプトの書き方: `prompt/llm.py` の `FORMAT_RULE`
 - Civitai の追加画面のベースモデルの絞り込み: `static/index.html` の `cvBase`（プロファイルにない系統も並ぶ、選んだ一覧なので手で足す）
 - safetensors のヘッダの判定（`modellib/modelmgr.py` の `infer_base_from_safetensors`）は、Flux・QwenImage などの構造を先に見る。似た構造の系統なら順番も確かめる
 - モデル本体の新しい種類（`MODEL_KINDS`）: `system/engines.py` の `MODEL_SUBDIRS`（作るフォルダ）と `forge_model_args`（Forge Neo に渡す引数）も足す
-- `config.example.json` は触らなくてよい（足りないプロファイルは読み込むときに `_normalize_cfg` が定義の初期値で補う）
+- `config.example.json` の `profiles` にも同じ初期値で 1 件足す（なくても、読み込むときに `_normalize_cfg` が定義の初期値で補う）
 
 系統を書いていない古いデータ（シートなど）は `DEFAULT_PROFILE`（`sdxl`）として扱う。`tests/test_profile_defs.py` が、架空の系統を足して各所に反映されるかを確かめる。
 

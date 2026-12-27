@@ -84,8 +84,6 @@ Rules:
 
 Rules:
 - {{format}}
-- Use common Danbooru tags in English, lowercase, separated by ", ".
-- Start with the subject count tag (1girl, 1boy, 2girls, no humans ...).
 - Do not add quality tags (masterpiece etc.). Do not add anything the description does not imply.
 - Output only the prompt. No explanations, no quotes.""",
     "organize": """You classify image prompt tags into categories and name each group by its SPECIFIC content.
@@ -143,9 +141,14 @@ Other rules:
 - strength: the recommended LoRA weight only if the DESCRIPTION states a number for it; otherwise null.
 - When the materials don't tell, leave it out rather than guess.""",
 }
+# {{format}} に入る。タグの書き方はタグを使う形式だけに付ける（文だけの形式に残すと、タグで返してくる）
+_TAG_RULES = """
+- Use common Danbooru tags in English, lowercase, separated by ", ".
+- Start with the subject count tag (1girl, 1boy, 2girls, no humans ...)."""
 FORMAT_RULE = {
-    "tags": "Output only comma-separated Danbooru tags.",
-    "tags_nat": "Output comma-separated Danbooru tags first, then one blank line, then 1-3 natural English sentences describing the scene.",
+    "tags": "Output only comma-separated Danbooru tags." + _TAG_RULES,
+    "tags_nat": "Output comma-separated Danbooru tags first, then one blank line, then 1-3 natural English sentences describing the scene." + _TAG_RULES,
+    "nat": "Output only 1-4 natural English sentences describing the scene. Do not output tags or lists.",
 }
 # 過去の既定の文面。保存済みプリセットがこれらのままなら、今の既定に置き換える
 _OLD_ORGANIZE_V2 = """You classify image prompt tags into categories.
@@ -204,8 +207,10 @@ _OLD_SHEET_V2 = DEFAULT_SYSTEM["sheet"].replace(
     "- LINKED MODELS (optional, only present when the user selected linked pages): descriptions and trigger words of linked individual character LoRAs referenced by a pack/multi-character LoRA. Use them for the characters included in this LoRA.\n",
     "",
 )
+# タグの書き方を {{format}} に移す前の既定
+_OLD_JA_V2 = DEFAULT_SYSTEM["ja"].replace("- {{format}}", "- {{format}}" + _TAG_RULES)
 _OLD_SYSTEM = {
-    "ja": [DEFAULT_SYSTEM["ja"].replace("a scene description (in any language)", "a Japanese scene description")],
+    "ja": [_OLD_JA_V2, _OLD_JA_V2.replace("a scene description (in any language)", "a Japanese scene description")],
     "organize": [
         # 「その他」を日本語で決め打ちしていた頃（英語の画面では分類名も英語になる）
         _OLD_ORGANIZE_V2.replace(
@@ -923,9 +928,10 @@ async def run(*, func: str, text: str, profile: str | None = None, preset_id: st
         system = _render(preset["system"], profile=prof_name, format=FORMAT_RULE[style])
         r = await chat(model, system, text, **common)
         out = _clean_reply(r["text"])
-        tags, _, nat = out.partition("\n\n")
+        # 文だけのときは、段落に分かれていてもタグとして扱わない
+        tags, nat = ("", out) if style == "nat" else out.partition("\n\n")[::2]
         tags = _tidy(tags.replace("\n", ", "))
-        out = tags + ("\n\n" + re.sub(r"\s+", " ", nat).strip() if nat.strip() else "")
+        out = "\n\n".join(x for x in (tags, re.sub(r"\s+", " ", nat).strip()) if x)
         res.update(output=out, style=style, ms=r["ms"], tokens=r["tokens"])
         out_preview = out
     else:

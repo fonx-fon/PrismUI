@@ -31,7 +31,10 @@ from core.settings import PROFILE_DEFS
 
 PROGRESS_POLL_SEC = 0.5
 # 入力画像を「参考」としてモデルに見せる設定（Forge Neo の Settings → Stable Diffusion）。プリセットごと
-REFERENCE_OPTION = {"anima": "anima_do_reference"}
+REFERENCE_OPTION = {"anima": "anima_do_reference", "krea": "krea2_do_reference"}
+# そのうち、参考画像方式の描き足し（Outpaint）に使うプリセット。ほかは、ふつうの img2img が
+# 参考画像として扱われないように、毎回オフを送るだけ
+REFERENCE_PRESETS = {"anima"}
 # 同じプロンプトなら変換結果を使い回す設定（Forge の初期値はオン）
 COND_CACHE_OPTION = "persistent_cond_cache"
 # VAE / Text Encoder が「標準」（空）のときに補うもの。プリセットごと（PROFILE_DEFS の既定）
@@ -40,6 +43,10 @@ COND_CACHE_OPTION = "persistent_cond_cache"
 DEFAULT_MODULES = {
     d["forge_preset"]: (d["default_vae"], d["default_text_encoder"]) for d in PROFILE_DEFS.values()
     if d["needs_components"] and d["forge_preset"]
+}
+# プリセットごとの shift。プリセットを切り替えても API の値は変わらないので、要るものは毎回送る
+PRESET_SHIFT = {
+    d["forge_preset"]: d["forge_shift"] for d in PROFILE_DEFS.values() if d["forge_preset"] and d["forge_shift"]
 }
 
 
@@ -311,6 +318,8 @@ class ForgeBackend(Backend):
             return True
 
     async def supports_reference(self, profile: dict) -> bool:
+        if ((profile or {}).get("forge_preset") or "").strip().lower() not in REFERENCE_PRESETS:
+            return False
         return await self._reference_key(profile) is not None
 
     async def spectrum_available(self) -> bool | None:
@@ -408,8 +417,8 @@ class ForgeBackend(Backend):
             await self.refresh_loras()
         return pick(await self.list_loras())
 
-    async def list_modules(self) -> list[dict]:
-        """Forge Neo の /sdapi/v1/sd-modules（VAE / TextEncoder 等）一覧"""
+    async def list_modules(self) -> list[dict] | None:
+        """Forge Neo の /sdapi/v1/sd-modules（VAE / TextEncoder 等）一覧。取れなかったときは None（0 件の [] と区別する）"""
         for ep in ("/sdapi/v1/sd-modules", "/sdapi/v1/sd-vae"):
             try:
                 r = await self.http.get(f"{self.url()}{ep}", timeout=10)
@@ -426,10 +435,10 @@ class ForgeBackend(Backend):
                     return out
             except Exception:
                 continue
-        return []
+        return None
 
     async def list_components(self) -> dict:
-        mods = await self.list_modules()
+        mods = await self.list_modules() or []
         names = [m["name"] for m in mods if m.get("name")]
         return {"vaes": names, "text_encoders": names}
 
@@ -591,6 +600,17 @@ class ForgeBackend(Backend):
         mods_catalog = available_modules if available_modules is not None else (
             await self.list_modules() if raw_mods else []
         )
+        # Forge は知らない名前を黙って捨て、Text Encoder なしで読み込もうとして失敗する。VAE / Text Encoder の一覧を
+        # 読み直させる API はないので（Forge の画面を開くか、更新ボタンを押したときだけ読み直す）、見えていなければ送る前に伝える
+        # 一覧が取れなかったとき（None）は確かめられないので止めない
+        if preset in DEFAULT_MODULES and raw_mods:
+            def unseen():
+                known = {x.get("filename") or x.get("name") for x in mods_catalog or []}
+                return [m for m in raw_mods if match_forge_module(m, mods_catalog) not in known]
+            if unseen() and available_modules is not None:
+                mods_catalog = await self.list_modules()  # 前もって取った一覧が古いかもしれない
+            if mods_catalog is not None and (miss := unseen()):
+                raise BackendError(tr("server.forge.forgeNeoCannotSeeModule", module=", ".join(miss)), 400)
         override["forge_additional_modules"] = [
             match_forge_module(m, mods_catalog) for m in raw_mods
         ]
@@ -625,6 +645,8 @@ class ForgeBackend(Backend):
             "override_settings": override,
             "override_settings_restore_afterwards": False,
         }
+        if preset in PRESET_SHIFT:
+            payload["distilled_cfg_scale"] = PRESET_SHIFT[preset]
         if sampler:
             payload["sampler_name"] = sampler
         if scheduler:

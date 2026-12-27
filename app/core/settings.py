@@ -47,6 +47,8 @@ PROFILE_DEFS = {
         "label": "SDXL",
         "comfy_workflow": "txt2img",
         "forge_preset": "xl",
+        # Forge Neo に送る shift（API の distilled_cfg_scale）。None なら送らない（Forge の API の初期値になる）
+        "forge_shift": None,
         # モデル本体の種類。checkpoints = 全部入り / diffusion_models = 本体だけ（MODEL_KINDS）
         "model_kind": "checkpoints",
         # Text Encoder を別に選ぶか
@@ -79,6 +81,7 @@ PROFILE_DEFS = {
         "label": "Anima",
         "comfy_workflow": "anima",
         "forge_preset": "anima",
+        "forge_shift": None,
         "model_kind": "diffusion_models",
         "needs_components": True,
         "default_vae": "qwen_image_vae.safetensors",
@@ -99,6 +102,34 @@ PROFILE_DEFS = {
             "civitai": ("Anima",),
             "hints": ("anima",),
             "tensors": ("llm_adapter", "adaln_modulation_self_attn"),
+        },
+    },
+    # 初期値は蒸留版（Turbo）に合わせている。CFG 1 ではネガティブは効かない
+    "krea2": {
+        "label": "Krea 2",
+        "comfy_workflow": "krea2",
+        "forge_preset": "krea",
+        # 送らないと API の初期値 3.5 が使われ、ノイズの配分がモデルに合わない（ComfyUI はモデル側の 1.15 を使う）
+        "forge_shift": 1.15,
+        "model_kind": "diffusion_models",
+        "needs_components": True,
+        "default_vae": "qwen_image_vae.safetensors",
+        "default_text_encoder": "qwen3vl_4b_fp8_scaled.safetensors",
+        "clip_skip": False,
+        "dit": True,
+        "gen_defaults": {"sampler": "euler", "scheduler": "simple", "cfg": 1, "steps": 8},
+        "folder": "Krea2",
+        "dl_placeholders": {"lora": ("base_model", "category"), "ckpt": ("base_model",)},
+        "dl_template": {"lora": "{base_model}/{category}", "ckpt": "{base_model}"},
+        "dl_examples": {"lora": (("Krea 2", ("style",)),), "ckpt": (("Krea 2 Turbo", ()),)},
+        "llm_name": "Krea 2",
+        "prompt_style": "nat",
+        "base_model": {
+            "name": "Krea 2",
+            "civitai": ("Krea 2", "Krea 2 Turbo"),
+            "hints": ("krea 2", "krea2", "krea-2", "krea_2"),
+            # 本体と LoRA で書き方が違う（ComfyUI 形式・kohya 形式・diffusers 形式）
+            "tensors": ("txtfusion.", "text_fusion.", ".attn.wk.", "_attn_wk.", ".attn.to_gate."),
         },
     },
 }

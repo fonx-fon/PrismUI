@@ -15,7 +15,7 @@ The UI is available in English and Japanese. It follows your browser's language,
 ## Features
 
 - **Two backends, one UI**: use ComfyUI and Forge Neo from the same screen with the same prompt syntax
-- **Profiles**: switch between SDXL / Anima. Folders and generation settings are remembered per profile
+- **Profiles**: switch between SDXL / Anima / Krea 2. Folders and generation settings are remembered per profile
 - **A prompt editor that is easy to write in**: syntax colors, Danbooru tag completion (also searchable in Japanese), dictionary and wildcards, comments, weight up/down
 - **Generation queue**: queue the next job while one is generating
 - **img2img / inpaint / ADetailer**: work the same on ComfyUI and Forge Neo, with no extensions needed
@@ -82,7 +82,7 @@ The image output folder is in "Image saving", the Civitai API key is in "General
 
 ### Studio (generation screen)
 
-- In the top bar, switch the backend (Comfy / Forge) and the profile (SDXL / Anima), and pick a model
+- In the top bar, switch the backend (Comfy / Forge) and the profile (SDXL / Anima / Krea 2), and pick a model
 - **Ctrl+Enter** generates. You can queue more while generating
 - "Interrupt" stops only the image in progress and moves on to the next. Remove waiting jobs from the queue with ×
 - **Save mode**: with "Temp", images are cleaned up automatically on the next launch. Handy for test runs

@@ -841,6 +841,7 @@
       "apiRequired": "--api が必要",
       "cannotConnectForgeNeoCheck": "Forge Neoに接続できません（--api 付きで起動しているか確認してください）",
       "cannotGetSamplerListForge": "Forge Neoからサンプラー一覧を取得できません: {e}",
+      "forgeNeoCannotSeeModule": "Forge Neoから「{module}」が見えません。VAE / Text Encoder を入れたばかりなら、Forge Neoの画面を開き直してから、もう一度生成してください",
       "forgeNeoCannotSeeCheck": "Forge Neoから「{checkpoint}」が見えません。Forge Neo側のモデルフォルダ設定を確認してください",
       "forgeNeoConnectionError": "Forge Neo通信エラー: {e}",
       "forgeNeoError": "Forge Neoエラー（{status_code}）: {detail}",
@@ -1241,7 +1242,7 @@
       "sampler": "サンプラー",
       "steps": "ステップ数",
       "cfg": "CFG",
-      "profile": "プロファイル（SDXL / Anima）",
+      "profile": "プロファイル（SDXL / Anima / Krea 2）",
       "backend": "バックエンド（ComfyUI / Forge Neo）"
     },
     "navBasic": "基本",

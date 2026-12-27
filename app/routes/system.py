@@ -162,7 +162,7 @@ async def list_workflows():
 @router.get("/api/backend/modules")
 async def backend_modules(backend: str | None = None):
     b = get_backend(backend or "forge")
-    return {"modules": await b.list_modules(), "backend": b.id}
+    return {"modules": await b.list_modules() or [], "backend": b.id}
 
 
 @router.get("/api/view")
