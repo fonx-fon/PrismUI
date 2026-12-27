@@ -455,9 +455,9 @@ export function cvRender(){
     }
     if(f && !f.scan_ok) dc.append(el('div', 'cvwarn', t('downloads.fileHasnTPassedCivitai')));
     // 保存先
-    const pf = el('div', 'f'); pf.append(el('label', null, t('downloads.destination')));
+    const pf = el('div', 'f'); pf.append(el('label', null, t('downloads.destination', {kind_label: KIND_LBL[cvKind(f)] || m.kind_label})));
     const seg = el('div', 'seg');
-    for(const p of m.profiles){ const b = el('button', p.id === cv.profile ? 'on' : '', t('downloads.text', {label: p.label, kind_label: KIND_LBL[cvKind(f)] || m.kind_label})); b.type = 'button';
+    for(const p of m.profiles){ const b = el('button', p.id === cv.profile ? 'on' : '', p.label); b.type = 'button';
       b.onclick = () => { cv.profile = p.id; cv.sub = cvSubFor(v, f, p.id); cv.armed = false; cvRender(); }; seg.append(b); }
     pf.append(seg); dc.append(pf);
     const fk = cvKind(f), d = m.dirs[cv.profile]?.[fk] || {};
