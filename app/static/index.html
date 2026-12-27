@@ -296,112 +296,6 @@
     </div>
 
     <div class="deck-scroll">
-      <!-- I2I / Outpaint / Upscale モード固有パラメータカード -->
-      <div class="i2i-card" id="i2iCard" hidden>
-        <div class="i2i-fields" id="i2iFields">
-          <div class="i2i-slider-row">
-            <div class="sl-h"><span>Denoising</span><input id="i2iDenoiseNum" class="sl-num" type="number" min="0.01" max="1" step="0.01" value="0.55"></div>
-            <input id="i2iDenoise" type="range" min="0.05" max="1" step="0.05" value="0.55">
-          </div>
-          <div class="i2i-inline">
-            <label for="i2iSizeMode" data-i18n="studio.size2">サイズ</label>
-            <select id="i2iSizeMode">
-              <option value="match" data-i18n="studio.inputImage">入力画像</option>
-              <option value="scale" data-i18n="studio.scale">倍率</option>
-              <option value="custom" data-i18n="studio.widthHeight">幅・高さ</option>
-            </select>
-            <input id="i2iScale" type="number" min="0.25" max="3" step="0.1" value="1.5" style="max-width:4.125rem" hidden title="倍率" data-i18n-title="studio.scale">
-          </div>
-          <div class="i2i-size-preview" id="i2iSizePreview" hidden></div>
-        </div>
-        <!-- 単体 Upscale モード専用フィールド -->
-        <div class="up-fields" id="upFields" hidden>
-          <div class="i2i-inline">
-            <label for="upUpscaler" data-i18n="studio.hires.upscaler">アップスケーラー</label>
-            <select id="upUpscaler"></select>
-          </div>
-          <div class="i2i-inline">
-            <label for="upSizeMode" data-i18n="studio.size2">サイズ</label>
-            <select id="upSizeMode">
-              <option value="scale" data-i18n="studio.scale">倍率</option>
-              <option value="custom" data-i18n="studio.widthHeight">幅・高さ</option>
-            </select>
-            <span class="up-preview" id="upPreview" hidden></span>
-          </div>
-          <div class="hr-scale-row" id="upScaleRow">
-            <div class="hr-presets" id="upScalePresets">
-              <button type="button" data-s="1.5">1.5x</button>
-              <button type="button" data-s="2">2x</button>
-              <button type="button" data-s="3">3x</button>
-              <button type="button" data-s="4">4x</button>
-            </div>
-            <input id="upScale" type="number" min="0.25" max="8" step="0.1" value="2.0" class="hr-num">
-          </div>
-          <div class="hr-custom-row" id="upCustomRow" hidden>
-            <input id="upW" type="number" min="64" max="8192" step="8" value="2048">
-            <span class="dim-x">×</span>
-            <input id="upH" type="number" min="64" max="8192" step="8" value="2048">
-          </div>
-          <div class="up-refine-head">
-            <label><input id="upRefine" type="checkbox"> <span data-i18n="studio.hires.enableRefine">再描画する（2nd pass img2img）</span></label>
-          </div>
-          <div class="up-refine-opts" id="upRefineOpts" hidden>
-            <div class="i2i-slider-row">
-              <div class="sl-h"><span>Denoising</span><input id="upDenoiseNum" class="sl-num" type="number" min="0.01" max="1" step="0.01" value="0.35"></div>
-              <input id="upDenoise" type="range" min="0.05" max="1" step="0.05" value="0.35">
-            </div>
-            <div class="i2i-inline">
-              <label for="upSteps" data-i18n="studio.hires.steps">Hires ステップ</label>
-              <input id="upSteps" type="number" min="0" max="150" step="1" value="0" style="max-width:4.75rem" title="0 = 元のステップ数" data-i18n-title="studio.hires.zeroSameSteps">
-              <span class="hr-hint" data-i18n="studio.hires.zeroSameShort">0 = 元と同じ</span>
-            </div>
-          </div>
-        </div>
-        <div class="op-fields" id="opFields" hidden>
-          <div class="op-method" id="opMethod" hidden><span id="opMethodTxt"></span><button type="button" id="opLoraDl" data-i18n="studio.outpaint.downloadLora" hidden>ダウンロード</button></div>
-          <div class="op-gradual" id="opGradualRow" hidden>
-            <label data-i18n-title="studio.outpaint.gradualHint" title="大きく広げるとき、何回かに分けて広げて崩れにくくします"><input id="opGradual" type="checkbox"> <span data-i18n="studio.outpaint.gradual">段階的に広げる（時間がかかります）</span></label>
-            <span class="op-gradual-n" id="opGradualSteps"></span>
-          </div>
-          <div class="i2i-slider-row" id="opDenoiseRow">
-            <div class="sl-h"><span>Denoising</span><input id="opDenoiseNum" class="sl-num" type="number" min="0.01" max="1" step="0.01" value="1.00"></div>
-            <input id="opDenoise" type="range" min="0.05" max="1" step="0.05" value="1">
-          </div>
-          <div class="op-pads">
-            <div class="i2i-mini"><label for="opTop" data-i18n="studio.outpaint.top">上</label><input id="opTop" type="number" min="0" max="2048" step="8" value="0"></div>
-            <div class="i2i-mini"><label for="opBottom" data-i18n="studio.outpaint.bottom">下</label><input id="opBottom" type="number" min="0" max="2048" step="8" value="0"></div>
-            <div class="i2i-mini"><label for="opLeft" data-i18n="studio.outpaint.left">左</label><input id="opLeft" type="number" min="0" max="2048" step="8" value="0"></div>
-            <div class="i2i-mini"><label for="opRight" data-i18n="studio.outpaint.right">右</label><input id="opRight" type="number" min="0" max="2048" step="8" value="0"></div>
-          </div>
-          <div class="hr-presets op-quick" id="opQuick">
-            <button type="button" data-add="left" data-i18n-title="studio.outpaint.addLeft" title="左に 256px 足す">← 256</button>
-            <button type="button" data-add="right" data-i18n-title="studio.outpaint.addRight" title="右に 256px 足す">256 →</button>
-            <button type="button" data-add="top" data-i18n-title="studio.outpaint.addTop" title="上に 256px 足す">↑ 256</button>
-            <button type="button" data-add="bottom" data-i18n-title="studio.outpaint.addBottom" title="下に 256px 足す">↓ 256</button>
-            <button type="button" data-add="lr" data-i18n-title="studio.outpaint.addLeftRight" title="左右に 256px ずつ足す">↔ 256</button>
-            <button type="button" data-add="reset" data-i18n="studio.outpaint.reset">0 に戻す</button>
-          </div>
-          <div class="op-size-row"><span data-i18n="studio.outpaint.resultSize">仕上がり</span> <b id="opSizeTxt">—</b></div>
-          <div class="i2i-grid3">
-            <div class="i2i-mini"><label for="opOverlap" data-i18n="studio.outpaint.overlapPx">元の端の描き直し (px)</label><input id="opOverlap" type="number" min="0" max="256" step="8" value="32"></div>
-          </div>
-        </div>
-        <div class="i2i-mask-head" id="i2iMaskHead">
-          <label><input id="i2iMaskEnabled" type="checkbox"> <span data-i18n="studio.mask">マスク</span></label>
-        </div>
-        <div class="i2i-inpaint-opts" id="i2iInpaintOpts" hidden>
-          <div class="i2i-chkrow">
-            <label><input id="inpOnlyMasked" type="checkbox" checked> <span data-i18n="studio.inpaintCroppedRegion">切り抜き推論</span></label>
-            <label><input id="inpMaskInvert" type="checkbox"> <span data-i18n="studio.invertMask">マスクを反転</span></label>
-          </div>
-          <div class="i2i-grid3">
-            <div class="i2i-mini"><label for="inpBlur" data-i18n="studio.blurPx">ぼかし (px)</label><input id="inpBlur" type="number" min="0" max="64" step="1" value="8"></div>
-            <div class="i2i-mini"><label for="inpPad" data-i18n="studio.paddingPx">周囲余白 (px)</label><input id="inpPad" type="number" min="0" max="256" step="8" value="32"></div>
-            <div class="i2i-mini"><label for="inpRes" data-i18n="studio.inpaintResolution">推論解像度</label><select id="inpRes"><option value="768">768 px</option><option value="1024" selected>1024 px</option><option value="1280">1280 px</option><option value="0" data-i18n="studio.originalSize">原寸</option></select></div>
-          </div>
-        </div>
-      </div>
-
       <div class="prompts">
         <div class="prompt-card pos posbox" id="posBox">
           <div class="prompt-head">
@@ -456,14 +350,131 @@
       <!-- 生成パラメータ（統合パネル・ステッパー式） -->
       <div class="pane on" id="pane-gen">
         <div class="param-panel">
+          <!-- I2I / Outpaint / Upscale モード固有パラメータカード -->
+          <div class="i2i-card" id="i2iCard" hidden>
+            <div class="i2i-fields" id="i2iFields">
+              <div class="i2i-top-row">
+                <div class="i2i-mode-seg" id="i2iModeSeg" role="group" aria-label="編集範囲" data-i18n-aria-label="studio.i2i.editScope">
+                  <button type="button" data-mask="0" class="on" aria-pressed="true" data-i18n="studio.i2i.wholeImage">全体</button>
+                  <button type="button" data-mask="1" aria-pressed="false" data-i18n="studio.i2i.inpaintMask">Inpaint (マスク)</button>
+                </div>
+                <div class="i2i-slider-row">
+                  <label class="sl-lbl" for="i2iDenoise">Denoising</label>
+                  <input id="i2iDenoise" type="range" min="0.05" max="1" step="0.05" value="0.55">
+                  <input id="i2iDenoiseNum" class="sl-num" type="number" min="0.01" max="1" step="0.01" value="0.55">
+                </div>
+              </div>
+            </div>
+            <!-- 単体 Upscale モード専用フィールド -->
+            <div class="up-fields" id="upFields" hidden>
+              <div class="i2i-inline">
+                <label for="upUpscaler" data-i18n="studio.hires.upscaler">アップスケーラー</label>
+                <select id="upUpscaler"></select>
+              </div>
+              <div class="i2i-inline">
+                <label for="upSizeMode" data-i18n="studio.size2">サイズ</label>
+                <select id="upSizeMode">
+                  <option value="scale" data-i18n="studio.scale">倍率</option>
+                  <option value="custom" data-i18n="studio.widthHeight">幅・高さ</option>
+                </select>
+                <span class="up-preview" id="upPreview" hidden></span>
+              </div>
+              <div class="hr-scale-row" id="upScaleRow">
+                <div class="hr-presets" id="upScalePresets">
+                  <button type="button" data-s="1.5">1.5x</button>
+                  <button type="button" data-s="2">2x</button>
+                  <button type="button" data-s="3">3x</button>
+                  <button type="button" data-s="4">4x</button>
+                </div>
+                <input id="upScale" type="number" min="0.25" max="8" step="0.1" value="2.0" class="hr-num">
+              </div>
+              <div class="hr-custom-row" id="upCustomRow" hidden>
+                <input id="upW" type="number" min="64" max="8192" step="8" value="2048">
+                <span class="dim-x">×</span>
+                <input id="upH" type="number" min="64" max="8192" step="8" value="2048">
+              </div>
+              <div class="up-refine-head">
+                <label><input id="upRefine" type="checkbox"> <span data-i18n="studio.hires.enableRefine">再描画する（2nd pass img2img）</span></label>
+              </div>
+              <div class="up-refine-opts" id="upRefineOpts" hidden>
+                <div class="i2i-slider-row">
+                  <label class="sl-lbl" for="upDenoise">Denoising</label>
+                  <input id="upDenoise" type="range" min="0.05" max="1" step="0.05" value="0.35">
+                  <input id="upDenoiseNum" class="sl-num" type="number" min="0.01" max="1" step="0.01" value="0.35">
+                </div>
+                <div class="i2i-inline">
+                  <label for="upSteps" data-i18n="studio.hires.steps">Hires ステップ</label>
+                  <input id="upSteps" type="number" min="0" max="150" step="1" value="0" style="max-width:4.75rem" title="0 = 元のステップ数" data-i18n-title="studio.hires.zeroSameSteps">
+                  <span class="hr-hint" data-i18n="studio.hires.zeroSameShort">0 = 元と同じ</span>
+                </div>
+              </div>
+            </div>
+            <div class="op-fields" id="opFields" hidden>
+              <div class="op-method" id="opMethod" hidden><span id="opMethodTxt"></span><button type="button" id="opLoraDl" data-i18n="studio.outpaint.downloadLora" hidden>ダウンロード</button></div>
+              <div class="op-gradual" id="opGradualRow" hidden>
+                <label data-i18n-title="studio.outpaint.gradualHint" title="大きく広げるとき、何回かに分けて広げて崩れにくくします"><input id="opGradual" type="checkbox"> <span data-i18n="studio.outpaint.gradual">段階的に広げる（時間がかかります）</span></label>
+                <span class="op-gradual-n" id="opGradualSteps"></span>
+              </div>
+              <div class="op-top-row">
+                <div class="i2i-slider-row" id="opDenoiseRow">
+                  <label class="sl-lbl" for="opDenoise">Denoising</label>
+                  <input id="opDenoise" type="range" min="0.05" max="1" step="0.05" value="1">
+                  <input id="opDenoiseNum" class="sl-num" type="number" min="0.01" max="1" step="0.01" value="1.00">
+                </div>
+                <div class="op-overlap-inline">
+                  <label for="opOverlap" data-i18n="studio.outpaint.overlapPx">元の端の描き直し (px)</label>
+                  <input id="opOverlap" type="number" min="0" max="256" step="8" value="32">
+                </div>
+              </div>
+              <div class="op-pads">
+                <div class="op-pad-f"><label for="opTop" data-i18n="studio.outpaint.top">上</label><input id="opTop" type="number" min="0" max="2048" step="8" value="0"></div>
+                <div class="op-pad-f"><label for="opBottom" data-i18n="studio.outpaint.bottom">下</label><input id="opBottom" type="number" min="0" max="2048" step="8" value="0"></div>
+                <div class="op-pad-f"><label for="opLeft" data-i18n="studio.outpaint.left">左</label><input id="opLeft" type="number" min="0" max="2048" step="8" value="0"></div>
+                <div class="op-pad-f"><label for="opRight" data-i18n="studio.outpaint.right">右</label><input id="opRight" type="number" min="0" max="2048" step="8" value="0"></div>
+              </div>
+              <div class="op-foot-row">
+                <div class="hr-presets op-quick" id="opQuick">
+                  <button type="button" data-add="left" data-i18n-title="studio.outpaint.addLeft" title="左に 256px 足す">← 256</button>
+                  <button type="button" data-add="right" data-i18n-title="studio.outpaint.addRight" title="右に 256px 足す">256 →</button>
+                  <button type="button" data-add="top" data-i18n-title="studio.outpaint.addTop" title="上に 256px 足す">↑ 256</button>
+                  <button type="button" data-add="bottom" data-i18n-title="studio.outpaint.addBottom" title="下に 256px 足す">↓ 256</button>
+                  <button type="button" data-add="lr" data-i18n-title="studio.outpaint.addLeftRight" title="左右に 256px ずつ足す">↔ 256</button>
+                  <button type="button" data-add="reset" data-i18n="studio.outpaint.reset">0 に戻す</button>
+                </div>
+                <div class="op-size-row"><span data-i18n="studio.outpaint.resultSize">仕上がり</span> <b id="opSizeTxt">—</b></div>
+              </div>
+            </div>
+            <div class="i2i-inpaint-opts" id="i2iInpaintOpts" hidden>
+              <div class="i2i-chkrow">
+                <label><input id="inpOnlyMasked" type="checkbox" checked> <span data-i18n="studio.inpaintCroppedRegion">切り抜き推論</span></label>
+                <label><input id="inpMaskInvert" type="checkbox"> <span data-i18n="studio.invertMask">マスクを反転</span></label>
+              </div>
+              <div class="i2i-grid3">
+                <div class="i2i-mini"><label for="inpBlur" data-i18n="studio.blurPx">ぼかし (px)</label><input id="inpBlur" type="number" min="0" max="64" step="1" value="8"></div>
+                <div class="i2i-mini"><label for="inpPad" data-i18n="studio.paddingPx">周囲余白 (px)</label><input id="inpPad" type="number" min="0" max="256" step="8" value="32"></div>
+                <div class="i2i-mini"><label for="inpRes" data-i18n="studio.inpaintResolution">推論解像度</label><select id="inpRes"><option value="768">768 px</option><option value="1024" selected>1024 px</option><option value="1280">1280 px</option><option value="0" data-i18n="studio.originalSize">原寸</option></select></div>
+              </div>
+            </div>
+          </div>
+
           <div class="pp-row">
             <button type="button" class="pp-pick" id="ppPick" data-popbtn="1"><span class="k" data-i18n="studio.paramPresets.label">プリセット</span><b id="ppCur"></b><span class="car">▾</span></button>
             <button type="button" class="ghost pp-save" id="ppSave" data-popbtn="1" title="今の設定をプリセットに保存" data-i18n-title="studio.paramPresets.saveCurrent" data-i18n="common.save">保存</button>
           </div>
 
           <div class="pcard">
-            <div class="psec size-sec">
-              <div class="size-grid">
+            <div class="psec size-sec" id="sizeSec">
+              <div class="i2i-size-bar" id="i2iSizeRow" hidden>
+                <span class="i2i-size-lbl" data-i18n="studio.i2i.outputSize">出力サイズ</span>
+                <div class="i2i-size-seg" id="i2iSizeSeg" role="group" aria-label="出力サイズ" data-i18n-aria-label="studio.i2i.outputSize">
+                  <button type="button" data-sm="match" class="on" data-i18n="studio.i2i.sameAsInput">入力と同じ</button>
+                  <button type="button" data-sm="scale" data-i18n="studio.scale">倍率</button>
+                  <button type="button" data-sm="custom" data-i18n="studio.widthHeight">幅・高さ</button>
+                </div>
+                <input id="i2iScale" class="i2i-scale-num" type="number" min="0.25" max="3" step="0.1" value="1.5" hidden title="倍率" data-i18n-title="studio.scale">
+                <span class="i2i-size-preview num" id="i2iSizePreview" hidden></span>
+              </div>
+              <div class="size-grid" id="sizeGrid">
                 <div class="canvas-bar">
                   <div class="asp-frame" id="aspFrame" title="アスペクト比" data-i18n-title="studio.aspectRatio"><div class="asp-box" id="aspBox"></div></div>
                   <div class="size-presets" id="sizePresets">
@@ -726,24 +737,26 @@
         <div class="ad-pane">
           <div class="ad-master">
             <label><input type="checkbox" id="adEnabled"> <span data-i18n="studio.runAutomaticallyAfterGeneration">生成後に自動実行</span></label>
-            <div style="display:flex;align-items:center;gap:0.375rem">
-              <select id="adKeepBefore">
-                <option value="temp" data-i18n="studio.originalTempFolder">元画像: 一時保存</option>
-                <option value="none" data-i18n="studio.originalDonTKeep">元画像: 残さない</option>
-                <option value="save" data-i18n="studio.originalAlsoSaveOutputFolder">元画像: 通常フォルダにも保存</option>
-              </select>
-              <button type="button" class="ghost adp-btn" id="adPreviewBtn" data-i18n="studio.ad.preview.run" data-i18n-title="studio.ad.preview.runTip" title="中央に表示している画像で検出だけを行い、描き直す範囲を重ねて見る（CPU で実行・VRAM は使わない）">検出を試す</button>
-              <button type="button" class="ghost" id="adRescan" title="検出モデルを再読み込み" style="padding:0.1875rem 0.4375rem" data-i18n-title="studio.reloadDetectionModels">↻</button>
-            </div>
+            <select id="adKeepBefore">
+              <option value="temp" data-i18n="studio.originalTempFolder">元画像: 一時保存</option>
+              <option value="none" data-i18n="studio.originalDonTKeep">元画像: 残さない</option>
+              <option value="save" data-i18n="studio.originalAlsoSaveOutputFolder">元画像: 通常フォルダにも保存</option>
+            </select>
           </div>
 
           <div class="ad-warn" id="adWarn" hidden></div>
 
-          <div class="ad-utabs" id="adUnitTabs">
-            <button type="button" data-u="0" class="on"><span class="dot"></span>Unit 1</button>
-            <button type="button" data-u="1"><span class="dot"></span>Unit 2</button>
-            <button type="button" data-u="2"><span class="dot"></span>Unit 3</button>
-            <button type="button" data-u="3"><span class="dot"></span>Unit 4</button>
+          <div class="ad-utabs-bar">
+            <div class="ad-utabs" id="adUnitTabs">
+              <button type="button" data-u="0" class="on"><span class="dot"></span>Unit 1</button>
+              <button type="button" data-u="1"><span class="dot"></span>Unit 2</button>
+              <button type="button" data-u="2"><span class="dot"></span>Unit 3</button>
+              <button type="button" data-u="3"><span class="dot"></span>Unit 4</button>
+            </div>
+            <div class="ad-uacts">
+              <button type="button" class="ghost adp-btn" id="adPreviewBtn" data-i18n="studio.ad.preview.run" data-i18n-title="studio.ad.preview.runTip" title="中央に表示している画像で検出だけを行い、描き直す範囲を重ねて見る（CPU で実行・VRAM は使わない）">検出を試す</button>
+              <button type="button" class="ghost" id="adRescan" title="検出モデルを再読み込み" data-i18n-title="studio.reloadDetectionModels">↻</button>
+            </div>
           </div>
 
           <div class="ad-card" id="adUnitForm">
@@ -771,20 +784,29 @@
               </div>
             </div>
 
-            <div class="ad-field">
-              <label for="adUPos">
-                <span data-i18n="studio.positive">ポジティブ</span>
-                <select id="adUPromptMode" style="width:auto;padding:0.125rem 0.375rem;font-size:0.6875rem">
-                  <option value="override" data-i18n="studio.replaceWithThis">入力で上書き</option>
-                  <option value="append" data-i18n="studio.appendMain">メインに追記</option>
-                </select>
-              </label>
-              <textarea id="adUPos" spellcheck="false" placeholder="空欄でメインを使用" data-i18n-placeholder="studio.leaveEmptyUseMainPrompt"></textarea>
-            </div>
+            <div class="ad-prompt-fold" id="adPromptFold">
+              <button type="button" class="ad-prompt-tog" id="adPromptTog" aria-expanded="false" aria-controls="adPromptBody">
+                <span class="ad-prompt-arr" aria-hidden="true">▸</span>
+                <span data-i18n="studio.ad.unitPrompt">ユニット専用プロンプト</span>
+                <span class="ad-prompt-state" id="adPromptState" data-i18n="studio.ad.unitPromptUsingMain">メインを使用</span>
+              </button>
+              <div class="ad-prompt-body" id="adPromptBody" hidden>
+                <div class="ad-field">
+                  <label for="adUPos">
+                    <span data-i18n="studio.positive">ポジティブ</span>
+                    <select id="adUPromptMode" style="width:auto;padding:0.125rem 0.375rem;font-size:0.6875rem">
+                      <option value="override" data-i18n="studio.replaceWithThis">入力で上書き</option>
+                      <option value="append" data-i18n="studio.appendMain">メインに追記</option>
+                    </select>
+                  </label>
+                  <textarea id="adUPos" spellcheck="false" placeholder="空欄でメインを使用" data-i18n-placeholder="studio.leaveEmptyUseMainPrompt"></textarea>
+                </div>
 
-            <div class="ad-field">
-              <label for="adUNeg" data-i18n="studio.negative">ネガティブ</label>
-              <textarea id="adUNeg" spellcheck="false" style="min-height:2.5rem" placeholder="空欄でメインを使用" data-i18n-placeholder="studio.leaveEmptyUseMainPrompt"></textarea>
+                <div class="ad-field">
+                  <label for="adUNeg" data-i18n="studio.negative">ネガティブ</label>
+                  <textarea id="adUNeg" spellcheck="false" style="min-height:2.5rem" placeholder="空欄でメインを使用" data-i18n-placeholder="studio.leaveEmptyUseMainPrompt"></textarea>
+                </div>
+              </div>
             </div>
 
             <div class="ad-grid2">
@@ -868,12 +890,6 @@
     </div>
 
     <div class="deck-foot">
-      <button type="button" class="i2i-target-chip" id="i2iTargetChip" hidden>
-        <img class="itc-thumb" id="i2iTargetThumb" alt="" hidden>
-        <span class="itc-k" data-i18n="studio.i2i.target">入力</span>
-        <span class="itc-lbl" id="i2iTargetLbl"></span>
-        <span class="itc-dim num" id="i2iTargetDim" hidden></span>
-      </button>
       <div class="save-row">
         <span class="save-row-lbl" id="saveModeLbl"><span class="dot-mode"></span><span data-i18n="studio.saveOutputFolder">通常フォルダへ保存</span></span>
         <span class="pipe-tag" id="pipeTag" hidden></span>
