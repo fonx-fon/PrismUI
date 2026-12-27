@@ -146,3 +146,30 @@ def test_forge_shift(pid, shift):
     ov = payload["override_settings"]
     assert ov.get("krea2_do_reference") is (False if pid == "krea2" else None)
     assert asyncio.run(b.supports_reference(prof)) is (pid == "anima")
+
+
+def test_forge_unseen_text_encoder_is_reported():
+    """Forge の一覧にない Text Encoder は黙って捨てられるので、送る前に止める。前もって取った一覧が古いだけなら通す"""
+    from backends import forge
+    from backends.base import BackendError
+
+    b = forge.ForgeBackend(None, lambda: "http://x", hub=None)
+    b._raw_samplers = ["Euler"]
+    b._ref_keys = {"http://x": set()}
+    vae = {"name": "qwen_image_vae.safetensors", "filename": "M:\\VAE\\qwen_image_vae.safetensors"}
+    te = {"name": "qwen3vl_4b_fp8_scaled.safetensors", "filename": "M:\\TE\\qwen3vl_4b_fp8_scaled.safetensors"}
+    now = [vae]
+
+    async def list_modules():
+        return now
+
+    b.list_modules = list_modules
+    prof = s._normalize_cfg({})["profiles"]["krea2"]
+
+    def build():
+        return asyncio.run(b._build_payload({"positive": "a", "checkpoint": ""}, prof, available_loras=[], available_modules=[vae]))[1]
+
+    with pytest.raises(BackendError, match="qwen3vl_4b"):
+        build()
+    now.append(te)
+    assert build()["override_settings"]["forge_additional_modules"] == [vae["filename"], te["filename"]]

@@ -600,6 +600,16 @@ class ForgeBackend(Backend):
         mods_catalog = available_modules if available_modules is not None else (
             await self.list_modules() if raw_mods else []
         )
+        # Forge は知らない名前を黙って捨て、Text Encoder なしで読み込もうとして失敗する。VAE / Text Encoder の一覧を
+        # 読み直させる API はないので（Forge の画面を開くか、更新ボタンを押したときだけ読み直す）、見えていなければ送る前に伝える
+        if preset in DEFAULT_MODULES and mods_catalog:
+            def unseen():
+                known = {x.get("filename") or x.get("name") for x in mods_catalog}
+                return [m for m in raw_mods if match_forge_module(m, mods_catalog) not in known]
+            if unseen() and available_modules is not None:
+                mods_catalog = await self.list_modules() or mods_catalog  # 前もって取った一覧が古いかもしれない
+            if miss := unseen():
+                raise BackendError(tr("server.forge.forgeNeoCannotSeeModule", module=", ".join(miss)), 400)
         override["forge_additional_modules"] = [
             match_forge_module(m, mods_catalog) for m in raw_mods
         ]
