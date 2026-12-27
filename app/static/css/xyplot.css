@@ -2,9 +2,7 @@
 
 /* ---------- 右ペイン #pane-xy ---------- */
 #pane-xy {
-  overflow-y: auto;
-  padding-right: 0.125rem;
-  padding-bottom: 0.875rem;
+  flex: none;
 }
 #pane-xy input[type="checkbox"] {
   width: 0.9375rem;

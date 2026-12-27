@@ -539,11 +539,20 @@ export function updatePipelineUI(){
   updateGenButtonLabel();
 }
 
+function syncMaskModeUI(){
+  const seg = $('i2iModeSeg');
+  if(!seg) return;
+  for(const b of seg.querySelectorAll('button[data-mask]')){
+    const on = (b.dataset.mask === '1') === !!i2iState.maskEnabled;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', String(on));
+  }
+}
+
 function setMaskEnabled(enabled){
   clearProgressErr();
   i2iState.maskEnabled = !!enabled;
-  const chk = $('i2iMaskEnabled');
-  if(chk) chk.checked = i2iState.maskEnabled;
+  syncMaskModeUI();
   const isInp = isInpaintActive();
   $('i2iInpaintOpts').hidden = !isInp;
   if(isInp){
@@ -586,22 +595,20 @@ function setGenMode(mode){
   $('i2iCard').hidden = !(isI2I || isUp || isOp);
   $('i2iFields').hidden = !isI2I;
   if($('upFields')) $('upFields').hidden = !isUp;
-  $('i2iMaskHead').hidden = !isI2I;
 
-  const chk = $('i2iMaskEnabled');
-  if(chk) chk.checked = i2iState.maskEnabled;
+  syncMaskModeUI();
   const isInp = isInpaintActive();
   $('i2iInpaintOpts').hidden = !isInp;
   if(isInp){
     appState.inpView = 'edit';
   }
   if(isOp) resetOutpaintView();
-  // ADetailer タブが自動で開いたサブパネルは、どのタブへ移っても閉じる
-  // （Upscale / Outpaint へ移ったときに残ると、そのタブの設定が隠れてしまう）
-  if(prevMode === 'adetailer' && !isAd && $('pane-ad').classList.contains('on')){
+  // モード固有カード（#i2iCard）がパラメータタブ先頭にあるため、他タブへ移ったときはパラメータ表示へ戻す
+  if(genMode !== prevMode && !isAd && $('deck').classList.contains('browse')){
     setSubPane('gen');
   }
   if(isAd) setSubPane('ad');
+  syncSizeSectionUI();
   syncTargetFromStage();
   updatePipelineUI();
 }
@@ -913,8 +920,6 @@ function syncTargetUI(target, reason){
   if(se) se.classList.toggle('i2i-pickable', showI2i);
   if($('stageEmptyTxt')) $('stageEmptyTxt').hidden = showI2i;
   if($('stageEmptyI2i')) $('stageEmptyI2i').hidden = !showI2i;
-  const chip = $('i2iTargetChip');
-  if(chip) chip.hidden = !showI2i;
   if(!showI2i) return;
 
   if($('i2iCloseImport')) $('i2iCloseImport').hidden = !(target && target.imported);
@@ -932,19 +937,6 @@ function syncTargetUI(target, reason){
       $('i2iStageDim').textContent = dim;
       $('i2iStageDim').hidden = !dim;
     }
-    if(chip){
-      chip.classList.remove('is-empty');
-      chip.title = t('studio.i2i.targetChipTip');
-    }
-    if($('i2iTargetThumb')){
-      if($('i2iTargetThumb').getAttribute('src') !== target.url) $('i2iTargetThumb').src = target.url;
-      $('i2iTargetThumb').hidden = false;
-    }
-    if($('i2iTargetLbl')) $('i2iTargetLbl').textContent = lbl;
-    if($('i2iTargetDim')){
-      $('i2iTargetDim').textContent = dim;
-      $('i2iTargetDim').hidden = !dim;
-    }
   } else {
     const msg = emptyReasonText(reason);
     if(bar) bar.classList.add('is-empty');
@@ -953,13 +945,6 @@ function syncTargetUI(target, reason){
       $('i2iStageName').title = msg;
     }
     if($('i2iStageDim')) $('i2iStageDim').hidden = true;
-    if(chip){
-      chip.classList.add('is-empty');
-      chip.title = reason === 'empty' ? t('studio.i2i.clickOpenFile') : msg;
-    }
-    if($('i2iTargetThumb')) $('i2iTargetThumb').hidden = true;
-    if($('i2iTargetLbl')) $('i2iTargetLbl').textContent = msg;
-    if($('i2iTargetDim')) $('i2iTargetDim').hidden = true;
   }
 }
 
@@ -972,6 +957,29 @@ function fmtSizeScale(r){
   const n = Math.round(r * 100) / 100;
   if(Math.abs(n - Math.round(n * 10) / 10) < 0.005) return n.toFixed(1);
   return n.toFixed(2);
+}
+
+// パラメータ内のサイズ枠をモードに合わせて切り替える（txt2img は幅・高さ、img2img は出力サイズ切替＋必要時のみ幅・高さ、他は非表示）
+function syncSizeSectionUI(){
+  const isT2I = genMode === 'txt2img';
+  const isI2I = genMode === 'img2img';
+  const sizeSec = $('sizeSec');
+  if(sizeSec) sizeSec.hidden = !(isT2I || isI2I);
+  const row = $('i2iSizeRow');
+  if(row) row.hidden = !isI2I;
+  const seg = $('i2iSizeSeg');
+  if(seg){
+    for(const b of seg.querySelectorAll('button[data-sm]')){
+      const on = b.dataset.sm === i2iState.sizeMode;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', String(on));
+    }
+  }
+  const sc = $('i2iScale');
+  if(sc) sc.hidden = !(isI2I && i2iState.sizeMode === 'scale');
+  const grid = $('sizeGrid');
+  if(grid) grid.hidden = isI2I && i2iState.sizeMode !== 'custom';
+  syncI2iSizePreview();
 }
 
 // img2img / Inpaint の出力サイズをサーバー（cropstitch.compute_target_size）と同じ計算で事前表示する
@@ -2039,32 +2047,26 @@ export function initI2iCanvas() {
   $('stageEmptyGalBtn').onclick = e => { e.stopPropagation(); openGalleryPicker(); };
   $('stageEmpty').onclick = e => { if(isI2iFamilyMode() && !e.target.closest('button')) openFilePicker(); };
   $('i2iFile').onchange = () => { uploadInputFile($('i2iFile').files[0]); $('i2iFile').value = ''; };
-  $('i2iTargetChip').onclick = () => {
-    const {target, reason} = getActiveTargetStatus();
-    if(!target){
-      if(reason === 'empty') openFilePicker();
-      else toast(emptyReasonText(reason), 2200);
-      return;
-    }
-    const st = $('stage');
-    st.classList.remove('target-flash');
-    void st.offsetWidth;
-    st.classList.add('target-flash');
-    setTimeout(() => st.classList.remove('target-flash'), 650);
-  };
   $('i2iDenoise').oninput = e => setI2iDenoise(e.target.value, false);
   $('i2iDenoiseNum').oninput = e => setI2iDenoise(e.target.value, true);
   $('i2iDenoiseNum').onchange = e => setI2iDenoise(e.target.value, false);
-  $('i2iSizeMode').onchange = e => {
-    i2iState.sizeMode = e.target.value;
-    $('i2iScale').hidden = i2iState.sizeMode !== 'scale';
-    syncI2iSizePreview();
-  };
+  for(const b of $('i2iSizeSeg').querySelectorAll('button[data-sm]')){
+    b.onclick = () => {
+      i2iState.sizeMode = b.dataset.sm;
+      syncSizeSectionUI();
+    };
+  }
   $('i2iScale').oninput = e => {
     i2iState.scale = Math.max(0.25, Math.min(3, parseFloat(e.target.value) || 1.5));
     syncI2iSizePreview();
   };
-  $('i2iMaskEnabled').onchange = e => setMaskEnabled(e.target.checked);
+  for(const b of $('i2iModeSeg').querySelectorAll('button[data-mask]')){
+    b.onclick = () => {
+      const next = b.dataset.mask === '1';
+      if(!next && !i2iState.maskEnabled) return;
+      setMaskEnabled(next);
+    };
+  }
   $('inpOnlyMasked').onchange = e => { i2iState.onlyMasked = e.target.checked; };
   $('inpMaskInvert').onchange = e => { i2iState.maskInvert = e.target.checked; };
   $('inpBlur').oninput = e => { i2iState.maskBlur = Math.max(0, parseInt(e.target.value) || 0); };
@@ -2112,6 +2114,8 @@ export function initI2iCanvas() {
     onChange: updatePipelineUI,
   });
   window.addEventListener('savemodechange', updateGenButtonLabel);
+  syncMaskModeUI();
+  syncSizeSectionUI();
   syncTargetFromStage();
   updateGenButtonLabel();
 }
